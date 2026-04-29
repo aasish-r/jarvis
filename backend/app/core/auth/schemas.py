@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from datetime import date
+
+from pydantic import BaseModel, Field
 
 
 class RegisterRequest(BaseModel):
@@ -14,7 +16,7 @@ class LoginRequest(BaseModel):
 
 class UpdateProfileRequest(BaseModel):
     name: str | None = None
-    date_of_birth: str | None = None
+    date_of_birth: date | None = None
     gender: str | None = None
     height_cm: float | None = None
     profile: dict | None = None
@@ -25,11 +27,11 @@ class UserResponse(BaseModel):
     id: str
     email: str
     name: str
-    date_of_birth: str | None = None
+    date_of_birth: date | None = None
     gender: str | None = None
     height_cm: float | None = None
     profile: dict | None = None
-    preferences: dict = {}
+    preferences: dict = Field(default_factory=dict)
 
     model_config = {"from_attributes": True}
 
