@@ -1,0 +1,1 @@
+# Minimal conftest for Task 7. Task 3 replaces this with a DB-aware version.
