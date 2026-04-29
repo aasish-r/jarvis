@@ -5,7 +5,7 @@ setup:
 	cd frontend && npm install
 
 dev:
-	$(MAKE) dev-backend & $(MAKE) dev-frontend & wait
+	( trap 'kill 0' INT TERM EXIT; $(MAKE) dev-backend & $(MAKE) dev-frontend & wait )
 
 dev-backend:
 	cd backend && . venv/bin/activate && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
