@@ -1,3 +1,15 @@
+# Import all domain models first so Base.metadata includes their tables when create_all runs.
+# Keep these imports ABOVE `from app.main import app` — otherwise `import app.core.models`
+# shadows the rebound `app` FastAPI instance used in the client fixture.
+import app.core.models  # noqa: F401
+import app.domains.audit.models  # noqa: F401
+import app.domains.events.models  # noqa: F401
+import app.domains.fitness.models  # noqa: F401
+import app.domains.goals.models  # noqa: F401
+import app.domains.mental.models  # noqa: F401
+import app.domains.nutrition.models  # noqa: F401
+import app.domains.sleep.models  # noqa: F401
+import app.domains.tasks.models  # noqa: F401
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -5,17 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.db import get_db
 from app.core.models import Base
 from app.main import app
-
-# Import all domain models so Base.metadata includes their tables when create_all runs
-import app.core.models  # noqa: F401
-import app.domains.goals.models  # noqa: F401
-import app.domains.tasks.models  # noqa: F401
-import app.domains.fitness.models  # noqa: F401
-import app.domains.nutrition.models  # noqa: F401
-import app.domains.sleep.models  # noqa: F401
-import app.domains.mental.models  # noqa: F401
-import app.domains.events.models  # noqa: F401
-import app.domains.audit.models  # noqa: F401
 
 TEST_DATABASE_URL = "sqlite+aiosqlite://"
 
