@@ -1,0 +1,29 @@
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    database_url: str = "sqlite+aiosqlite:///data/jarvis.db"
+    jwt_secret: str = "change-me-to-a-random-string"
+    jwt_expiry_days: int = 30
+    llm_model: str = "deepseek/deepseek-chat"
+    llm_extraction_model: str | None = None
+    llm_planning_model: str | None = None
+    llm_simple_model: str | None = None
+    llm_api_key: str = ""
+
+    @property
+    def extraction_model(self) -> str:
+        return self.llm_extraction_model or self.llm_model
+
+    @property
+    def planning_model(self) -> str:
+        return self.llm_planning_model or self.llm_model
+
+    @property
+    def simple_model(self) -> str:
+        return self.llm_simple_model or self.llm_model
+
+    model_config = {"env_file": "../.env", "env_file_encoding": "utf-8"}
+
+
+settings = Settings()
