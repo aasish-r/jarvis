@@ -1,7 +1,7 @@
 from sqlalchemy import inspect
-from tests.conftest import engine
 
 from app.core.models import Base  # noqa: F401
+from tests.conftest import engine
 
 
 async def test_all_tables_created(db):

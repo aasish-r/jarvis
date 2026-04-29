@@ -5,7 +5,13 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.domains.nutrition.schemas import NutritionCreate, NutritionResponse, NutritionUpdate
-from app.domains.nutrition.service import create_nutrition_log, delete_nutrition_log, get_nutrition_log, list_nutrition_logs, update_nutrition_log
+from app.domains.nutrition.service import (
+    create_nutrition_log,
+    delete_nutrition_log,
+    get_nutrition_log,
+    list_nutrition_logs,
+    update_nutrition_log,
+)
 
 router = APIRouter(prefix="/api/nutrition", tags=["nutrition"])
 

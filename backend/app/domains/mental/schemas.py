@@ -1,41 +1,42 @@
-from datetime import date, datetime
-from typing import Union
+from datetime import date as Date
+from datetime import datetime
+
 from pydantic import BaseModel
 
 
 class MentalFitnessLogCreate(BaseModel):
-    date: date
+    date: Date
     session_type: str
-    duration_minutes: Union[int, None] = None
-    mood_score: Union[int, None] = None
-    energy_level: Union[int, None] = None
-    distraction_count: Union[int, None] = None
-    flow_state: Union[bool, None] = None
-    emotional_notes: Union[str, None] = None
+    duration_minutes: int | None = None
+    mood_score: int | None = None
+    energy_level: int | None = None
+    distraction_count: int | None = None
+    flow_state: bool | None = None
+    emotional_notes: str | None = None
 
 
 class MentalFitnessLogUpdate(BaseModel):
-    date: Union[date, None] = None
-    session_type: Union[str, None] = None
-    duration_minutes: Union[int, None] = None
-    mood_score: Union[int, None] = None
-    energy_level: Union[int, None] = None
-    distraction_count: Union[int, None] = None
-    flow_state: Union[bool, None] = None
-    emotional_notes: Union[str, None] = None
-    status: Union[str, None] = None
+    date: Date | None = None
+    session_type: str | None = None
+    duration_minutes: int | None = None
+    mood_score: int | None = None
+    energy_level: int | None = None
+    distraction_count: int | None = None
+    flow_state: bool | None = None
+    emotional_notes: str | None = None
+    status: str | None = None
 
 
 class MentalFitnessLogResponse(BaseModel):
     id: str
-    date: date
+    date: Date
     session_type: str
-    duration_minutes: Union[int, None] = None
-    mood_score: Union[int, None] = None
-    energy_level: Union[int, None] = None
-    distraction_count: Union[int, None] = None
-    flow_state: Union[bool, None] = None
-    emotional_notes: Union[str, None] = None
+    duration_minutes: int | None = None
+    mood_score: int | None = None
+    energy_level: int | None = None
+    distraction_count: int | None = None
+    flow_state: bool | None = None
+    emotional_notes: str | None = None
     status: str
     created_at: datetime
     updated_at: datetime

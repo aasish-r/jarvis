@@ -1,6 +1,5 @@
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 import app.core.models  # noqa: F401
@@ -12,6 +11,7 @@ import app.domains.mental.models  # noqa: F401
 import app.domains.nutrition.models  # noqa: F401
 import app.domains.sleep.models  # noqa: F401
 import app.domains.tasks.models  # noqa: F401
+from alembic import context
 from app.core.models import Base
 
 config = context.config

@@ -36,7 +36,9 @@ async def test_get_task(client, auth_headers):
 async def test_update_task(client, auth_headers):
     created = await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
     tid = created.json()["id"]
-    res = await client.patch(f"/api/tasks/{tid}", headers=auth_headers, json={"status": "confirmed"})
+    res = await client.patch(
+        f"/api/tasks/{tid}", headers=auth_headers, json={"status": "confirmed"}
+    )
     assert res.status_code == 200
     assert res.json()["status"] == "confirmed"
 
@@ -51,7 +53,9 @@ async def test_delete_task(client, auth_headers):
 async def test_filter_by_status(client, auth_headers):
     await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
     t2 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T2"})
-    await client.patch(f"/api/tasks/{t2.json()['id']}", headers=auth_headers, json={"status": "confirmed"})
+    await client.patch(
+        f"/api/tasks/{t2.json()['id']}", headers=auth_headers, json={"status": "confirmed"}
+    )
     res = await client.get("/api/tasks?status=pending_review", headers=auth_headers)
     assert len(res.json()) == 1
 
@@ -65,8 +69,12 @@ async def test_filter_by_priority(client, auth_headers):
 
 
 async def test_tasks_are_user_scoped(client):
-    r1 = await client.post("/api/auth/register", json={"email": "u1@e.com", "password": "p", "name": "U1"})
-    r2 = await client.post("/api/auth/register", json={"email": "u2@e.com", "password": "p", "name": "U2"})
+    r1 = await client.post(
+        "/api/auth/register", json={"email": "u1@e.com", "password": "p", "name": "U1"}
+    )
+    r2 = await client.post(
+        "/api/auth/register", json={"email": "u2@e.com", "password": "p", "name": "U2"}
+    )
     h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
     h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
     await client.post("/api/tasks", headers=h1, json={"title": "U1 task"})

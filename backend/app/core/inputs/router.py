@@ -1,12 +1,13 @@
-from datetime import date
+from datetime import date as Date
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
-from app.core.models import User
 from app.core.inputs.schemas import InputCreate, InputResponse
 from app.core.inputs.service import create_input_source, get_input_source, list_input_sources
+from app.core.models import User
 
 router = APIRouter(prefix="/api/inputs", tags=["inputs"])
 
@@ -14,7 +15,7 @@ router = APIRouter(prefix="/api/inputs", tags=["inputs"])
 @router.get("", response_model=list[InputResponse])
 async def list_inputs_route(
     type: str | None = Query(default=None),
-    date: date | None = Query(default=None),
+    date: Date | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -28,7 +29,9 @@ async def create_input_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    input_source = await create_input_source(db, current_user.id, req.model_dump(exclude_unset=True))
+    input_source = await create_input_source(
+        db, current_user.id, req.model_dump(exclude_unset=True)
+    )
     return InputResponse.model_validate(input_source)
 
 

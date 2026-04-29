@@ -1,4 +1,4 @@
-from typing import Annotated, Optional
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +14,8 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 @router.get("", response_model=list[TaskResponse])
 async def list_tasks_route(
-    status: Annotated[Optional[str], Query()] = None,
-    priority: Annotated[Optional[int], Query()] = None,
+    status: Annotated[str | None, Query()] = None,
+    priority: Annotated[int | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

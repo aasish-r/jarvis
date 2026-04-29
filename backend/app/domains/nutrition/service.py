@@ -1,4 +1,3 @@
-from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +9,7 @@ async def list_nutrition_logs(db: AsyncSession, user_id: str) -> list[NutritionL
     return list(result.scalars().all())
 
 
-async def get_nutrition_log(db: AsyncSession, user_id: str, log_id: str) -> Optional[NutritionLog]:
+async def get_nutrition_log(db: AsyncSession, user_id: str, log_id: str) -> NutritionLog | None:
     result = await db.execute(
         select(NutritionLog).where(NutritionLog.id == log_id, NutritionLog.user_id == user_id)
     )
@@ -25,7 +24,9 @@ async def create_nutrition_log(db: AsyncSession, user_id: str, data: dict) -> Nu
     return nutrition_log
 
 
-async def update_nutrition_log(db: AsyncSession, nutrition_log: NutritionLog, data: dict) -> NutritionLog:
+async def update_nutrition_log(
+    db: AsyncSession, nutrition_log: NutritionLog, data: dict
+) -> NutritionLog:
     for key, value in data.items():
         setattr(nutrition_log, key, value)
     await db.flush()

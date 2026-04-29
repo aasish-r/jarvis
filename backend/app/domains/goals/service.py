@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,9 +12,7 @@ async def list_goals(db: AsyncSession, user_id: str) -> list[Goal]:
 
 
 async def get_goal(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
-    result = await db.execute(
-        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
-    )
+    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
     return result.scalar_one_or_none()
 
 
@@ -28,7 +26,7 @@ async def create_goal(db: AsyncSession, user_id: str, data: dict) -> Goal:
 async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
     for key, value in data.items():
         if key == "status" and value == "completed" and goal.status != "completed":
-            goal.finished_at = datetime.now(timezone.utc)
+            goal.finished_at = datetime.now(UTC)
         setattr(goal, key, value)
     await db.flush()
     await db.refresh(goal)

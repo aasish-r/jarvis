@@ -5,7 +5,13 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.domains.fitness.schemas import FitnessCreate, FitnessResponse, FitnessUpdate
-from app.domains.fitness.service import create_fitness_log, delete_fitness_log, get_fitness_log, list_fitness_logs, update_fitness_log
+from app.domains.fitness.service import (
+    create_fitness_log,
+    delete_fitness_log,
+    get_fitness_log,
+    list_fitness_logs,
+    update_fitness_log,
+)
 
 router = APIRouter(prefix="/api/fitness", tags=["fitness"])
 

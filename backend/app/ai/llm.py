@@ -1,5 +1,6 @@
 import json
-from typing import AsyncIterator, TypeVar
+from collections.abc import AsyncIterator
+from typing import TypeVar
 
 from litellm import acompletion
 from pydantic import BaseModel

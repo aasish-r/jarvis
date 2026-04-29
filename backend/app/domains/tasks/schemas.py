@@ -1,40 +1,40 @@
 from datetime import date, datetime
-from typing import Optional
+
 from pydantic import BaseModel
 
 
 class TaskCreate(BaseModel):
     title: str
-    description: Optional[str] = None
+    description: str | None = None
     priority: int = 3
-    due_date: Optional[date] = None
-    goal_id: Optional[str] = None
-    source_id: Optional[str] = None
-    ai_reasoning: Optional[str] = None
+    due_date: date | None = None
+    goal_id: str | None = None
+    source_id: str | None = None
+    ai_reasoning: str | None = None
 
 
 class TaskUpdate(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
-    priority: Optional[int] = None
-    status: Optional[str] = None
-    due_date: Optional[date] = None
-    goal_id: Optional[str] = None
-    source_id: Optional[str] = None
-    ai_reasoning: Optional[str] = None
+    title: str | None = None
+    description: str | None = None
+    priority: int | None = None
+    status: str | None = None
+    due_date: date | None = None
+    goal_id: str | None = None
+    source_id: str | None = None
+    ai_reasoning: str | None = None
 
 
 class TaskResponse(BaseModel):
     id: str
     user_id: str
     title: str
-    description: Optional[str]
+    description: str | None
     priority: int
     status: str
-    due_date: Optional[date]
-    goal_id: Optional[str]
-    source_id: Optional[str]
-    ai_reasoning: Optional[str]
+    due_date: date | None
+    goal_id: str | None
+    source_id: str | None
+    ai_reasoning: str | None
     created_at: datetime
     updated_at: datetime
 

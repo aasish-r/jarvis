@@ -1,42 +1,43 @@
-from datetime import date, datetime
-from typing import Optional
+from datetime import date as Date
+from datetime import datetime
+
 from pydantic import BaseModel
 
 
 class NutritionCreate(BaseModel):
-    date: date
+    date: Date
     meal_type: str
     description: str
-    calories: Optional[int] = None
-    water_ml: Optional[int] = None
+    calories: int | None = None
+    water_ml: int | None = None
     is_cheat_meal: bool = False
-    notes: Optional[str] = None
-    source_id: Optional[str] = None
+    notes: str | None = None
+    source_id: str | None = None
 
 
 class NutritionUpdate(BaseModel):
-    date: Optional[date] = None
-    meal_type: Optional[str] = None
-    description: Optional[str] = None
-    calories: Optional[int] = None
-    water_ml: Optional[int] = None
-    is_cheat_meal: Optional[bool] = None
-    notes: Optional[str] = None
-    source_id: Optional[str] = None
-    status: Optional[str] = None
+    date: Date | None = None
+    meal_type: str | None = None
+    description: str | None = None
+    calories: int | None = None
+    water_ml: int | None = None
+    is_cheat_meal: bool | None = None
+    notes: str | None = None
+    source_id: str | None = None
+    status: str | None = None
 
 
 class NutritionResponse(BaseModel):
     id: str
     user_id: str
-    date: date
+    date: Date
     meal_type: str
     description: str
-    calories: Optional[int]
-    water_ml: Optional[int]
+    calories: int | None
+    water_ml: int | None
     is_cheat_meal: bool
-    notes: Optional[str]
-    source_id: Optional[str]
+    notes: str | None
+    source_id: str | None
     status: str
     created_at: datetime
     updated_at: datetime
