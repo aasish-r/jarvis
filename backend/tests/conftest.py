@@ -29,6 +29,9 @@ async def db():
 
 @pytest.fixture
 async def client(db):
+    # The override yields the same session the `db` fixture provides, so writes made through
+    # the HTTP client are visible via `db.flush()` without a commit. Assertions that reopen
+    # a new session after the request will NOT see uncommitted writes — use `db` directly.
     async def override_get_db():
         yield db
 
