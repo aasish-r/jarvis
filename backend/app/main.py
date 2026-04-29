@@ -2,6 +2,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.auth.router import router as auth_router
+from app.core.inputs.router import router as inputs_router
+from app.core.review.router import router as review_router
+from app.domains.audit.router import router as audit_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
 from app.domains.goals.router import router as goals_router
@@ -28,6 +31,9 @@ app.include_router(nutrition_router)
 app.include_router(sleep_router)
 app.include_router(mental_router)
 app.include_router(events_router)
+app.include_router(inputs_router)
+app.include_router(review_router)
+app.include_router(audit_router)
 
 
 @app.get("/api/health")
