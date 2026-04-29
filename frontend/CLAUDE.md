@@ -6,10 +6,10 @@
     # Opens on http://localhost:5173
 
 ## Stack
-- React 18 + TypeScript
+- React 19 + TypeScript
 - Vite (build tool)
-- Tailwind CSS (utility classes)
-- Shadcn/ui (component library — components in src/components/ui/)
+- Tailwind CSS v4 (utility classes, via @tailwindcss/vite plugin)
+- Shadcn/ui — planned for Phase 2 (components will live in src/components/ui/)
 - React Router (routing)
 
 ## Adding a New Page
