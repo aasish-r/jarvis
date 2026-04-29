@@ -1,0 +1,40 @@
+.PHONY: setup dev dev-backend dev-frontend test test-backend test-frontend lint format db-migrate db-reset docker-build docker-run
+
+setup:
+	cd backend && python3 -m venv venv && . venv/bin/activate && pip install -e ".[dev]"
+	cd frontend && npm install
+
+dev:
+	$(MAKE) dev-backend & $(MAKE) dev-frontend & wait
+
+dev-backend:
+	cd backend && . venv/bin/activate && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+dev-frontend:
+	cd frontend && npm run dev
+
+test:
+	$(MAKE) test-backend
+	$(MAKE) test-frontend
+
+test-backend:
+	cd backend && . venv/bin/activate && pytest -v
+
+test-frontend:
+	cd frontend && npm test -- --run
+
+lint:
+	cd backend && . venv/bin/activate && ruff check . && ruff format --check .
+	cd frontend && npm run lint
+
+format:
+	cd backend && . venv/bin/activate && ruff check --fix . && ruff format .
+	cd frontend && npm run format
+
+db-migrate:
+	cd backend && . venv/bin/activate && alembic upgrade head
+
+db-reset:
+	rm -f data/jarvis.db
+	mkdir -p data
+	$(MAKE) db-migrate
