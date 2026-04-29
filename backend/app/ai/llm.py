@@ -31,6 +31,9 @@ class LiteLLMClient:
         content = response.choices[0].message.content
 
         if response_model is not None:
+            # TODO(phase2): switch to LiteLLM's native response_format=response_model and
+            # catch JSONDecodeError / ValidationError with a domain-specific LLMExtractionError
+            # that preserves the raw content for audit logging.
             parsed = json.loads(content)
             return response_model.model_validate(parsed)
 
