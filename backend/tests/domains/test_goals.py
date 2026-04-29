@@ -1,0 +1,105 @@
+import pytest
+
+
+@pytest.fixture
+async def auth_headers(client):
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "test@example.com", "password": "secret123", "name": "Test"},
+    )
+    token = res.json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def test_create_goal(client, auth_headers):
+    response = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Run a marathon", "category": "fitness", "target_value": 42.2, "target_unit": "km"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["name"] == "Run a marathon"
+    assert data["status"] == "active"
+    assert data["current_value"] == 0.0
+
+
+async def test_list_goals(client, auth_headers):
+    await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Goal 1", "category": "fitness"},
+    )
+    await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Goal 2", "category": "career"},
+    )
+    response = await client.get("/api/goals", headers=auth_headers)
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+
+
+async def test_get_goal(client, auth_headers):
+    created = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Goal 1", "category": "fitness"},
+    )
+    goal_id = created.json()["id"]
+    response = await client.get(f"/api/goals/{goal_id}", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["name"] == "Goal 1"
+
+
+async def test_update_goal(client, auth_headers):
+    created = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Goal 1", "category": "fitness"},
+    )
+    goal_id = created.json()["id"]
+    response = await client.patch(
+        f"/api/goals/{goal_id}",
+        headers=auth_headers,
+        json={"name": "Updated Goal", "current_value": 10.0},
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated Goal"
+    assert response.json()["current_value"] == 10.0
+
+
+async def test_delete_goal(client, auth_headers):
+    created = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Goal 1", "category": "fitness"},
+    )
+    goal_id = created.json()["id"]
+    response = await client.delete(f"/api/goals/{goal_id}", headers=auth_headers)
+    assert response.status_code == 200
+    listing = await client.get("/api/goals", headers=auth_headers)
+    assert len(listing.json()) == 0
+
+
+async def test_goals_are_user_scoped(client):
+    res1 = await client.post(
+        "/api/auth/register",
+        json={"email": "user1@example.com", "password": "secret", "name": "User 1"},
+    )
+    res2 = await client.post(
+        "/api/auth/register",
+        json={"email": "user2@example.com", "password": "secret", "name": "User 2"},
+    )
+    h1 = {"Authorization": f"Bearer {res1.json()['token']}"}
+    h2 = {"Authorization": f"Bearer {res2.json()['token']}"}
+
+    await client.post("/api/goals", headers=h1, json={"name": "User1 Goal", "category": "fitness"})
+    await client.post("/api/goals", headers=h2, json={"name": "User2 Goal", "category": "career"})
+
+    goals1 = await client.get("/api/goals", headers=h1)
+    goals2 = await client.get("/api/goals", headers=h2)
+    assert len(goals1.json()) == 1
+    assert goals1.json()[0]["name"] == "User1 Goal"
+    assert len(goals2.json()) == 1
+    assert goals2.json()[0]["name"] == "User2 Goal"
