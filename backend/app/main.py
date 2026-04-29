@@ -2,9 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.auth.router import router as auth_router
+from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
 from app.domains.goals.router import router as goals_router
+from app.domains.mental.router import router as mental_router
 from app.domains.nutrition.router import router as nutrition_router
+from app.domains.sleep.router import router as sleep_router
 from app.domains.tasks.router import router as tasks_router
 
 app = FastAPI(title="Jarvis", version="0.1.0")
@@ -22,6 +25,9 @@ app.include_router(goals_router)
 app.include_router(tasks_router)
 app.include_router(fitness_router)
 app.include_router(nutrition_router)
+app.include_router(sleep_router)
+app.include_router(mental_router)
+app.include_router(events_router)
 
 
 @app.get("/api/health")
