@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.core.auth.router import router as auth_router
 from app.core.inputs.router import router as inputs_router
@@ -39,3 +42,8 @@ app.include_router(audit_router)
 @app.get("/api/health")
 async def health():
     return {"status": "ok"}
+
+
+static_dir = Path(__file__).parent.parent / "static"
+if static_dir.exists():
+    app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
