@@ -1,0 +1,15 @@
+services:
+  jarvis:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - jarvis-data:/data
+    environment:
+      - DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
+      - JWT_SECRET=${JWT_SECRET}
+      - LLM_MODEL=${LLM_MODEL:-deepseek/deepseek-chat}
+      - LLM_API_KEY=${LLM_API_KEY}
+
+volumes:
+  jarvis-data:
