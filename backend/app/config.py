@@ -7,7 +7,9 @@ ENV_FILE = Path(__file__).resolve().parent.parent.parent / ".env"
 
 class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///data/jarvis.db"
-    jwt_secret: str = "change-me-to-a-random-string"
+    # Default is a 48-byte placeholder — exceeds the 32-byte HS256 minimum to silence
+    # pytest warnings, but MUST be replaced via .env in any non-test environment.
+    jwt_secret: str = "change-me-to-a-random-string-of-at-least-32-bytes"
     jwt_expiry_days: int = 30
     llm_model: str = "deepseek/deepseek-chat"
     llm_extraction_model: str | None = None
