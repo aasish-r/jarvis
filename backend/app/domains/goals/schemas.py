@@ -9,7 +9,7 @@ class GoalCreate(BaseModel):
     category: str
     target_value: float | None = None
     target_unit: str | None = None
-    deadline: str | None = None
+    deadline: date | None = None
 
 
 class GoalUpdate(BaseModel):
@@ -19,7 +19,7 @@ class GoalUpdate(BaseModel):
     target_value: float | None = None
     target_unit: str | None = None
     current_value: float | None = None
-    deadline: str | None = None
+    deadline: date | None = None
     status: str | None = None
 
 
