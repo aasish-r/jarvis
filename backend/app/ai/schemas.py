@@ -61,4 +61,5 @@ class ExtractionResult(BaseModel):
     sleep: list[ExtractedSleep] = []
     mental_fitness: list[ExtractedMental] = []
     generic_events: list[ExtractedEvent] = []
+    # TODO(phase2): formalize goal_updates shape once goals domain progress schema is finalized.
     goal_updates: list[dict] = []
