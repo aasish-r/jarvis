@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
@@ -20,7 +20,7 @@ def verify_password(password: str, password_hash: str) -> bool:
 def create_token(user_id: str) -> str:
     payload = {
         "sub": user_id,
-        "exp": datetime.now(timezone.utc) + timedelta(days=settings.jwt_expiry_days),
+        "exp": datetime.now(UTC) + timedelta(days=settings.jwt_expiry_days),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 

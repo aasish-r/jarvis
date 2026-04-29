@@ -1,11 +1,13 @@
-from datetime import date, datetime
+from datetime import date as Date
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
 class InputCreate(BaseModel):
     type: str
     content: str
-    date: date
+    date: Date
     metadata: dict | None = None
 
 
@@ -14,7 +16,7 @@ class InputResponse(BaseModel):
     user_id: str
     type: str
     content: str
-    date: date
+    date: Date
     extraction_status: str
     metadata: dict | None = Field(default=None, alias="metadata_")
     received_at: datetime

@@ -1,11 +1,12 @@
-from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.tasks.models import Task
 
 
-async def list_tasks(db: AsyncSession, user_id: str, status: Optional[str] = None, priority: Optional[int] = None) -> list[Task]:
+async def list_tasks(
+    db: AsyncSession, user_id: str, status: str | None = None, priority: int | None = None
+) -> list[Task]:
     query = select(Task).where(Task.user_id == user_id)
     if status is not None:
         query = query.where(Task.status == status)
@@ -15,7 +16,7 @@ async def list_tasks(db: AsyncSession, user_id: str, status: Optional[str] = Non
     return list(result.scalars().all())
 
 
-async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Optional[Task]:
+async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
     result = await db.execute(select(Task).where(Task.id == task_id, Task.user_id == user_id))
     return result.scalar_one_or_none()
 

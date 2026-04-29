@@ -1,12 +1,12 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.tasks.models import Task
+from app.domains.events.models import GenericEvent
 from app.domains.fitness.models import PhysicalFitnessLog
+from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
-from app.domains.mental.models import MentalFitnessLog
-from app.domains.events.models import GenericEvent
+from app.domains.tasks.models import Task
 
 TABLE_MAP = {
     "tasks": Task,
@@ -42,13 +42,17 @@ async def list_pending(db: AsyncSession, user_id: str) -> dict:
 
     # Query fitness
     fitness_result = await db.execute(
-        select(PhysicalFitnessLog).where(PhysicalFitnessLog.user_id == user_id, PhysicalFitnessLog.status == "pending_review")
+        select(PhysicalFitnessLog).where(
+            PhysicalFitnessLog.user_id == user_id, PhysicalFitnessLog.status == "pending_review"
+        )
     )
     result["fitness"] = [serialize_row(log) for log in fitness_result.scalars().all()]
 
     # Query nutrition
     nutrition_result = await db.execute(
-        select(NutritionLog).where(NutritionLog.user_id == user_id, NutritionLog.status == "pending_review")
+        select(NutritionLog).where(
+            NutritionLog.user_id == user_id, NutritionLog.status == "pending_review"
+        )
     )
     result["nutrition"] = [serialize_row(log) for log in nutrition_result.scalars().all()]
 
@@ -60,13 +64,17 @@ async def list_pending(db: AsyncSession, user_id: str) -> dict:
 
     # Query mental
     mental_result = await db.execute(
-        select(MentalFitnessLog).where(MentalFitnessLog.user_id == user_id, MentalFitnessLog.status == "pending_review")
+        select(MentalFitnessLog).where(
+            MentalFitnessLog.user_id == user_id, MentalFitnessLog.status == "pending_review"
+        )
     )
     result["mental"] = [serialize_row(log) for log in mental_result.scalars().all()]
 
     # Query events
     events_result = await db.execute(
-        select(GenericEvent).where(GenericEvent.user_id == user_id, GenericEvent.status == "pending_review")
+        select(GenericEvent).where(
+            GenericEvent.user_id == user_id, GenericEvent.status == "pending_review"
+        )
     )
     result["events"] = [serialize_row(event) for event in events_result.scalars().all()]
 

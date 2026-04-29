@@ -4,7 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.audit.models import AiAuditLog
 
 
-async def list_audit_logs(db: AsyncSession, user_id: str, action_type: str | None = None) -> list[AiAuditLog]:
+async def list_audit_logs(
+    db: AsyncSession, user_id: str, action_type: str | None = None
+) -> list[AiAuditLog]:
     query = select(AiAuditLog).where(AiAuditLog.user_id == user_id)
     if action_type:
         query = query.where(AiAuditLog.action_type == action_type)

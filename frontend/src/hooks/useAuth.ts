@@ -15,6 +15,7 @@ export function useAuth() {
   useEffect(() => {
     const token = localStorage.getItem("jarvis_token");
     if (!token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(false);
       return;
     }

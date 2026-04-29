@@ -25,7 +25,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     existing = await get_user_by_email(db, req.email)
     if existing:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
+        )
     user = await create_user(db, req.email, req.password, req.name)
     token = create_token(user.id)
     return AuthResponse(token=token, user=UserResponse.model_validate(user))

@@ -1,11 +1,14 @@
 from datetime import date
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import InputSource
 
 
-async def list_input_sources(db: AsyncSession, user_id: str, type_filter: str | None = None, date_filter: date | None = None) -> list[InputSource]:
+async def list_input_sources(
+    db: AsyncSession, user_id: str, type_filter: str | None = None, date_filter: date | None = None
+) -> list[InputSource]:
     query = select(InputSource).where(InputSource.user_id == user_id)
     if type_filter:
         query = query.where(InputSource.type == type_filter)

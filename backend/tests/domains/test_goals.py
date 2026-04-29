@@ -15,7 +15,12 @@ async def test_create_goal(client, auth_headers):
     response = await client.post(
         "/api/goals",
         headers=auth_headers,
-        json={"name": "Run a marathon", "category": "fitness", "target_value": 42.2, "target_unit": "km"},
+        json={
+            "name": "Run a marathon",
+            "category": "fitness",
+            "target_value": 42.2,
+            "target_unit": "km",
+        },
     )
     assert response.status_code == 200
     data = response.json()

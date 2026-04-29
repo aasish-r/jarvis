@@ -1,4 +1,3 @@
-from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,13 +5,17 @@ from app.domains.fitness.models import PhysicalFitnessLog
 
 
 async def list_fitness_logs(db: AsyncSession, user_id: str) -> list[PhysicalFitnessLog]:
-    result = await db.execute(select(PhysicalFitnessLog).where(PhysicalFitnessLog.user_id == user_id))
+    result = await db.execute(
+        select(PhysicalFitnessLog).where(PhysicalFitnessLog.user_id == user_id)
+    )
     return list(result.scalars().all())
 
 
-async def get_fitness_log(db: AsyncSession, user_id: str, log_id: str) -> Optional[PhysicalFitnessLog]:
+async def get_fitness_log(db: AsyncSession, user_id: str, log_id: str) -> PhysicalFitnessLog | None:
     result = await db.execute(
-        select(PhysicalFitnessLog).where(PhysicalFitnessLog.id == log_id, PhysicalFitnessLog.user_id == user_id)
+        select(PhysicalFitnessLog).where(
+            PhysicalFitnessLog.id == log_id, PhysicalFitnessLog.user_id == user_id
+        )
     )
     return result.scalar_one_or_none()
 
@@ -25,7 +28,9 @@ async def create_fitness_log(db: AsyncSession, user_id: str, data: dict) -> Phys
     return fitness_log
 
 
-async def update_fitness_log(db: AsyncSession, fitness_log: PhysicalFitnessLog, data: dict) -> PhysicalFitnessLog:
+async def update_fitness_log(
+    db: AsyncSession, fitness_log: PhysicalFitnessLog, data: dict
+) -> PhysicalFitnessLog:
     for key, value in data.items():
         setattr(fitness_log, key, value)
     await db.flush()
