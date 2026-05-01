@@ -1,12 +1,14 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
-import { AppLayout } from "./layouts/AppLayout";
-import { Dashboard } from "./pages/Dashboard";
 import { Goals } from "./pages/Goals";
 import { Journal } from "./pages/Journal";
 import { Login } from "./pages/Login";
+import { Progress } from "./pages/Progress";
 import { Register } from "./pages/Register";
+import { Today } from "./pages/Today";
+import { WeeklySummary } from "./pages/WeeklySummary";
 
 function App() {
   const { user, loading, login, register, logout } = useAuth();
@@ -25,13 +27,15 @@ function App() {
         <Route
           element={
             <ProtectedRoute user={user} loading={loading}>
-              <AppLayout userName={user?.name ?? ""} onLogout={logout} />
+              <AppShell userName={user?.name ?? ""} onLogout={logout} />
             </ProtectedRoute>
           }
         >
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={<Today />} />
           <Route path="/journal" element={<Journal />} />
           <Route path="/goals" element={<Goals />} />
+          <Route path="/progress" element={<Progress />} />
+          <Route path="/weekly-summary" element={<WeeklySummary />} />
         </Route>
       </Routes>
     </BrowserRouter>
