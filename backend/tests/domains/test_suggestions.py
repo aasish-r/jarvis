@@ -1,0 +1,115 @@
+import pytest
+
+from app.domains.suggestions.models import Suggestion
+
+
+@pytest.fixture
+async def auth_and_user(client):
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "test@example.com", "password": "secret123", "name": "Test"},
+    )
+    return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
+
+
+@pytest.fixture
+async def seed_suggestions(auth_and_user, db):
+    headers, user_id = auth_and_user
+    s1 = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Call amma at 9pm",
+        parsed_data={"priority": 3},
+        status="pending",
+    )
+    s2 = Suggestion(
+        user_id=user_id,
+        type="workout",
+        body_text="Went for a 5k run",
+        parsed_data={"log_type": "workout", "exercise_name": "running", "duration_minutes": 30},
+        status="pending",
+    )
+    s3 = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Old dismissed task",
+        parsed_data={},
+        status="dismissed",
+    )
+    db.add_all([s1, s2, s3])
+    await db.flush()
+    return headers, user_id, s1, s2, s3
+
+
+async def test_list_pending(client, seed_suggestions):
+    headers, _, _, _, _ = seed_suggestions
+    res = await client.get("/api/suggestions", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data) == 2
+    assert data[0]["body_text"] in ("Call amma at 9pm", "Went for a 5k run")
+
+
+async def test_count(client, seed_suggestions):
+    headers, _, _, _, _ = seed_suggestions
+    res = await client.get("/api/suggestions/count", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["count"] == 2
+
+
+async def test_dismiss(client, seed_suggestions):
+    headers, _, s1, _, _ = seed_suggestions
+    res = await client.post(f"/api/suggestions/{s1.id}/dismiss", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["dismissed"] is True
+    count = await client.get("/api/suggestions/count", headers=headers)
+    assert count.json()["count"] == 1
+
+
+async def test_bulk_action(client, seed_suggestions):
+    headers, _, s1, s2, _ = seed_suggestions
+    res = await client.post(
+        "/api/suggestions/bulk",
+        headers=headers,
+        json={"actions": [
+            {"id": s1.id, "action": "dismiss"},
+            {"id": s2.id, "action": "dismiss"},
+        ]},
+    )
+    assert res.status_code == 200
+    assert res.json()["processed"] == 2
+    count = await client.get("/api/suggestions/count", headers=headers)
+    assert count.json()["count"] == 0
+
+
+async def test_update_body_text(client, seed_suggestions):
+    headers, _, s1, _, _ = seed_suggestions
+    res = await client.patch(
+        f"/api/suggestions/{s1.id}",
+        headers=headers,
+        json={"body_text": "Call amma at 8pm instead"},
+    )
+    assert res.status_code == 200
+    assert res.json()["body_text"] == "Call amma at 8pm instead"
+
+
+async def test_suggestions_user_scoped(client, db):
+    r1 = await client.post(
+        "/api/auth/register",
+        json={"email": "u1@example.com", "password": "secret", "name": "U1"},
+    )
+    r2 = await client.post(
+        "/api/auth/register",
+        json={"email": "u2@example.com", "password": "secret", "name": "U2"},
+    )
+    h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
+    h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
+    u1_id = r1.json()["user"]["id"]
+
+    db.add(Suggestion(user_id=u1_id, type="task", body_text="U1 task", parsed_data={}, status="pending"))
+    await db.flush()
+
+    c1 = await client.get("/api/suggestions/count", headers=h1)
+    c2 = await client.get("/api/suggestions/count", headers=h2)
+    assert c1.json()["count"] == 1
+    assert c2.json()["count"] == 0

@@ -1,0 +1,77 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth.dependencies import get_current_user
+from app.core.db import get_db
+from app.core.models import User
+from app.domains.suggestions.schemas import (
+    BulkActionRequest,
+    SuggestionEdit,
+    SuggestionResponse,
+)
+from app.domains.suggestions.service import (
+    bulk_action,
+    count_pending,
+    dismiss_suggestion,
+    get_suggestion,
+    list_pending,
+    update_suggestion,
+)
+
+router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
+
+
+@router.get("", response_model=list[SuggestionResponse])
+async def list_suggestions_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    suggestions = await list_pending(db, current_user.id)
+    return [SuggestionResponse.model_validate(s) for s in suggestions]
+
+
+@router.get("/count")
+async def count_suggestions_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    count = await count_pending(db, current_user.id)
+    return {"count": count}
+
+
+@router.patch("/{suggestion_id}", response_model=SuggestionResponse)
+async def update_suggestion_route(
+    suggestion_id: str,
+    req: SuggestionEdit,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    suggestion = await get_suggestion(db, current_user.id, suggestion_id)
+    if not suggestion:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
+    updated = await update_suggestion(db, suggestion, req.model_dump(exclude_unset=True))
+    return SuggestionResponse.model_validate(updated)
+
+
+@router.post("/{suggestion_id}/dismiss")
+async def dismiss_suggestion_route(
+    suggestion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    suggestion = await get_suggestion(db, current_user.id, suggestion_id)
+    if not suggestion:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
+    await dismiss_suggestion(db, suggestion)
+    return {"dismissed": True}
+
+
+@router.post("/bulk")
+async def bulk_action_route(
+    req: BulkActionRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    actions_dicts = [a.model_dump() for a in req.actions]
+    processed = await bulk_action(db, current_user.id, actions_dicts)
+    return {"processed": processed}

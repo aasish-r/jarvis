@@ -13,7 +13,9 @@ from app.domains.fitness.router import router as fitness_router
 from app.domains.goals.router import router as goals_router
 from app.domains.mental.router import router as mental_router
 from app.domains.nutrition.router import router as nutrition_router
+from app.domains.settings.router import router as settings_router
 from app.domains.sleep.router import router as sleep_router
+from app.domains.suggestions.router import router as suggestions_router
 from app.domains.tasks.router import router as tasks_router
 
 app = FastAPI(title="Jarvis", version="0.1.0")
@@ -37,6 +39,7 @@ app.include_router(events_router)
 app.include_router(inputs_router)
 app.include_router(review_router)
 app.include_router(audit_router)
+app.include_router(suggestions_router)
 
 
 @app.get("/api/health")
