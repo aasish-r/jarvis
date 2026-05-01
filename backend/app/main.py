@@ -6,7 +6,6 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.auth.router import router as auth_router
 from app.core.inputs.router import router as inputs_router
-from app.core.review.router import router as review_router
 from app.domains.audit.router import router as audit_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
@@ -38,7 +37,6 @@ app.include_router(sleep_router)
 app.include_router(mental_router)
 app.include_router(events_router)
 app.include_router(inputs_router)
-app.include_router(review_router)
 app.include_router(audit_router)
 app.include_router(suggestions_router)
 app.include_router(settings_router)
