@@ -11,6 +11,9 @@ import app.domains.mental.models  # noqa: F401
 import app.domains.nutrition.models  # noqa: F401
 import app.domains.sleep.models  # noqa: F401
 import app.domains.tasks.models  # noqa: F401
+import app.domains.suggestions.models  # noqa: F401
+import app.domains.weekly_summaries.models  # noqa: F401
+import app.domains.settings.models  # noqa: F401
 from alembic import context
 from app.core.models import Base
 
