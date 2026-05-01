@@ -11,6 +11,7 @@ from app.domains.audit.router import router as audit_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
 from app.domains.goals.router import router as goals_router
+from app.domains.journal.router import router as journal_router
 from app.domains.mental.router import router as mental_router
 from app.domains.nutrition.router import router as nutrition_router
 from app.domains.settings.router import router as settings_router
@@ -41,6 +42,7 @@ app.include_router(review_router)
 app.include_router(audit_router)
 app.include_router(suggestions_router)
 app.include_router(settings_router)
+app.include_router(journal_router)
 
 
 @app.get("/api/health")

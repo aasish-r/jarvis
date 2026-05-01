@@ -1,0 +1,60 @@
+from datetime import date as Date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth.dependencies import get_current_user
+from app.core.db import get_db
+from app.core.models import User
+from app.domains.journal.schemas import JournalEntryResponse, JournalSave, JournalSaveResponse
+from app.domains.journal.service import get_entry, list_recent, upsert_entry
+
+router = APIRouter(prefix="/api/journal", tags=["journal"])
+
+
+@router.put("/{entry_date}", response_model=JournalSaveResponse)
+async def save_entry_route(
+    entry_date: Date,
+    req: JournalSave,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    entry = await upsert_entry(db, current_user.id, entry_date, req.text)
+    return JournalSaveResponse(input_source_id=entry.id, saved_at=entry.updated_at)
+
+
+@router.get("/recent", response_model=list[JournalEntryResponse])
+async def list_recent_route(
+    days: int = Query(default=7, ge=1, le=90),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    entries = await list_recent(db, current_user.id, days)
+    return [
+        JournalEntryResponse(
+            input_source_id=e.id,
+            text=e.content,
+            date=e.date,
+            extraction_status=e.extraction_status,
+            saved_at=e.updated_at,
+        )
+        for e in entries
+    ]
+
+
+@router.get("/{entry_date}", response_model=JournalEntryResponse)
+async def get_entry_route(
+    entry_date: Date,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    entry = await get_entry(db, current_user.id, entry_date)
+    if not entry:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found")
+    return JournalEntryResponse(
+        input_source_id=entry.id,
+        text=entry.content,
+        date=entry.date,
+        extraction_status=entry.extraction_status,
+        saved_at=entry.updated_at,
+    )
