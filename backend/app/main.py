@@ -40,6 +40,7 @@ app.include_router(inputs_router)
 app.include_router(review_router)
 app.include_router(audit_router)
 app.include_router(suggestions_router)
+app.include_router(settings_router)
 
 
 @app.get("/api/health")
