@@ -25,6 +25,14 @@ export function BellDropdown() {
     return () => document.removeEventListener("keydown", handleKey);
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !ref.current) return;
+    const focusable = ref.current.querySelectorAll<HTMLElement>(
+      'button, [href], input, [tabindex]:not([tabindex="-1"])',
+    );
+    if (focusable.length > 0) focusable[0].focus();
+  }, [open, suggestions]);
+
   return (
     <div className="relative" ref={ref}>
       <button

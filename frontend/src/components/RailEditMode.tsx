@@ -51,12 +51,19 @@ export function RailEditMode({
             <div
               key={id}
               className="flex items-center justify-between py-1.5 px-2 rounded hover:bg-bg-chip"
+              tabIndex={0}
+              role="listitem"
+              aria-grabbed={false}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp") { e.preventDefault(); moveUp(i); }
+                if (e.key === "ArrowDown") { e.preventDefault(); moveDown(i); }
+              }}
             >
               <div className="flex items-center gap-2">
-                <span className="text-text-disabled cursor-grab" aria-label="Drag to reorder">⋮⋮</span>
-                <button onClick={() => moveUp(i)} className="text-text-dim text-xs" aria-label="Move up">↑</button>
-                <button onClick={() => moveDown(i)} className="text-text-dim text-xs" aria-label="Move down">↓</button>
-                <span className="text-xs text-text-secondary">{def.name}</span>
+                <span className="text-text-disabled" aria-hidden="true">⋮⋮</span>
+                <span className="text-xs text-text-secondary" aria-label={`${def.name}, position ${i + 1} of ${enabledWidgets.length}`}>
+                  {def.name}
+                </span>
               </div>
               <button
                 onClick={() => onRemove(id)}
