@@ -1,1 +1,79 @@
 @import "tailwindcss";
+
+/* === Font loading === */
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/Fraunces.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* === Design tokens via Tailwind v4 @theme === */
+@theme {
+  /* Colors — §2.1 */
+  --color-bg-page: #faf7f2;
+  --color-bg-rail: #f6f2ea;
+  --color-bg-card: #ffffff;
+  --color-bg-chip: #f0ebe2;
+  --color-bg-button-primary: #2d2a26;
+  --color-bg-button-primary-hover: #3d3a34;
+  --color-bg-button-primary-active: #1f1d1a;
+  --color-bg-edit: #fffdf9;
+
+  --color-border-default: #e4ddd1;
+  --color-border-subtle: #f0ebe2;
+  --color-border-focus: #c89b63;
+
+  --color-text-primary: #2d2a26;
+  --color-text-secondary: #4a453d;
+  --color-text-muted: #6b655c;
+  --color-text-dim: #8a8379;
+  --color-text-disabled: #c4beb4;
+  --color-text-oncard-dark: #faf7f2;
+
+  --color-accent-gold: #c89b63;
+  --color-accent-gold-soft: #d9b889;
+  --color-accent-gold-pale: #ece0cc;
+  --color-accent-red: #c25a3e;
+
+  /* Typography — §2.2 */
+  --font-family-serif: "Fraunces", "Georgia", serif;
+  --font-family-sans: "Inter", system-ui, sans-serif;
+  --font-family-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Radius — §2.4 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 14px;
+
+  /* Shadows — §2.5 */
+  --shadow-floating: 0 6px 20px rgba(45, 42, 38, 0.08);
+
+  /* Transitions — §2.6 */
+  --transition-fast: 120ms ease-out;
+  --transition-reorder: 160ms ease-out;
+}
+
+/* === Base styles === */
+body {
+  font-family: var(--font-family-sans);
+  background-color: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Focus ring for accessibility — §14 */
+*:focus-visible {
+  outline: 2px solid var(--color-accent-gold);
+  outline-offset: 2px;
+}
