@@ -18,3 +18,7 @@ class JournalEntryResponse(BaseModel):
     date: date
     extraction_status: str
     saved_at: datetime
+
+
+class ExtractResponse(BaseModel):
+    suggestion_count: int
