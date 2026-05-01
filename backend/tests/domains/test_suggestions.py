@@ -113,3 +113,51 @@ async def test_suggestions_user_scoped(client, db):
     c2 = await client.get("/api/suggestions/count", headers=h2)
     assert c1.json()["count"] == 1
     assert c2.json()["count"] == 0
+
+
+async def test_approve_task_creates_task_record(client, seed_suggestions, db):
+    headers, user_id, s1, _, _ = seed_suggestions
+    res = await client.post(f"/api/suggestions/{s1.id}/approve", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["approved"] is True
+    assert res.json()["created_record"]["table"] == "tasks"
+    assert res.json()["created_record"]["id"] is not None
+
+    # Verify task actually created
+    tasks = await client.get("/api/tasks?status=confirmed", headers=headers)
+    assert len(tasks.json()) == 1
+    assert tasks.json()[0]["title"] == "Call amma at 9pm"
+
+
+async def test_approve_workout_creates_fitness_record(client, seed_suggestions, db):
+    headers, _, _, s2, _ = seed_suggestions
+    res = await client.post(f"/api/suggestions/{s2.id}/approve", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["created_record"]["table"] == "fitness"
+
+
+async def test_approve_sets_status(client, seed_suggestions):
+    headers, _, s1, _, _ = seed_suggestions
+    await client.post(f"/api/suggestions/{s1.id}/approve", headers=headers)
+    count = await client.get("/api/suggestions/count", headers=headers)
+    assert count.json()["count"] == 1  # only s2 remaining
+
+
+async def test_approve_with_goal_link(client, seed_suggestions, db):
+    headers, user_id, s1, _, _ = seed_suggestions
+    # Create a goal first
+    goal_res = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Family", "category": "personal"},
+    )
+    goal_id = goal_res.json()["id"]
+    # Update suggestion to have goal_id
+    s1.goal_id = goal_id
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{s1.id}/approve", headers=headers)
+    assert res.status_code == 200
+
+    tasks = await client.get("/api/tasks?status=confirmed", headers=headers)
+    assert tasks.json()[0]["goal_id"] == goal_id
