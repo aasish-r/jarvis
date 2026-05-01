@@ -9,8 +9,8 @@ from app.ai.narration import generate_today
 from app.core.auth.dependencies import get_current_user
 from app.core.auth.router import router as auth_router
 from app.core.db import get_db
-from app.core.models import User
 from app.core.inputs.router import router as inputs_router
+from app.core.models import User
 from app.domains.audit.router import router as audit_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router

@@ -109,7 +109,9 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
     return task
 
 
-def _materialize_fitness(db: AsyncSession, user_id: str, suggestion: Suggestion) -> PhysicalFitnessLog:
+def _materialize_fitness(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> PhysicalFitnessLog:
     parsed = suggestion.parsed_data
     record = PhysicalFitnessLog(
         user_id=user_id,

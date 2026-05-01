@@ -8,16 +8,16 @@ from app.domains.tasks.models import Task
 
 
 async def fetch(db: AsyncSession, user_id: str) -> dict:
-    result = await db.execute(
-        select(Goal).where(Goal.user_id == user_id, Goal.status == "active")
-    )
+    result = await db.execute(select(Goal).where(Goal.user_id == user_id, Goal.status == "active"))
     goals = list(result.scalars().all())
 
     week_ago = date.today() - timedelta(days=7)
     goal_data = []
     for goal in goals:
         count_result = await db.execute(
-            select(func.count()).select_from(Task).where(
+            select(func.count())
+            .select_from(Task)
+            .where(
                 Task.user_id == user_id,
                 Task.goal_id == goal.id,
                 Task.status == "confirmed",
@@ -25,9 +25,11 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
             )
         )
         count = count_result.scalar() or 0
-        goal_data.append({
-            "id": goal.id,
-            "name": goal.name,
-            "effort_this_week": count,
-        })
+        goal_data.append(
+            {
+                "id": goal.id,
+                "name": goal.name,
+                "effort_this_week": count,
+            }
+        )
     return {"goals": goal_data}

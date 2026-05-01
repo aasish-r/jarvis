@@ -17,7 +17,6 @@ from app.domains.suggestions.service import (
     get_suggestion,
     list_pending,
     reparse_suggestion,
-    update_suggestion,
 )
 
 router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
@@ -53,8 +52,8 @@ async def update_suggestion_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
     try:
         updated = await reparse_suggestion(db, suggestion, req.body_text)
-    except Exception:
-        raise HTTPException(status_code=422, detail="Couldn't parse — try rephrasing")
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="Couldn't parse — try rephrasing") from exc
     return SuggestionResponse.model_validate(updated)
 
 

@@ -41,12 +41,14 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     push_level = user_settings.push_level
 
     entries_result = await db.execute(
-        select(InputSource).where(
+        select(InputSource)
+        .where(
             InputSource.user_id == user_id,
             InputSource.type == "journal",
             InputSource.date >= week_start,
             InputSource.date <= week_end,
-        ).order_by(InputSource.date)
+        )
+        .order_by(InputSource.date)
     )
     entries = list(entries_result.scalars().all())
     journal_entries = [{"date": str(e.date), "text": e.content} for e in entries]
@@ -54,9 +56,13 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     goals_result = await db.execute(
         select(Goal).where(Goal.user_id == user_id, Goal.status == "active")
     )
-    goals = [{"id": g.id, "name": g.name, "description": g.description} for g in goals_result.scalars().all()]
+    goals = [
+        {"id": g.id, "name": g.name, "description": g.description}
+        for g in goals_result.scalars().all()
+    ]
 
     from app.core.auth.service import get_user_by_id
+
     user = await get_user_by_id(db, user_id)
     user_name = user.name if user else "there"
 
@@ -65,8 +71,12 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     result = await llm.complete(user_msg, response_model=WeeklySummaryResult, system_prompt=system)
 
     await log_llm_call(
-        db, user_id, "weekly_summary", f"week of {week_start}",
-        result.model_dump(), settings.llm_model,
+        db,
+        user_id,
+        "weekly_summary",
+        f"week of {week_start}",
+        result.model_dump(),
+        settings.llm_model,
     )
 
     existing = await get_by_week(db, user_id, week_start)

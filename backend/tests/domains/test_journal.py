@@ -116,14 +116,34 @@ async def test_extract_creates_suggestions(client, auth_headers):
         json={"text": "Went for a run. Need to call amma."},
     )
 
-    triage_json = json.dumps({
-        "has_tasks": True, "has_fitness": True, "has_nutrition": False,
-        "has_sleep": False, "has_mental": False, "has_events": False,
-    })
-    extract_json = json.dumps({"items": [
-        {"type": "task", "body_text": "Call amma", "parsed_data": {"priority": 3}, "goal_id": None},
-        {"type": "workout", "body_text": "Went for a run", "parsed_data": {"log_type": "workout"}, "goal_id": None},
-    ]})
+    triage_json = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": True,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"priority": 3},
+                    "goal_id": None,
+                },
+                {
+                    "type": "workout",
+                    "body_text": "Went for a run",
+                    "parsed_data": {"log_type": "workout"},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
 
     call_count = 0
 
@@ -156,13 +176,28 @@ async def test_re_extract_dismisses_old_suggestions(client, auth_headers):
         json={"text": "Need to call amma."},
     )
 
-    extract_one = json.dumps({"items": [
-        {"type": "task", "body_text": "Call amma", "parsed_data": {"priority": 3}, "goal_id": None},
-    ]})
-    triage_true = json.dumps({
-        "has_tasks": True, "has_fitness": False, "has_nutrition": False,
-        "has_sleep": False, "has_mental": False, "has_events": False,
-    })
+    extract_one = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"priority": 3},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+    triage_true = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
 
     call_count = 0
 
@@ -191,10 +226,16 @@ async def test_extract_sets_extraction_status(client, auth_headers):
         json={"text": "Just a quiet day."},
     )
 
-    triage_json = json.dumps({
-        "has_tasks": False, "has_fitness": False, "has_nutrition": False,
-        "has_sleep": False, "has_mental": False, "has_events": False,
-    })
+    triage_json = json.dumps(
+        {
+            "has_tasks": False,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
 
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(triage_json)):
         await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)

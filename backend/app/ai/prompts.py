@@ -1,6 +1,5 @@
 import json
 
-
 WITNESS_FRAMING = (
     "You are Jarvis, a personal life coach AI. "
     "Describe effort, not achievement. Never grade. "
@@ -41,10 +40,13 @@ def extraction_prompt(
         "  - task: {priority (1-5), due_date (YYYY-MM-DD or null), description, ai_reasoning}\n"
         "  - workout: {log_type, exercise_name, duration_minutes, value, unit, is_pr, notes}\n"
         "  - meal: {meal_type, calories, water_ml, is_cheat_meal, notes}\n"
-        "  - sleep: {bed_time (HH:MM), wake_time (HH:MM), quality_score (1-5), nap_minutes, notes}\n"
-        "  - mood/mental: {session_type, duration_minutes, mood_score (1-5), energy_level (1-5), emotional_notes}\n"
+        "  - sleep: {bed_time (HH:MM), wake_time (HH:MM), quality_score (1-5), "
+        "nap_minutes, notes}\n"
+        "  - mood/mental: {session_type, duration_minutes, mood_score (1-5), "
+        "energy_level (1-5), emotional_notes}\n"
         "  - event: {event_type, category, data}\n"
-        "- goal_id: if the item clearly relates to a user goal, include the goal id. Otherwise omit.\n\n"
+        "- goal_id: if the item clearly relates to a user goal, include the "
+        "goal id. Otherwise omit.\n\n"
         "Return JSON: {items: [...]}\n\n"
         f"User's active goals:\n{goals_block}"
     )
@@ -90,7 +92,9 @@ def narration_prompt(
     )
     context_parts = [f"Today's data:\n{json.dumps(today_data, indent=2, default=str)}"]
     if recent_summary:
-        context_parts.append(f"Recent weekly summary:\n{json.dumps(recent_summary, indent=2, default=str)}")
+        context_parts.append(
+            f"Recent weekly summary:\n{json.dumps(recent_summary, indent=2, default=str)}"
+        )
     user = "\n\n".join(context_parts)
     return system, user
 

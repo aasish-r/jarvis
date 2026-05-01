@@ -3,8 +3,6 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.domains.weekly_summaries.models import WeeklySummary
-
 
 @pytest.fixture
 async def auth_headers(client):
@@ -22,19 +20,25 @@ def _mock_llm_response(content: str) -> AsyncMock:
     return mock
 
 
-SUMMARY_JSON = json.dumps({
-    "narrative": "A steady week of building.",
-    "patterns": [{"observation": "Late nights 3 times", "domain": "sleep"}],
-    "wins": ["Shipped auth system", "Ran twice"],
-    "promises": [{"text": "Bed by 11", "source_date": "2026-04-27"}],
-    "reflection_question": "What would make next week feel lighter?",
-})
+SUMMARY_JSON = json.dumps(
+    {
+        "narrative": "A steady week of building.",
+        "patterns": [{"observation": "Late nights 3 times", "domain": "sleep"}],
+        "wins": ["Shipped auth system", "Ran twice"],
+        "promises": [{"text": "Bed by 11", "source_date": "2026-04-27"}],
+        "reflection_question": "What would make next week feel lighter?",
+    }
+)
 
 
 async def test_generate_summary(client, auth_headers):
     await client.put("/api/journal/2026-04-28", headers=auth_headers, json={"text": "Monday entry"})
-    await client.put("/api/journal/2026-04-29", headers=auth_headers, json={"text": "Tuesday entry"})
-    await client.put("/api/journal/2026-04-30", headers=auth_headers, json={"text": "Wednesday entry"})
+    await client.put(
+        "/api/journal/2026-04-29", headers=auth_headers, json={"text": "Tuesday entry"}
+    )
+    await client.put(
+        "/api/journal/2026-04-30", headers=auth_headers, json={"text": "Wednesday entry"}
+    )
 
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(SUMMARY_JSON)):
         res = await client.post(
@@ -89,13 +93,15 @@ async def test_get_summary_not_found(client, auth_headers):
 async def test_regenerate_replaces_existing(client, auth_headers):
     await client.put("/api/journal/2026-04-28", headers=auth_headers, json={"text": "Entry"})
 
-    updated_json = json.dumps({
-        "narrative": "Updated narrative.",
-        "patterns": [],
-        "wins": None,
-        "promises": [],
-        "reflection_question": "What now?",
-    })
+    updated_json = json.dumps(
+        {
+            "narrative": "Updated narrative.",
+            "patterns": [],
+            "wins": None,
+            "promises": [],
+            "reflection_question": "What now?",
+        }
+    )
 
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(SUMMARY_JSON)):
         await client.post(

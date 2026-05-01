@@ -6,7 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.journal.schemas import ExtractResponse, JournalEntryResponse, JournalSave, JournalSaveResponse
+from app.domains.journal.schemas import (
+    ExtractResponse,
+    JournalEntryResponse,
+    JournalSave,
+    JournalSaveResponse,
+)
 from app.domains.journal.service import get_entry, list_recent, trigger_extraction, upsert_entry
 
 router = APIRouter(prefix="/api/journal", tags=["journal"])
