@@ -1,10 +1,15 @@
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.narration import generate_today
+from app.core.auth.dependencies import get_current_user
 from app.core.auth.router import router as auth_router
+from app.core.db import get_db
+from app.core.models import User
 from app.core.inputs.router import router as inputs_router
 from app.domains.audit.router import router as audit_router
 from app.domains.events.router import router as events_router
@@ -41,6 +46,14 @@ app.include_router(audit_router)
 app.include_router(suggestions_router)
 app.include_router(settings_router)
 app.include_router(journal_router)
+
+
+@app.get("/api/today")
+async def today_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await generate_today(db, current_user.id, current_user.name)
 
 
 @app.get("/api/health")
