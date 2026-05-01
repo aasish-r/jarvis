@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import TypeVar
 
@@ -6,6 +7,13 @@ from litellm import acompletion
 from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
+
+_FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
+
+
+def _strip_json_fences(text: str) -> str:
+    m = _FENCE_RE.search(text)
+    return m.group(1).strip() if m else text.strip()
 
 
 class LiteLLMClient:
@@ -32,10 +40,7 @@ class LiteLLMClient:
         content = response.choices[0].message.content
 
         if response_model is not None:
-            # TODO(phase2): switch to LiteLLM's native response_format=response_model and
-            # catch JSONDecodeError / ValidationError with a domain-specific LLMExtractionError
-            # that preserves the raw content for audit logging.
-            parsed = json.loads(content)
+            parsed = json.loads(_strip_json_fences(content))
             return response_model.model_validate(parsed)
 
         return content

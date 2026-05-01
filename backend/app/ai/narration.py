@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.audit import log_llm_call
 from app.ai.llm import LiteLLMClient
 from app.ai.prompts import narration_prompt
 from app.ai.schemas import NarrationResult
@@ -131,6 +132,9 @@ async def generate_today(db: AsyncSession, user_id: str, user_name: str) -> dict
 
     try:
         narration = await llm.complete(user, response_model=NarrationResult, system_prompt=system)
+        await log_llm_call(
+            db, user_id, "narration", "today page", narration.model_dump(), settings.llm_model
+        )
     except Exception:
         narration = NarrationResult(
             greeting=f"Good evening, {user_name}.",
