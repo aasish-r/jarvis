@@ -1,0 +1,123 @@
+import json
+
+
+WITNESS_FRAMING = (
+    "You are Jarvis, a personal life coach AI. "
+    "Describe effort, not achievement. Never grade. "
+    "Absences are gentle — use '—' or omit, never warn. "
+    "Show what the user did, not how far they are from an ideal."
+)
+
+
+def triage_prompt(journal_text: str) -> tuple[str, str]:
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        "Determine which life domains are mentioned in this journal entry. "
+        "Return JSON with boolean fields: has_tasks, has_fitness, has_nutrition, "
+        "has_sleep, has_mental, has_events. "
+        "Only set true if the entry explicitly mentions or clearly implies activity in that domain."
+    )
+    user = f"Journal entry:\n---\n{journal_text}\n---"
+    return system, user
+
+
+def extraction_prompt(
+    journal_text: str,
+    triaged_domains: dict,
+    goals: list[dict],
+) -> tuple[str, str]:
+    active_domains = [k.replace("has_", "") for k, v in triaged_domains.items() if v]
+    goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
+
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        "Extract structured data from this journal entry. "
+        "Only extract what is explicitly stated or clearly implied. Never fabricate.\n\n"
+        f"Domains to extract: {', '.join(active_domains)}\n\n"
+        "For each extracted item, return:\n"
+        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event"\n'
+        "- body_text: the natural language description (what the user would see)\n"
+        "- parsed_data: structured fields relevant to the type\n"
+        "  - task: {priority (1-5), due_date (YYYY-MM-DD or null), description, ai_reasoning}\n"
+        "  - workout: {log_type, exercise_name, duration_minutes, value, unit, is_pr, notes}\n"
+        "  - meal: {meal_type, calories, water_ml, is_cheat_meal, notes}\n"
+        "  - sleep: {bed_time (HH:MM), wake_time (HH:MM), quality_score (1-5), nap_minutes, notes}\n"
+        "  - mood/mental: {session_type, duration_minutes, mood_score (1-5), energy_level (1-5), emotional_notes}\n"
+        "  - event: {event_type, category, data}\n"
+        "- goal_id: if the item clearly relates to a user goal, include the goal id. Otherwise omit.\n\n"
+        "Return JSON: {items: [...]}\n\n"
+        f"User's active goals:\n{goals_block}"
+    )
+    user = f"Journal entry:\n---\n{journal_text}\n---"
+    return system, user
+
+
+def reparse_prompt(body_text: str, goals: list[dict]) -> tuple[str, str]:
+    goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
+
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        "Parse this single item into structured data. Return JSON with:\n"
+        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event"\n'
+        "- body_text: the text as-is\n"
+        "- parsed_data: structured fields relevant to the type (see extraction schema)\n"
+        "- goal_id: if it clearly relates to a goal, include the id. Otherwise null.\n\n"
+        f"User's active goals:\n{goals_block}"
+    )
+    user = body_text
+    return system, user
+
+
+def narration_prompt(
+    user_name: str,
+    push_level: int,
+    today_data: dict,
+    recent_summary: dict | None,
+) -> tuple[str, str]:
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        f"Generate a Today page greeting for {user_name}. Push level: {push_level}/5.\n\n"
+        "Push level guide:\n"
+        "- Level 1: gentle witnessing, unconditional affirmation\n"
+        "- Level 3: note trends, mention gaps without judgment\n"
+        "- Level 5: reference user's own past promises and commitments\n\n"
+        "Return JSON with:\n"
+        "- greeting: 'Good [morning/afternoon/evening], {name}.'\n"
+        "- narration: 1-3 sentences about today's data. Effort language, not achievement.\n"
+        "- affirmation: one sentence, unconditional (skip at level 5)\n"
+        "- question: one question, always a question\n\n"
+        "If no data exists for today, narration should be brief: 'A quiet day so far.'"
+    )
+    context_parts = [f"Today's data:\n{json.dumps(today_data, indent=2, default=str)}"]
+    if recent_summary:
+        context_parts.append(f"Recent weekly summary:\n{json.dumps(recent_summary, indent=2, default=str)}")
+    user = "\n\n".join(context_parts)
+    return system, user
+
+
+def weekly_summary_prompt(
+    user_name: str,
+    push_level: int,
+    journal_entries: list[dict],
+    domain_summaries: dict,
+    goals: list[dict],
+) -> tuple[str, str]:
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        f"Generate a weekly summary for {user_name}. Push level: {push_level}/5.\n\n"
+        "Return JSON with:\n"
+        "- narrative: 3-5 sentences synthesizing the week (Fraunces tone — warm, reflective)\n"
+        "- patterns: [{observation: str, domain: str}] — 2-4 observations\n"
+        "- wins: [str] — 2-3 things done (no 'achievements' language). "
+        "If fewer than 3 entries this week, set to null.\n"
+        "- promises: [{text: str, source_date: 'YYYY-MM-DD'}] — self-commitments the user made\n"
+        "- reflection_question: one thoughtful question for the coming week\n\n"
+        "If fewer than 3 journal entries, shorten to just narrative + reflection_question. "
+        "Set patterns to [], wins to null, promises to []."
+    )
+    user = (
+        f"Journal entries this week:\n{json.dumps(journal_entries, indent=2, default=str)}\n\n"
+        f"Domain summaries:\n{json.dumps(domain_summaries, indent=2, default=str)}\n\n"
+        f"Active goals:\n{json.dumps(goals, indent=2, default=str)}"
+    )
+    return system, user
