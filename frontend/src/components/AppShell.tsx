@@ -16,9 +16,9 @@ export function AppShell({ userName, onLogout }: Props) {
         onLogout={onLogout}
         bellSlot={<BellDropdown />}
       />
-      <div className="flex flex-1">
+      <div className="flex flex-col md:flex-row flex-1">
         <main className="flex-1 flex justify-center">
-          <div className="w-full max-w-[640px] px-12 py-10 lg:px-18">
+          <div className="w-full max-w-[640px] px-6 py-8 md:px-12 md:py-10">
             <Outlet />
           </div>
         </main>

@@ -1,6 +1,29 @@
 import { useEffect, useState } from "react";
 import { getWidgetData } from "../api/widgets";
+import { BodyToday } from "../widgets/BodyToday";
+import { JarvisMemory } from "../widgets/JarvisMemory";
+import { Momentum } from "../widgets/Momentum";
+import { OpenGoals } from "../widgets/OpenGoals";
+import { OpenLoops } from "../widgets/OpenLoops";
+import { Patterns } from "../widgets/Patterns";
+import { RelatedEntry } from "../widgets/RelatedEntry";
+import { Streak } from "../widgets/Streak";
+import { WeekQuestion } from "../widgets/WeekQuestion";
+import { Yesterday } from "../widgets/Yesterday";
 import { getWidgetDef } from "../widgets/registry";
+
+const WIDGET_COMPONENTS: Record<string, React.ComponentType<{ data: Record<string, unknown> }>> = {
+  yesterday: Yesterday,
+  open_loops: OpenLoops,
+  patterns: Patterns,
+  body_today: BodyToday,
+  open_goals: OpenGoals,
+  momentum: Momentum,
+  streak: Streak,
+  week_question: WeekQuestion,
+  related_entry: RelatedEntry,
+  jarvis_memory: JarvisMemory,
+};
 
 interface Props {
   widgetId: string;
@@ -19,33 +42,18 @@ export function RailWidget({ widgetId }: Props) {
 
   if (!def) return null;
 
+  const Component = WIDGET_COMPONENTS[widgetId];
+
   return (
     <div>
       <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">
         {def.name}
       </p>
-      <div className="text-xs leading-relaxed text-text-secondary">
-        {error && <span className="text-text-dim italic">—</span>}
-        {!error && !data && <span className="text-text-dim">…</span>}
-        {!error && data && renderWidgetBody(widgetId, data)}
+      <div>
+        {error && <span className="text-text-dim italic text-xs">—</span>}
+        {!error && !data && <span className="text-text-dim text-xs">…</span>}
+        {!error && data && Component && <Component data={data} />}
       </div>
     </div>
   );
-}
-
-function renderWidgetBody(widgetId: string, data: Record<string, unknown>): React.ReactNode {
-  const text = (data["text"] as string) ?? (data["summary"] as string) ?? null;
-  const items = data["items"] as string[] | undefined;
-
-  if (text) return <p>{text}</p>;
-  if (items) {
-    return (
-      <ul className="space-y-1">
-        {items.map((item, i) => (
-          <li key={i}>{item}</li>
-        ))}
-      </ul>
-    );
-  }
-  return <span className="text-text-dim italic">—</span>;
 }
