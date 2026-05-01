@@ -20,6 +20,13 @@ export function BellCard({ suggestion, onApprove, onDismiss, onEdit }: Props) {
       className={`px-4 py-3 border-b border-border-subtle ${
         isHighPriority ? "border-l-[3px] border-l-accent-red" : ""
       }`}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onApprove();
+        if (e.key === "Escape") onDismiss();
+      }}
+      role="article"
+      aria-label={`${suggestion.type}: ${suggestion.body_text}`}
     >
       <div className="flex items-center gap-2 mb-1">
         <span className="text-[9px] uppercase tracking-[0.1em] text-text-dim font-sans">
