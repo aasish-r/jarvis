@@ -3,7 +3,13 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.audit import log_llm_call
+from app.ai.extraction import ExtractionEngine
+from app.ai.llm import LiteLLMClient
+from app.config import settings
 from app.core.models import InputSource
+from app.domains.goals.service import list_goals
+from app.domains.suggestions.service import create_suggestion, dismiss_by_input_source
 
 
 async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: str) -> InputSource:
@@ -47,3 +53,38 @@ async def list_recent(db: AsyncSession, user_id: str, days: int = 7) -> list[Inp
         .limit(days)
     )
     return list(result.scalars().all())
+
+
+async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
+    entry.extraction_status = "extracting"
+    await db.flush()
+
+    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    engine = ExtractionEngine(llm)
+
+    goals = await list_goals(db, user_id)
+    goals_context = [{"id": g.id, "name": g.name, "description": g.description} for g in goals]
+
+    try:
+        result = await engine.run(entry.content, goals=goals_context)
+    except Exception:
+        entry.extraction_status = "failed"
+        await db.flush()
+        raise
+
+    # Dismiss old pending suggestions from same input_source
+    await dismiss_by_input_source(db, user_id, entry.id)
+
+    # Create new suggestions
+    for item in result.items:
+        await create_suggestion(db, user_id, {
+            "input_source_id": entry.id,
+            "type": item.type,
+            "body_text": item.body_text,
+            "parsed_data": item.parsed_data,
+            "goal_id": item.goal_id,
+        })
+
+    entry.extraction_status = "extracted"
+    await db.flush()
+    return len(result.items)

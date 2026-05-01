@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.journal.schemas import JournalEntryResponse, JournalSave, JournalSaveResponse
-from app.domains.journal.service import get_entry, list_recent, upsert_entry
+from app.domains.journal.schemas import ExtractResponse, JournalEntryResponse, JournalSave, JournalSaveResponse
+from app.domains.journal.service import get_entry, list_recent, trigger_extraction, upsert_entry
 
 router = APIRouter(prefix="/api/journal", tags=["journal"])
 
@@ -21,6 +21,19 @@ async def save_entry_route(
 ):
     entry = await upsert_entry(db, current_user.id, entry_date, req.text)
     return JournalSaveResponse(input_source_id=entry.id, saved_at=entry.updated_at)
+
+
+@router.post("/{entry_date}/extract", response_model=ExtractResponse)
+async def extract_entry_route(
+    entry_date: Date,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    entry = await get_entry(db, current_user.id, entry_date)
+    if not entry:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found")
+    count = await trigger_extraction(db, current_user.id, entry)
+    return ExtractResponse(suggestion_count=count)
 
 
 @router.get("/recent", response_model=list[JournalEntryResponse])

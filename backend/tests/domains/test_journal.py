@@ -1,4 +1,14 @@
+import json
+from unittest.mock import AsyncMock, patch
+
 import pytest
+
+
+def _mock_llm_response(content: str) -> AsyncMock:
+    mock = AsyncMock()
+    mock.choices = [AsyncMock()]
+    mock.choices[0].message.content = content
+    return mock
 
 
 @pytest.fixture
@@ -97,3 +107,97 @@ async def test_journal_user_scoped(client):
     e2 = await client.get("/api/journal/2026-05-01", headers=h2)
     assert e1.json()["text"] == "U1 journal"
     assert e2.json()["text"] == "U2 journal"
+
+
+async def test_extract_creates_suggestions(client, auth_headers):
+    await client.put(
+        "/api/journal/2026-05-01",
+        headers=auth_headers,
+        json={"text": "Went for a run. Need to call amma."},
+    )
+
+    triage_json = json.dumps({
+        "has_tasks": True, "has_fitness": True, "has_nutrition": False,
+        "has_sleep": False, "has_mental": False, "has_events": False,
+    })
+    extract_json = json.dumps({"items": [
+        {"type": "task", "body_text": "Call amma", "parsed_data": {"priority": 3}, "goal_id": None},
+        {"type": "workout", "body_text": "Went for a run", "parsed_data": {"log_type": "workout"}, "goal_id": None},
+    ]})
+
+    call_count = 0
+
+    async def mock_acompletion(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _mock_llm_response(triage_json)
+        return _mock_llm_response(extract_json)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
+        res = await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json()["suggestion_count"] == 2
+
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(suggestions.json()) == 2
+
+
+async def test_extract_without_entry_returns_404(client, auth_headers):
+    res = await client.post("/api/journal/2026-01-01/extract", headers=auth_headers)
+    assert res.status_code == 404
+
+
+async def test_re_extract_dismisses_old_suggestions(client, auth_headers):
+    await client.put(
+        "/api/journal/2026-05-01",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+
+    extract_one = json.dumps({"items": [
+        {"type": "task", "body_text": "Call amma", "parsed_data": {"priority": 3}, "goal_id": None},
+    ]})
+    triage_true = json.dumps({
+        "has_tasks": True, "has_fitness": False, "has_nutrition": False,
+        "has_sleep": False, "has_mental": False, "has_events": False,
+    })
+
+    call_count = 0
+
+    async def mock_calls(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count % 2 == 1:
+            return _mock_llm_response(triage_true)
+        return _mock_llm_response(extract_one)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_calls):
+        await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)
+        count1 = await client.get("/api/suggestions/count", headers=auth_headers)
+        assert count1.json()["count"] == 1
+
+        call_count = 0
+        await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)
+        count2 = await client.get("/api/suggestions/count", headers=auth_headers)
+        assert count2.json()["count"] == 1  # still 1, not 2
+
+
+async def test_extract_sets_extraction_status(client, auth_headers):
+    await client.put(
+        "/api/journal/2026-05-01",
+        headers=auth_headers,
+        json={"text": "Just a quiet day."},
+    )
+
+    triage_json = json.dumps({
+        "has_tasks": False, "has_fitness": False, "has_nutrition": False,
+        "has_sleep": False, "has_mental": False, "has_events": False,
+    })
+
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(triage_json)):
+        await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)
+
+    entry = await client.get("/api/journal/2026-05-01", headers=auth_headers)
+    assert entry.json()["extraction_status"] == "extracted"
