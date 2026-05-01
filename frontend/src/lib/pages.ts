@@ -1,0 +1,48 @@
+import type { PageId } from "../types/api";
+
+interface PageMeta {
+  id: PageId;
+  supportedWidgets: string[];
+  defaultRailWidgets: string[];
+}
+
+export const PAGE_META: Record<PageId, PageMeta> = {
+  today: {
+    id: "today",
+    supportedWidgets: [
+      "yesterday", "open_loops", "body_today", "open_goals",
+      "week_question", "jarvis_memory",
+    ],
+    defaultRailWidgets: ["yesterday", "body_today", "week_question"],
+  },
+  journal: {
+    id: "journal",
+    supportedWidgets: [
+      "yesterday", "open_loops", "patterns", "week_question",
+      "related_entry",
+    ],
+    defaultRailWidgets: ["yesterday", "open_loops", "patterns", "week_question"],
+  },
+  goals: {
+    id: "goals",
+    supportedWidgets: [
+      "open_loops", "open_goals", "momentum",
+      "related_entry", "jarvis_memory",
+    ],
+    defaultRailWidgets: ["open_goals", "momentum", "related_entry", "jarvis_memory"],
+  },
+  progress: {
+    id: "progress",
+    supportedWidgets: [
+      "patterns", "body_today", "open_goals", "momentum", "streak",
+    ],
+    defaultRailWidgets: ["patterns", "momentum", "streak"],
+  },
+  weekly_summary: {
+    id: "weekly_summary",
+    supportedWidgets: [
+      "related_entry", "jarvis_memory", "week_question",
+    ],
+    defaultRailWidgets: ["related_entry", "jarvis_memory", "week_question"],
+  },
+};
