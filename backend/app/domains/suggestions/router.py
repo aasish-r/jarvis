@@ -16,6 +16,7 @@ from app.domains.suggestions.service import (
     dismiss_suggestion,
     get_suggestion,
     list_pending,
+    reparse_suggestion,
     update_suggestion,
 )
 
@@ -50,7 +51,10 @@ async def update_suggestion_route(
     suggestion = await get_suggestion(db, current_user.id, suggestion_id)
     if not suggestion:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
-    updated = await update_suggestion(db, suggestion, req.model_dump(exclude_unset=True))
+    try:
+        updated = await reparse_suggestion(db, suggestion, req.body_text)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Couldn't parse — try rephrasing")
     return SuggestionResponse.model_validate(updated)
 
 

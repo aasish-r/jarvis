@@ -1,6 +1,15 @@
+import json
 import pytest
+from unittest.mock import AsyncMock, patch
 
 from app.domains.suggestions.models import Suggestion
+
+
+def _mock_llm_response(content: str) -> AsyncMock:
+    mock = AsyncMock()
+    mock.choices = [AsyncMock()]
+    mock.choices[0].message.content = content
+    return mock
 
 
 @pytest.fixture
@@ -84,11 +93,21 @@ async def test_bulk_action(client, seed_suggestions):
 
 async def test_update_body_text(client, seed_suggestions):
     headers, _, s1, _, _ = seed_suggestions
-    res = await client.patch(
-        f"/api/suggestions/{s1.id}",
-        headers=headers,
-        json={"body_text": "Call amma at 8pm instead"},
-    )
+
+    reparse_json = json.dumps({
+        "type": "task",
+        "body_text": "Call amma at 8pm instead",
+        "parsed_data": {"priority": 3},
+        "goal_id": None,
+    })
+
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(reparse_json)):
+        res = await client.patch(
+            f"/api/suggestions/{s1.id}",
+            headers=headers,
+            json={"body_text": "Call amma at 8pm instead"},
+        )
+
     assert res.status_code == 200
     assert res.json()["body_text"] == "Call amma at 8pm instead"
 
@@ -161,3 +180,25 @@ async def test_approve_with_goal_link(client, seed_suggestions, db):
 
     tasks = await client.get("/api/tasks?status=confirmed", headers=headers)
     assert tasks.json()[0]["goal_id"] == goal_id
+
+
+async def test_edit_triggers_reparse(client, seed_suggestions):
+    headers, _, s1, _, _ = seed_suggestions
+
+    reparse_json = json.dumps({
+        "type": "task",
+        "body_text": "Call amma at 8pm, high priority, before Friday",
+        "parsed_data": {"priority": 4, "due_date": "2026-05-02"},
+        "goal_id": None,
+    })
+
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(reparse_json)):
+        res = await client.patch(
+            f"/api/suggestions/{s1.id}",
+            headers=headers,
+            json={"body_text": "Call amma at 8pm, high priority, before Friday"},
+        )
+
+    assert res.status_code == 200
+    assert res.json()["body_text"] == "Call amma at 8pm, high priority, before Friday"
+    assert res.json()["parsed_data"]["priority"] == 4

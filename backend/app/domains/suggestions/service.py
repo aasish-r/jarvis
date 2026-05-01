@@ -3,8 +3,12 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.extraction import ExtractionEngine
+from app.ai.llm import LiteLLMClient
+from app.config import settings
 from app.domains.events.models import GenericEvent
 from app.domains.fitness.models import PhysicalFitnessLog
+from app.domains.goals.service import list_goals
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
@@ -43,6 +47,24 @@ async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Sugge
 async def update_suggestion(db: AsyncSession, suggestion: Suggestion, data: dict) -> Suggestion:
     for key, value in data.items():
         setattr(suggestion, key, value)
+    await db.flush()
+    await db.refresh(suggestion)
+    return suggestion
+
+
+async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body: str) -> Suggestion:
+    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    engine = ExtractionEngine(llm)
+
+    goals = await list_goals(db, suggestion.user_id)
+    goals_context = [{"id": g.id, "name": g.name, "description": g.description} for g in goals]
+
+    result = await engine.reparse(new_body, goals=goals_context)
+
+    suggestion.body_text = result.body_text
+    suggestion.type = result.type
+    suggestion.parsed_data = result.parsed_data
+    suggestion.goal_id = result.goal_id
     await db.flush()
     await db.refresh(suggestion)
     return suggestion
