@@ -22,6 +22,8 @@ from app.domains.settings.router import router as settings_router
 from app.domains.sleep.router import router as sleep_router
 from app.domains.suggestions.router import router as suggestions_router
 from app.domains.tasks.router import router as tasks_router
+from app.domains.weekly_summaries.router import router as weekly_summary_router
+from app.widgets.router import router as widgets_router
 
 app = FastAPI(title="Jarvis", version="0.1.0")
 
@@ -46,6 +48,8 @@ app.include_router(audit_router)
 app.include_router(suggestions_router)
 app.include_router(settings_router)
 app.include_router(journal_router)
+app.include_router(weekly_summary_router)
+app.include_router(widgets_router)
 
 
 @app.get("/api/today")

@@ -91,4 +91,14 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
     entry.extraction_status = "extracted"
     await db.flush()
+
+    # Trigger weekly summary on Saturday
+    if entry.date.weekday() == 5:  # Saturday
+        week_start = entry.date - timedelta(days=entry.date.weekday())
+        try:
+            from app.domains.weekly_summaries.service import generate as generate_weekly_summary
+            await generate_weekly_summary(db, user_id, week_start)
+        except Exception:
+            pass  # weekly summary failure should not fail extraction
+
     return len(result.items)
