@@ -67,6 +67,10 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
     try:
         result = await engine.run(entry.content, goals=goals_context)
+        await log_llm_call(
+            db, user_id, "extract", entry.content[:500],
+            {"item_count": len(result.items)}, settings.extraction_model, source_id=entry.id,
+        )
     except Exception:
         entry.extraction_status = "failed"
         await db.flush()
