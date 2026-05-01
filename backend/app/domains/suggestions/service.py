@@ -1,9 +1,15 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.events.models import GenericEvent
+from app.domains.fitness.models import PhysicalFitnessLog
+from app.domains.mental.models import MentalFitnessLog
+from app.domains.nutrition.models import NutritionLog
+from app.domains.sleep.models import SleepLog
 from app.domains.suggestions.models import Suggestion
+from app.domains.tasks.models import Task
 
 
 async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
@@ -64,6 +70,135 @@ async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_i
     return len(suggestions)
 
 
+def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) -> Task:
+    parsed = suggestion.parsed_data
+    task = Task(
+        user_id=user_id,
+        source_id=suggestion.input_source_id,
+        goal_id=suggestion.goal_id,
+        title=suggestion.body_text,
+        description=parsed.get("description"),
+        priority=parsed.get("priority", 3),
+        status="confirmed",
+        due_date=parsed.get("due_date"),
+        ai_reasoning=parsed.get("ai_reasoning"),
+    )
+    db.add(task)
+    return task
+
+
+def _materialize_fitness(db: AsyncSession, user_id: str, suggestion: Suggestion) -> PhysicalFitnessLog:
+    parsed = suggestion.parsed_data
+    record = PhysicalFitnessLog(
+        user_id=user_id,
+        source_id=suggestion.input_source_id,
+        date=date.today(),
+        log_type=parsed.get("log_type", "workout"),
+        exercise_name=parsed.get("exercise_name"),
+        duration_minutes=parsed.get("duration_minutes"),
+        value=parsed.get("value"),
+        unit=parsed.get("unit"),
+        is_pr=parsed.get("is_pr", False),
+        body_weight_kg=parsed.get("body_weight_kg"),
+        notes=parsed.get("notes"),
+        status="confirmed",
+    )
+    db.add(record)
+    return record
+
+
+def _materialize_nutrition(db: AsyncSession, user_id: str, suggestion: Suggestion) -> NutritionLog:
+    parsed = suggestion.parsed_data
+    record = NutritionLog(
+        user_id=user_id,
+        source_id=suggestion.input_source_id,
+        date=date.today(),
+        meal_type=parsed.get("meal_type", "meal"),
+        description=suggestion.body_text,
+        calories=parsed.get("calories"),
+        water_ml=parsed.get("water_ml"),
+        is_cheat_meal=parsed.get("is_cheat_meal", False),
+        notes=parsed.get("notes"),
+        status="confirmed",
+    )
+    db.add(record)
+    return record
+
+
+def _materialize_sleep(db: AsyncSession, user_id: str, suggestion: Suggestion) -> SleepLog:
+    parsed = suggestion.parsed_data
+    record = SleepLog(
+        user_id=user_id,
+        source_id=suggestion.input_source_id,
+        date=date.today(),
+        bed_time=parsed.get("bed_time"),
+        wake_time=parsed.get("wake_time"),
+        quality_score=parsed.get("quality_score"),
+        nap_minutes=parsed.get("nap_minutes"),
+        notes=parsed.get("notes"),
+        status="confirmed",
+    )
+    db.add(record)
+    return record
+
+
+def _materialize_mental(db: AsyncSession, user_id: str, suggestion: Suggestion) -> MentalFitnessLog:
+    parsed = suggestion.parsed_data
+    record = MentalFitnessLog(
+        user_id=user_id,
+        source_id=suggestion.input_source_id,
+        date=date.today(),
+        session_type=parsed.get("session_type", "mood"),
+        duration_minutes=parsed.get("duration_minutes"),
+        mood_score=parsed.get("mood_score"),
+        energy_level=parsed.get("energy_level"),
+        distraction_count=parsed.get("distraction_count"),
+        flow_state=parsed.get("flow_state"),
+        emotional_notes=parsed.get("emotional_notes"),
+        status="confirmed",
+    )
+    db.add(record)
+    return record
+
+
+def _materialize_event(db: AsyncSession, user_id: str, suggestion: Suggestion) -> GenericEvent:
+    parsed = suggestion.parsed_data
+    record = GenericEvent(
+        user_id=user_id,
+        source_id=suggestion.input_source_id,
+        date=date.today(),
+        event_type=parsed.get("event_type", "general"),
+        category=parsed.get("category"),
+        title=suggestion.body_text,
+        data=parsed.get("data", {}),
+        status="confirmed",
+    )
+    db.add(record)
+    return record
+
+
+MATERIALIZE_MAP = {
+    "task": ("tasks", _materialize_task),
+    "workout": ("fitness", _materialize_fitness),
+    "meal": ("nutrition", _materialize_nutrition),
+    "sleep": ("sleep", _materialize_sleep),
+    "mood": ("mental", _materialize_mental),
+    "mental": ("mental", _materialize_mental),
+    "event": ("events", _materialize_event),
+}
+
+
+async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
+    table_name, materialize_fn = MATERIALIZE_MAP.get(suggestion.type, (None, None))
+    if materialize_fn is None:
+        raise ValueError(f"Unknown suggestion type: {suggestion.type}")
+    record = materialize_fn(db, suggestion.user_id, suggestion)
+    suggestion.status = "approved"
+    suggestion.resolved_at = datetime.now(UTC)
+    await db.flush()
+    return {"table": table_name, "id": record.id}
+
+
 async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> int:
     processed = 0
     for action_data in actions:
@@ -74,8 +209,6 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
             await dismiss_suggestion(db, suggestion)
             processed += 1
         elif action_data["action"] == "approve":
-            suggestion.status = "approved"
-            suggestion.resolved_at = datetime.now(UTC)
-            await db.flush()
+            await approve_suggestion(db, suggestion)
             processed += 1
     return processed

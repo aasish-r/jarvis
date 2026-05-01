@@ -10,6 +10,7 @@ from app.domains.suggestions.schemas import (
     SuggestionResponse,
 )
 from app.domains.suggestions.service import (
+    approve_suggestion,
     bulk_action,
     count_pending,
     dismiss_suggestion,
@@ -64,6 +65,19 @@ async def dismiss_suggestion_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
     await dismiss_suggestion(db, suggestion)
     return {"dismissed": True}
+
+
+@router.post("/{suggestion_id}/approve")
+async def approve_suggestion_route(
+    suggestion_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    suggestion = await get_suggestion(db, current_user.id, suggestion_id)
+    if not suggestion:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
+    created = await approve_suggestion(db, suggestion)
+    return {"approved": True, "created_record": created}
 
 
 @router.post("/bulk")
