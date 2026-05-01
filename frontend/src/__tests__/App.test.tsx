@@ -5,6 +5,6 @@ import App from "../App";
 describe("App", () => {
   it("renders login page when not authenticated", () => {
     render(<App />);
-    expect(screen.getByText("Sign in to your account")).toBeInTheDocument();
+    expect(screen.getByText("Sign in")).toBeInTheDocument();
   });
 });
