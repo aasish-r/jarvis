@@ -13,12 +13,16 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
 
     fitness = await db.execute(
         select(PhysicalFitnessLog).where(
-            PhysicalFitnessLog.user_id == user_id, PhysicalFitnessLog.date == today, PhysicalFitnessLog.status == "confirmed"
+            PhysicalFitnessLog.user_id == user_id,
+            PhysicalFitnessLog.date == today,
+            PhysicalFitnessLog.status == "confirmed",
         )
     )
     nutrition = await db.execute(
         select(NutritionLog).where(
-            NutritionLog.user_id == user_id, NutritionLog.date == today, NutritionLog.status == "confirmed"
+            NutritionLog.user_id == user_id,
+            NutritionLog.date == today,
+            NutritionLog.status == "confirmed",
         )
     )
     sleep = await db.execute(
@@ -28,7 +32,16 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
     )
 
     return {
-        "fitness": [{"type": f.log_type, "exercise": f.exercise_name, "duration": f.duration_minutes} for f in fitness.scalars().all()],
-        "nutrition": [{"meal_type": n.meal_type, "description": n.description} for n in nutrition.scalars().all()],
-        "sleep": [{"bed_time": str(s.bed_time), "wake_time": str(s.wake_time), "quality": s.quality_score} for s in sleep.scalars().all()],
+        "fitness": [
+            {"type": f.log_type, "exercise": f.exercise_name, "duration": f.duration_minutes}
+            for f in fitness.scalars().all()
+        ],
+        "nutrition": [
+            {"meal_type": n.meal_type, "description": n.description}
+            for n in nutrition.scalars().all()
+        ],
+        "sleep": [
+            {"bed_time": str(s.bed_time), "wake_time": str(s.wake_time), "quality": s.quality_score}
+            for s in sleep.scalars().all()
+        ],
     }

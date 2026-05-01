@@ -13,7 +13,9 @@ class Suggestion(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
-    input_source_id: Mapped[str | None] = mapped_column(ForeignKey("input_sources.id"), nullable=True)
+    input_source_id: Mapped[str | None] = mapped_column(
+        ForeignKey("input_sources.id"), nullable=True
+    )
     type: Mapped[str] = mapped_column(String(50), nullable=False)
     body_text: Mapped[str] = mapped_column(Text, nullable=False)
     parsed_data: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)

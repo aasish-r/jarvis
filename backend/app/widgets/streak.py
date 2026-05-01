@@ -11,11 +11,13 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
     four_weeks_ago = today - timedelta(days=28)
 
     result = await db.execute(
-        select(InputSource.date).where(
+        select(InputSource.date)
+        .where(
             InputSource.user_id == user_id,
             InputSource.type == "journal",
             InputSource.date >= four_weeks_ago,
-        ).distinct()
+        )
+        .distinct()
     )
     dates_with_entries = {row[0] for row in result.all()}
 

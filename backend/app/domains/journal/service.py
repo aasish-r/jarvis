@@ -68,8 +68,13 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     try:
         result = await engine.run(entry.content, goals=goals_context)
         await log_llm_call(
-            db, user_id, "extract", entry.content[:500],
-            {"item_count": len(result.items)}, settings.extraction_model, source_id=entry.id,
+            db,
+            user_id,
+            "extract",
+            entry.content[:500],
+            {"item_count": len(result.items)},
+            settings.extraction_model,
+            source_id=entry.id,
         )
     except Exception:
         entry.extraction_status = "failed"
@@ -81,13 +86,17 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
     # Create new suggestions
     for item in result.items:
-        await create_suggestion(db, user_id, {
-            "input_source_id": entry.id,
-            "type": item.type,
-            "body_text": item.body_text,
-            "parsed_data": item.parsed_data,
-            "goal_id": item.goal_id,
-        })
+        await create_suggestion(
+            db,
+            user_id,
+            {
+                "input_source_id": entry.id,
+                "type": item.type,
+                "body_text": item.body_text,
+                "parsed_data": item.parsed_data,
+                "goal_id": item.goal_id,
+            },
+        )
 
     entry.extraction_status = "extracted"
     await db.flush()
@@ -97,6 +106,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         week_start = entry.date - timedelta(days=entry.date.weekday())
         try:
             from app.domains.weekly_summaries.service import generate as generate_weekly_summary
+
             await generate_weekly_summary(db, user_id, week_start)
         except Exception:
             pass  # weekly summary failure should not fail extraction

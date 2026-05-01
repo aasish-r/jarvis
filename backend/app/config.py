@@ -2,11 +2,16 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings
 
-ENV_FILE = Path(__file__).resolve().parent.parent.parent / ".env"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+ENV_FILE = PROJECT_ROOT / ".env"
+# Anchor the default DB path on the project root so it resolves the same way
+# whether the process is started from backend/, the repo root, or /app in
+# Docker. Four slashes in the URL = absolute sqlite path.
+DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "jarvis.db"
 
 
 class Settings(BaseSettings):
-    database_url: str = "sqlite+aiosqlite:///data/jarvis.db"
+    database_url: str = f"sqlite+aiosqlite:///{DEFAULT_DB_PATH}"
     # Default is a 48-byte placeholder — exceeds the 32-byte HS256 minimum to silence
     # pytest warnings, but MUST be replaced via .env in any non-test environment.
     jwt_secret: str = "change-me-to-a-random-string-of-at-least-32-bytes"

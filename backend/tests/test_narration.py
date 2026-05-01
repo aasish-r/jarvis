@@ -21,12 +21,14 @@ def _mock_llm_response(content: str) -> AsyncMock:
 
 
 async def test_today_returns_narration(client, auth_headers):
-    narration_json = json.dumps({
-        "greeting": "Good evening, Test.",
-        "narration": "A quiet day so far.",
-        "affirmation": "That's alright.",
-        "question": "What are you carrying from today?",
-    })
+    narration_json = json.dumps(
+        {
+            "greeting": "Good evening, Test.",
+            "narration": "A quiet day so far.",
+            "affirmation": "That's alright.",
+            "question": "What are you carrying from today?",
+        }
+    )
 
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(narration_json)):
         res = await client.get("/api/today", headers=auth_headers)
@@ -64,12 +66,14 @@ async def test_today_includes_tending_goals(client, auth_headers):
         json={"status": "confirmed"},
     )
 
-    narration_json = json.dumps({
-        "greeting": "Good evening, Test.",
-        "narration": "You worked on Ship Jarvis today.",
-        "affirmation": "That's a good amount of day.",
-        "question": "What are you carrying?",
-    })
+    narration_json = json.dumps(
+        {
+            "greeting": "Good evening, Test.",
+            "narration": "You worked on Ship Jarvis today.",
+            "affirmation": "That's a good amount of day.",
+            "question": "What are you carrying?",
+        }
+    )
 
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(narration_json)):
         res = await client.get("/api/today", headers=auth_headers)

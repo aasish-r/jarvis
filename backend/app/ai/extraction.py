@@ -22,7 +22,9 @@ class ExtractionEngine:
         if not has_any:
             return FullExtractionResult(items=[])
         system, user = extraction_prompt(text, triaged_domains, goals or [])
-        return await self.llm.complete(user, response_model=FullExtractionResult, system_prompt=system)
+        return await self.llm.complete(
+            user, response_model=FullExtractionResult, system_prompt=system
+        )
 
     async def run(
         self,

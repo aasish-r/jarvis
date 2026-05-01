@@ -1,6 +1,7 @@
 import json
-import pytest
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from app.domains.suggestions.models import Suggestion
 
@@ -80,10 +81,12 @@ async def test_bulk_action(client, seed_suggestions):
     res = await client.post(
         "/api/suggestions/bulk",
         headers=headers,
-        json={"actions": [
-            {"id": s1.id, "action": "dismiss"},
-            {"id": s2.id, "action": "dismiss"},
-        ]},
+        json={
+            "actions": [
+                {"id": s1.id, "action": "dismiss"},
+                {"id": s2.id, "action": "dismiss"},
+            ]
+        },
     )
     assert res.status_code == 200
     assert res.json()["processed"] == 2
@@ -94,12 +97,14 @@ async def test_bulk_action(client, seed_suggestions):
 async def test_update_body_text(client, seed_suggestions):
     headers, _, s1, _, _ = seed_suggestions
 
-    reparse_json = json.dumps({
-        "type": "task",
-        "body_text": "Call amma at 8pm instead",
-        "parsed_data": {"priority": 3},
-        "goal_id": None,
-    })
+    reparse_json = json.dumps(
+        {
+            "type": "task",
+            "body_text": "Call amma at 8pm instead",
+            "parsed_data": {"priority": 3},
+            "goal_id": None,
+        }
+    )
 
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(reparse_json)):
         res = await client.patch(
@@ -125,7 +130,11 @@ async def test_suggestions_user_scoped(client, db):
     h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
     u1_id = r1.json()["user"]["id"]
 
-    db.add(Suggestion(user_id=u1_id, type="task", body_text="U1 task", parsed_data={}, status="pending"))
+    db.add(
+        Suggestion(
+            user_id=u1_id, type="task", body_text="U1 task", parsed_data={}, status="pending"
+        )
+    )
     await db.flush()
 
     c1 = await client.get("/api/suggestions/count", headers=h1)
@@ -185,12 +194,14 @@ async def test_approve_with_goal_link(client, seed_suggestions, db):
 async def test_edit_triggers_reparse(client, seed_suggestions):
     headers, _, s1, _, _ = seed_suggestions
 
-    reparse_json = json.dumps({
-        "type": "task",
-        "body_text": "Call amma at 8pm, high priority, before Friday",
-        "parsed_data": {"priority": 4, "due_date": "2026-05-02"},
-        "goal_id": None,
-    })
+    reparse_json = json.dumps(
+        {
+            "type": "task",
+            "body_text": "Call amma at 8pm, high priority, before Friday",
+            "parsed_data": {"priority": 4, "due_date": "2026-05-02"},
+            "goal_id": None,
+        }
+    )
 
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(reparse_json)):
         res = await client.patch(

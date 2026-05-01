@@ -22,7 +22,9 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
     data: dict = {}
 
     tasks = await db.execute(
-        select(Task).where(Task.user_id == user_id, Task.status == "confirmed", Task.updated_at >= today_start)
+        select(Task).where(
+            Task.user_id == user_id, Task.status == "confirmed", Task.updated_at >= today_start
+        )
     )
     task_list = list(tasks.scalars().all())
     if task_list:
@@ -30,35 +32,56 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
 
     fitness = await db.execute(
         select(PhysicalFitnessLog).where(
-            PhysicalFitnessLog.user_id == user_id, PhysicalFitnessLog.date == today, PhysicalFitnessLog.status == "confirmed"
+            PhysicalFitnessLog.user_id == user_id,
+            PhysicalFitnessLog.date == today,
+            PhysicalFitnessLog.status == "confirmed",
         )
     )
     fitness_list = list(fitness.scalars().all())
     if fitness_list:
-        data["fitness"] = [{"type": f.log_type, "exercise": f.exercise_name, "duration": f.duration_minutes} for f in fitness_list]
+        data["fitness"] = [
+            {"type": f.log_type, "exercise": f.exercise_name, "duration": f.duration_minutes}
+            for f in fitness_list
+        ]
 
     sleep = await db.execute(
-        select(SleepLog).where(SleepLog.user_id == user_id, SleepLog.date == today, SleepLog.status == "confirmed")
+        select(SleepLog).where(
+            SleepLog.user_id == user_id, SleepLog.date == today, SleepLog.status == "confirmed"
+        )
     )
     sleep_list = list(sleep.scalars().all())
     if sleep_list:
-        data["sleep"] = [{"bed_time": str(s.bed_time), "wake_time": str(s.wake_time), "quality": s.quality_score} for s in sleep_list]
+        data["sleep"] = [
+            {"bed_time": str(s.bed_time), "wake_time": str(s.wake_time), "quality": s.quality_score}
+            for s in sleep_list
+        ]
 
     nutrition = await db.execute(
-        select(NutritionLog).where(NutritionLog.user_id == user_id, NutritionLog.date == today, NutritionLog.status == "confirmed")
+        select(NutritionLog).where(
+            NutritionLog.user_id == user_id,
+            NutritionLog.date == today,
+            NutritionLog.status == "confirmed",
+        )
     )
     nutrition_list = list(nutrition.scalars().all())
     if nutrition_list:
-        data["nutrition"] = [{"meal_type": n.meal_type, "description": n.description} for n in nutrition_list]
+        data["nutrition"] = [
+            {"meal_type": n.meal_type, "description": n.description} for n in nutrition_list
+        ]
 
     mental = await db.execute(
         select(MentalFitnessLog).where(
-            MentalFitnessLog.user_id == user_id, MentalFitnessLog.date == today, MentalFitnessLog.status == "confirmed"
+            MentalFitnessLog.user_id == user_id,
+            MentalFitnessLog.date == today,
+            MentalFitnessLog.status == "confirmed",
         )
     )
     mental_list = list(mental.scalars().all())
     if mental_list:
-        data["mental"] = [{"type": m.session_type, "mood": m.mood_score, "energy": m.energy_level} for m in mental_list]
+        data["mental"] = [
+            {"type": m.session_type, "mood": m.mood_score, "energy": m.energy_level}
+            for m in mental_list
+        ]
 
     return data
 
@@ -73,7 +96,9 @@ async def _build_tending(db: AsyncSession, user_id: str) -> list[dict]:
     tending = []
     for goal in goals:
         task_count = await db.execute(
-            select(func.count()).select_from(Task).where(
+            select(func.count())
+            .select_from(Task)
+            .where(
                 Task.user_id == user_id,
                 Task.goal_id == goal.id,
                 Task.status == "confirmed",
@@ -82,11 +107,15 @@ async def _build_tending(db: AsyncSession, user_id: str) -> list[dict]:
         )
         count = task_count.scalar() or 0
         if count > 0:
-            tending.append({
-                "goal_id": goal.id,
-                "goal_name": goal.name,
-                "effort_summary": f"worked on this {count} day{'s' if count != 1 else ''} this week",
-            })
+            tending.append(
+                {
+                    "goal_id": goal.id,
+                    "goal_name": goal.name,
+                    "effort_summary": (
+                        f"worked on this {count} day{'s' if count != 1 else ''} this week"
+                    ),
+                }
+            )
     return tending
 
 
