@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -92,6 +92,25 @@ async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_i
     return len(suggestions)
 
 
+def _parse_time(val: str | None) -> time | None:
+    if not val:
+        return None
+    try:
+        parts = val.split(":")
+        return time(int(parts[0]), int(parts[1]))
+    except (ValueError, IndexError):
+        return None
+
+
+def _parse_date(val: str | None) -> date | None:
+    if not val:
+        return None
+    try:
+        return date.fromisoformat(val)
+    except ValueError:
+        return None
+
+
 def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) -> Task:
     parsed = suggestion.parsed_data
     task = Task(
@@ -102,7 +121,7 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
         description=parsed.get("description"),
         priority=parsed.get("priority", 3),
         status="confirmed",
-        due_date=parsed.get("due_date"),
+        due_date=_parse_date(parsed.get("due_date")),
         ai_reasoning=parsed.get("ai_reasoning"),
     )
     db.add(task)
@@ -155,8 +174,8 @@ def _materialize_sleep(db: AsyncSession, user_id: str, suggestion: Suggestion) -
         user_id=user_id,
         source_id=suggestion.input_source_id,
         date=date.today(),
-        bed_time=parsed.get("bed_time"),
-        wake_time=parsed.get("wake_time"),
+        bed_time=_parse_time(parsed.get("bed_time")),
+        wake_time=_parse_time(parsed.get("wake_time")),
         quality_score=parsed.get("quality_score"),
         nap_minutes=parsed.get("nap_minutes"),
         notes=parsed.get("notes"),
