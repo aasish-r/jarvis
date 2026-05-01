@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
 interface Props {
@@ -9,46 +9,58 @@ export function Login({ onLogin }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: FormEvent) => {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setLoading(true);
     try {
       await onLogin(email, password);
     } catch {
-      setError("Invalid credentials");
+      setError("Invalid email or password");
+    } finally {
+      setLoading(false);
     }
-  };
+  }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <form onSubmit={handleSubmit} className="bg-white p-8 rounded-lg shadow-sm w-96 space-y-4">
-        <h1 className="text-2xl font-bold text-center">Jarvis</h1>
-        <p className="text-sm text-gray-500 text-center">Sign in to your account</p>
-        {error && <p className="text-red-500 text-sm text-center">{error}</p>}
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="w-full px-3 py-2 border border-gray-300 rounded text-sm"
-          required
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="w-full px-3 py-2 border border-gray-300 rounded text-sm"
-          required
-        />
-        <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700">
-          Sign in
-        </button>
-        <p className="text-sm text-center text-gray-500">
-          No account? <Link to="/register" className="text-blue-600 hover:underline">Register</Link>
+    <div className="min-h-screen bg-bg-page flex items-center justify-center px-4">
+      <div className="w-full max-w-sm">
+        <h1 className="font-serif text-2xl text-text-primary text-center mb-8">Jarvis</h1>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email"
+            required
+            className="w-full px-3 py-2 bg-bg-card border border-border-default rounded-md text-sm text-text-primary placeholder:text-text-dim focus:outline-none focus:border-border-focus"
+          />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+            required
+            className="w-full px-3 py-2 bg-bg-card border border-border-default rounded-md text-sm text-text-primary placeholder:text-text-dim focus:outline-none focus:border-border-focus"
+          />
+          {error && <p className="text-xs text-accent-red">{error}</p>}
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-2.5 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover disabled:opacity-50"
+          >
+            {loading ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
+        <p className="text-xs text-text-dim text-center mt-6">
+          No account?{" "}
+          <Link to="/register" className="text-accent-gold hover:underline">
+            Register
+          </Link>
         </p>
-      </form>
+      </div>
     </div>
   );
 }
