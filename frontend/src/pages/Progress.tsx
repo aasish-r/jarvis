@@ -14,9 +14,9 @@ export function Progress() {
 
   useEffect(() => {
     Promise.all([
-      getWidgetData("streak").catch(() => ({ data: {} })),
-      getWidgetData("body_today").catch(() => ({ data: {} })),
-      getWidgetData("momentum").catch(() => ({ data: {} })),
+      getWidgetData("streak").catch(() => ({ widget_id: "streak", data: {} as Record<string, unknown> })),
+      getWidgetData("body_today").catch(() => ({ widget_id: "body_today", data: {} as Record<string, unknown> })),
+      getWidgetData("momentum").catch(() => ({ widget_id: "momentum", data: {} as Record<string, unknown> })),
     ])
       .then(([streakRes, bodyRes, momentumRes]) => {
         setConsistency(
