@@ -20,3 +20,10 @@ export async function extractEntry(date: string): Promise<ExtractResponse> {
   const res = await api.post<ExtractResponse>(`/journal/${date}/extract`);
   return res.data;
 }
+
+export async function listEntryDates(from: string, to: string): Promise<string[]> {
+  const res = await api.get<{ dates: string[] }>(
+    `/journal/dates?from_date=${from}&to_date=${to}`,
+  );
+  return res.data.dates;
+}
