@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, date, datetime, time
 
 from sqlalchemy import select
@@ -15,6 +16,8 @@ from app.domains.sleep.models import SleepLog
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 
+logger = logging.getLogger(__name__)
+
 
 async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     result = await db.execute(
@@ -22,7 +25,9 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
         .where(Suggestion.user_id == user_id, Suggestion.status == "pending")
         .order_by(Suggestion.created_at.desc())
     )
-    return list(result.scalars().all())
+    suggestions = list(result.scalars().all())
+    logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(suggestions))
+    return suggestions
 
 
 async def count_pending(db: AsyncSession, user_id: str) -> int:
@@ -41,6 +46,7 @@ async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Sugge
     suggestion = Suggestion(user_id=user_id, **data)
     db.add(suggestion)
     await db.flush()
+    logger.info("Suggestion created id=%s type=%s user=%s", suggestion.id, suggestion.type, user_id)
     return suggestion
 
 
@@ -53,6 +59,7 @@ async def update_suggestion(db: AsyncSession, suggestion: Suggestion, data: dict
 
 
 async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body: str) -> Suggestion:
+    logger.info("Reparse suggestion id=%s user=%s", suggestion.id, suggestion.user_id)
     llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
     engine = ExtractionEngine(llm)
 
@@ -66,11 +73,13 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
     suggestion.parsed_data = result.parsed_data
     suggestion.goal_id = result.goal_id
     await db.flush()
+    logger.info("Reparse complete id=%s new_type=%s", suggestion.id, suggestion.type)
     await db.refresh(suggestion)
     return suggestion
 
 
 async def dismiss_suggestion(db: AsyncSession, suggestion: Suggestion) -> None:
+    logger.info("Suggestion dismissed id=%s user=%s", suggestion.id, suggestion.user_id)
     suggestion.status = "dismissed"
     suggestion.resolved_at = datetime.now(UTC)
     await db.flush()
@@ -89,6 +98,7 @@ async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_i
         s.status = "dismissed"
         s.resolved_at = datetime.now(UTC)
     await db.flush()
+    logger.info("Dismissed %d suggestions for input_source=%s user=%s", len(suggestions), input_source_id, user_id)
     return len(suggestions)
 
 
@@ -238,6 +248,7 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     record = materialize_fn(db, suggestion.user_id, suggestion)
     suggestion.status = "approved"
     suggestion.resolved_at = datetime.now(UTC)
+    logger.info("Suggestion approved id=%s type=%s table=%s user=%s", suggestion.id, suggestion.type, table_name, suggestion.user_id)
     await db.flush()
     return {"table": table_name, "id": record.id}
 
@@ -254,4 +265,5 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
         elif action_data["action"] == "approve":
             await approve_suggestion(db, suggestion)
             processed += 1
+    logger.info("Bulk action processed=%d user=%s", processed, user_id)
     return processed

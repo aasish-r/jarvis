@@ -1,7 +1,11 @@
+import logging
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.settings.models import UserSettings
+
+logger = logging.getLogger(__name__)
 
 
 async def get_or_create(db: AsyncSession, user_id: str) -> UserSettings:
@@ -11,6 +15,7 @@ async def get_or_create(db: AsyncSession, user_id: str) -> UserSettings:
         settings = UserSettings(user_id=user_id)
         db.add(settings)
         await db.flush()
+        logger.info("UserSettings created user=%s", user_id)
     return settings
 
 
@@ -18,5 +23,6 @@ async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) 
     for key, value in data.items():
         setattr(settings, key, value)
     await db.flush()
+    logger.info("UserSettings updated user=%s", settings.user_id)
     await db.refresh(settings)
     return settings

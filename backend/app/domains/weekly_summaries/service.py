@@ -1,3 +1,4 @@
+import logging
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -12,6 +13,8 @@ from app.core.models import InputSource
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.settings.service import get_or_create
 from app.domains.weekly_summaries.models import WeeklySummary
+
+logger = logging.getLogger(__name__)
 
 
 async def get_by_week(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary | None:
@@ -35,6 +38,7 @@ async def get_latest(db: AsyncSession, user_id: str) -> WeeklySummary | None:
 
 
 async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary:
+    logger.info("Generating weekly summary week=%s user=%s", week_start, user_id)
     week_end = week_start + timedelta(days=6)
 
     user_settings = await get_or_create(db, user_id)
@@ -93,9 +97,11 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
         result.model_dump(),
         settings.llm_model,
     )
+    logger.info("Weekly summary generated week=%s user=%s", week_start, user_id)
 
     existing = await get_by_week(db, user_id, week_start)
     if existing:
+        logger.info("Weekly summary updated (existing) week=%s", week_start)
         existing.narrative = result.narrative
         existing.patterns = result.patterns
         existing.wins = result.wins
