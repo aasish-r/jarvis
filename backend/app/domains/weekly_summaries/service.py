@@ -9,7 +9,7 @@ from app.ai.prompts import weekly_summary_prompt
 from app.ai.schemas import WeeklySummaryResult
 from app.config import settings
 from app.core.models import InputSource
-from app.domains.goals.models import Goal
+from app.domains.goals.models import Goal, GoalProgress
 from app.domains.settings.service import get_or_create
 from app.domains.weekly_summaries.models import WeeklySummary
 
@@ -61,13 +61,28 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
         for g in goals_result.scalars().all()
     ]
 
+    progress_result = await db.execute(
+        select(GoalProgress)
+        .where(
+            GoalProgress.user_id == user_id,
+            GoalProgress.date >= week_start,
+            GoalProgress.date <= week_end,
+        )
+        .order_by(GoalProgress.date)
+    )
+    progress_entries = list(progress_result.scalars().all())
+    goal_progress = [
+        {"goal_id": p.goal_id, "note": p.note, "sentiment": p.sentiment, "date": str(p.date)}
+        for p in progress_entries
+    ]
+
     from app.core.auth.service import get_user_by_id
 
     user = await get_user_by_id(db, user_id)
     user_name = user.name if user else "there"
 
     llm = LiteLLMClient(model=settings.llm_model, api_key=settings.llm_api_key)
-    system, user_msg = weekly_summary_prompt(user_name, push_level, journal_entries, {}, goals)
+    system, user_msg = weekly_summary_prompt(user_name, push_level, journal_entries, {"goal_progress": goal_progress}, goals)
     result = await llm.complete(user_msg, response_model=WeeklySummaryResult, system_prompt=system)
 
     await log_llm_call(
