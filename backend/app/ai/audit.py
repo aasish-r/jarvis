@@ -1,6 +1,10 @@
+import logging
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.audit.models import AiAuditLog
+
+logger = logging.getLogger(__name__)
 
 
 async def log_llm_call(
@@ -22,3 +26,4 @@ async def log_llm_call(
     )
     db.add(log)
     await db.flush()
+    logger.debug("Audit log saved action=%s model=%s user=%s", action_type, model_used, user_id)

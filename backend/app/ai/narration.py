@@ -1,7 +1,10 @@
+import logging
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 from app.ai.audit import log_llm_call
 from app.ai.llm import LiteLLMClient
@@ -125,17 +128,21 @@ async def generate_today(db: AsyncSession, user_id: str, user_name: str) -> dict
     push_level = user_settings.push_level
 
     today_data = await _aggregate_today(db, user_id)
+    logger.info("Narration data aggregated user=%s domains=%d", user_id, len(today_data))
     tending = await _build_tending(db, user_id)
+    logger.info("Narration tending goals=%d user=%s", len(tending), user_id)
 
     llm = LiteLLMClient(model=settings.llm_model, api_key=settings.llm_api_key)
     system, user = narration_prompt(user_name, push_level, today_data, None)
 
+    logger.info("Generating narration user=%s push_level=%s", user_id, push_level)
     try:
         narration = await llm.complete(user, response_model=NarrationResult, system_prompt=system)
         await log_llm_call(
             db, user_id, "narration", "today page", narration.model_dump(), settings.llm_model
         )
     except Exception:
+        logger.exception("Narration LLM call failed")
         narration = NarrationResult(
             greeting=f"Good evening, {user_name}.",
             narration="Jarvis is having trouble thinking right now.",
