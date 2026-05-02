@@ -38,3 +38,21 @@ class GoalResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class GoalProgressCreate(BaseModel):
+    note: str
+    sentiment: int = 3
+    date: date
+
+
+class GoalProgressResponse(BaseModel):
+    id: str
+    goal_id: str
+    note: str
+    sentiment: int
+    status: str
+    date: date
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
