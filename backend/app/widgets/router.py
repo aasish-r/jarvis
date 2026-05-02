@@ -15,6 +15,8 @@ from app.widgets import (
     patterns,
     related_entry,
     streak,
+    task_backlog_peek,
+    task_patterns,
     week_question,
     yesterday,
 )
@@ -102,3 +104,19 @@ async def jarvis_memory_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await jarvis_memory.fetch(db, current_user.id)
+
+
+@router.get("/task-backlog-peek")
+async def task_backlog_peek_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await task_backlog_peek.fetch(db, current_user.id)
+
+
+@router.get("/task-patterns")
+async def task_patterns_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await task_patterns.fetch(db, current_user.id)
