@@ -1,12 +1,19 @@
 import logging
-from datetime import date as Date
+from datetime import date as Date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.goal_decomposer import GoalDecomposer
+from app.ai.llm import LiteLLMClient
+from app.config import settings
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.domains.goals.progress_service import list_progress
+from app.domains.goals.service import list_goals
+from app.domains.suggestions.service import create_suggestion, generate_goal_nudges
+from app.domains.tasks.service import list_tasks
 from app.domains.weekly_summaries.schemas import GenerateRequest, WeeklySummaryResponse
 from app.domains.weekly_summaries.service import generate, get_by_week, get_latest
 
@@ -47,4 +54,54 @@ async def generate_route(
     db: AsyncSession = Depends(get_db),
 ):
     summary = await generate(db, current_user.id, req.week_start)
+
+    # Piggyback: goal → task decomposition
+    try:
+        goals = await list_goals(db, current_user.id)
+        active_goals = [g for g in goals if g.status == "active"]
+        if active_goals:
+            llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+            decomposer = GoalDecomposer(llm)
+
+            all_tasks = await list_tasks(db, current_user.id)
+            existing = [
+                {"title": t.title, "goal_id": t.goal_id}
+                for t in all_tasks
+                if t.status not in ("done", "skipped")
+            ]
+            goals_context = [
+                {"id": g.id, "name": g.name, "description": g.description}
+                for g in active_goals
+            ]
+
+            recent_progress = []
+            for g in active_goals:
+                progress = await list_progress(db, current_user.id, g.id)
+                cutoff = req.week_start - timedelta(days=14)
+                recent = [
+                    {"goal_id": g.id, "note": p.note, "sentiment": p.sentiment, "date": str(p.date)}
+                    for p in progress
+                    if p.date >= cutoff
+                ]
+                recent_progress.extend(recent)
+
+            result = await decomposer.decompose(goals_context, existing, recent_progress)
+            for item in result.items:
+                await create_suggestion(db, current_user.id, {
+                    "type": item.type,
+                    "body_text": item.body_text,
+                    "parsed_data": item.parsed_data,
+                    "goal_id": item.goal_id,
+                    "status": "pending",
+                })
+            logger.info("Goal decomposition created %d suggestions user=%s", len(result.items), current_user.id)
+    except Exception:
+        logger.exception("Goal decomposition failed user=%s", current_user.id)
+
+    # Piggyback: goal nudge generation
+    try:
+        await generate_goal_nudges(db, current_user.id)
+    except Exception:
+        logger.exception("Goal nudge generation failed user=%s", current_user.id)
+
     return WeeklySummaryResponse.model_validate(summary)
