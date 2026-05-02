@@ -40,11 +40,11 @@ class TaskParser:
         today_str = today or "not specified"
 
         user_msg = (
-            f"Today's date: {today_str}\n"
-            f"User's active goals:\n{goals_block}\n\n"
-            f"Task input: {text}"
+            f"Today's date: {today_str}\nUser's active goals:\n{goals_block}\n\nTask input: {text}"
         )
         logger.info("Parsing task text_len=%d", len(text))
-        result = await self.llm.complete(user_msg, response_model=ParsedTask, system_prompt=TASK_PARSE_SYSTEM)
+        result = await self.llm.complete(
+            user_msg, response_model=ParsedTask, system_prompt=TASK_PARSE_SYSTEM
+        )
         logger.info("Task parsed title=%s", result.title)
         return result

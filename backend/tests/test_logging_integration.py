@@ -1,4 +1,3 @@
-import pytest
 
 
 async def test_response_has_request_id_header(client):

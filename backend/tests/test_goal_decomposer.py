@@ -1,8 +1,6 @@
 import json
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
 from app.ai.goal_decomposer import GoalDecomposer
 
 

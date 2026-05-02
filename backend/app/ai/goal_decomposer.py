@@ -37,8 +37,12 @@ class GoalDecomposer:
         recent_progress: list[dict],
     ) -> FullExtractionResult:
         goals_block = json.dumps(goals, indent=2)
-        tasks_block = json.dumps(existing_tasks, indent=2) if existing_tasks else "No existing tasks."
-        progress_block = json.dumps(recent_progress, indent=2) if recent_progress else "No recent progress."
+        tasks_block = (
+            json.dumps(existing_tasks, indent=2) if existing_tasks else "No existing tasks."
+        )
+        progress_block = (
+            json.dumps(recent_progress, indent=2) if recent_progress else "No recent progress."
+        )
 
         user_msg = (
             f"Active goals:\n{goals_block}\n\n"
