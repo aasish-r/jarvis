@@ -1,7 +1,7 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, Time, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base
@@ -20,6 +20,13 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending_review")
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     ai_reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    estimated_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    effort_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    effort_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    scheduled_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    deferred_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
