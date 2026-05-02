@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,7 +9,7 @@ from app.ai.llm import LiteLLMClient
 from app.config import settings
 from app.domains.events.models import GenericEvent
 from app.domains.fitness.models import PhysicalFitnessLog
-from app.domains.goals.models import GoalProgress
+from app.domains.goals.models import Goal, GoalProgress
 from app.domains.goals.service import list_goals
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
@@ -251,6 +251,10 @@ def _materialize_goal_progress(
     return record
 
 
+def _materialize_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion):
+    return None
+
+
 MATERIALIZE_MAP = {
     "task": ("tasks", _materialize_task),
     "workout": ("fitness", _materialize_fitness),
@@ -260,6 +264,7 @@ MATERIALIZE_MAP = {
     "mental": ("mental", _materialize_mental),
     "event": ("events", _materialize_event),
     "goal_progress": ("goal_progress", _materialize_goal_progress),
+    "goal_nudge": ("goals", _materialize_goal_nudge),
 }
 
 
@@ -289,3 +294,84 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
             processed += 1
     logger.info("Bulk action processed=%d user=%s", processed, user_id)
     return processed
+
+
+async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestion]:
+    nudges: list[Suggestion] = []
+    today = date.today()
+    two_weeks_ago = today - timedelta(days=14)
+
+    completed_goals = await db.execute(
+        select(Goal).where(Goal.user_id == user_id, Goal.status == "completed")
+    )
+    inactive_goals = await db.execute(
+        select(Goal).where(Goal.user_id == user_id, Goal.status == "inactive")
+    )
+    inactive_list = list(inactive_goals.scalars().all())
+
+    if inactive_list:
+        completed_list = list(completed_goals.scalars().all())
+        for inactive in inactive_list:
+            existing = await db.execute(
+                select(Suggestion).where(
+                    Suggestion.user_id == user_id,
+                    Suggestion.type == "goal_nudge",
+                    Suggestion.goal_id == inactive.id,
+                    Suggestion.status == "pending",
+                )
+            )
+            if existing.scalar_one_or_none():
+                continue
+
+            body = f"Want to activate '{inactive.name}'?"
+            if completed_list:
+                body = f"You finished '{completed_list[0].name}' — want to activate '{inactive.name}'?"
+
+            nudge = Suggestion(
+                user_id=user_id,
+                type="goal_nudge",
+                body_text=body,
+                parsed_data={"action": "activate", "target_goal_id": inactive.id},
+                goal_id=inactive.id,
+                status="pending",
+            )
+            db.add(nudge)
+            nudges.append(nudge)
+            break
+
+    active_goals = await db.execute(
+        select(Goal).where(Goal.user_id == user_id, Goal.status == "active")
+    )
+    for goal in active_goals.scalars().all():
+        progress = await db.execute(
+            select(GoalProgress).where(
+                GoalProgress.goal_id == goal.id,
+                GoalProgress.date >= two_weeks_ago,
+            )
+        )
+        if not list(progress.scalars().all()):
+            existing = await db.execute(
+                select(Suggestion).where(
+                    Suggestion.user_id == user_id,
+                    Suggestion.type == "goal_nudge",
+                    Suggestion.goal_id == goal.id,
+                    Suggestion.status == "pending",
+                )
+            )
+            if existing.scalar_one_or_none():
+                continue
+
+            nudge = Suggestion(
+                user_id=user_id,
+                type="goal_nudge",
+                body_text=f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?",
+                parsed_data={"action": "park_or_keep", "target_goal_id": goal.id},
+                goal_id=goal.id,
+                status="pending",
+            )
+            db.add(nudge)
+            nudges.append(nudge)
+
+    await db.flush()
+    logger.info("Generated %d goal nudges user=%s", len(nudges), user_id)
+    return nudges
