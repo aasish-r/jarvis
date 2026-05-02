@@ -9,8 +9,16 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.domains.tasks.events_service import list_events_for_task
+from app.ai.llm import LiteLLMClient
+from app.ai.task_parser import TaskParser
+from app.ai.week_arranger import WeekArranger
+from app.config import settings
+from app.domains.goals.service import list_goals
 from app.domains.tasks.schemas import (
+    ArrangeWeekResponse,
     DeferRequest,
+    ParseTaskRequest,
+    ParsedTaskResponse,
     ScheduleRequest,
     SkipRequest,
     TaskCreate,
@@ -67,6 +75,65 @@ async def list_backlog_route(
 ):
     tasks = await list_backlog(db, current_user.id)
     return [TaskResponse.model_validate(t) for t in tasks]
+
+
+@router.post("/parse", response_model=ParsedTaskResponse)
+async def parse_task_route(
+    req: ParseTaskRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    parser = TaskParser(llm)
+    goals = await list_goals(db, current_user.id)
+    goals_context = [
+        {"id": g.id, "name": g.name, "description": g.description}
+        for g in goals
+        if g.status == "active"
+    ]
+    from datetime import date
+
+    result = await parser.parse(req.text, goals=goals_context, today=str(date.today()))
+    return ParsedTaskResponse.model_validate(result.model_dump())
+
+
+@router.post("/arrange-week", response_model=ArrangeWeekResponse)
+async def arrange_week_route(
+    date: DateType = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    arranger = WeekArranger(llm)
+
+    backlog_tasks = await list_backlog(db, current_user.id)
+    backlog_data = [
+        {
+            "id": t.id,
+            "title": t.title,
+            "priority": t.priority,
+            "effort_level": t.effort_level,
+            "effort_category": t.effort_category,
+            "estimated_minutes": t.estimated_minutes,
+            "due_date": str(t.due_date) if t.due_date else None,
+        }
+        for t in backlog_tasks
+    ]
+
+    week_tasks = await list_tasks_for_week(db, current_user.id, date)
+    scheduled_data = [
+        {
+            "id": t.id,
+            "title": t.title,
+            "scheduled_date": str(t.scheduled_date),
+            "estimated_minutes": t.estimated_minutes,
+            "effort_category": t.effort_category,
+        }
+        for t in week_tasks
+    ]
+
+    result = await arranger.arrange(backlog_data, scheduled_data, str(date))
+    return ArrangeWeekResponse.model_validate(result)
 
 
 @router.post("", response_model=TaskResponse)
