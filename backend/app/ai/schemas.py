@@ -7,6 +7,9 @@ class ExtractedTask(BaseModel):
     priority: int = 3
     due_date: str | None = None
     ai_reasoning: str | None = None
+    estimated_minutes: int | None = None
+    effort_level: str | None = None
+    effort_category: str | None = None
 
 
 class ExtractedFitness(BaseModel):
@@ -110,3 +113,27 @@ class WeeklySummaryResult(BaseModel):
     wins: list[str] | None = None
     promises: list[dict] = []
     reflection_question: str
+
+
+class ParsedTask(BaseModel):
+    title: str
+    priority: int = 3
+    due_date: str | None = None
+    scheduled_date: str | None = None
+    scheduled_time: str | None = None
+    estimated_minutes: int | None = None
+    effort_level: str | None = None
+    effort_category: str | None = None
+    goal_id: str | None = None
+    ai_reasoning: str | None = None
+
+
+class ArrangementItem(BaseModel):
+    task_id: str
+    suggested_date: str
+    suggested_time: str | None = None
+    reasoning: str
+
+
+class WeekArrangementResult(BaseModel):
+    arrangements: list[ArrangementItem] = []

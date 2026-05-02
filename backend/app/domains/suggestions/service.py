@@ -134,6 +134,9 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
         status="confirmed",
         due_date=_parse_date(parsed.get("due_date")),
         ai_reasoning=parsed.get("ai_reasoning"),
+        estimated_minutes=parsed.get("estimated_minutes"),
+        effort_level=parsed.get("effort_level"),
+        effort_category=parsed.get("effort_category"),
     )
     db.add(task)
     return task
