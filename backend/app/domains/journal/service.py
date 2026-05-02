@@ -1,3 +1,4 @@
+import logging
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -10,6 +11,8 @@ from app.config import settings
 from app.core.models import InputSource
 from app.domains.goals.service import list_goals
 from app.domains.suggestions.service import create_suggestion, dismiss_by_input_source
+
+logger = logging.getLogger(__name__)
 
 
 async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: str) -> InputSource:
@@ -27,6 +30,7 @@ async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
     else:
         entry.content = text
     await db.flush()
+    logger.info("Journal entry upserted date=%s user=%s id=%s", entry_date, user_id, entry.id)
     await db.refresh(entry)
     return entry
 
@@ -43,6 +47,7 @@ async def get_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSo
 
 
 async def list_recent(db: AsyncSession, user_id: str, days: int = 7) -> list[InputSource]:
+    logger.debug("Listed recent entries user=%s days=%d", user_id, days)
     result = await db.execute(
         select(InputSource)
         .where(
@@ -55,7 +60,24 @@ async def list_recent(db: AsyncSession, user_id: str, days: int = 7) -> list[Inp
     return list(result.scalars().all())
 
 
+async def list_entry_dates(
+    db: AsyncSession, user_id: str, from_date: date, to_date: date
+) -> list[date]:
+    result = await db.execute(
+        select(InputSource.date)
+        .where(
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            InputSource.date >= from_date,
+            InputSource.date <= to_date,
+        )
+        .order_by(InputSource.date.asc())
+    )
+    return list(result.scalars().all())
+
+
 async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
+    logger.info("Extraction triggered entry=%s user=%s", entry.id, user_id)
     entry.extraction_status = "extracting"
     await db.flush()
 
@@ -77,6 +99,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
             source_id=entry.id,
         )
     except Exception:
+        logger.error("Extraction failed entry=%s user=%s", entry.id, user_id)
         entry.extraction_status = "failed"
         await db.flush()
         raise
@@ -100,6 +123,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
     entry.extraction_status = "extracted"
     await db.flush()
+    logger.info("Extraction complete entry=%s items=%d user=%s", entry.id, len(result.items), user_id)
 
     # Trigger weekly summary on Saturday
     if entry.date.weekday() == 5:  # Saturday
@@ -109,6 +133,6 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
             await generate_weekly_summary(db, user_id, week_start)
         except Exception:
-            pass  # weekly summary failure should not fail extraction
+            logger.warning("Weekly summary generation failed for week=%s user=%s", week_start, user_id)
 
     return len(result.items)

@@ -22,3 +22,7 @@ class JournalEntryResponse(BaseModel):
 
 class ExtractResponse(BaseModel):
     suggestion_count: int
+
+
+class JournalDatesResponse(BaseModel):
+    dates: list[date]
