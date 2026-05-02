@@ -55,6 +55,7 @@ Self-hosted family edition. Multiple family members each get their own account w
 | **Phase 2: MVP** | `done` | 5 planned + 13 additional components |
 | **Phase 3: Active Coaching** | `not started` | Task manager, Telegram bot, daily planner |
 | **Phase 4: Depth** | `not started` | Encouragement, chat, voice, specialized coaches |
+| **Phase 5: Hardening + Intelligence** | `not started` | Password reset, account recovery, AI feedback loop |
 
 ### What's Built (Backend)
 | Feature | Endpoints | Domain |
@@ -110,6 +111,7 @@ Self-hosted family edition. Multiple family members each get their own account w
 | 7 | **Encouragement Engine** | Streaks (with rest days), progress viz, motivational nudges, saved insights | `not started` | 1, 2, 5 |
 | 8 | **Specialized Coaches** | Fitness, focus, etc. — life coach delegates to domain experts | `not started` | 1, 2, 7 |
 | 9 | **Chat Interface** | Conversational AI on the web dashboard for journaling and planning | `not started` | 1, 5 |
+| 10 | **Password Reset** | Email-based password reset + account recovery for self-hosted users | `not started` | 1 |
 
 ---
 
@@ -145,6 +147,19 @@ Phase 4: Depth
   ├─ Voice Input — voice-to-journal for lower friction capture
   ├─ Specialized Coaches — fitness, mental fitness, etc.
   └─ [deferred from Phase 2] Journal conversational rail search
+
+Phase 5: Hardening + Intelligence
+  ├─ Password Reset — email-based reset flow, token table, account recovery
+  │  (requires: email delivery infra — first user of it in the project)
+  ├─ AI Feedback Loop — feed task outcome signals into prompts for smarter suggestions
+  │  (requires: task_events history from Phase 3)
+  ├─ User Memory — per-user preference store for AI personalization
+  │  (task difficulty perception, energy patterns, drudgery tolerance, scheduling style)
+  │  Research: embedding-based memory vs structured preference table vs hybrid
+  ├─ Intelligent Scheduling — AI learns from outcomes to improve time estimates,
+  │  task distribution, and drudgery balancing across days/weeks
+  └─ Cron Infrastructure — proper scheduled job support (APScheduler or Cloud Run cron)
+     (Phase 3 piggybacks goal decomposition on weekly summary trigger as interim)
 ```
 
 ## Deviations from Original Plan
