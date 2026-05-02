@@ -54,6 +54,12 @@ class ExtractedEvent(BaseModel):
     data: dict = {}
 
 
+class ExtractedGoalProgress(BaseModel):
+    goal_id: str
+    note: str
+    sentiment: int = 3
+
+
 class ExtractionResult(BaseModel):
     tasks: list[ExtractedTask] = []
     physical_fitness: list[ExtractedFitness] = []
@@ -61,8 +67,7 @@ class ExtractionResult(BaseModel):
     sleep: list[ExtractedSleep] = []
     mental_fitness: list[ExtractedMental] = []
     generic_events: list[ExtractedEvent] = []
-    # TODO(phase2): formalize goal_updates shape once goals domain progress schema is finalized.
-    goal_updates: list[dict] = []
+    goal_progress: list[ExtractedGoalProgress] = []
 
 
 class TriageResult(BaseModel):
@@ -72,6 +77,7 @@ class TriageResult(BaseModel):
     has_sleep: bool = False
     has_mental: bool = False
     has_events: bool = False
+    has_goal_progress: bool = False
 
 
 class ExtractedItem(BaseModel):

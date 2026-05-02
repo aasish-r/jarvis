@@ -289,3 +289,74 @@ async def test_list_entry_dates_user_scoped(client):
     )
     assert res1.json()["dates"] == ["2026-05-01"]
     assert res2.json()["dates"] == ["2026-05-02"]
+
+
+async def test_extraction_routes_reflection_to_goal_progress(client, auth_headers):
+    """A reflective journal entry about goal progress should NOT create a task suggestion."""
+    # Create a goal
+    goal_res = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Build Jarvis", "category": "projects"},
+    )
+    goal_id = goal_res.json()["id"]
+
+    # Save journal entry
+    await client.put(
+        "/api/journal/2026-05-02",
+        headers=auth_headers,
+        json={"text": "Made lovely progress on Jarvis today but sleeping very late. Sleeping now at 2"},
+    )
+
+    # Mock LLM to return goal_progress + sleep (NOT task)
+    triage_json = json.dumps(
+        {
+            "has_tasks": False,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": True,
+            "has_mental": False,
+            "has_events": False,
+            "has_goal_progress": True,
+        }
+    )
+    extract_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "goal_progress",
+                    "body_text": "Made lovely progress on Jarvis today",
+                    "parsed_data": {"sentiment": 5, "note": "Made lovely progress on Jarvis today"},
+                    "goal_id": goal_id,
+                },
+                {
+                    "type": "sleep",
+                    "body_text": "Sleeping now at 2",
+                    "parsed_data": {"bed_time": "02:00"},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+
+    call_count = 0
+
+    async def mock_acompletion(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _mock_llm_response(triage_json)
+        return _mock_llm_response(extract_json)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
+        res = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json()["suggestion_count"] == 2
+
+    # Verify suggestions: should have goal_progress and sleep, NOT task
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    types = [s["type"] for s in suggestions.json()]
+    assert "goal_progress" in types
+    assert "sleep" in types
+    assert "task" not in types

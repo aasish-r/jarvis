@@ -156,3 +156,68 @@ async def test_reparse_single_item():
         result = await engine.reparse("Call amma at 8pm, high priority", goals=[])
         assert result.type == "task"
         assert result.parsed_data["priority"] == 4
+
+
+async def test_triage_reflection_does_not_flag_tasks():
+    """A reflective statement about past progress should not trigger has_tasks."""
+    client = LiteLLMClient(model="test-model")
+    engine = ExtractionEngine(client)
+
+    triage_json = json.dumps(
+        {
+            "has_tasks": False,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": True,
+            "has_mental": False,
+            "has_events": False,
+            "has_goal_progress": True,
+        }
+    )
+
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(triage_json)):
+        result = await engine.triage(
+            "Made lovely progress on Jarvis today but sleeping very late. Sleeping now at 2."
+        )
+        assert result.has_tasks is False
+        assert result.has_sleep is True
+        assert result.has_goal_progress is True
+
+
+async def test_extract_goal_progress_item():
+    """Goal progress reflections should produce goal_progress items, not tasks."""
+    client = LiteLLMClient(model="test-model")
+    engine = ExtractionEngine(client)
+
+    extract_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "goal_progress",
+                    "body_text": "Made lovely progress on Jarvis today",
+                    "parsed_data": {"sentiment": 5, "note": "Made lovely progress on Jarvis today"},
+                    "goal_id": "g1",
+                },
+                {
+                    "type": "sleep",
+                    "body_text": "Sleeping now at 2",
+                    "parsed_data": {"bed_time": "02:00"},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+
+    triage = TriageResult(has_sleep=True, has_goal_progress=True)
+    goals = [{"id": "g1", "name": "Build Jarvis", "description": "Ship the AI life coach app"}]
+
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(extract_json)):
+        result = await engine.extract_from_triage(
+            "Made lovely progress on Jarvis today but sleeping very late. Sleeping now at 2.",
+            triage,
+            goals,
+        )
+        assert len(result.items) == 2
+        types = [item.type for item in result.items]
+        assert "goal_progress" in types
+        assert "task" not in types
