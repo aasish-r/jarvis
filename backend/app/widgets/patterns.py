@@ -1,10 +1,15 @@
+import logging
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.weekly_summaries.models import WeeklySummary
 
+logger = logging.getLogger(__name__)
+
 
 async def fetch(db: AsyncSession, user_id: str) -> dict:
+    logger.debug("Computing %s widget user=%s", "patterns", user_id)
     result = await db.execute(
         select(WeeklySummary)
         .where(WeeklySummary.user_id == user_id)
