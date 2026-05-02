@@ -2,7 +2,7 @@
 
 > Date: 2026-04-29
 > Scope: Design system + Phase 2 high-fidelity + Phase 3/4 directional sketches
-> Companion artboards: `paper.design` file (to be created from this spec)
+> Companion artboards: https://app.paper.design/file/01KQC2XTYGKEGST8HY75MCM1NP (15 artboards, 00–14)
 
 ## Purpose
 
@@ -616,6 +616,14 @@ These are loose; we will re-design them in detail when the phase begins. The goa
 - Conversational interface replacing the static Journal page? No — **lives alongside** Journal. User can write long-form in Journal or talk in Chat; both become input sources.
 - Layout: main column is a message list. Bottom-fixed input. Rail still on the right.
 - Each Jarvis message can offer inline actions ("Add this as a task", "Remember this").
+
+### 12.5 Journal Conversational Search
+
+- Fully designed in [`2026-05-02-journal-history-design.md`](2026-05-02-journal-history-design.md) §5.
+- "Search" on the Journal date strip flips the rail into conversational search mode ("Ask Jarvis").
+- NL queries, result cards with highlighted snippets, AI synthesis, toggle-click to view entries.
+- Backend: FTS5 keyword search first, embedding-based semantic search later.
+- Mockups preserved in `.superpowers/brainstorm/43303-1777699949/content/`.
 
 ### 12.2 Voice capture
 
