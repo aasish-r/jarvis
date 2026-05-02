@@ -40,6 +40,18 @@ async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
     return goal
 
 
+async def update_goal_status(db: AsyncSession, goal: Goal, new_status: str) -> Goal:
+    goal.status = new_status
+    if new_status == "completed":
+        goal.finished_at = datetime.now(UTC)
+    elif goal.finished_at and new_status != "completed":
+        goal.finished_at = None
+    await db.flush()
+    await db.refresh(goal)
+    logger.info("Goal status updated id=%s status=%s user=%s", goal.id, new_status, goal.user_id)
+    return goal
+
+
 async def delete_goal(db: AsyncSession, goal: Goal) -> None:
     logger.info("Goal deleted id=%s user=%s", goal.id, goal.user_id)
     await db.delete(goal)

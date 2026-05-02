@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -38,6 +39,10 @@ class GoalResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class GoalStatusUpdate(BaseModel):
+    status: Literal["active", "inactive", "completed"]
 
 
 class GoalProgressCreate(BaseModel):
