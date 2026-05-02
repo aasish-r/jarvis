@@ -47,17 +47,65 @@ Self-hosted family edition. Multiple family members each get their own account w
 
 ---
 
-## Components
+## Status at a Glance
 
-Each component gets its own spec → plan → build cycle.
+| Phase | Status | Notes |
+|-------|--------|-------|
+| **Phase 1: Foundation** | `done` | All 10 components complete |
+| **Phase 2: MVP** | `done` | 5 planned + 13 additional components |
+| **Phase 3: Active Coaching** | `not started` | Task manager, Telegram bot, daily planner |
+| **Phase 4: Depth** | `not started` | Encouragement, chat, voice, specialized coaches |
+
+### What's Built (Backend)
+| Feature | Endpoints | Domain |
+|---------|-----------|--------|
+| Auth | register, login, profile | `core/auth` |
+| Goals CRUD | list, create, update, delete | `domains/goals` |
+| Goal Progress | create, list by goal | `domains/goals/progress_service` |
+| Tasks CRUD | list, create, update, delete (filterable) | `domains/tasks` |
+| Fitness CRUD | list, create, update, delete | `domains/fitness` |
+| Nutrition CRUD | list, create, update, delete | `domains/nutrition` |
+| Sleep CRUD | list, create, update, delete | `domains/sleep` |
+| Mental CRUD | list, create, update, delete | `domains/mental` |
+| Events CRUD | list, create, update, delete | `domains/events` |
+| Input Sources | list inputs | `core/inputs` |
+| Suggestions | list, count, dismiss, bulk, edit, approve → materialize | `domains/suggestions` |
+| Weekly Summary | generate, list | `domains/weekly_summaries` |
+| User Settings | get, update (push level, widgets, rail) | `domains/settings` |
+| Journal | save (autosave), get by date, recent, list dates | `domains/journal` |
+| AI Extraction | triage + extract journal → suggestions | `ai/extraction` |
+| Today Narration | LLM greeting + tending goals | `ai/narration` |
+| Widgets | 10 widgets (streak, momentum, open goals, etc.) | `widgets/` |
+| Audit | read-only AI action log | `domains/audit` |
+| Logging | request ID middleware, structured per-layer logging | `core/logging` |
+
+### What's Built (Frontend)
+| Page/Component | Route/Location | Description |
+|----------------|----------------|-------------|
+| Login / Register | `/login`, `/register` | Warm-palette auth pages |
+| Today | `/` | LLM narration, greeting, tending block |
+| Journal | `/journal` | Autosave entry, date strip, read-only past entries |
+| Goals | `/goals` | Card list, natural language creation |
+| Progress | `/progress` | Consistency streak, domain body, goal momentum |
+| Weekly Summary | `/weekly-summary` | Narrative, patterns, wins, reflection |
+| AppShell | layout | Top nav with verb dropdowns, companion rail |
+| Bell Dropdown | component | Suggestion cards, inline edit, approve/dismiss |
+| Companion Rail | component | 10 widgets with drag reorder + edit mode |
+| DateStrip | component | Horizontal date navigation for journal history |
+| Design System | tokens | Tailwind v4, Fraunces + Inter, warm palette |
+| Mobile/A11y | responsive | Hamburger nav, stacked rail, keyboard focus trapping |
+
+---
+
+## Components (Original Vision)
 
 | # | Component | Description | Status | Depends On |
 |---|-----------|-------------|--------|------------|
-| 1 | **Foundation** | Project scaffolding, auth, DB models, LLM abstraction, API skeleton, Docker | `not started` | — |
-| 2 | **Goal Tracker** | Set goals, track progress, milestones | `not started` | 1 |
+| 1 | **Foundation** | Project scaffolding, auth, DB models, LLM abstraction, API skeleton, Docker | `done` | — |
+| 2 | **Goal Tracker** | Set goals, track progress, milestones | `done` | 1 |
 | 3 | **Task Manager** | Capture todos, prioritize, link to goals, clear reasoning for priority | `not started` | 1, 2 |
 | 4 | **Daily Planner** | Plan days from goals + Google Calendar, pacing/rest logic, birthdays | `not started` | 1, 2, 3 |
-| 5 | **Journal & Diary** | Daily entries, AI reflection questions, feedback loop into planner | `not started` | 1 |
+| 5 | **Journal & Diary** | Daily entries, AI extraction, date history, feedback loop | `done` | 1 |
 | 6 | **Telegram Bot** | Quick capture ("call amma", "bike service"), natural language → tasks/notes | `not started` | 1, 3 |
 | 7 | **Encouragement Engine** | Streaks (with rest days), progress viz, motivational nudges, saved insights | `not started` | 1, 2, 5 |
 | 8 | **Specialized Coaches** | Fitness, focus, etc. — life coach delegates to domain experts | `not started` | 1, 2, 7 |
@@ -65,18 +113,26 @@ Each component gets its own spec → plan → build cycle.
 
 ---
 
-## Build Order (recommended)
+## Build Order
 
 ```
-Phase 1: Foundation
+Phase 1: Foundation                                              ✅ DONE
   └─ Project setup, auth, DB (all domains), LLM layer, API skeleton, React shell, Docker
 
-Phase 2: MVP (smallest Jarvis you'd use nightly)
-  ├─ Goals — set goals so Jarvis knows what you care about
-  ├─ Journal — evening entry, free-form writing
-  ├─ AI Extraction — parse journal → tasks, activities, mood, fitness (act-then-confirm)
-  ├─ Progress Dashboard — metrics, consistency viz, trends
-  └─ Weekly Summary — AI-generated "here's how your week went" report with patterns
+Phase 2: MVP (smallest Jarvis you'd use nightly)                 ✅ DONE
+  ├─ Goals — CRUD + natural language creation + goal progress     ✅
+  ├─ Journal — autosave entry + date strip history                ✅
+  ├─ AI Extraction — triage + extract → suggestions pipeline      ✅
+  ├─ Progress Dashboard — widget-powered (streak, domain, momentum) ✅
+  ├─ Weekly Summary — narrative, patterns, wins, reflection       ✅
+  ├─ [added] Suggestions workflow — bell dropdown, inline edit, materializers ✅
+  ├─ [added] Today narration — LLM greeting + tending goals      ✅
+  ├─ [added] Companion rail — 10 widgets, edit mode, reorder     ✅
+  ├─ [added] User settings — push level, widget order, rail      ✅
+  ├─ [added] Design system — warm palette, Fraunces + Inter      ✅
+  ├─ [added] Mobile + accessibility                              ✅
+  ├─ [added] Structured logging — request IDs, per-layer logging ✅
+  └─ [added] Goal progress — extraction, narration, weekly summary ✅
 
 Phase 3: Active Coaching
   ├─ Task Manager — prioritize, link to goals, AI reasoning for priority
@@ -87,8 +143,22 @@ Phase 4: Depth
   ├─ Encouragement Engine — forgiving streaks, progress metrics, nudges
   ├─ Chat Interface — conversational AI on dashboard for journaling
   ├─ Voice Input — voice-to-journal for lower friction capture
-  └─ Specialized Coaches — fitness, mental fitness, etc.
+  ├─ Specialized Coaches — fitness, mental fitness, etc.
+  └─ [deferred from Phase 2] Journal conversational rail search
 ```
+
+## Deviations from Original Plan
+
+| Area | Original Plan | What Actually Happened |
+|------|---------------|----------------------|
+| UI framework | Shadcn/ui component library | Custom design system with warm palette, own tokens |
+| Layout | 3-panel layout | Top nav + companion rail (AppShell) |
+| Suggestions | Part of "AI Extraction" | Grew into its own domain with bell dropdown, inline edit, materializers |
+| Goal Progress | Goals were static CRUD | Own model, migration, extraction pipeline, narration integration |
+| Widgets | Not planned | 10 companion rail widgets emerged to enrich the dashboard |
+| Logging | Not planned for Phase 2 | Added structured logging with request IDs for observability |
+| Journal history | Not detailed | Designed date strip (Phase 2) + conversational search (deferred Phase 4) |
+| Tasks domain | Backend CRUD exists (Phase 1 skeleton) | Full task manager UI deferred to Phase 3 |
 
 ---
 
