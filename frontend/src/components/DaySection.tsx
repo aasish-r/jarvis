@@ -1,4 +1,5 @@
 import type { Task } from "../types/api";
+import { InlineTaskInput } from "./InlineTaskInput";
 import { TaskCard } from "./TaskCard";
 
 interface Props {
@@ -40,6 +41,8 @@ export function DaySection({ date, tasks, isToday, onUpdate, onOpenDetail }: Pro
           />
         ))}
       </div>
+
+      <InlineTaskInput scheduledDate={date} onCreated={onUpdate} />
     </div>
   );
 }
