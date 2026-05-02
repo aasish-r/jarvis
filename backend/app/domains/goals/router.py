@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,6 +9,8 @@ from app.core.models import User
 from app.domains.goals.schemas import GoalCreate, GoalProgressCreate, GoalProgressResponse, GoalResponse, GoalUpdate
 from app.domains.goals.service import create_goal, delete_goal, get_goal, list_goals, update_goal
 from app.domains.goals.progress_service import create_progress, list_progress
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/goals", tags=["goals"])
 
@@ -38,6 +42,7 @@ async def get_goal_route(
 ):
     goal = await get_goal(db, current_user.id, goal_id)
     if not goal:
+        logger.info("Goal not found id=%s user=%s", goal_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     return GoalResponse.model_validate(goal)
 
@@ -51,6 +56,7 @@ async def update_goal_route(
 ):
     goal = await get_goal(db, current_user.id, goal_id)
     if not goal:
+        logger.info("Goal not found id=%s user=%s", goal_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     updated = await update_goal(db, goal, req.model_dump(exclude_unset=True))
     return GoalResponse.model_validate(updated)
@@ -64,6 +70,7 @@ async def delete_goal_route(
 ):
     goal = await get_goal(db, current_user.id, goal_id)
     if not goal:
+        logger.info("Goal not found id=%s user=%s", goal_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     await delete_goal(db, goal)
     return {"ok": True}

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +20,8 @@ from app.domains.suggestions.service import (
     list_pending,
     reparse_suggestion,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
 
@@ -49,10 +53,12 @@ async def update_suggestion_route(
 ):
     suggestion = await get_suggestion(db, current_user.id, suggestion_id)
     if not suggestion:
+        logger.info("Suggestion not found id=%s user=%s", suggestion_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
     try:
         updated = await reparse_suggestion(db, suggestion, req.body_text)
     except Exception as exc:
+        logger.warning("Suggestion reparse failed id=%s user=%s", suggestion_id, current_user.id)
         raise HTTPException(status_code=422, detail="Couldn't parse — try rephrasing") from exc
     return SuggestionResponse.model_validate(updated)
 
@@ -65,6 +71,7 @@ async def dismiss_suggestion_route(
 ):
     suggestion = await get_suggestion(db, current_user.id, suggestion_id)
     if not suggestion:
+        logger.info("Suggestion not found id=%s user=%s", suggestion_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
     await dismiss_suggestion(db, suggestion)
     return {"dismissed": True}
@@ -78,6 +85,7 @@ async def approve_suggestion_route(
 ):
     suggestion = await get_suggestion(db, current_user.id, suggestion_id)
     if not suggestion:
+        logger.info("Suggestion not found id=%s user=%s", suggestion_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
     created = await approve_suggestion(db, suggestion)
     return {"approved": True, "created_record": created}

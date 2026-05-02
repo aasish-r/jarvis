@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,6 +10,8 @@ from app.core.models import User
 from app.domains.tasks.schemas import TaskCreate, TaskResponse, TaskUpdate
 from app.domains.tasks.service import create_task, delete_task, get_task, list_tasks, update_task
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 
@@ -19,6 +22,7 @@ async def list_tasks_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    logger.debug("List tasks status=%s priority=%s user=%s", status, priority, current_user.id)
     tasks = await list_tasks(db, current_user.id, status=status, priority=priority)
     return [TaskResponse.model_validate(t) for t in tasks]
 
@@ -41,6 +45,7 @@ async def get_task_route(
 ):
     task = await get_task(db, current_user.id, task_id)
     if not task:
+        logger.info("Task not found id=%s user=%s", task_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     return TaskResponse.model_validate(task)
 
@@ -54,6 +59,7 @@ async def update_task_route(
 ):
     task = await get_task(db, current_user.id, task_id)
     if not task:
+        logger.info("Task not found id=%s user=%s", task_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     updated = await update_task(db, task, req.model_dump(exclude_unset=True))
     return TaskResponse.model_validate(updated)
@@ -67,6 +73,7 @@ async def delete_task_route(
 ):
     task = await get_task(db, current_user.id, task_id)
     if not task:
+        logger.info("Task not found id=%s user=%s", task_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     await delete_task(db, task)
     return {"ok": True}

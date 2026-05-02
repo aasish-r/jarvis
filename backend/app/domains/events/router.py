@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +14,8 @@ from app.domains.events.service import (
     list_events,
     update_event,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -43,6 +47,7 @@ async def get_event_route(
 ):
     event = await get_event(db, current_user.id, event_id)
     if not event:
+        logger.info("Event not found id=%s user=%s", event_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
     return GenericEventResponse.model_validate(event)
 
@@ -56,6 +61,7 @@ async def update_event_route(
 ):
     event = await get_event(db, current_user.id, event_id)
     if not event:
+        logger.info("Event not found id=%s user=%s", event_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
     updated = await update_event(db, event, req.model_dump(exclude_unset=True))
     return GenericEventResponse.model_validate(updated)
@@ -69,6 +75,7 @@ async def delete_event_route(
 ):
     event = await get_event(db, current_user.id, event_id)
     if not event:
+        logger.info("Event not found id=%s user=%s", event_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
     await delete_event(db, event)
     return {"ok": True}

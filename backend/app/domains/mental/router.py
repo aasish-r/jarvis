@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +18,8 @@ from app.domains.mental.service import (
     list_mental_logs,
     update_mental_log,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/mental", tags=["mental"])
 
@@ -47,6 +51,7 @@ async def get_mental_log_route(
 ):
     log = await get_mental_log(db, current_user.id, log_id)
     if not log:
+        logger.info("Mental fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Mental fitness log not found"
         )
@@ -62,6 +67,7 @@ async def update_mental_log_route(
 ):
     log = await get_mental_log(db, current_user.id, log_id)
     if not log:
+        logger.info("Mental fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Mental fitness log not found"
         )
@@ -77,6 +83,7 @@ async def delete_mental_log_route(
 ):
     log = await get_mental_log(db, current_user.id, log_id)
     if not log:
+        logger.info("Mental fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Mental fitness log not found"
         )

@@ -1,3 +1,4 @@
+import logging
 from datetime import date as Date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,6 +22,8 @@ from app.domains.journal.service import (
     upsert_entry,
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/journal", tags=["journal"])
 
 
@@ -43,6 +46,7 @@ async def extract_entry_route(
 ):
     entry = await get_entry(db, current_user.id, entry_date)
     if not entry:
+        logger.info("Journal entry not found date=%s user=%s", entry_date, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found")
     count = await trigger_extraction(db, current_user.id, entry)
     return ExtractResponse(suggestion_count=count)
@@ -86,6 +90,7 @@ async def get_entry_route(
 ):
     entry = await get_entry(db, current_user.id, entry_date)
     if not entry:
+        logger.info("Journal entry not found date=%s user=%s", entry_date, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found")
     return JournalEntryResponse(
         input_source_id=entry.id,

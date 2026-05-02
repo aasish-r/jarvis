@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +14,8 @@ from app.domains.fitness.service import (
     list_fitness_logs,
     update_fitness_log,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/fitness", tags=["fitness"])
 
@@ -43,6 +47,7 @@ async def get_fitness_log_route(
 ):
     log = await get_fitness_log(db, current_user.id, log_id)
     if not log:
+        logger.info("Fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fitness log not found")
     return FitnessResponse.model_validate(log)
 
@@ -56,6 +61,7 @@ async def update_fitness_log_route(
 ):
     log = await get_fitness_log(db, current_user.id, log_id)
     if not log:
+        logger.info("Fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fitness log not found")
     updated = await update_fitness_log(db, log, req.model_dump(exclude_unset=True))
     return FitnessResponse.model_validate(updated)
@@ -69,6 +75,7 @@ async def delete_fitness_log_route(
 ):
     log = await get_fitness_log(db, current_user.id, log_id)
     if not log:
+        logger.info("Fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fitness log not found")
     await delete_fitness_log(db, log)
     return {"ok": True}

@@ -1,3 +1,4 @@
+import logging
 from datetime import date as Date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,6 +10,8 @@ from app.core.models import User
 from app.domains.weekly_summaries.schemas import GenerateRequest, WeeklySummaryResponse
 from app.domains.weekly_summaries.service import generate, get_by_week, get_latest
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/weekly-summary", tags=["weekly-summary"])
 
 
@@ -19,6 +22,7 @@ async def get_latest_route(
 ):
     summary = await get_latest(db, current_user.id)
     if not summary:
+        logger.info("Weekly summary not found user=%s", current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No summaries found")
     return WeeklySummaryResponse.model_validate(summary)
 
@@ -31,6 +35,7 @@ async def get_by_week_route(
 ):
     summary = await get_by_week(db, current_user.id, week)
     if not summary:
+        logger.info("Weekly summary not found week=%s user=%s", week, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Summary not found")
     return WeeklySummaryResponse.model_validate(summary)
 
