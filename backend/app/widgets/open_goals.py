@@ -1,3 +1,5 @@
+import logging
+
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
@@ -6,8 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.goals.models import Goal
 from app.domains.tasks.models import Task
 
+logger = logging.getLogger(__name__)
+
 
 async def fetch(db: AsyncSession, user_id: str) -> dict:
+    logger.debug("Computing %s widget user=%s", "open_goals", user_id)
     result = await db.execute(select(Goal).where(Goal.user_id == user_id, Goal.status == "active"))
     goals = list(result.scalars().all())
 

@@ -1,3 +1,5 @@
+import logging
+
 from datetime import date
 
 from sqlalchemy import select
@@ -7,8 +9,11 @@ from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
 
+logger = logging.getLogger(__name__)
+
 
 async def fetch(db: AsyncSession, user_id: str) -> dict:
+    logger.debug("Computing %s widget user=%s", "body_today", user_id)
     today = date.today()
 
     fitness = await db.execute(

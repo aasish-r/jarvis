@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +18,8 @@ from app.widgets import (
     week_question,
     yesterday,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/widgets", tags=["widgets"])
 

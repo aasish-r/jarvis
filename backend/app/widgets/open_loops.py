@@ -1,10 +1,15 @@
+import logging
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.tasks.models import Task
 
+logger = logging.getLogger(__name__)
+
 
 async def fetch(db: AsyncSession, user_id: str) -> dict:
+    logger.debug("Computing %s widget user=%s", "open_loops", user_id)
     result = await db.execute(
         select(Task)
         .where(
