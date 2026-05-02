@@ -1,4 +1,5 @@
 import logging
+from datetime import date as DateType
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -7,8 +8,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.tasks.schemas import TaskCreate, TaskResponse, TaskUpdate
-from app.domains.tasks.service import create_task, delete_task, get_task, list_tasks, update_task
+from app.domains.tasks.events_service import list_events_for_task
+from app.domains.tasks.schemas import (
+    DeferRequest,
+    ScheduleRequest,
+    SkipRequest,
+    TaskCreate,
+    TaskEventResponse,
+    TaskResponse,
+    TaskUpdate,
+)
+from app.domains.tasks.service import (
+    complete_task,
+    create_task,
+    defer_task,
+    delete_task,
+    get_task,
+    list_backlog,
+    list_tasks,
+    list_tasks_for_week,
+    schedule_task,
+    skip_task,
+    start_task,
+    update_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +47,25 @@ async def list_tasks_route(
 ):
     logger.debug("List tasks status=%s priority=%s user=%s", status, priority, current_user.id)
     tasks = await list_tasks(db, current_user.id, status=status, priority=priority)
+    return [TaskResponse.model_validate(t) for t in tasks]
+
+
+@router.get("/week", response_model=list[TaskResponse])
+async def list_week_route(
+    date: DateType = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    tasks = await list_tasks_for_week(db, current_user.id, date)
+    return [TaskResponse.model_validate(t) for t in tasks]
+
+
+@router.get("/backlog", response_model=list[TaskResponse])
+async def list_backlog_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    tasks = await list_backlog(db, current_user.id)
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
@@ -45,7 +87,6 @@ async def get_task_route(
 ):
     task = await get_task(db, current_user.id, task_id)
     if not task:
-        logger.info("Task not found id=%s user=%s", task_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     return TaskResponse.model_validate(task)
 
@@ -59,7 +100,6 @@ async def update_task_route(
 ):
     task = await get_task(db, current_user.id, task_id)
     if not task:
-        logger.info("Task not found id=%s user=%s", task_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     updated = await update_task(db, task, req.model_dump(exclude_unset=True))
     return TaskResponse.model_validate(updated)
@@ -73,7 +113,90 @@ async def delete_task_route(
 ):
     task = await get_task(db, current_user.id, task_id)
     if not task:
-        logger.info("Task not found id=%s user=%s", task_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     await delete_task(db, task)
     return {"ok": True}
+
+
+@router.patch("/{task_id}/schedule", response_model=TaskResponse)
+async def schedule_task_route(
+    task_id: str,
+    req: ScheduleRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await get_task(db, current_user.id, task_id)
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    updated = await schedule_task(db, task, req.scheduled_date, req.scheduled_time)
+    return TaskResponse.model_validate(updated)
+
+
+@router.post("/{task_id}/start", response_model=TaskResponse)
+async def start_task_route(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await get_task(db, current_user.id, task_id)
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    updated = await start_task(db, task)
+    return TaskResponse.model_validate(updated)
+
+
+@router.post("/{task_id}/complete", response_model=TaskResponse)
+async def complete_task_route(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await get_task(db, current_user.id, task_id)
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    updated = await complete_task(db, task)
+    return TaskResponse.model_validate(updated)
+
+
+@router.post("/{task_id}/skip", response_model=TaskResponse)
+async def skip_task_route(
+    task_id: str,
+    req: SkipRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await get_task(db, current_user.id, task_id)
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    reason = req.reason if req else None
+    updated = await skip_task(db, task, reason=reason)
+    return TaskResponse.model_validate(updated)
+
+
+@router.post("/{task_id}/defer", response_model=TaskResponse)
+async def defer_task_route(
+    task_id: str,
+    req: DeferRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await get_task(db, current_user.id, task_id)
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    new_date = req.new_date if req else None
+    reason = req.reason if req else None
+    updated = await defer_task(db, task, new_date=new_date, reason=reason)
+    return TaskResponse.model_validate(updated)
+
+
+@router.get("/{task_id}/events", response_model=list[TaskEventResponse])
+async def list_task_events_route(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await get_task(db, current_user.id, task_id)
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    events = await list_events_for_task(db, task_id)
+    return [TaskEventResponse.model_validate(e) for e in events]

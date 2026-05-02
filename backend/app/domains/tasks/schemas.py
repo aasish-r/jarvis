@@ -1,6 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TaskCreate(BaseModel):
@@ -11,6 +11,11 @@ class TaskCreate(BaseModel):
     goal_id: str | None = None
     source_id: str | None = None
     ai_reasoning: str | None = None
+    estimated_minutes: int | None = None
+    effort_level: str | None = None
+    effort_category: str | None = None
+    scheduled_date: date | None = None
+    scheduled_time: time | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -22,6 +27,11 @@ class TaskUpdate(BaseModel):
     goal_id: str | None = None
     source_id: str | None = None
     ai_reasoning: str | None = None
+    estimated_minutes: int | None = None
+    effort_level: str | None = None
+    effort_category: str | None = None
+    scheduled_date: date | None = None
+    scheduled_time: time | None = None
 
 
 class TaskResponse(BaseModel):
@@ -35,7 +45,62 @@ class TaskResponse(BaseModel):
     goal_id: str | None
     source_id: str | None
     ai_reasoning: str | None
+    estimated_minutes: int | None
+    effort_level: str | None
+    effort_category: str | None
+    scheduled_date: date | None
+    scheduled_time: time | None
+    completed_at: datetime | None
+    deferred_count: int
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ScheduleRequest(BaseModel):
+    scheduled_date: date
+    scheduled_time: time | None = None
+
+
+class DeferRequest(BaseModel):
+    new_date: date | None = None
+    reason: str | None = None
+
+
+class SkipRequest(BaseModel):
+    reason: str | None = None
+
+
+class TaskEventResponse(BaseModel):
+    id: str
+    task_id: str
+    from_status: str
+    to_status: str
+    reason: str | None
+    metadata: dict | None = Field(None, validation_alias="metadata_json")
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ParseTaskRequest(BaseModel):
+    text: str
+
+
+class ParsedTaskResponse(BaseModel):
+    title: str
+    description: str | None = None
+    priority: int = 3
+    due_date: date | None = None
+    scheduled_date: date | None = None
+    scheduled_time: time | None = None
+    estimated_minutes: int | None = None
+    effort_level: str | None = None
+    effort_category: str | None = None
+    goal_id: str | None = None
+    ai_reasoning: str | None = None
+
+
+class ArrangeWeekResponse(BaseModel):
+    arrangements: list[dict]
