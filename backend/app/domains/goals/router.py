@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.goals.schemas import GoalCreate, GoalProgressCreate, GoalProgressResponse, GoalResponse, GoalUpdate
-from app.domains.goals.service import create_goal, delete_goal, get_goal, list_goals, update_goal
+from app.domains.goals.schemas import GoalCreate, GoalProgressCreate, GoalProgressResponse, GoalResponse, GoalStatusUpdate, GoalUpdate
+from app.domains.goals.service import create_goal, delete_goal, get_goal, list_goals, update_goal, update_goal_status
 from app.domains.goals.progress_service import create_progress, list_progress
 
 logger = logging.getLogger(__name__)
@@ -74,6 +74,20 @@ async def delete_goal_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     await delete_goal(db, goal)
     return {"ok": True}
+
+
+@router.patch("/{goal_id}/status", response_model=GoalResponse)
+async def update_goal_status_route(
+    goal_id: str,
+    req: GoalStatusUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    goal = await get_goal(db, current_user.id, goal_id)
+    if not goal:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
+    updated = await update_goal_status(db, goal, req.status)
+    return GoalResponse.model_validate(updated)
 
 
 @router.get("/{goal_id}/progress", response_model=list[GoalProgressResponse])
