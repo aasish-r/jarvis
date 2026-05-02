@@ -5,45 +5,64 @@ function todayDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function useJournal() {
+export function useJournal(selectedDate?: string) {
+  const date = selectedDate ?? todayDate();
+  const isToday = date === todayDate();
+
   const [text, setText] = useState("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [extractResult, setExtractResult] = useState<{ count: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [extractionStatus, setExtractionStatus] = useState<string>("pending");
+  const [wordCount, setWordCount] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(null);
-  const date = todayDate();
 
   useEffect(() => {
+    setLoading(true);
+    setText("");
+    setSaveStatus("idle");
+    setLastSaved(null);
+    setExtractResult(null);
+    setExtractionStatus("pending");
+    setWordCount(0);
+
     getEntry(date)
-      .then((entry) => setText(entry.text))
+      .then((entry) => {
+        setText(entry.text);
+        setExtractionStatus(entry.extraction_status);
+        const words = entry.text.trim().split(/\s+/).filter(Boolean).length;
+        setWordCount(words);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [date]);
 
   const save = useCallback(
     async (content: string) => {
+      if (!isToday) return;
       setSaveStatus("saving");
       await saveEntry(date, content);
       setSaveStatus("saved");
       setLastSaved(new Date());
     },
-    [date],
+    [date, isToday],
   );
 
   const handleChange = useCallback(
     (content: string) => {
+      if (!isToday) return;
       setText(content);
       setSaveStatus("idle");
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => save(content), 3000);
     },
-    [save],
+    [save, isToday],
   );
 
   const extract = useCallback(async () => {
-    if (text.trim().length === 0) return;
+    if (!isToday || text.trim().length === 0) return;
     await save(text);
     setExtracting(true);
     setExtractResult(null);
@@ -53,7 +72,7 @@ export function useJournal() {
     } finally {
       setExtracting(false);
     }
-  }, [text, save, date]);
+  }, [text, save, date, isToday]);
 
   const dismissExtractResult = useCallback(() => setExtractResult(null), []);
 
@@ -67,5 +86,9 @@ export function useJournal() {
     handleChange,
     extract,
     dismissExtractResult,
+    isToday,
+    extractionStatus,
+    wordCount,
+    date,
   };
 }
