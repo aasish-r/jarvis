@@ -93,4 +93,74 @@ export interface WidgetData {
   data: Record<string, unknown>;
 }
 
-export type PageId = "today" | "journal" | "goals" | "progress" | "weekly_summary";
+export interface Task {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  priority: number;
+  status: string;
+  due_date: string | null;
+  goal_id: string | null;
+  source_id: string | null;
+  ai_reasoning: string | null;
+  estimated_minutes: number | null;
+  effort_level: string | null;
+  effort_category: string | null;
+  scheduled_date: string | null;
+  scheduled_time: string | null;
+  completed_at: string | null;
+  deferred_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskCreate {
+  title: string;
+  description?: string;
+  priority?: number;
+  due_date?: string;
+  goal_id?: string;
+  estimated_minutes?: number;
+  effort_level?: string;
+  effort_category?: string;
+  scheduled_date?: string;
+  scheduled_time?: string;
+}
+
+export interface TaskEvent {
+  id: string;
+  task_id: string;
+  from_status: string;
+  to_status: string;
+  reason: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface ParsedTask {
+  title: string;
+  description: string | null;
+  priority: number;
+  due_date: string | null;
+  scheduled_date: string | null;
+  scheduled_time: string | null;
+  estimated_minutes: number | null;
+  effort_level: string | null;
+  effort_category: string | null;
+  goal_id: string | null;
+  ai_reasoning: string | null;
+}
+
+export interface ArrangementItem {
+  task_id: string;
+  suggested_date: string;
+  suggested_time: string | null;
+  reasoning: string;
+}
+
+export interface ArrangeWeekResponse {
+  arrangements: ArrangementItem[];
+}
+
+export type PageId = "today" | "journal" | "goals" | "progress" | "weekly_summary" | "tasks";
