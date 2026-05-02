@@ -12,7 +12,7 @@ from app.ai.prompts import narration_prompt
 from app.ai.schemas import NarrationResult
 from app.config import settings
 from app.domains.fitness.models import PhysicalFitnessLog
-from app.domains.goals.models import Goal
+from app.domains.goals.models import Goal, GoalProgress
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.settings.service import get_or_create
@@ -99,7 +99,7 @@ async def _build_tending(db: AsyncSession, user_id: str) -> list[dict]:
 
     tending = []
     for goal in goals:
-        task_count = await db.execute(
+        task_count_result = await db.execute(
             select(func.count())
             .select_from(Task)
             .where(
@@ -109,15 +109,31 @@ async def _build_tending(db: AsyncSession, user_id: str) -> list[dict]:
                 Task.created_at >= week_ago,
             )
         )
-        count = task_count.scalar() or 0
-        if count > 0:
+        task_count = task_count_result.scalar() or 0
+
+        progress_count_result = await db.execute(
+            select(func.count())
+            .select_from(GoalProgress)
+            .where(
+                GoalProgress.user_id == user_id,
+                GoalProgress.goal_id == goal.id,
+                GoalProgress.date >= week_ago.date(),
+            )
+        )
+        progress_count = progress_count_result.scalar() or 0
+
+        parts = []
+        if task_count > 0:
+            parts.append(f"{task_count} task{'s' if task_count != 1 else ''} completed")
+        if progress_count > 0:
+            parts.append(f"{progress_count} progress update{'s' if progress_count != 1 else ''}")
+
+        if parts:
             tending.append(
                 {
                     "goal_id": goal.id,
                     "goal_name": goal.name,
-                    "effort_summary": (
-                        f"worked on this {count} day{'s' if count != 1 else ''} this week"
-                    ),
+                    "effort_summary": ", ".join(parts) + " this week",
                 }
             )
     return tending
