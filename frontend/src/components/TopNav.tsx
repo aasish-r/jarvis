@@ -33,6 +33,12 @@ const VERBS = [
     ],
     matchPaths: ["/goals", "/progress"],
   },
+  {
+    label: "Plan",
+    defaultPath: "/tasks",
+    items: [{ label: "Tasks", path: "/tasks" }],
+    matchPaths: ["/tasks"],
+  },
 ];
 
 export function TopNav({ userName, onLogout, bellSlot }: Props) {
