@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     llm_planning_model: str | None = None
     llm_simple_model: str | None = None
     llm_api_key: str = ""
+    log_level: str = "INFO"
 
     @property
     def extraction_model(self) -> str:
