@@ -1,0 +1,88 @@
+import { completeTask } from "../api/tasks";
+import type { Task } from "../types/api";
+
+interface Props {
+  task: Task;
+  onUpdate: () => void;
+  onOpenDetail: (task: Task) => void;
+}
+
+export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
+  const isDone = task.status === "done";
+  const isHighPriority = task.priority <= 2;
+  const isAiSuggested = task.ai_reasoning !== null;
+
+  async function handleCheck() {
+    if (!isDone) {
+      await completeTask(task.id);
+      onUpdate();
+    }
+  }
+
+  const borderClass = isHighPriority
+    ? "border-l-[3px] border-l-accent-red"
+    : isAiSuggested
+      ? "border-l-[3px] border-l-accent-gold bg-[#fffdf9]"
+      : "";
+
+  return (
+    <div
+      className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 cursor-pointer hover:border-border-focus transition-colors ${borderClass} ${isDone ? "opacity-50" : ""}`}
+    >
+      <button
+        onClick={handleCheck}
+        className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
+          isDone
+            ? "bg-accent-gold border-accent-gold"
+            : "border-border-default hover:border-accent-gold"
+        }`}
+      >
+        {isDone && <span className="text-white text-[10px]">&#10003;</span>}
+      </button>
+
+      <div
+        className="flex-1 min-w-0"
+        onClick={() => onOpenDetail(task)}
+      >
+        <p className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}>
+          {task.title}
+        </p>
+
+        <div className="flex flex-wrap gap-1.5 mt-1">
+          {isHighPriority && (
+            <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-[#fdf0ec] text-accent-red">
+              P{task.priority}
+            </span>
+          )}
+          {task.priority >= 4 && (
+            <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-[#fdf0ec] text-accent-red">
+              P{task.priority}
+            </span>
+          )}
+          {task.goal_id && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
+              &#8627; goal
+            </span>
+          )}
+          {task.effort_level && task.effort_category && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+              {task.effort_level} &middot; {task.effort_category}
+            </span>
+          )}
+        </div>
+
+        {isAiSuggested && task.ai_reasoning && (
+          <p className="text-[11px] text-text-dim italic mt-1">
+            &ldquo;{task.ai_reasoning}&rdquo;
+          </p>
+        )}
+      </div>
+
+      {task.estimated_minutes && (
+        <span className="text-[11px] text-text-dim shrink-0 mt-0.5">
+          ~{task.estimated_minutes}m
+        </span>
+      )}
+    </div>
+  );
+}
