@@ -8,11 +8,18 @@ from app.core.db import get_db
 from app.core.models import User
 from app.domains.journal.schemas import (
     ExtractResponse,
+    JournalDatesResponse,
     JournalEntryResponse,
     JournalSave,
     JournalSaveResponse,
 )
-from app.domains.journal.service import get_entry, list_recent, trigger_extraction, upsert_entry
+from app.domains.journal.service import (
+    get_entry,
+    list_entry_dates,
+    list_recent,
+    trigger_extraction,
+    upsert_entry,
+)
 
 router = APIRouter(prefix="/api/journal", tags=["journal"])
 
@@ -58,6 +65,17 @@ async def list_recent_route(
         )
         for e in entries
     ]
+
+
+@router.get("/dates", response_model=JournalDatesResponse)
+async def list_entry_dates_route(
+    from_date: Date = Query(...),
+    to_date: Date = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    dates = await list_entry_dates(db, current_user.id, from_date, to_date)
+    return JournalDatesResponse(dates=dates)
 
 
 @router.get("/{entry_date}", response_model=JournalEntryResponse)

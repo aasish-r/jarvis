@@ -242,3 +242,50 @@ async def test_extract_sets_extraction_status(client, auth_headers):
 
     entry = await client.get("/api/journal/2026-05-01", headers=auth_headers)
     assert entry.json()["extraction_status"] == "extracted"
+
+
+async def test_list_entry_dates(client, auth_headers):
+    await client.put("/api/journal/2026-04-28", headers=auth_headers, json={"text": "Mon"})
+    await client.put("/api/journal/2026-04-30", headers=auth_headers, json={"text": "Wed"})
+    await client.put("/api/journal/2026-05-02", headers=auth_headers, json={"text": "Fri"})
+
+    res = await client.get(
+        "/api/journal/dates?from_date=2026-04-28&to_date=2026-05-02",
+        headers=auth_headers,
+    )
+    assert res.status_code == 200
+    assert res.json()["dates"] == ["2026-04-28", "2026-04-30", "2026-05-02"]
+
+
+async def test_list_entry_dates_empty_range(client, auth_headers):
+    res = await client.get(
+        "/api/journal/dates?from_date=2026-01-01&to_date=2026-01-07",
+        headers=auth_headers,
+    )
+    assert res.status_code == 200
+    assert res.json()["dates"] == []
+
+
+async def test_list_entry_dates_user_scoped(client):
+    r1 = await client.post(
+        "/api/auth/register",
+        json={"email": "dates1@example.com", "password": "secret", "name": "U1"},
+    )
+    r2 = await client.post(
+        "/api/auth/register",
+        json={"email": "dates2@example.com", "password": "secret", "name": "U2"},
+    )
+    h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
+    h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
+
+    await client.put("/api/journal/2026-05-01", headers=h1, json={"text": "U1"})
+    await client.put("/api/journal/2026-05-02", headers=h2, json={"text": "U2"})
+
+    res1 = await client.get(
+        "/api/journal/dates?from_date=2026-05-01&to_date=2026-05-02", headers=h1
+    )
+    res2 = await client.get(
+        "/api/journal/dates?from_date=2026-05-01&to_date=2026-05-02", headers=h2
+    )
+    assert res1.json()["dates"] == ["2026-05-01"]
+    assert res2.json()["dates"] == ["2026-05-02"]
