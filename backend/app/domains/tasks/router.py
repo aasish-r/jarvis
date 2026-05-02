@@ -5,20 +5,20 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth.dependencies import get_current_user
-from app.core.db import get_db
-from app.core.models import User
-from app.domains.tasks.events_service import list_events_for_task
 from app.ai.llm import LiteLLMClient
 from app.ai.task_parser import TaskParser
 from app.ai.week_arranger import WeekArranger
 from app.config import settings
+from app.core.auth.dependencies import get_current_user
+from app.core.db import get_db
+from app.core.models import User
 from app.domains.goals.service import list_goals
+from app.domains.tasks.events_service import list_events_for_task
 from app.domains.tasks.schemas import (
     ArrangeWeekResponse,
     DeferRequest,
-    ParseTaskRequest,
     ParsedTaskResponse,
+    ParseTaskRequest,
     ScheduleRequest,
     SkipRequest,
     TaskCreate,

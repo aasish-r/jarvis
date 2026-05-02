@@ -99,7 +99,12 @@ async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_i
         s.status = "dismissed"
         s.resolved_at = datetime.now(UTC)
     await db.flush()
-    logger.info("Dismissed %d suggestions for input_source=%s user=%s", len(suggestions), input_source_id, user_id)
+    logger.info(
+        "Dismissed %d suggestions for input_source=%s user=%s",
+        len(suggestions),
+        input_source_id,
+        user_id,
+    )
     return len(suggestions)
 
 
@@ -275,7 +280,13 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     record = materialize_fn(db, suggestion.user_id, suggestion)
     suggestion.status = "approved"
     suggestion.resolved_at = datetime.now(UTC)
-    logger.info("Suggestion approved id=%s type=%s table=%s user=%s", suggestion.id, suggestion.type, table_name, suggestion.user_id)
+    logger.info(
+        "Suggestion approved id=%s type=%s table=%s user=%s",
+        suggestion.id,
+        suggestion.type,
+        table_name,
+        suggestion.user_id,
+    )
     await db.flush()
     return {"table": table_name, "id": record.id}
 
@@ -325,7 +336,8 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
 
             body = f"Want to activate '{inactive.name}'?"
             if completed_list:
-                body = f"You finished '{completed_list[0].name}' — want to activate '{inactive.name}'?"
+                completed_name = completed_list[0].name
+                body = f"You finished '{completed_name}' — want to activate '{inactive.name}'?"
 
             nudge = Suggestion(
                 user_id=user_id,
@@ -364,7 +376,9 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
             nudge = Suggestion(
                 user_id=user_id,
                 type="goal_nudge",
-                body_text=f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?",
+                body_text=(
+                    f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?"
+                ),
                 parsed_data={"action": "park_or_keep", "target_goal_id": goal.id},
                 goal_id=goal.id,
                 status="pending",

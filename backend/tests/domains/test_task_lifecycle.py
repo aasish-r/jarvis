@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date
 
 import pytest
 
@@ -46,7 +46,9 @@ async def test_schedule_task(client, auth_and_user, seed_backlog_task):
 
 async def test_start_task(client, auth_and_user, db):
     headers, user_id = auth_and_user
-    task = Task(user_id=user_id, title="Scheduled task", status="scheduled", scheduled_date=date(2026, 5, 6))
+    task = Task(
+        user_id=user_id, title="Scheduled task", status="scheduled", scheduled_date=date(2026, 5, 6)
+    )
     db.add(task)
     await db.flush()
 
@@ -102,7 +104,10 @@ async def test_defer_task_with_new_date(client, auth_and_user, db):
 async def test_defer_task_without_date_goes_to_backlog(client, auth_and_user, db):
     headers, user_id = auth_and_user
     task = Task(
-        user_id=user_id, title="Defer to backlog", status="scheduled", scheduled_date=date(2026, 5, 6)
+        user_id=user_id,
+        title="Defer to backlog",
+        status="scheduled",
+        scheduled_date=date(2026, 5, 6),
     )
     db.add(task)
     await db.flush()
@@ -119,8 +124,11 @@ async def test_defer_task_without_date_goes_to_backlog(client, auth_and_user, db
 async def test_defer_increments_count(client, auth_and_user, db):
     headers, user_id = auth_and_user
     task = Task(
-        user_id=user_id, title="Defer twice", status="scheduled",
-        scheduled_date=date(2026, 5, 6), deferred_count=2,
+        user_id=user_id,
+        title="Defer twice",
+        status="scheduled",
+        scheduled_date=date(2026, 5, 6),
+        deferred_count=2,
     )
     db.add(task)
     await db.flush()
@@ -133,9 +141,18 @@ async def test_defer_increments_count(client, auth_and_user, db):
 
 async def test_list_week_tasks(client, auth_and_user, db):
     headers, user_id = auth_and_user
-    t1 = Task(user_id=user_id, title="Monday task", status="scheduled", scheduled_date=date(2026, 5, 4))
-    t2 = Task(user_id=user_id, title="Wednesday task", status="scheduled", scheduled_date=date(2026, 5, 6))
-    t3 = Task(user_id=user_id, title="Next week task", status="scheduled", scheduled_date=date(2026, 5, 12))
+    t1 = Task(
+        user_id=user_id, title="Monday task", status="scheduled", scheduled_date=date(2026, 5, 4)
+    )
+    t2 = Task(
+        user_id=user_id, title="Wednesday task", status="scheduled", scheduled_date=date(2026, 5, 6)
+    )
+    t3 = Task(
+        user_id=user_id,
+        title="Next week task",
+        status="scheduled",
+        scheduled_date=date(2026, 5, 12),
+    )
     db.add_all([t1, t2, t3])
     await db.flush()
 
@@ -153,7 +170,12 @@ async def test_list_backlog(client, auth_and_user, db):
     headers, user_id = auth_and_user
     t1 = Task(user_id=user_id, title="Backlog item", status="confirmed")
     t2 = Task(user_id=user_id, title="Overdue", status="scheduled", scheduled_date=date(2020, 1, 1))
-    t3 = Task(user_id=user_id, title="Scheduled future", status="scheduled", scheduled_date=date(2030, 1, 1))
+    t3 = Task(
+        user_id=user_id,
+        title="Scheduled future",
+        status="scheduled",
+        scheduled_date=date(2030, 1, 1),
+    )
     t4 = Task(user_id=user_id, title="Done task", status="done")
     db.add_all([t1, t2, t3, t4])
     await db.flush()

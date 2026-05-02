@@ -1,6 +1,5 @@
 import pytest
 
-from app.domains.tasks.events_models import TaskEvent
 from app.domains.tasks.events_service import get_deferral_stats, list_events_for_task, log_event
 from app.domains.tasks.models import Task
 

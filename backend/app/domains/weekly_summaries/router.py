@@ -1,5 +1,6 @@
 import logging
-from datetime import date as Date, timedelta
+from datetime import date as Date
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,8 +71,7 @@ async def generate_route(
                 if t.status not in ("done", "skipped")
             ]
             goals_context = [
-                {"id": g.id, "name": g.name, "description": g.description}
-                for g in active_goals
+                {"id": g.id, "name": g.name, "description": g.description} for g in active_goals
             ]
 
             recent_progress = []
@@ -87,14 +87,22 @@ async def generate_route(
 
             result = await decomposer.decompose(goals_context, existing, recent_progress)
             for item in result.items:
-                await create_suggestion(db, current_user.id, {
-                    "type": item.type,
-                    "body_text": item.body_text,
-                    "parsed_data": item.parsed_data,
-                    "goal_id": item.goal_id,
-                    "status": "pending",
-                })
-            logger.info("Goal decomposition created %d suggestions user=%s", len(result.items), current_user.id)
+                await create_suggestion(
+                    db,
+                    current_user.id,
+                    {
+                        "type": item.type,
+                        "body_text": item.body_text,
+                        "parsed_data": item.parsed_data,
+                        "goal_id": item.goal_id,
+                        "status": "pending",
+                    },
+                )
+            logger.info(
+                "Goal decomposition created %d suggestions user=%s",
+                len(result.items),
+                current_user.id,
+            )
     except Exception:
         logger.exception("Goal decomposition failed user=%s", current_user.id)
 

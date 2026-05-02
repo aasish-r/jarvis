@@ -1,8 +1,6 @@
 import json
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
 from app.ai.task_parser import TaskParser
 
 
@@ -41,7 +39,9 @@ async def test_parse_simple_task():
 
 
 async def test_parse_with_goal_matching():
-    goals = [{"id": "goal-1", "name": "Learn music", "description": "Start learning Carnatic vocals"}]
+    goals = [
+        {"id": "goal-1", "name": "Learn music", "description": "Start learning Carnatic vocals"}
+    ]
     parsed = {
         "title": "Research Carnatic vocal teachers",
         "priority": 3,

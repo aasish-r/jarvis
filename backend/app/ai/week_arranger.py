@@ -15,7 +15,8 @@ ARRANGE_SYSTEM = (
     "- Respect estimated_minutes — don't overload a day beyond ~6 hours of task time\n"
     "- Leave Sat/Sun lighter unless the user has weekend-appropriate tasks\n"
     "- Mix effort levels within each day — pair a heavy task with light ones\n\n"
-    "Return JSON: {arrangements: [{task_id, suggested_date (YYYY-MM-DD), suggested_time (HH:MM or null), reasoning}]}\n"
+    "Return JSON: {arrangements: [{task_id, suggested_date (YYYY-MM-DD), "
+    "suggested_time (HH:MM or null), reasoning}]}\n"
     "Only include tasks you are scheduling. Skip tasks that are better left in the backlog."
 )
 
@@ -35,7 +36,9 @@ class WeekArranger:
 
         backlog_block = json.dumps(backlog_tasks, indent=2)
         scheduled_block = (
-            json.dumps(already_scheduled, indent=2) if already_scheduled else "Nothing scheduled yet."
+            json.dumps(already_scheduled, indent=2)
+            if already_scheduled
+            else "Nothing scheduled yet."
         )
 
         user_msg = (

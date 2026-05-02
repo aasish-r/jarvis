@@ -6,9 +6,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.goals.schemas import GoalCreate, GoalProgressCreate, GoalProgressResponse, GoalResponse, GoalStatusUpdate, GoalUpdate
-from app.domains.goals.service import create_goal, delete_goal, get_goal, list_goals, update_goal, update_goal_status
 from app.domains.goals.progress_service import create_progress, list_progress
+from app.domains.goals.schemas import (
+    GoalCreate,
+    GoalProgressCreate,
+    GoalProgressResponse,
+    GoalResponse,
+    GoalStatusUpdate,
+    GoalUpdate,
+)
+from app.domains.goals.service import (
+    create_goal,
+    delete_goal,
+    get_goal,
+    list_goals,
+    update_goal,
+    update_goal_status,
+)
 
 logger = logging.getLogger(__name__)
 

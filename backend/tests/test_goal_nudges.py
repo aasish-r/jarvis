@@ -1,9 +1,6 @@
-from datetime import date, timedelta
-
 import pytest
 
-from app.domains.goals.models import Goal, GoalProgress
-from app.domains.suggestions.models import Suggestion
+from app.domains.goals.models import Goal
 
 
 @pytest.fixture
@@ -23,6 +20,7 @@ async def test_completed_goal_triggers_activation_nudge(db, auth_and_user):
     await db.flush()
 
     from app.domains.suggestions.service import generate_goal_nudges
+
     nudges = await generate_goal_nudges(db, user_id)
     assert len(nudges) >= 1
     assert any("Learn music" in n.body_text for n in nudges)
@@ -35,6 +33,7 @@ async def test_stale_goal_triggers_park_nudge(db, auth_and_user):
     await db.flush()
 
     from app.domains.suggestions.service import generate_goal_nudges
+
     nudges = await generate_goal_nudges(db, user_id)
     assert len(nudges) >= 1
     assert any("Learn driving" in n.body_text for n in nudges)
