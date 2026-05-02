@@ -1,15 +1,19 @@
+import logging
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.narration import generate_today
+from app.config import settings
 from app.core.auth.dependencies import get_current_user
 from app.core.auth.router import router as auth_router
 from app.core.db import get_db
 from app.core.inputs.router import router as inputs_router
+from app.core.logging import RequestIDMiddleware, configure_logging, get_request_id
 from app.core.models import User
 from app.domains.audit.router import router as audit_router
 from app.domains.events.router import router as events_router
@@ -27,6 +31,8 @@ from app.widgets.router import router as widgets_router
 
 app = FastAPI(title="Jarvis", version="0.1.0")
 
+configure_logging(settings.log_level)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -34,6 +40,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(RequestIDMiddleware)
 
 app.include_router(auth_router)
 app.include_router(goals_router)
@@ -51,8 +59,21 @@ app.include_router(journal_router)
 app.include_router(weekly_summary_router)
 app.include_router(widgets_router)
 
+logger = logging.getLogger(__name__)
 
-@app.get("/api/today")
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    rid = get_request_id()
+    logger.exception("Unhandled exception on %s %s (request_id=%s)", request.method, request.url.path, rid)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "request_id": rid},
+        headers={"X-Request-ID": rid},
+    )
+
+
+@app.get("/api/narration/today")
 async def today_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
