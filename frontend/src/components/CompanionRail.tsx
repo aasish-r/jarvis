@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useRailWidgets } from "../hooks/useRailWidgets";
 import { useSettings } from "../hooks/useSettings";
@@ -21,6 +21,8 @@ export function CompanionRail() {
   const { settings, update } = useSettings();
   const { visibleWidgets, availableWidgets, isCollapsed } = useRailWidgets(pageId, settings);
   const [editing, setEditing] = useState(false);
+  const [railWidth, setRailWidth] = useState(260);
+  const [resizing, setResizing] = useState(false);
 
   async function toggleCollapse() {
     await update({
@@ -30,6 +32,28 @@ export function CompanionRail() {
       },
     });
   }
+
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setResizing(true);
+    const startX = e.clientX;
+    const startWidth = railWidth;
+
+    function handleMouseMove(ev: MouseEvent) {
+      const delta = startX - ev.clientX;
+      const newWidth = Math.min(400, Math.max(200, startWidth + delta));
+      setRailWidth(newWidth);
+    }
+
+    function handleMouseUp() {
+      setResizing(false);
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    }
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+  }, [railWidth]);
 
   if (isCollapsed) {
     return (
@@ -44,7 +68,16 @@ export function CompanionRail() {
   }
 
   return (
-    <aside className="w-full md:w-[260px] shrink-0 border-t md:border-t-0 md:border-l border-border-subtle bg-bg-rail md:min-h-[calc(100vh-56px)] flex flex-col">
+    <aside
+      className={`shrink-0 border-t md:border-t-0 md:border-l border-border-subtle bg-bg-rail md:min-h-[calc(100vh-56px)] flex flex-col relative w-full`}
+      style={{ maxWidth: `${railWidth}px` }}
+    >
+      {/* Resize handle */}
+      <div
+        onMouseDown={handleMouseDown}
+        className={`hidden md:block absolute left-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-accent-gold-pale transition-colors ${resizing ? "bg-accent-gold-pale" : ""}`}
+      />
+
       {/* Mobile header */}
       <button
         onClick={toggleCollapse}
