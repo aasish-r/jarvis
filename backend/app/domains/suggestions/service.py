@@ -9,6 +9,7 @@ from app.ai.llm import LiteLLMClient
 from app.config import settings
 from app.domains.events.models import GenericEvent
 from app.domains.fitness.models import PhysicalFitnessLog
+from app.domains.goals.models import GoalProgress
 from app.domains.goals.service import list_goals
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
@@ -230,6 +231,23 @@ def _materialize_event(db: AsyncSession, user_id: str, suggestion: Suggestion) -
     return record
 
 
+def _materialize_goal_progress(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> GoalProgress:
+    parsed = suggestion.parsed_data
+    record = GoalProgress(
+        user_id=user_id,
+        goal_id=suggestion.goal_id,
+        source_id=suggestion.input_source_id,
+        note=parsed.get("note", suggestion.body_text),
+        sentiment=parsed.get("sentiment", 3),
+        date=date.today(),
+        status="confirmed",
+    )
+    db.add(record)
+    return record
+
+
 MATERIALIZE_MAP = {
     "task": ("tasks", _materialize_task),
     "workout": ("fitness", _materialize_fitness),
@@ -238,6 +256,7 @@ MATERIALIZE_MAP = {
     "mood": ("mental", _materialize_mental),
     "mental": ("mental", _materialize_mental),
     "event": ("events", _materialize_event),
+    "goal_progress": ("goal_progress", _materialize_goal_progress),
 }
 
 
