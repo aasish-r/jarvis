@@ -1,8 +1,10 @@
 import logging
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
@@ -49,3 +51,110 @@ async def delete_task(db: AsyncSession, task: Task) -> None:
     logger.info("Task deleted id=%s user=%s", task.id, task.user_id)
     await db.delete(task)
     await db.flush()
+
+
+async def schedule_task(
+    db: AsyncSession, task: Task, scheduled_date: date, scheduled_time: time | None = None
+) -> Task:
+    old_status = task.status
+    task.scheduled_date = scheduled_date
+    task.scheduled_time = scheduled_time
+    task.status = "scheduled"
+    await db.flush()
+    await log_event(db, task.id, task.user_id, old_status, "scheduled")
+    await db.refresh(task)
+    logger.info("Task scheduled id=%s date=%s user=%s", task.id, scheduled_date, task.user_id)
+    return task
+
+
+async def start_task(db: AsyncSession, task: Task) -> Task:
+    old_status = task.status
+    task.status = "in_progress"
+    await db.flush()
+    await log_event(db, task.id, task.user_id, old_status, "in_progress")
+    await db.refresh(task)
+    logger.info("Task started id=%s user=%s", task.id, task.user_id)
+    return task
+
+
+async def complete_task(db: AsyncSession, task: Task) -> Task:
+    old_status = task.status
+    task.status = "done"
+    task.completed_at = datetime.now(UTC)
+    await db.flush()
+    await log_event(db, task.id, task.user_id, old_status, "done")
+    await db.refresh(task)
+    logger.info("Task completed id=%s user=%s", task.id, task.user_id)
+    return task
+
+
+async def skip_task(db: AsyncSession, task: Task, reason: str | None = None) -> Task:
+    old_status = task.status
+    task.status = "skipped"
+    await db.flush()
+    await log_event(db, task.id, task.user_id, old_status, "skipped", reason=reason)
+    await db.refresh(task)
+    logger.info("Task skipped id=%s user=%s", task.id, task.user_id)
+    return task
+
+
+async def defer_task(
+    db: AsyncSession, task: Task, new_date: date | None = None, reason: str | None = None
+) -> Task:
+    old_status = task.status
+    original_date = str(task.scheduled_date) if task.scheduled_date else None
+    task.deferred_count += 1
+    if new_date:
+        task.scheduled_date = new_date
+        task.status = "scheduled"
+    else:
+        task.scheduled_date = None
+        task.scheduled_time = None
+        task.status = "confirmed"
+    await db.flush()
+    await log_event(
+        db,
+        task.id,
+        task.user_id,
+        old_status,
+        task.status,
+        reason=reason,
+        metadata={"original_date": original_date} if original_date else None,
+    )
+    await db.refresh(task)
+    logger.info("Task deferred id=%s count=%d user=%s", task.id, task.deferred_count, task.user_id)
+    return task
+
+
+async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) -> list[Task]:
+    week_end = week_start + timedelta(days=7)
+    result = await db.execute(
+        select(Task)
+        .where(
+            Task.user_id == user_id,
+            Task.scheduled_date >= week_start,
+            Task.scheduled_date < week_end,
+        )
+        .order_by(Task.scheduled_date, Task.priority)
+    )
+    tasks = list(result.scalars().all())
+    logger.debug("Listed week tasks user=%s start=%s count=%d", user_id, week_start, len(tasks))
+    return tasks
+
+
+async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
+    today = date.today()
+    result = await db.execute(
+        select(Task)
+        .where(
+            Task.user_id == user_id,
+            (
+                (Task.status == "confirmed")
+                | ((Task.status == "scheduled") & (Task.scheduled_date < today))
+            ),
+        )
+        .order_by(Task.priority, Task.created_at)
+    )
+    tasks = list(result.scalars().all())
+    logger.debug("Listed backlog user=%s count=%d", user_id, len(tasks))
+    return tasks
