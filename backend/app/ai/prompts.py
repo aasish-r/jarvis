@@ -13,8 +13,15 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         f"{WITNESS_FRAMING}\n\n"
         "Determine which life domains are mentioned in this journal entry. "
         "Return JSON with boolean fields: has_tasks, has_fitness, has_nutrition, "
-        "has_sleep, has_mental, has_events. "
-        "Only set true if the entry explicitly mentions or clearly implies activity in that domain."
+        "has_sleep, has_mental, has_events, has_goal_progress. "
+        "Only set true if the entry explicitly mentions or clearly implies activity in that domain.\n\n"
+        "Classification guidance:\n"
+        "- has_tasks: only for FUTURE actionable commitments the user intends to do "
+        '(e.g. "I need to call amma", "finish the report by Friday"). '
+        "Past-tense reflections about work done are NOT tasks.\n"
+        "- has_goal_progress: when the user reflects on progress, effort, or feelings "
+        "about an ongoing goal — positive OR negative "
+        '(e.g. "made great progress on X", "struggling with Y lately").'
     )
     user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user
@@ -34,7 +41,7 @@ def extraction_prompt(
         "Only extract what is explicitly stated or clearly implied. Never fabricate.\n\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
-        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event"\n'
+        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event", "goal_progress"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         "  - task: {priority (1-5), due_date (YYYY-MM-DD or null), description, ai_reasoning}\n"
@@ -45,8 +52,16 @@ def extraction_prompt(
         "  - mood/mental: {session_type, duration_minutes, mood_score (1-5), "
         "energy_level (1-5), emotional_notes}\n"
         "  - event: {event_type, category, data}\n"
+        "  - goal_progress: {sentiment (1-5, where 1=frustrated 3=neutral 5=elated), "
+        "note (what the user said about their progress)}\n"
         "- goal_id: if the item clearly relates to a user goal, include the "
         "goal id. Otherwise omit.\n\n"
+        "Classification guidance:\n"
+        "- task: ONLY future-oriented actionable items the user intends to do. "
+        "Past-tense statements about work completed are NOT tasks.\n"
+        "- goal_progress: reflections on progress, effort, or feelings about a goal. "
+        "If the user mentions working on or making progress on something that matches a goal, "
+        "use goal_progress with the matching goal_id.\n\n"
         "Return JSON: {items: [...]}\n\n"
         f"User's active goals:\n{goals_block}"
     )
@@ -60,7 +75,7 @@ def reparse_prompt(body_text: str, goals: list[dict]) -> tuple[str, str]:
     system = (
         f"{WITNESS_FRAMING}\n\n"
         "Parse this single item into structured data. Return JSON with:\n"
-        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event"\n'
+        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event", "goal_progress"\n'
         "- body_text: the text as-is\n"
         "- parsed_data: structured fields relevant to the type (see extraction schema)\n"
         "- goal_id: if it clearly relates to a goal, include the id. Otherwise null.\n\n"
