@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { arrangeWeek } from "../api/tasks";
 import { DaySection } from "../components/DaySection";
+import { TaskDetailModal } from "../components/TaskDetailModal";
 import { WeekStrip } from "../components/WeekStrip";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import type { Task } from "../types/api";
@@ -103,6 +104,14 @@ export default function Tasks() {
               onOpenDetail={setDetailTask}
             />
           ))
+      )}
+
+      {detailTask && (
+        <TaskDetailModal
+          task={detailTask}
+          onClose={() => setDetailTask(null)}
+          onUpdate={refresh}
+        />
       )}
     </div>
   );
