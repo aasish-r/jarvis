@@ -1,0 +1,126 @@
+import { useState } from "react";
+import { createTask, parseTask } from "../api/tasks";
+import type { ParsedTask } from "../types/api";
+
+interface Props {
+  scheduledDate?: string;
+  onCreated: () => void;
+}
+
+export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [preview, setPreview] = useState<ParsedTask | null>(null);
+  const [parsing, setParsing] = useState(false);
+
+  async function handleParse() {
+    if (!text.trim()) return;
+    setParsing(true);
+    try {
+      const parsed = await parseTask(text);
+      setPreview(parsed);
+    } finally {
+      setParsing(false);
+    }
+  }
+
+  async function handleConfirm() {
+    if (!preview) return;
+    await createTask({
+      title: preview.title,
+      description: preview.description ?? undefined,
+      priority: preview.priority,
+      due_date: preview.due_date ?? undefined,
+      goal_id: preview.goal_id ?? undefined,
+      estimated_minutes: preview.estimated_minutes ?? undefined,
+      effort_level: preview.effort_level ?? undefined,
+      effort_category: preview.effort_category ?? undefined,
+      scheduled_date: scheduledDate ?? preview.scheduled_date ?? undefined,
+      scheduled_time: preview.scheduled_time ?? undefined,
+    });
+    setText("");
+    setPreview(null);
+    setOpen(false);
+    onCreated();
+  }
+
+  function handleCancel() {
+    setText("");
+    setPreview(null);
+    setOpen(false);
+  }
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="text-xs text-text-dim hover:text-text-primary py-2 px-4 rounded-lg hover:bg-bg-card transition-colors"
+      >
+        + Add a task{scheduledDate ? " for this day" : ""}
+      </button>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <input
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleParse();
+            if (e.key === "Escape") handleCancel();
+          }}
+          placeholder="Type naturally: call amma tomorrow ~15m"
+          className="flex-1 border border-dashed border-border-focus rounded px-2 py-1.5 text-[13px] bg-[#fffdf9] focus:outline-none"
+        />
+      </div>
+
+      {parsing && <p className="text-xs text-text-dim italic">Parsing…</p>}
+
+      {preview && (
+        <div className="bg-bg-card border border-border-default rounded-lg p-3 space-y-2">
+          <p className="text-[13px] text-text-primary font-medium">{preview.title}</p>
+          <div className="flex flex-wrap gap-1.5 text-[9px]">
+            <span className="px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+              P{preview.priority}
+            </span>
+            {preview.estimated_minutes && (
+              <span className="px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+                ~{preview.estimated_minutes}m
+              </span>
+            )}
+            {preview.effort_level && (
+              <span className="px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+                {preview.effort_level} · {preview.effort_category}
+              </span>
+            )}
+            {preview.due_date && (
+              <span className="px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+                due {preview.due_date}
+              </span>
+            )}
+          </div>
+          {preview.ai_reasoning && (
+            <p className="text-[11px] text-text-dim italic">{preview.ai_reasoning}</p>
+          )}
+          <div className="flex gap-2">
+            <button
+              onClick={handleConfirm}
+              className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs font-medium"
+            >
+              Confirm
+            </button>
+            <button
+              onClick={handleCancel}
+              className="border border-border-default text-text-muted px-3 py-1 rounded text-xs"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
