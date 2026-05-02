@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 
 from sqlalchemy import select
@@ -5,10 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import InputSource
 
+logger = logging.getLogger(__name__)
+
 
 async def list_input_sources(
     db: AsyncSession, user_id: str, type_filter: str | None = None, date_filter: date | None = None
 ) -> list[InputSource]:
+    logger.debug("Listing inputs user=%s type=%s date=%s", user_id, type_filter, date_filter)
     query = select(InputSource).where(InputSource.user_id == user_id)
     if type_filter:
         query = query.where(InputSource.type == type_filter)
@@ -31,4 +35,5 @@ async def create_input_source(db: AsyncSession, user_id: str, data: dict) -> Inp
     input_source = InputSource(user_id=user_id, metadata_=metadata, **data)
     db.add(input_source)
     await db.flush()
+    logger.info("InputSource created id=%s type=%s user=%s", input_source.id, input_source.type, user_id)
     return input_source
