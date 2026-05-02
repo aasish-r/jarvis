@@ -213,3 +213,36 @@ async def test_edit_triggers_reparse(client, seed_suggestions):
     assert res.status_code == 200
     assert res.json()["body_text"] == "Call amma at 8pm, high priority, before Friday"
     assert res.json()["parsed_data"]["priority"] == 4
+
+
+async def test_approve_goal_progress_creates_progress_record(client, db):
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "gp@example.com", "password": "secret123", "name": "Test"},
+    )
+    headers = {"Authorization": f"Bearer {res.json()['token']}"}
+    user_id = res.json()["user"]["id"]
+
+    goal_res = await client.post(
+        "/api/goals", headers=headers, json={"name": "Build Jarvis", "category": "projects"}
+    )
+    goal_id = goal_res.json()["id"]
+
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="goal_progress",
+        body_text="Made lovely progress on Jarvis today",
+        parsed_data={"sentiment": 5, "note": "Made lovely progress on Jarvis today"},
+        goal_id=goal_id,
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["created_record"]["table"] == "goal_progress"
+
+    progress = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
+    assert len(progress.json()) == 1
+    assert progress.json()[0]["sentiment"] == 5
