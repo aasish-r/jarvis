@@ -65,6 +65,11 @@ export async function getTaskEvents(id: string): Promise<TaskEvent[]> {
   return res.data;
 }
 
+export async function updateTask(id: string, patch: Partial<Task>): Promise<Task> {
+  const res = await api.patch<Task>(`/tasks/${id}`, patch);
+  return res.data;
+}
+
 export async function arrangeWeek(date: string): Promise<ArrangeWeekResponse> {
   const res = await api.post<ArrangeWeekResponse>("/tasks/arrange-week", null, {
     params: { date },
