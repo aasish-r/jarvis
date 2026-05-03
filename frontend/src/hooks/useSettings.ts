@@ -1,23 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSettings, updateSettings } from "../api/settings";
-import type { UserSettings, UserSettingsUpdate } from "../types/api";
+import type { UserSettingsUpdate } from "../types/api";
 
 export function useSettings() {
-  const [settings, setSettings] = useState<UserSettings | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
 
-  useEffect(() => {
-    getSettings()
-      .then(setSettings)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+  const { data: settings = null, isLoading: loading } = useQuery({
+    queryKey: ["settings"],
+    queryFn: getSettings,
+  });
 
-  const update = useCallback(async (data: UserSettingsUpdate) => {
-    const updated = await updateSettings(data);
-    setSettings(updated);
-    return updated;
-  }, []);
+  const mutation = useMutation({
+    mutationFn: (data: UserSettingsUpdate) => updateSettings(data),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["settings"], updated);
+    },
+  });
 
-  return { settings, loading, update };
+  return { settings, loading, update: mutation.mutateAsync };
 }
