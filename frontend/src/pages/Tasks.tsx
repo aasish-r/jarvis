@@ -8,6 +8,7 @@ import { TaskDetailModal } from "../components/TaskDetailModal";
 import { TasksViewTabs, type TasksView } from "../components/TasksViewTabs";
 import { WeekStrip } from "../components/WeekStrip";
 import { useBacklog } from "../hooks/useBacklog";
+import { useBoardTasks } from "../hooks/useBoardTasks";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
 import type { ArrangementItem, Task } from "../types/api";
@@ -34,6 +35,12 @@ export default function Tasks() {
   const weekStart = formatDate(monday);
   const { tasks, loading, refresh } = useWeekTasks(weekStart);
   const { tasks: backlog, refresh: refreshBacklog } = useBacklog();
+  const {
+    board,
+    setBoard,
+    loading: boardLoading,
+    refresh: refreshBoard,
+  } = useBoardTasks();
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [arranging, setArranging] = useState(false);
   const [ghostsByDay, setGhostsByDay] = useState<Record<string, GhostCard[]>>({});
@@ -184,12 +191,18 @@ export default function Tasks() {
               <InlineTaskInput
                 onCreated={() => {
                   setShowBoardAdd(false);
-                  // TaskBoard refetches on mount; Task 19 hoists refresh.
+                  refreshBoard();
                 }}
               />
             </div>
           )}
-          <TaskBoard onOpenDetail={setDetailTask} />
+          <TaskBoard
+            board={board}
+            setBoard={setBoard}
+            loading={boardLoading}
+            refresh={refreshBoard}
+            onOpenDetail={setDetailTask}
+          />
         </>
       ) : (
         <>
@@ -239,8 +252,7 @@ export default function Tasks() {
           onClose={() => setDetailTask(null)}
           onUpdate={() => {
             refreshAll();
-            // Board data refetches on next mount; for in-place refresh, the
-            // board's internal hook re-runs when the modal closes & reopens.
+            refreshBoard();
           }}
         />
       )}
