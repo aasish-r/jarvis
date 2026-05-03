@@ -6,11 +6,12 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { useCallback, useState } from "react";
-import { updateTask } from "../api/tasks";
+import { scheduleTask, updateTask } from "../api/tasks";
 import { useBoardTasks } from "../hooks/useBoardTasks";
 import type { BoardStatus, BoardTasks, Task } from "../types/api";
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
+import { DatePickerPopover } from "./DatePickerPopover";
 
 interface Props {
   onOpenDetail: (task: Task) => void;
@@ -106,6 +107,12 @@ function moveLocally(
 export function TaskBoard({ onOpenDetail }: Props) {
   const { board, setBoard, loading, refresh } = useBoardTasks();
   const [rejectedId, setRejectedId] = useState<string | null>(null);
+  const [datePicker, setDatePicker] = useState<{
+    task: Task;
+    fromColumn: BoardStatus;
+    x: number;
+    y: number;
+  } | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
@@ -170,8 +177,19 @@ export function TaskBoard({ onOpenDetail }: Props) {
       return;
     }
 
-    // Scheduled and skipped require extra input; wired in tasks 15–16.
-    if (toColumn === "scheduled" || toColumn === "skipped") {
+    if (toColumn === "scheduled") {
+      const rect = (event.active.rect.current.translated ??
+        event.active.rect.current.initial) as { left: number; top: number } | null;
+      setDatePicker({
+        task,
+        fromColumn,
+        x: rect?.left ?? window.innerWidth / 2,
+        y: rect?.top ?? window.innerHeight / 2,
+      });
+      return;
+    }
+
+    if (toColumn === "skipped") {
       flashRejected(task.id);
       return;
     }
@@ -195,6 +213,26 @@ export function TaskBoard({ onOpenDetail }: Props) {
     }
   }
 
+  async function confirmSchedule(isoDate: string) {
+    if (!datePicker) return;
+    const { task, fromColumn } = datePicker;
+    const before = board;
+    setBoard(
+      moveLocally(board, task.id, fromColumn, "scheduled", {
+        scheduled_date: isoDate,
+        scheduled_time: null,
+      }),
+    );
+    setDatePicker(null);
+    try {
+      await scheduleTask(task.id, isoDate);
+      await refresh();
+    } catch {
+      setBoard(before);
+      flashRejected(task.id);
+    }
+  }
+
   if (loading) {
     return <p className="text-text-dim text-sm italic">Loading board…</p>;
   }
@@ -206,6 +244,14 @@ export function TaskBoard({ onOpenDetail }: Props) {
           renderColumn(status, label, board[status as keyof BoardTasks]),
         )}
       </div>
+      {datePicker && (
+        <DatePickerPopover
+          x={datePicker.x}
+          y={datePicker.y}
+          onConfirm={confirmSchedule}
+          onCancel={() => setDatePicker(null)}
+        />
+      )}
     </DndContext>
   );
 }
