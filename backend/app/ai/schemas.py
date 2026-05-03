@@ -135,5 +135,6 @@ class ArrangementItem(BaseModel):
     reasoning: str
 
 
-class WeekArrangementResult(BaseModel):
+class WeekPlanResult(BaseModel):
+    week_summary: str = ""
     arrangements: list[ArrangementItem] = []
