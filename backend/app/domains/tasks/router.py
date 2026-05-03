@@ -5,7 +5,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.insights import compute_insights
 from app.ai.llm import LiteLLMClient
 from app.ai.task_parser import TaskParser
 from app.ai.week_arranger import WeekArranger
@@ -19,7 +18,6 @@ from app.domains.tasks.schemas import (
     ArrangeWeekResponse,
     BoardResponse,
     DeferRequest,
-    InsightResponse,
     ParsedTaskResponse,
     ParseTaskRequest,
     ScheduleRequest,
@@ -95,15 +93,6 @@ async def list_board_route(
         done=[TaskResponse.model_validate(t) for t in buckets["done"]],
         skipped=[TaskResponse.model_validate(t) for t in buckets["skipped"]],
     )
-
-
-@router.get("/insights", response_model=list[InsightResponse])
-async def insights_route(
-    week_start: DateType = Query(..., alias="week_start"),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    return await compute_insights(current_user.id, week_start, db)
 
 
 @router.post("/parse", response_model=ParsedTaskResponse)
