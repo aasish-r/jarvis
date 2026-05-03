@@ -105,3 +105,21 @@ class ParsedTaskResponse(BaseModel):
 
 class ArrangeWeekResponse(BaseModel):
     arrangements: list[dict]
+
+
+class InsightResponse(BaseModel):
+    type: str
+    severity: str
+    message: str
+    detail: str | None = None
+    task_id: str | None = None
+    date: str | None = None
+
+
+class BoardResponse(BaseModel):
+    pending_review: list[TaskResponse]
+    confirmed: list[TaskResponse]
+    scheduled: list[TaskResponse]
+    in_progress: list[TaskResponse]
+    done: list[TaskResponse]
+    skipped: list[TaskResponse]
