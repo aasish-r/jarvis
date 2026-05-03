@@ -1,12 +1,32 @@
 import { useEffect, useState } from "react";
-import { completeTask, deferTask, getTaskEvents, skipTask, startTask } from "../api/tasks";
+import {
+  completeTask,
+  deferTask,
+  getTaskEvents,
+  scheduleTask,
+  skipTask,
+  startTask,
+  updateTask,
+} from "../api/tasks";
 import type { Task, TaskEvent } from "../types/api";
+import { StatusMenu, type StatusMenuItem } from "./StatusMenu";
 
 interface Props {
   task: Task;
   onClose: () => void;
   onUpdate: () => void;
 }
+
+// When reopening a terminal task or moving it "back to scheduled", route to
+// `scheduled` only if the task has a scheduled_date, otherwise `confirmed`.
+// Without this, a task with no date could land in status=scheduled + date=null,
+// which is an invalid state not produced by any other code path.
+function reactivateStatus(task: Task): "scheduled" | "confirmed" {
+  return task.scheduled_date ? "scheduled" : "confirmed";
+}
+
+const primaryBtnClass =
+  "bg-text-primary text-bg-page px-3 py-1.5 rounded text-xs font-medium";
 
 export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
@@ -15,33 +35,135 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const [skipReason, setSkipReason] = useState("");
   const [showDefer, setShowDefer] = useState(false);
   const [showSkip, setShowSkip] = useState(false);
+  const [showScheduleDate, setShowScheduleDate] = useState(false);
+  const [scheduleDate, setScheduleDate] = useState("");
 
   useEffect(() => {
     getTaskEvents(task.id).then(setEvents);
   }, [task.id]);
 
-  async function handleStart() {
-    await startTask(task.id);
+  async function runAndClose(fn: () => Promise<unknown>) {
+    await fn();
     onUpdate();
     onClose();
   }
 
-  async function handleComplete() {
-    await completeTask(task.id);
-    onUpdate();
-    onClose();
+  function renderPrimaryButton() {
+    switch (task.status) {
+      case "scheduled":
+        return (
+          <button
+            onClick={() => runAndClose(() => startTask(task.id))}
+            className={primaryBtnClass}
+          >
+            Start
+          </button>
+        );
+      case "in_progress":
+        return (
+          <button
+            onClick={() => runAndClose(() => completeTask(task.id))}
+            className={primaryBtnClass}
+          >
+            Complete
+          </button>
+        );
+      case "confirmed":
+        return (
+          <button
+            onClick={() => setShowScheduleDate((v) => !v)}
+            className={primaryBtnClass}
+          >
+            Schedule…
+          </button>
+        );
+      case "done":
+      case "skipped":
+        return (
+          <button
+            onClick={() =>
+              runAndClose(() =>
+                updateTask(task.id, { status: reactivateStatus(task) }),
+              )
+            }
+            className={primaryBtnClass}
+          >
+            Reopen
+          </button>
+        );
+      case "pending_review":
+        return (
+          <button
+            onClick={() =>
+              runAndClose(() => updateTask(task.id, { status: "confirmed" }))
+            }
+            className={primaryBtnClass}
+          >
+            Confirm
+          </button>
+        );
+      default:
+        return null;
+    }
   }
 
-  async function handleDefer() {
-    await deferTask(task.id, deferDate || undefined, deferReason || undefined);
-    onUpdate();
-    onClose();
-  }
-
-  async function handleSkip() {
-    await skipTask(task.id, skipReason || undefined);
-    onUpdate();
-    onClose();
+  function menuItems(): StatusMenuItem[] {
+    switch (task.status) {
+      case "scheduled":
+        return [
+          { label: "Mark complete", onSelect: () => runAndClose(() => completeTask(task.id)) },
+          { label: "Defer…", onSelect: () => setShowDefer((v) => !v) },
+          { label: "Skip…", onSelect: () => setShowSkip((v) => !v) },
+          {
+            label: "Move to backlog",
+            onSelect: () => runAndClose(() => updateTask(task.id, { status: "confirmed" })),
+          },
+        ];
+      case "in_progress":
+        return [
+          {
+            label: "Back to scheduled",
+            onSelect: () =>
+              runAndClose(() => updateTask(task.id, { status: reactivateStatus(task) })),
+          },
+          { label: "Defer…", onSelect: () => setShowDefer((v) => !v) },
+          { label: "Skip…", onSelect: () => setShowSkip((v) => !v) },
+        ];
+      case "confirmed":
+        return [
+          { label: "Mark complete", onSelect: () => runAndClose(() => completeTask(task.id)) },
+          { label: "Skip…", onSelect: () => setShowSkip((v) => !v) },
+        ];
+      case "done":
+        return [
+          {
+            label: "Move to in progress",
+            onSelect: () =>
+              runAndClose(() => updateTask(task.id, { status: "in_progress" })),
+          },
+          {
+            label: "Move to scheduled",
+            onSelect: () =>
+              runAndClose(() => updateTask(task.id, { status: reactivateStatus(task) })),
+          },
+        ];
+      case "skipped":
+        return [
+          {
+            label: "Move to scheduled",
+            onSelect: () =>
+              runAndClose(() => updateTask(task.id, { status: reactivateStatus(task) })),
+          },
+          {
+            label: "Move to backlog",
+            onSelect: () => runAndClose(() => updateTask(task.id, { status: "confirmed" })),
+          },
+        ];
+      case "pending_review":
+        return [{ label: "Skip…", onSelect: () => setShowSkip((v) => !v) }];
+      default:
+        return [];
+    }
   }
 
   return (
@@ -65,34 +187,30 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             <span className="text-[10px] uppercase tracking-wider text-text-dim block mb-2">
               Status: {task.status}
             </span>
-            <div className="flex gap-2 flex-wrap">
-              {task.status === "scheduled" && (
-                <button onClick={handleStart} className="bg-text-primary text-bg-page px-3 py-1.5 rounded text-xs font-medium">
-                  Start
-                </button>
-              )}
-              {(task.status === "in_progress" || task.status === "scheduled") && (
-                <button onClick={handleComplete} className="bg-text-primary text-bg-page px-3 py-1.5 rounded text-xs font-medium">
-                  Complete
-                </button>
-              )}
-              {(task.status === "scheduled" || task.status === "in_progress") && (
-                <>
-                  <button
-                    onClick={() => setShowDefer(!showDefer)}
-                    className="border border-border-default text-text-muted px-3 py-1.5 rounded text-xs"
-                  >
-                    Defer
-                  </button>
-                  <button
-                    onClick={() => setShowSkip(!showSkip)}
-                    className="border border-border-default text-text-muted px-3 py-1.5 rounded text-xs"
-                  >
-                    Skip
-                  </button>
-                </>
-              )}
+            <div className="flex gap-2 flex-wrap items-center">
+              {renderPrimaryButton()}
+              <StatusMenu items={menuItems()} />
             </div>
+
+            {showScheduleDate && (
+              <div className="mt-3 p-3 bg-bg-page rounded border border-border-subtle space-y-2">
+                <input
+                  type="date"
+                  value={scheduleDate}
+                  onChange={(e) => setScheduleDate(e.target.value)}
+                  className="w-full border border-border-default rounded px-2 py-1 text-xs"
+                />
+                <button
+                  onClick={() =>
+                    runAndClose(() => scheduleTask(task.id, scheduleDate))
+                  }
+                  disabled={!scheduleDate}
+                  className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs disabled:opacity-50"
+                >
+                  Confirm schedule
+                </button>
+              </div>
+            )}
 
             {showDefer && (
               <div className="mt-3 p-3 bg-bg-page rounded border border-border-subtle space-y-2">
@@ -110,7 +228,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                   className="w-full border border-border-default rounded px-2 py-1 text-xs"
                   placeholder="Reason (optional)"
                 />
-                <button onClick={handleDefer} className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs">
+                <button
+                  onClick={() =>
+                    runAndClose(() =>
+                      deferTask(task.id, deferDate || undefined, deferReason || undefined),
+                    )
+                  }
+                  className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs"
+                >
                   Confirm defer
                 </button>
               </div>
@@ -125,7 +250,12 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                   className="w-full border border-border-default rounded px-2 py-1 text-xs"
                   placeholder="Reason (optional)"
                 />
-                <button onClick={handleSkip} className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs">
+                <button
+                  onClick={() =>
+                    runAndClose(() => skipTask(task.id, skipReason || undefined))
+                  }
+                  className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs"
+                >
                   Confirm skip
                 </button>
               </div>
