@@ -1,4 +1,12 @@
-import { useCallback } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { useCallback, useState } from "react";
+import { updateTask } from "../api/tasks";
 import { useBoardTasks } from "../hooks/useBoardTasks";
 import type { BoardStatus, BoardTasks, Task } from "../types/api";
 import { BoardCard } from "./BoardCard";
@@ -6,7 +14,6 @@ import { BoardColumn } from "./BoardColumn";
 
 interface Props {
   onOpenDetail: (task: Task) => void;
-  refreshKey?: number;
 }
 
 const COLUMN_ORDER: { status: BoardStatus; label: string }[] = [
@@ -22,8 +29,6 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-// Column-local sort functions. Kept per-column so Phase 6 can swap in
-// AI-driven ordering for a single column without touching the board shell.
 function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
   const today = todayIso();
   switch (status) {
@@ -31,8 +36,7 @@ function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
     case "confirmed":
       return [...tasks].sort(
         (a, b) =>
-          a.priority - b.priority ||
-          b.created_at.localeCompare(a.created_at),
+          a.priority - b.priority || b.created_at.localeCompare(a.created_at),
       );
     case "scheduled": {
       const overdue: Task[] = [];
@@ -67,8 +71,49 @@ function overdueCountFor(tasks: Task[]): number {
   return tasks.filter((t) => t.scheduled_date && t.scheduled_date < today).length;
 }
 
+function isAllowedTransition(from: BoardStatus, to: BoardStatus): boolean {
+  if (to === "pending_review") return false; // never a manual target
+  if (from === "pending_review" && to !== "confirmed" && to !== "skipped") {
+    return false;
+  }
+  return true;
+}
+
+// Locally move a task between buckets in the board state. Used for optimistic
+// updates. Returns a new BoardTasks object.
+function moveLocally(
+  board: BoardTasks,
+  taskId: string,
+  from: BoardStatus,
+  to: BoardStatus,
+  patch: Partial<Task> = {},
+): BoardTasks {
+  const found = board[from].find((t) => t.id === taskId);
+  if (!found) return board;
+  const next: BoardTasks = {
+    pending_review: [...board.pending_review],
+    confirmed: [...board.confirmed],
+    scheduled: [...board.scheduled],
+    in_progress: [...board.in_progress],
+    done: [...board.done],
+    skipped: [...board.skipped],
+  };
+  next[from] = next[from].filter((t) => t.id !== taskId);
+  next[to] = [{ ...found, ...patch, status: to }, ...next[to]];
+  return next;
+}
+
 export function TaskBoard({ onOpenDetail }: Props) {
-  const { board, loading } = useBoardTasks();
+  const { board, setBoard, loading, refresh } = useBoardTasks();
+  const [rejectedId, setRejectedId] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  );
+
+  const flashRejected = useCallback((taskId: string) => {
+    setRejectedId(taskId);
+    window.setTimeout(() => setRejectedId((id) => (id === taskId ? null : id)), 600);
+  }, []);
 
   const renderColumn = useCallback(
     (status: BoardStatus, label: string, items: Task[]) => {
@@ -85,13 +130,19 @@ export function TaskBoard({ onOpenDetail }: Props) {
         >
           {sorted.map((task, i) => {
             const showDivider =
-              status === "scheduled" &&
-              overdue > 0 &&
-              i === overdue;
+              status === "scheduled" && overdue > 0 && i === overdue;
             return (
-              <div key={task.id}>
+              <div
+                key={task.id}
+                className={
+                  rejectedId === task.id ? "animate-pulse ring-1 ring-accent-red rounded-lg" : ""
+                }
+              >
                 {showDivider && (
-                  <hr className="border-border-subtle my-1.5" aria-label="overdue divider" />
+                  <hr
+                    className="border-border-subtle my-1.5"
+                    aria-label="overdue divider"
+                  />
                 )}
                 <BoardCard task={task} column={status} onOpen={onOpenDetail} />
               </div>
@@ -100,18 +151,61 @@ export function TaskBoard({ onOpenDetail }: Props) {
         </BoardColumn>
       );
     },
-    [onOpenDetail],
+    [onOpenDetail, rejectedId],
   );
+
+  async function handleDragEnd(event: DragEndEvent) {
+    const over = event.over;
+    const active = event.active;
+    if (!over) return;
+
+    const task = active.data.current?.task as Task | undefined;
+    const fromColumn = active.data.current?.fromColumn as BoardStatus | undefined;
+    const toColumn = over.data.current?.columnStatus as BoardStatus | undefined;
+    if (!task || !fromColumn || !toColumn) return;
+    if (fromColumn === toColumn) return;
+
+    if (!isAllowedTransition(fromColumn, toColumn)) {
+      flashRejected(task.id);
+      return;
+    }
+
+    // Scheduled and skipped require extra input; wired in tasks 15–16.
+    if (toColumn === "scheduled" || toColumn === "skipped") {
+      flashRejected(task.id);
+      return;
+    }
+
+    const patch: Partial<Task> = {};
+    if (toColumn === "confirmed") {
+      patch.scheduled_date = null;
+      patch.scheduled_time = null;
+    }
+
+    // Optimistic local move
+    const before = board;
+    setBoard(moveLocally(board, task.id, fromColumn, toColumn, patch));
+
+    try {
+      await updateTask(task.id, { status: toColumn, ...patch });
+      await refresh();
+    } catch {
+      setBoard(before);
+      flashRejected(task.id);
+    }
+  }
 
   if (loading) {
     return <p className="text-text-dim text-sm italic">Loading board…</p>;
   }
 
   return (
-    <div className="flex gap-3 overflow-x-auto pb-2">
-      {COLUMN_ORDER.map(({ status, label }) =>
-        renderColumn(status, label, board[status as keyof BoardTasks]),
-      )}
-    </div>
+    <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      <div className="flex gap-3 overflow-x-auto pb-2">
+        {COLUMN_ORDER.map(({ status, label }) =>
+          renderColumn(status, label, board[status as keyof BoardTasks]),
+        )}
+      </div>
+    </DndContext>
   );
 }
