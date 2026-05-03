@@ -94,3 +94,56 @@ async def test_tasks_are_user_scoped(client):
     t2 = await client.get("/api/tasks", headers=h2)
     assert len(t1.json()) == 1 and t1.json()[0]["title"] == "U1 task"
     assert len(t2.json()) == 1 and t2.json()[0]["title"] == "U2 task"
+
+
+async def test_patch_status_to_done_sets_completed_at_and_logs_event(client, auth_headers):
+    created = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Ship it", "scheduled_date": "2026-05-03"},
+    )
+    tid = created.json()["id"]
+    assert created.json()["completed_at"] is None
+
+    res = await client.patch(f"/api/tasks/{tid}", headers=auth_headers, json={"status": "done"})
+    assert res.status_code == 200
+    assert res.json()["status"] == "done"
+    assert res.json()["completed_at"] is not None
+
+    events = await client.get(f"/api/tasks/{tid}/events", headers=auth_headers)
+    assert events.status_code == 200
+    transitions = [(e["from_status"], e["to_status"]) for e in events.json()]
+    assert ("scheduled", "done") in transitions
+
+
+async def test_patch_status_out_of_done_clears_completed_at_and_logs_event(client, auth_headers):
+    created = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Undo me", "scheduled_date": "2026-05-03"},
+    )
+    tid = created.json()["id"]
+
+    await client.patch(f"/api/tasks/{tid}", headers=auth_headers, json={"status": "done"})
+    res = await client.patch(
+        f"/api/tasks/{tid}", headers=auth_headers, json={"status": "scheduled"}
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "scheduled"
+    assert res.json()["completed_at"] is None
+
+    events = await client.get(f"/api/tasks/{tid}/events", headers=auth_headers)
+    transitions = [(e["from_status"], e["to_status"]) for e in events.json()]
+    assert ("done", "scheduled") in transitions
+
+
+async def test_patch_without_status_change_does_not_log_event(client, auth_headers):
+    created = await client.post("/api/tasks", headers=auth_headers, json={"title": "Old title"})
+    tid = created.json()["id"]
+
+    res = await client.patch(f"/api/tasks/{tid}", headers=auth_headers, json={"title": "New title"})
+    assert res.status_code == 200
+    assert res.json()["title"] == "New title"
+
+    events = await client.get(f"/api/tasks/{tid}/events", headers=auth_headers)
+    assert events.json() == []

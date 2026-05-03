@@ -39,8 +39,19 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
 
 
 async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
+    old_status = task.status
+    new_status = data.get("status")
+
     for key, value in data.items():
         setattr(task, key, value)
+
+    if new_status is not None and new_status != old_status:
+        if old_status == "done":
+            task.completed_at = None
+        if new_status == "done" and task.completed_at is None:
+            task.completed_at = datetime.now(UTC)
+        await log_event(db, task.id, task.user_id, old_status, new_status)
+
     await db.flush()
     await db.refresh(task)
     logger.info("Task updated id=%s user=%s", task.id, task.user_id)
