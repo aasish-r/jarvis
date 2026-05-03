@@ -107,15 +107,6 @@ class ArrangeWeekResponse(BaseModel):
     arrangements: list[dict]
 
 
-class InsightResponse(BaseModel):
-    type: str
-    severity: str
-    message: str
-    detail: str | None = None
-    task_id: str | None = None
-    date: str | None = None
-
-
 class BoardResponse(BaseModel):
     pending_review: list[TaskResponse]
     confirmed: list[TaskResponse]
