@@ -1,4 +1,11 @@
-import type { ArrangeWeekResponse, ParsedTask, Task, TaskCreate, TaskEvent } from "../types/api";
+import type {
+  ArrangeWeekResponse,
+  BoardTasks,
+  ParsedTask,
+  Task,
+  TaskCreate,
+  TaskEvent,
+} from "../types/api";
 import api from "./client";
 
 export async function listWeekTasks(date: string): Promise<Task[]> {
@@ -82,4 +89,9 @@ export async function updateGoalStatus(
   status: "active" | "inactive" | "completed"
 ): Promise<void> {
   await api.patch(`/goals/${goalId}/status`, { status });
+}
+
+export async function listBoardTasks(): Promise<BoardTasks> {
+  const res = await api.get<BoardTasks>("/tasks/board");
+  return res.data;
 }
