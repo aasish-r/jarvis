@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createTask, parseTask } from "../api/tasks";
 import type { ParsedTask } from "../types/api";
 
@@ -12,6 +12,7 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<ParsedTask | null>(null);
   const [parsing, setParsing] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   async function handleParse() {
     if (!text.trim()) return;
@@ -50,6 +51,31 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
     setOpen(false);
   }
 
+  // Document-level Escape: works even when focus has drifted off the input.
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") handleCancel();
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
+
+  // Guarded outside-click: if a preview is set, the user already spent an LLM
+  // call — do not discard that work on an accidental click. Escape and ✕ still
+  // dismiss unconditionally.
+  useEffect(() => {
+    if (!open) return;
+    function handleMouseDown(e: MouseEvent) {
+      if (preview) return;
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        handleCancel();
+      }
+    }
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => document.removeEventListener("mousedown", handleMouseDown);
+  }, [open, preview]);
+
   if (!open) {
     return (
       <button
@@ -62,19 +88,37 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
+    <div ref={containerRef} className="space-y-2">
+      <div className="flex gap-2 items-stretch">
         <input
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") handleParse();
-            if (e.key === "Escape") handleCancel();
           }}
           placeholder="Type naturally: call amma tomorrow ~15m"
           className="flex-1 border border-dashed border-border-focus rounded px-2 py-1.5 text-[13px] bg-[#fffdf9] focus:outline-none"
         />
+        {!preview && (
+          <button
+            type="button"
+            onClick={handleParse}
+            disabled={!text.trim() || parsing}
+            aria-label="Parse task"
+            className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs font-medium disabled:opacity-50"
+          >
+            ✓
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleCancel}
+          aria-label="Close"
+          className="border border-border-default text-text-muted px-3 py-1 rounded text-xs"
+        >
+          ✕
+        </button>
       </div>
 
       {parsing && <p className="text-xs text-text-dim italic">Parsing…</p>}
