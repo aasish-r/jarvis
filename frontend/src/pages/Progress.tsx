@@ -9,7 +9,9 @@ interface ConsistencyDay {
 export function Progress() {
   const [consistency, setConsistency] = useState<ConsistencyDay[]>([]);
   const [domains, setDomains] = useState<Record<string, unknown>[]>([]);
-  const [goalMomentum, setGoalMomentum] = useState<Record<string, unknown>[]>([]);
+  const [goalMomentum, setGoalMomentum] = useState<Record<string, unknown>[]>(
+    [],
+  );
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -21,7 +23,9 @@ export function Progress() {
       .then(([streakRes, bodyRes, momentumRes]) => {
         setConsistency((streakRes["days"] as ConsistencyDay[]) ?? []);
         setDomains((bodyRes["domains"] as Record<string, unknown>[]) ?? []);
-        setGoalMomentum((momentumRes["goals"] as Record<string, unknown>[]) ?? []);
+        setGoalMomentum(
+          (momentumRes["goals"] as Record<string, unknown>[]) ?? [],
+        );
       })
       .finally(() => setLoading(false));
   }, []);
@@ -60,7 +64,10 @@ export function Progress() {
                 />
               ))
             : Array.from({ length: 7 }).map((_, i) => (
-                <div key={i} className="w-8 h-3 rounded-sm bg-accent-gold-pale" />
+                <div
+                  key={i}
+                  className="w-8 h-3 rounded-sm bg-accent-gold-pale"
+                />
               ))}
         </div>
       </section>
@@ -73,7 +80,10 @@ export function Progress() {
           </p>
           <div className="space-y-3">
             {domains.map((d) => (
-              <div key={d["name"] as string} className="flex items-center justify-between">
+              <div
+                key={d["name"] as string}
+                className="flex items-center justify-between"
+              >
                 <span className="text-xs text-text-secondary capitalize">
                   {d["name"] as string}
                 </span>
@@ -107,11 +117,13 @@ export function Progress() {
         </section>
       )}
 
-      {domains.length === 0 && goalMomentum.length === 0 && consistency.length === 0 && (
-        <p className="text-sm text-text-dim italic">
-          Not enough data yet. Keep journaling — patterns will appear here.
-        </p>
-      )}
+      {domains.length === 0 &&
+        goalMomentum.length === 0 &&
+        consistency.length === 0 && (
+          <p className="text-sm text-text-dim italic">
+            Not enough data yet. Keep journaling — patterns will appear here.
+          </p>
+        )}
     </div>
   );
 }

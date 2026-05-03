@@ -9,7 +9,13 @@ interface Props {
   children: ReactNode;
 }
 
-export function BoardColumn({ status, label, count, overdueCount = 0, children }: Props) {
+export function BoardColumn({
+  status,
+  label,
+  count,
+  overdueCount = 0,
+  children,
+}: Props) {
   const suffix = overdueCount > 0 ? ` (${overdueCount} overdue)` : "";
 
   return (

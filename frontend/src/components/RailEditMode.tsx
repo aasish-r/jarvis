@@ -34,7 +34,9 @@ export function RailEditMode({
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <p className="font-sans text-sm font-medium text-text-primary">Your widgets</p>
+        <p className="font-sans text-sm font-medium text-text-primary">
+          Your widgets
+        </p>
         <button
           onClick={onDone}
           className="text-xs text-accent-gold hover:underline"
@@ -55,13 +57,24 @@ export function RailEditMode({
               role="listitem"
               aria-grabbed={false}
               onKeyDown={(e) => {
-                if (e.key === "ArrowUp") { e.preventDefault(); moveUp(i); }
-                if (e.key === "ArrowDown") { e.preventDefault(); moveDown(i); }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  moveUp(i);
+                }
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  moveDown(i);
+                }
               }}
             >
               <div className="flex items-center gap-2">
-                <span className="text-text-disabled" aria-hidden="true">⋮⋮</span>
-                <span className="text-xs text-text-secondary" aria-label={`${def.name}, position ${i + 1} of ${enabledWidgets.length}`}>
+                <span className="text-text-disabled" aria-hidden="true">
+                  ⋮⋮
+                </span>
+                <span
+                  className="text-xs text-text-secondary"
+                  aria-label={`${def.name}, position ${i + 1} of ${enabledWidgets.length}`}
+                >
                   {def.name}
                 </span>
               </div>
@@ -80,7 +93,9 @@ export function RailEditMode({
       {availableWidgets.length > 0 && (
         <>
           <div className="border-t border-border-subtle pt-4 mb-2">
-            <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">Available</p>
+            <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">
+              Available
+            </p>
           </div>
           <div className="space-y-1">
             {availableWidgets.map((id) => {
@@ -93,7 +108,9 @@ export function RailEditMode({
                   className="flex items-center gap-2 w-full text-left py-1.5 px-2 rounded hover:bg-bg-chip"
                 >
                   <span className="text-accent-gold text-sm">+</span>
-                  <span className="text-xs text-text-secondary">{def.name}</span>
+                  <span className="text-xs text-text-secondary">
+                    {def.name}
+                  </span>
                 </button>
               );
             })}

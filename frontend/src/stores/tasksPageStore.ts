@@ -36,5 +36,8 @@ export const tasksPageStore = {
 };
 
 export function useTasksPageStore() {
-  return useSyncExternalStore(tasksPageStore.subscribe, tasksPageStore.getSnapshot);
+  return useSyncExternalStore(
+    tasksPageStore.subscribe,
+    tasksPageStore.getSnapshot,
+  );
 }

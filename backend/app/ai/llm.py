@@ -49,7 +49,12 @@ class LiteLLMClient:
                 parsed = json.loads(_strip_json_fences(content))
                 return response_model.model_validate(parsed)
             except (json.JSONDecodeError, Exception) as exc:
-                logger.error("LLM response parse failed model=%s error=%s content=%.200s", self.model, exc, content)
+                logger.error(
+                    "LLM response parse failed model=%s error=%s content=%.200s",
+                    self.model,
+                    exc,
+                    content,
+                )
                 raise
 
         return content

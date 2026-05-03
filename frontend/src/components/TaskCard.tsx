@@ -14,13 +14,17 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const isHighPriority = task.priority <= 2;
   const isAiSuggested = task.ai_reasoning !== null;
 
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: `task-${task.id}`,
-    data: { type: "scheduled", task },
-  });
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useDraggable({
+      id: `task-${task.id}`,
+      data: { type: "scheduled", task },
+    });
 
   const style = transform
-    ? { transform: CSS.Translate.toString(transform), opacity: isDragging ? 0.5 : 1 }
+    ? {
+        transform: CSS.Translate.toString(transform),
+        opacity: isDragging ? 0.5 : 1,
+      }
     : undefined;
 
   async function handleCheck() {
@@ -55,11 +59,10 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         {isDone && <span className="text-white text-[10px]">&#10003;</span>}
       </button>
 
-      <div
-        className="flex-1 min-w-0"
-        onClick={() => onOpenDetail(task)}
-      >
-        <p className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}>
+      <div className="flex-1 min-w-0" onClick={() => onOpenDetail(task)}>
+        <p
+          className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
+        >
           {task.title}
         </p>
 

@@ -68,7 +68,10 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
     if (!open) return;
     function handleMouseDown(e: MouseEvent) {
       if (preview) return;
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
         handleCancel();
       }
     }
@@ -125,7 +128,9 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
 
       {preview && (
         <div className="bg-bg-card border border-border-default rounded-lg p-3 space-y-2">
-          <p className="text-[13px] text-text-primary font-medium">{preview.title}</p>
+          <p className="text-[13px] text-text-primary font-medium">
+            {preview.title}
+          </p>
           <div className="flex flex-wrap gap-1.5 text-[9px]">
             <span className="px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
               P{preview.priority}
@@ -147,7 +152,9 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
             )}
           </div>
           {preview.ai_reasoning && (
-            <p className="text-[11px] text-text-dim italic">{preview.ai_reasoning}</p>
+            <p className="text-[11px] text-text-dim italic">
+              {preview.ai_reasoning}
+            </p>
           )}
           <div className="flex gap-2">
             <button

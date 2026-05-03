@@ -46,14 +46,21 @@ export function JarvisTasksRail() {
     return () => tasksPageStore.register({ removeSuggestion: null });
   }, [removeSuggestion]);
 
-  const { setNodeRef: setBacklogDropRef, isOver: isBacklogOver } = useDroppable({
-    id: "rail-backlog",
-    data: { zone: "backlog" },
-  });
+  const { setNodeRef: setBacklogDropRef, isOver: isBacklogOver } = useDroppable(
+    {
+      id: "rail-backlog",
+      data: { zone: "backlog" },
+    },
+  );
 
   const overdueTasks = useMemo(() => {
     return backlog
-      .filter((t) => t.status === "scheduled" && t.scheduled_date && t.scheduled_date < today)
+      .filter(
+        (t) =>
+          t.status === "scheduled" &&
+          t.scheduled_date &&
+          t.scheduled_date < today,
+      )
       .map((t) => ({
         task: t,
         overdueDays: Math.floor(
@@ -73,7 +80,9 @@ export function JarvisTasksRail() {
     setSuggesting(true);
     try {
       const result = await planWeek.mutateAsync(weekStart);
-      const filtered = result.arrangements.filter((a) => a.suggested_date >= today);
+      const filtered = result.arrangements.filter(
+        (a) => a.suggested_date >= today,
+      );
       if (filtered.length === 0) {
         setSuggestions([]);
         setWeekSummary(null);
@@ -91,7 +100,11 @@ export function JarvisTasksRail() {
   function handleAcceptSuggestion(item: ArrangementItem) {
     const task = backlog.find((t) => t.id === item.task_id);
     if (!task) return;
-    schedule({ task, date: item.suggested_date, time: item.suggested_time ?? undefined });
+    schedule({
+      task,
+      date: item.suggested_date,
+      time: item.suggested_time ?? undefined,
+    });
     setSuggestions((prev) => prev.filter((s) => s.task_id !== item.task_id));
   }
 
@@ -108,7 +121,11 @@ export function JarvisTasksRail() {
         continue;
       }
       try {
-        schedule({ task, date: item.suggested_date, time: item.suggested_time ?? undefined });
+        schedule({
+          task,
+          date: item.suggested_date,
+          time: item.suggested_time ?? undefined,
+        });
         successCount++;
       } catch {
         failCount++;
@@ -204,7 +221,9 @@ export function JarvisTasksRail() {
           })}
 
           {acceptProgress && (
-            <p className="text-[11px] text-text-muted italic mt-2">{acceptProgress}</p>
+            <p className="text-[11px] text-text-muted italic mt-2">
+              {acceptProgress}
+            </p>
           )}
         </div>
 
@@ -251,9 +270,13 @@ export function JarvisTasksRail() {
                     &#9679;
                   </span>
                   <div>
-                    <div className="text-[11px] text-text-primary">{insight.message}</div>
+                    <div className="text-[11px] text-text-primary">
+                      {insight.message}
+                    </div>
                     {insight.detail && (
-                      <div className="text-[10px] text-text-dim">{insight.detail}</div>
+                      <div className="text-[10px] text-text-dim">
+                        {insight.detail}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -276,7 +299,9 @@ export function JarvisTasksRail() {
 
         {isBacklogOver && (
           <div className="border-2 border-dashed border-accent-gold rounded-md p-3 mb-3 text-center">
-            <span className="text-[11px] text-accent-gold">Drop to unschedule</span>
+            <span className="text-[11px] text-accent-gold">
+              Drop to unschedule
+            </span>
           </div>
         )}
 

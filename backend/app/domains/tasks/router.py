@@ -175,9 +175,7 @@ async def create_task_route(
     db: AsyncSession = Depends(get_db),
 ):
     data = req.model_dump(exclude_unset=True)
-    data.setdefault(
-        "status", "scheduled" if data.get("scheduled_date") else "confirmed"
-    )
+    data.setdefault("status", "scheduled" if data.get("scheduled_date") else "confirmed")
     task = await create_task(db, current_user.id, data)
     return TaskResponse.model_validate(task)
 

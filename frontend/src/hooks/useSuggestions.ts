@@ -47,7 +47,8 @@ export function useSuggestions() {
     loading,
     approve: approveMut.mutateAsync,
     dismiss: dismissMut.mutateAsync,
-    edit: (id: string, bodyText: string) => editMut.mutateAsync({ id, bodyText }),
+    edit: (id: string, bodyText: string) =>
+      editMut.mutateAsync({ id, bodyText }),
     refresh: invalidate,
   };
 }

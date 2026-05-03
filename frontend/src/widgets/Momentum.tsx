@@ -3,8 +3,11 @@ interface Props {
 }
 
 export function Momentum({ data }: Props) {
-  const goals = data["goals"] as Array<{ name: string; summary: string }> | undefined;
-  if (!goals || goals.length === 0) return <p className="text-text-dim italic text-xs">—</p>;
+  const goals = data["goals"] as
+    | Array<{ name: string; summary: string }>
+    | undefined;
+  if (!goals || goals.length === 0)
+    return <p className="text-text-dim italic text-xs">—</p>;
   return (
     <div className="space-y-2">
       {goals.map((g) => (

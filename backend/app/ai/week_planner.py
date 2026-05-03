@@ -73,9 +73,7 @@ class WeekPlanner:
             f"Already scheduled this week:\n{scheduled_block}"
         )
 
-        logger.info(
-            "Week plan starting backlog=%d insights=%d", len(backlog_tasks), len(insights)
-        )
+        logger.info("Week plan starting backlog=%d insights=%d", len(backlog_tasks), len(insights))
         from app.ai.schemas import WeekPlanResult
 
         result = await self.llm.complete(

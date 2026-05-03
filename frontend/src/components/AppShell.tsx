@@ -1,4 +1,9 @@
-import { DndContext, DragOverlay, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import {
+  DndContext,
+  DragOverlay,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
 import { useState } from "react";
 import { Outlet } from "react-router-dom";
 import { useTasksPageStore } from "../stores/tasksPageStore";
@@ -15,7 +20,10 @@ interface Props {
 
 export function AppShell({ userName, onLogout }: Props) {
   const { onDragEnd } = useTasksPageStore();
-  const [activeDragData, setActiveDragData] = useState<Record<string, unknown> | null>(null);
+  const [activeDragData, setActiveDragData] = useState<Record<
+    string,
+    unknown
+  > | null>(null);
 
   function handleDragStart(event: DragStartEvent) {
     setActiveDragData(event.active.data.current as Record<string, unknown>);
@@ -51,7 +59,9 @@ export function AppShell({ userName, onLogout }: Props) {
                 task={dragTask}
                 dragId="overlay"
                 dragData={{}}
-                suggestedTime={(activeDragData?.suggestedTime as string) ?? null}
+                suggestedTime={
+                  (activeDragData?.suggestedTime as string) ?? null
+                }
                 reasoning={(activeDragData?.reasoning as string) ?? null}
                 onClick={() => {}}
               />

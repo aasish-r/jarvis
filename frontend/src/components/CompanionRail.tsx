@@ -20,7 +20,10 @@ export function CompanionRail() {
   const location = useLocation();
   const pageId = PATH_TO_PAGE[location.pathname] ?? "today";
   const { settings, update } = useSettings();
-  const { visibleWidgets, availableWidgets, isCollapsed } = useRailWidgets(pageId, settings);
+  const { visibleWidgets, availableWidgets, isCollapsed } = useRailWidgets(
+    pageId,
+    settings,
+  );
   const [editing, setEditing] = useState(false);
   const [railWidth, setRailWidth] = useState(260);
   const [resizing, setResizing] = useState(false);
@@ -34,27 +37,30 @@ export function CompanionRail() {
     });
   }
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    setResizing(true);
-    const startX = e.clientX;
-    const startWidth = railWidth;
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      setResizing(true);
+      const startX = e.clientX;
+      const startWidth = railWidth;
 
-    function handleMouseMove(ev: MouseEvent) {
-      const delta = startX - ev.clientX;
-      const newWidth = Math.min(400, Math.max(200, startWidth + delta));
-      setRailWidth(newWidth);
-    }
+      function handleMouseMove(ev: MouseEvent) {
+        const delta = startX - ev.clientX;
+        const newWidth = Math.min(400, Math.max(200, startWidth + delta));
+        setRailWidth(newWidth);
+      }
 
-    function handleMouseUp() {
-      setResizing(false);
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    }
+      function handleMouseUp() {
+        setResizing(false);
+        document.removeEventListener("mousemove", handleMouseMove);
+        document.removeEventListener("mouseup", handleMouseUp);
+      }
 
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
-  }, [railWidth]);
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
+    },
+    [railWidth],
+  );
 
   if (isCollapsed) {
     return (
@@ -87,7 +93,9 @@ export function CompanionRail() {
         Jarvis notices — tap to {isCollapsed ? "expand" : "collapse"}
       </button>
 
-      <div className={`${isCollapsed ? "hidden md:flex" : "flex"} flex-1 flex-col`}>
+      <div
+        className={`${isCollapsed ? "hidden md:flex" : "flex"} flex-1 flex-col`}
+      >
         {pageId === "tasks" ? (
           <JarvisTasksRail />
         ) : (
@@ -99,7 +107,9 @@ export function CompanionRail() {
                   availableWidgets={availableWidgets}
                   onReorder={(widgets) => update({ enabled_widgets: widgets })}
                   onRemove={(id) => {
-                    const next = (settings?.enabled_widgets ?? []).filter((w) => w !== id);
+                    const next = (settings?.enabled_widgets ?? []).filter(
+                      (w) => w !== id,
+                    );
                     update({ enabled_widgets: next });
                   }}
                   onAdd={(id) => {
@@ -109,7 +119,9 @@ export function CompanionRail() {
                   onDone={() => setEditing(false)}
                 />
               ) : (
-                visibleWidgets.map((id) => <RailWidget key={id} widgetId={id} />)
+                visibleWidgets.map((id) => (
+                  <RailWidget key={id} widgetId={id} />
+                ))
               )}
             </div>
             <div className="px-6 py-4 border-t border-border-subtle">

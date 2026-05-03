@@ -32,7 +32,7 @@ export async function parseTask(text: string): Promise<ParsedTask> {
 export async function scheduleTask(
   id: string,
   scheduledDate: string,
-  scheduledTime?: string
+  scheduledTime?: string,
 ): Promise<Task> {
   const res = await api.patch<Task>(`/tasks/${id}/schedule`, {
     scheduled_date: scheduledDate,
@@ -59,7 +59,7 @@ export async function skipTask(id: string, reason?: string): Promise<Task> {
 export async function deferTask(
   id: string,
   newDate?: string,
-  reason?: string
+  reason?: string,
 ): Promise<Task> {
   const res = await api.post<Task>(`/tasks/${id}/defer`, {
     new_date: newDate,
@@ -73,7 +73,10 @@ export async function getTaskEvents(id: string): Promise<TaskEvent[]> {
   return res.data;
 }
 
-export async function updateTask(id: string, patch: Partial<Task>): Promise<Task> {
+export async function updateTask(
+  id: string,
+  patch: Partial<Task>,
+): Promise<Task> {
   const res = await api.patch<Task>(`/tasks/${id}`, patch);
   return res.data;
 }
@@ -103,7 +106,7 @@ export async function unscheduleTask(id: string): Promise<Task> {
 
 export async function updateGoalStatus(
   goalId: string,
-  status: "active" | "inactive" | "completed"
+  status: "active" | "inactive" | "completed",
 ): Promise<void> {
   await api.patch(`/goals/${goalId}/status`, { status });
 }
