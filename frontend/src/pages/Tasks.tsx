@@ -1,12 +1,14 @@
-import { useMemo, useState } from "react";
-import { arrangeWeek, scheduleTask } from "../api/tasks";
+import { type DragEndEvent } from "@dnd-kit/core";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DaySection } from "../components/DaySection";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { WeekStrip } from "../components/WeekStrip";
 import { useBacklog } from "../hooks/useBacklog";
+import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
-import type { ArrangementItem, Task } from "../types/api";
+import { tasksPageStore, useTasksPageStore } from "../stores/tasksPageStore";
+import type { Task } from "../types/api";
 
 function getMonday(d: Date): Date {
   const day = d.getDay();
@@ -14,33 +16,26 @@ function getMonday(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), diff);
 }
 
-const formatDate = formatLocalDate;
-
-interface GhostCard {
-  task: Task;
-  reasoning: string;
-  suggestedTime: string | null;
-}
-
 export default function Tasks() {
   const monday = useMemo(() => getMonday(new Date()), []);
-  const weekStart = formatDate(monday);
-  const { tasks, loading, refresh } = useWeekTasks(weekStart);
-  const { tasks: backlog, refresh: refreshBacklog } = useBacklog();
+  const weekStart = formatLocalDate(monday);
+  const { tasks, loading } = useWeekTasks(weekStart);
+  // backlog kept warm in cache for the rail
+  useBacklog();
   const [detailTask, setDetailTask] = useState<Task | null>(null);
-  const [arranging, setArranging] = useState(false);
-  const [ghostsByDay, setGhostsByDay] = useState<Record<string, GhostCard[]>>({});
+  const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
+  const { removeSuggestion } = useTasksPageStore();
 
-  const today = formatDate(new Date());
+  const today = formatLocalDate(new Date());
 
   const days = useMemo(
     () =>
       Array.from({ length: 7 }, (_, i) => {
         const d = new Date(monday);
         d.setDate(d.getDate() + i);
-        return formatDate(d);
+        return formatLocalDate(d);
       }),
-    [monday]
+    [monday],
   );
 
   const tasksByDay = useMemo(() => {
@@ -58,68 +53,50 @@ export default function Tasks() {
     document.getElementById(`day-${date}`)?.scrollIntoView({ behavior: "smooth" });
   }
 
-  function refreshAll() {
-    return Promise.all([refresh(), refreshBacklog()]);
-  }
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const source = event.active.data.current as Record<string, unknown> | undefined;
+      const target = event.over?.data.current as Record<string, unknown> | undefined;
+      if (!source || !target) return;
 
-  async function handleArrange() {
-    setArranging(true);
-    try {
-      const response = await arrangeWeek(weekStart);
-      const byId = new Map(backlog.map((t) => [t.id, t]));
-      const grouped: Record<string, GhostCard[]> = {};
-      for (const a of response.arrangements as ArrangementItem[]) {
-        const task = byId.get(a.task_id);
-        if (!task) continue;
-        if (!grouped[a.suggested_date]) grouped[a.suggested_date] = [];
-        grouped[a.suggested_date].push({
-          task,
-          reasoning: a.reasoning,
-          suggestedTime: a.suggested_time,
-        });
+      const zone = target.zone as string;
+      const sourceType = source.type as string;
+      const task = source.task as Task;
+
+      if (zone === "day") {
+        const date = target.date as string;
+        if (sourceType === "backlog") {
+          schedule({ task, date });
+        } else if (sourceType === "suggestion") {
+          schedule({
+            task,
+            date,
+            time: (source.suggestedTime as string) ?? undefined,
+          });
+          removeSuggestion?.(task.id);
+        } else if (sourceType === "scheduled" && task.scheduled_date !== date) {
+          reschedule({ task, date });
+        }
+      } else if (zone === "backlog") {
+        if (sourceType === "scheduled") {
+          unschedule({ task });
+        }
       }
-      setGhostsByDay(grouped);
-    } finally {
-      setArranging(false);
-    }
-  }
+    },
+    [schedule, unschedule, reschedule, removeSuggestion],
+  );
 
-  async function acceptGhost(ghost: GhostCard, date: string) {
-    await scheduleTask(ghost.task.id, date, ghost.suggestedTime ?? undefined);
-    setGhostsByDay((prev) => {
-      const next = { ...prev };
-      next[date] = (next[date] ?? []).filter((g) => g.task.id !== ghost.task.id);
-      if (next[date].length === 0) delete next[date];
-      return next;
+  useEffect(() => {
+    tasksPageStore.register({
+      onDragEnd: handleDragEnd,
+      openTaskDetail: setDetailTask,
     });
-    await refreshAll();
-  }
-
-  function dismissGhost(ghost: GhostCard, date: string) {
-    setGhostsByDay((prev) => {
-      const next = { ...prev };
-      next[date] = (next[date] ?? []).filter((g) => g.task.id !== ghost.task.id);
-      if (next[date].length === 0) delete next[date];
-      return next;
-    });
-  }
-
-  async function acceptAllGhosts() {
-    const entries = Object.entries(ghostsByDay);
-    for (const [date, ghosts] of entries) {
-      for (const g of ghosts) {
-        await scheduleTask(g.task.id, date, g.suggestedTime ?? undefined);
-      }
-    }
-    setGhostsByDay({});
-    await refreshAll();
-  }
+    return () => tasksPageStore.clear();
+  }, [handleDragEnd]);
 
   const weekEnd = new Date(monday);
   weekEnd.setDate(weekEnd.getDate() + 6);
   const headerRange = `${monday.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
-
-  const hasGhosts = Object.keys(ghostsByDay).length > 0;
 
   return (
     <div>
@@ -130,37 +107,17 @@ export default function Tasks() {
           </h1>
           <p className="text-[13px] text-text-muted mt-1">{headerRange}</p>
         </div>
-        <div className="flex gap-2.5">
-          <button
-            onClick={handleArrange}
-            disabled={arranging}
-            className="bg-transparent text-text-muted border border-border-default px-3.5 py-2 rounded-[5px] text-xs hover:bg-bg-chip disabled:opacity-50"
-          >
-            {arranging ? "Arranging…" : "Arrange my week"}
-          </button>
-          <button
-            onClick={() => {
-              document
-                .getElementById(`day-${today}`)
-                ?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className="bg-text-primary text-bg-page px-4 py-2 rounded-[5px] text-xs font-medium"
-          >
-            + Add
-          </button>
-        </div>
+        <button
+          onClick={() => {
+            document
+              .getElementById(`day-${today}`)
+              ?.scrollIntoView({ behavior: "smooth" });
+          }}
+          className="bg-text-primary text-bg-page px-4 py-2 rounded-[5px] text-xs font-medium"
+        >
+          + Add
+        </button>
       </div>
-
-      {hasGhosts && (
-        <div className="mb-4 flex justify-end">
-          <button
-            onClick={acceptAllGhosts}
-            className="bg-accent-gold text-white px-3 py-1.5 rounded text-xs font-medium"
-          >
-            Accept all
-          </button>
-        </div>
-      )}
 
       <WeekStrip weekStart={monday} tasks={tasks} onDayClick={scrollToDay} />
 
@@ -168,23 +125,15 @@ export default function Tasks() {
         <p className="text-text-dim text-sm italic">Loading tasks…</p>
       ) : (
         days
-          .filter(
-            (d) =>
-              (tasksByDay[d]?.length ?? 0) > 0 ||
-              (ghostsByDay[d]?.length ?? 0) > 0 ||
-              d >= today
-          )
+          .filter((d) => (tasksByDay[d]?.length ?? 0) > 0 || d >= today)
           .map((d) => (
             <DaySection
               key={d}
               date={d}
               tasks={tasksByDay[d] ?? []}
-              ghosts={ghostsByDay[d] ?? []}
               isToday={d === today}
-              onUpdate={refreshAll}
+              onUpdate={() => {}}
               onOpenDetail={setDetailTask}
-              onAcceptGhost={(g) => acceptGhost(g, d)}
-              onDismissGhost={(g) => dismissGhost(g, d)}
             />
           ))
       )}
@@ -193,11 +142,9 @@ export default function Tasks() {
         <TaskDetailModal
           task={detailTask}
           onClose={() => setDetailTask(null)}
-          onUpdate={refreshAll}
+          onUpdate={() => {}}
         />
       )}
     </div>
   );
 }
-
-export type { GhostCard };
