@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { arrangeWeek, scheduleTask } from "../api/tasks";
 import { DaySection } from "../components/DaySection";
+import { InlineTaskInput } from "../components/InlineTaskInput";
 import { TaskBoard } from "../components/TaskBoard";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { TasksViewTabs, type TasksView } from "../components/TasksViewTabs";
@@ -36,6 +37,7 @@ export default function Tasks() {
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [arranging, setArranging] = useState(false);
   const [ghostsByDay, setGhostsByDay] = useState<Record<string, GhostCard[]>>({});
+  const [showBoardAdd, setShowBoardAdd] = useState(false);
 
   const today = formatDate(new Date());
 
@@ -158,7 +160,10 @@ export default function Tasks() {
           )}
           <button
             onClick={() => {
-              if (isBoard) return;
+              if (isBoard) {
+                setShowBoardAdd(true);
+                return;
+              }
               document
                 .getElementById(`day-${today}`)
                 ?.scrollIntoView({ behavior: "smooth" });
@@ -173,7 +178,19 @@ export default function Tasks() {
       <TasksViewTabs value={view} onChange={setView} />
 
       {isBoard ? (
-        <TaskBoard onOpenDetail={setDetailTask} />
+        <>
+          {showBoardAdd && (
+            <div className="mb-3">
+              <InlineTaskInput
+                onCreated={() => {
+                  setShowBoardAdd(false);
+                  // TaskBoard refetches on mount; Task 19 hoists refresh.
+                }}
+              />
+            </div>
+          )}
+          <TaskBoard onOpenDetail={setDetailTask} />
+        </>
       ) : (
         <>
           {hasGhosts && (
