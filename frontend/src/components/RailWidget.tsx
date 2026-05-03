@@ -8,6 +8,8 @@ import { OpenLoops } from "../widgets/OpenLoops";
 import { Patterns } from "../widgets/Patterns";
 import { RelatedEntry } from "../widgets/RelatedEntry";
 import { Streak } from "../widgets/Streak";
+import { TaskBacklogPeek } from "../widgets/TaskBacklogPeek";
+import { TaskPatterns } from "../widgets/TaskPatterns";
 import { WeekQuestion } from "../widgets/WeekQuestion";
 import { Yesterday } from "../widgets/Yesterday";
 import { getWidgetDef } from "../widgets/registry";
@@ -23,6 +25,8 @@ const WIDGET_COMPONENTS: Record<string, React.ComponentType<{ data: Record<strin
   week_question: WeekQuestion,
   related_entry: RelatedEntry,
   jarvis_memory: JarvisMemory,
+  task_backlog_peek: TaskBacklogPeek,
+  task_patterns: TaskPatterns,
 };
 
 interface Props {
@@ -36,7 +40,7 @@ export function RailWidget({ widgetId }: Props) {
 
   useEffect(() => {
     getWidgetData(widgetId)
-      .then((res) => setData(res.data))
+      .then((res) => setData(res))
       .catch(() => setError(true));
   }, [widgetId]);
 

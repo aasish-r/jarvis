@@ -142,7 +142,12 @@ async def create_task_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task = await create_task(db, current_user.id, req.model_dump(exclude_unset=True))
+    data = req.model_dump(exclude_unset=True)
+    # User-created tasks skip pending_review — that status is reserved for AI suggestions
+    data.setdefault(
+        "status", "scheduled" if data.get("scheduled_date") else "confirmed"
+    )
+    task = await create_task(db, current_user.id, data)
     return TaskResponse.model_validate(task)
 
 

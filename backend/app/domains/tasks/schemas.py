@@ -7,6 +7,7 @@ class TaskCreate(BaseModel):
     title: str
     description: str | None = None
     priority: int = 3
+    status: str | None = None
     due_date: date | None = None
     goal_id: str | None = None
     source_id: str | None = None

@@ -1,3 +1,4 @@
+import { formatLocalDate } from "../lib/dates";
 import type { Task } from "../types/api";
 
 interface Props {
@@ -8,7 +9,7 @@ interface Props {
 }
 
 export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = formatLocalDate(new Date());
   const overdue = tasks.filter(
     (t) => t.status === "scheduled" && t.scheduled_date && t.scheduled_date < today
   );

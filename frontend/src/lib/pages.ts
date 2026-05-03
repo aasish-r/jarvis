@@ -45,4 +45,11 @@ export const PAGE_META: Record<PageId, PageMeta> = {
     ],
     defaultRailWidgets: ["related_entry", "jarvis_memory", "week_question"],
   },
+  tasks: {
+    id: "tasks",
+    supportedWidgets: [
+      "task_backlog_peek", "task_patterns", "open_loops", "open_goals", "momentum",
+    ],
+    defaultRailWidgets: ["task_backlog_peek", "task_patterns", "momentum"],
+  },
 };

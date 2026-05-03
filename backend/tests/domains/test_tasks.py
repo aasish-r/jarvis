@@ -15,7 +15,18 @@ async def test_create_task(client, auth_headers):
     assert res.status_code == 200
     assert res.json()["title"] == "Write code"
     assert res.json()["priority"] == 3
-    assert res.json()["status"] == "pending_review"
+    # User-created tasks land in "confirmed" (backlog), not "pending_review"
+    assert res.json()["status"] == "confirmed"
+
+
+async def test_create_task_with_schedule_gets_scheduled_status(client, auth_headers):
+    res = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Timed task", "scheduled_date": "2026-05-03"},
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "scheduled"
 
 
 async def test_list_tasks(client, auth_headers):
@@ -54,9 +65,9 @@ async def test_filter_by_status(client, auth_headers):
     await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
     t2 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T2"})
     await client.patch(
-        f"/api/tasks/{t2.json()['id']}", headers=auth_headers, json={"status": "confirmed"}
+        f"/api/tasks/{t2.json()['id']}", headers=auth_headers, json={"status": "scheduled"}
     )
-    res = await client.get("/api/tasks?status=pending_review", headers=auth_headers)
+    res = await client.get("/api/tasks?status=confirmed", headers=auth_headers)
     assert len(res.json()) == 1
 
 

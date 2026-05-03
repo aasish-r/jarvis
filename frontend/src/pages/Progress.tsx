@@ -14,20 +14,14 @@ export function Progress() {
 
   useEffect(() => {
     Promise.all([
-      getWidgetData("streak").catch(() => ({ widget_id: "streak", data: {} as Record<string, unknown> })),
-      getWidgetData("body_today").catch(() => ({ widget_id: "body_today", data: {} as Record<string, unknown> })),
-      getWidgetData("momentum").catch(() => ({ widget_id: "momentum", data: {} as Record<string, unknown> })),
+      getWidgetData("streak").catch(() => ({}) as Record<string, unknown>),
+      getWidgetData("body_today").catch(() => ({}) as Record<string, unknown>),
+      getWidgetData("momentum").catch(() => ({}) as Record<string, unknown>),
     ])
       .then(([streakRes, bodyRes, momentumRes]) => {
-        setConsistency(
-          (streakRes.data["days"] as ConsistencyDay[]) ?? [],
-        );
-        setDomains(
-          (bodyRes.data["domains"] as Record<string, unknown>[]) ?? [],
-        );
-        setGoalMomentum(
-          (momentumRes.data["goals"] as Record<string, unknown>[]) ?? [],
-        );
+        setConsistency((streakRes["days"] as ConsistencyDay[]) ?? []);
+        setDomains((bodyRes["domains"] as Record<string, unknown>[]) ?? []);
+        setGoalMomentum((momentumRes["goals"] as Record<string, unknown>[]) ?? []);
       })
       .finally(() => setLoading(false));
   }, []);
