@@ -159,3 +159,20 @@ export interface ArrangeWeekResponse {
 }
 
 export type PageId = "today" | "journal" | "goals" | "progress" | "weekly_summary" | "tasks";
+
+export type BoardStatus =
+  | "pending_review"
+  | "confirmed"
+  | "scheduled"
+  | "in_progress"
+  | "done"
+  | "skipped";
+
+export interface BoardTasks {
+  pending_review: Task[];
+  confirmed: Task[];
+  scheduled: Task[];
+  in_progress: Task[];
+  done: Task[];
+  skipped: Task[];
+}
