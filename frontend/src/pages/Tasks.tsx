@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { arrangeWeek, scheduleTask } from "../api/tasks";
 import { DaySection } from "../components/DaySection";
+import { TaskBoard } from "../components/TaskBoard";
 import { TaskDetailModal } from "../components/TaskDetailModal";
+import { TasksViewTabs, type TasksView } from "../components/TasksViewTabs";
 import { WeekStrip } from "../components/WeekStrip";
 import { useBacklog } from "../hooks/useBacklog";
 import { useWeekTasks } from "../hooks/useWeekTasks";
@@ -23,6 +26,9 @@ interface GhostCard {
 }
 
 export default function Tasks() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view: TasksView = searchParams.get("view") === "board" ? "board" : "week";
+
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatDate(monday);
   const { tasks, loading, refresh } = useWeekTasks(weekStart);
@@ -40,7 +46,7 @@ export default function Tasks() {
         d.setDate(d.getDate() + i);
         return formatDate(d);
       }),
-    [monday]
+    [monday],
   );
 
   const tasksByDay = useMemo(() => {
@@ -60,6 +66,13 @@ export default function Tasks() {
 
   function refreshAll() {
     return Promise.all([refresh(), refreshBacklog()]);
+  }
+
+  function setView(v: TasksView) {
+    const next = new URLSearchParams(searchParams);
+    if (v === "board") next.set("view", "board");
+    else next.delete("view");
+    setSearchParams(next, { replace: true });
   }
 
   async function handleArrange() {
@@ -120,26 +133,32 @@ export default function Tasks() {
   const headerRange = `${monday.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 
   const hasGhosts = Object.keys(ghostsByDay).length > 0;
+  const isBoard = view === "board";
 
   return (
     <div>
-      <div className="flex justify-between items-start mb-6">
+      <div className="flex justify-between items-start mb-4">
         <div>
           <h1 className="font-serif text-[26px] font-normal tracking-tight">
-            This Week
+            {isBoard ? "Task Board" : "This Week"}
           </h1>
-          <p className="text-[13px] text-text-muted mt-1">{headerRange}</p>
+          <p className="text-[13px] text-text-muted mt-1">
+            {isBoard ? "All your tasks by status" : headerRange}
+          </p>
         </div>
         <div className="flex gap-2.5">
-          <button
-            onClick={handleArrange}
-            disabled={arranging}
-            className="bg-transparent text-text-muted border border-border-default px-3.5 py-2 rounded-[5px] text-xs hover:bg-bg-chip disabled:opacity-50"
-          >
-            {arranging ? "Arranging…" : "Arrange my week"}
-          </button>
+          {!isBoard && (
+            <button
+              onClick={handleArrange}
+              disabled={arranging}
+              className="bg-transparent text-text-muted border border-border-default px-3.5 py-2 rounded-[5px] text-xs hover:bg-bg-chip disabled:opacity-50"
+            >
+              {arranging ? "Arranging…" : "Arrange my week"}
+            </button>
+          )}
           <button
             onClick={() => {
+              if (isBoard) return;
               document
                 .getElementById(`day-${today}`)
                 ?.scrollIntoView({ behavior: "smooth" });
@@ -151,49 +170,61 @@ export default function Tasks() {
         </div>
       </div>
 
-      {hasGhosts && (
-        <div className="mb-4 flex justify-end">
-          <button
-            onClick={acceptAllGhosts}
-            className="bg-accent-gold text-white px-3 py-1.5 rounded text-xs font-medium"
-          >
-            Accept all
-          </button>
-        </div>
-      )}
+      <TasksViewTabs value={view} onChange={setView} />
 
-      <WeekStrip weekStart={monday} tasks={tasks} onDayClick={scrollToDay} />
-
-      {loading ? (
-        <p className="text-text-dim text-sm italic">Loading tasks…</p>
+      {isBoard ? (
+        <TaskBoard onOpenDetail={setDetailTask} />
       ) : (
-        days
-          .filter(
-            (d) =>
-              (tasksByDay[d]?.length ?? 0) > 0 ||
-              (ghostsByDay[d]?.length ?? 0) > 0 ||
-              d >= today
-          )
-          .map((d) => (
-            <DaySection
-              key={d}
-              date={d}
-              tasks={tasksByDay[d] ?? []}
-              ghosts={ghostsByDay[d] ?? []}
-              isToday={d === today}
-              onUpdate={refreshAll}
-              onOpenDetail={setDetailTask}
-              onAcceptGhost={(g) => acceptGhost(g, d)}
-              onDismissGhost={(g) => dismissGhost(g, d)}
-            />
-          ))
+        <>
+          {hasGhosts && (
+            <div className="mb-4 flex justify-end">
+              <button
+                onClick={acceptAllGhosts}
+                className="bg-accent-gold text-white px-3 py-1.5 rounded text-xs font-medium"
+              >
+                Accept all
+              </button>
+            </div>
+          )}
+
+          <WeekStrip weekStart={monday} tasks={tasks} onDayClick={scrollToDay} />
+
+          {loading ? (
+            <p className="text-text-dim text-sm italic">Loading tasks…</p>
+          ) : (
+            days
+              .filter(
+                (d) =>
+                  (tasksByDay[d]?.length ?? 0) > 0 ||
+                  (ghostsByDay[d]?.length ?? 0) > 0 ||
+                  d >= today,
+              )
+              .map((d) => (
+                <DaySection
+                  key={d}
+                  date={d}
+                  tasks={tasksByDay[d] ?? []}
+                  ghosts={ghostsByDay[d] ?? []}
+                  isToday={d === today}
+                  onUpdate={refreshAll}
+                  onOpenDetail={setDetailTask}
+                  onAcceptGhost={(g) => acceptGhost(g, d)}
+                  onDismissGhost={(g) => dismissGhost(g, d)}
+                />
+              ))
+          )}
+        </>
       )}
 
       {detailTask && (
         <TaskDetailModal
           task={detailTask}
           onClose={() => setDetailTask(null)}
-          onUpdate={refreshAll}
+          onUpdate={() => {
+            refreshAll();
+            // Board data refetches on next mount; for in-place refresh, the
+            // board's internal hook re-runs when the modal closes & reopens.
+          }}
         />
       )}
     </div>
