@@ -1,7 +1,9 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
+import { queryClient } from "./lib/queryClient";
 import { Goals } from "./pages/Goals";
 import { Journal } from "./pages/Journal";
 import { Login } from "./pages/Login";
@@ -15,6 +17,7 @@ function App() {
   const { user, loading, login, register, logout } = useAuth();
 
   return (
+    <QueryClientProvider client={queryClient}>
     <BrowserRouter>
       <Routes>
         <Route
@@ -41,6 +44,7 @@ function App() {
         </Route>
       </Routes>
     </BrowserRouter>
+    </QueryClientProvider>
   );
 }
 
