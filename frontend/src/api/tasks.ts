@@ -1,10 +1,11 @@
 import type {
-  ArrangeWeekResponse,
   BoardTasks,
   ParsedTask,
+  PlanWeekResponse,
   Task,
   TaskCreate,
   TaskEvent,
+  TaskInsight,
 } from "../types/api";
 import api from "./client";
 
@@ -77,9 +78,25 @@ export async function updateTask(id: string, patch: Partial<Task>): Promise<Task
   return res.data;
 }
 
-export async function arrangeWeek(date: string): Promise<ArrangeWeekResponse> {
-  const res = await api.post<ArrangeWeekResponse>("/tasks/arrange-week", null, {
+export async function planWeek(date: string): Promise<PlanWeekResponse> {
+  const res = await api.post<PlanWeekResponse>("/tasks/plan-week", null, {
     params: { date },
+  });
+  return res.data;
+}
+
+export async function getInsights(weekStart: string): Promise<TaskInsight[]> {
+  const res = await api.get<TaskInsight[]>("/tasks/insights", {
+    params: { week_start: weekStart },
+  });
+  return res.data;
+}
+
+export async function unscheduleTask(id: string): Promise<Task> {
+  const res = await api.patch<Task>(`/tasks/${id}`, {
+    scheduled_date: null,
+    scheduled_time: null,
+    status: "confirmed",
   });
   return res.data;
 }
