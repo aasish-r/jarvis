@@ -7,7 +7,7 @@ from pydantic import BaseModel
 class GoalCreate(BaseModel):
     name: str
     description: str = ""
-    category: str
+    category: str = "general"
     target_value: float | None = None
     target_unit: str | None = None
     deadline: date | None = None

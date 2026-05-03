@@ -88,11 +88,6 @@ export interface WeeklySummary {
   generated_at: string;
 }
 
-export interface WidgetData {
-  widget_id: string;
-  data: Record<string, unknown>;
-}
-
 export interface Task {
   id: string;
   user_id: string;

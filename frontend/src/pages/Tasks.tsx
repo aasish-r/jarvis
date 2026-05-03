@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
-import { arrangeWeek } from "../api/tasks";
+import { arrangeWeek, scheduleTask } from "../api/tasks";
 import { DaySection } from "../components/DaySection";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { WeekStrip } from "../components/WeekStrip";
+import { useBacklog } from "../hooks/useBacklog";
 import { useWeekTasks } from "../hooks/useWeekTasks";
-import type { Task } from "../types/api";
+import { formatLocalDate } from "../lib/dates";
+import type { ArrangementItem, Task } from "../types/api";
 
 function getMonday(d: Date): Date {
   const day = d.getDay();
@@ -12,16 +14,22 @@ function getMonday(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), diff);
 }
 
-function formatDate(d: Date): string {
-  return d.toISOString().split("T")[0];
+const formatDate = formatLocalDate;
+
+interface GhostCard {
+  task: Task;
+  reasoning: string;
+  suggestedTime: string | null;
 }
 
 export default function Tasks() {
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatDate(monday);
   const { tasks, loading, refresh } = useWeekTasks(weekStart);
+  const { tasks: backlog, refresh: refreshBacklog } = useBacklog();
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [arranging, setArranging] = useState(false);
+  const [ghostsByDay, setGhostsByDay] = useState<Record<string, GhostCard[]>>({});
 
   const today = formatDate(new Date());
 
@@ -50,19 +58,68 @@ export default function Tasks() {
     document.getElementById(`day-${date}`)?.scrollIntoView({ behavior: "smooth" });
   }
 
+  function refreshAll() {
+    return Promise.all([refresh(), refreshBacklog()]);
+  }
+
   async function handleArrange() {
     setArranging(true);
     try {
-      await arrangeWeek(weekStart);
-      await refresh();
+      const response = await arrangeWeek(weekStart);
+      const byId = new Map(backlog.map((t) => [t.id, t]));
+      const grouped: Record<string, GhostCard[]> = {};
+      for (const a of response.arrangements as ArrangementItem[]) {
+        const task = byId.get(a.task_id);
+        if (!task) continue;
+        if (!grouped[a.suggested_date]) grouped[a.suggested_date] = [];
+        grouped[a.suggested_date].push({
+          task,
+          reasoning: a.reasoning,
+          suggestedTime: a.suggested_time,
+        });
+      }
+      setGhostsByDay(grouped);
     } finally {
       setArranging(false);
     }
   }
 
+  async function acceptGhost(ghost: GhostCard, date: string) {
+    await scheduleTask(ghost.task.id, date, ghost.suggestedTime ?? undefined);
+    setGhostsByDay((prev) => {
+      const next = { ...prev };
+      next[date] = (next[date] ?? []).filter((g) => g.task.id !== ghost.task.id);
+      if (next[date].length === 0) delete next[date];
+      return next;
+    });
+    await refreshAll();
+  }
+
+  function dismissGhost(ghost: GhostCard, date: string) {
+    setGhostsByDay((prev) => {
+      const next = { ...prev };
+      next[date] = (next[date] ?? []).filter((g) => g.task.id !== ghost.task.id);
+      if (next[date].length === 0) delete next[date];
+      return next;
+    });
+  }
+
+  async function acceptAllGhosts() {
+    const entries = Object.entries(ghostsByDay);
+    for (const [date, ghosts] of entries) {
+      for (const g of ghosts) {
+        await scheduleTask(g.task.id, date, g.suggestedTime ?? undefined);
+      }
+    }
+    setGhostsByDay({});
+    await refreshAll();
+  }
+
   const weekEnd = new Date(monday);
   weekEnd.setDate(weekEnd.getDate() + 6);
   const headerRange = `${monday.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+
+  const hasGhosts = Object.keys(ghostsByDay).length > 0;
 
   return (
     <div>
@@ -81,11 +138,29 @@ export default function Tasks() {
           >
             {arranging ? "Arranging…" : "Arrange my week"}
           </button>
-          <button className="bg-text-primary text-bg-page px-4 py-2 rounded-[5px] text-xs font-medium">
+          <button
+            onClick={() => {
+              document
+                .getElementById(`day-${today}`)
+                ?.scrollIntoView({ behavior: "smooth" });
+            }}
+            className="bg-text-primary text-bg-page px-4 py-2 rounded-[5px] text-xs font-medium"
+          >
             + Add
           </button>
         </div>
       </div>
+
+      {hasGhosts && (
+        <div className="mb-4 flex justify-end">
+          <button
+            onClick={acceptAllGhosts}
+            className="bg-accent-gold text-white px-3 py-1.5 rounded text-xs font-medium"
+          >
+            Accept all
+          </button>
+        </div>
+      )}
 
       <WeekStrip weekStart={monday} tasks={tasks} onDayClick={scrollToDay} />
 
@@ -93,15 +168,23 @@ export default function Tasks() {
         <p className="text-text-dim text-sm italic">Loading tasks…</p>
       ) : (
         days
-          .filter((d) => (tasksByDay[d]?.length ?? 0) > 0 || d >= today)
+          .filter(
+            (d) =>
+              (tasksByDay[d]?.length ?? 0) > 0 ||
+              (ghostsByDay[d]?.length ?? 0) > 0 ||
+              d >= today
+          )
           .map((d) => (
             <DaySection
               key={d}
               date={d}
               tasks={tasksByDay[d] ?? []}
+              ghosts={ghostsByDay[d] ?? []}
               isToday={d === today}
-              onUpdate={refresh}
+              onUpdate={refreshAll}
               onOpenDetail={setDetailTask}
+              onAcceptGhost={(g) => acceptGhost(g, d)}
+              onDismissGhost={(g) => dismissGhost(g, d)}
             />
           ))
       )}
@@ -110,9 +193,11 @@ export default function Tasks() {
         <TaskDetailModal
           task={detailTask}
           onClose={() => setDetailTask(null)}
-          onUpdate={refresh}
+          onUpdate={refreshAll}
         />
       )}
     </div>
   );
 }
+
+export type { GhostCard };

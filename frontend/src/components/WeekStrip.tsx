@@ -1,4 +1,5 @@
 import type { Task } from "../types/api";
+import { formatLocalDate } from "../lib/dates";
 
 interface Props {
   weekStart: Date;
@@ -9,12 +10,12 @@ interface Props {
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function WeekStrip({ weekStart, tasks, onDayClick }: Props) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = formatLocalDate(new Date());
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekStart);
     d.setDate(d.getDate() + i);
-    return d.toISOString().split("T")[0];
+    return { dateStr: formatLocalDate(d), dayNum: d.getDate() };
   });
 
   function tasksForDay(dateStr: string) {
@@ -23,10 +24,9 @@ export function WeekStrip({ weekStart, tasks, onDayClick }: Props) {
 
   return (
     <div className="flex border-b border-border-default mb-6">
-      {days.map((dateStr, i) => {
+      {days.map(({ dateStr, dayNum }, i) => {
         const dayTasks = tasksForDay(dateStr);
         const isToday = dateStr === today;
-        const dayNum = new Date(dateStr).getDate();
 
         return (
           <button

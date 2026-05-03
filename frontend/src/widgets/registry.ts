@@ -19,6 +19,8 @@ export const WIDGET_CATALOG: WidgetDef[] = [
   { id: "week_question", name: "This week's question", description: "Reflective prompt, rotates Sunday", compatiblePages: ["today", "journal"], defaultPriority: 8 },
   { id: "related_entry", name: "Related past entry", description: "Semantically similar past entry", compatiblePages: ["journal", "goals", "weekly_summary"], defaultPriority: 9 },
   { id: "jarvis_memory", name: "From Jarvis' memory", description: "Long-term user-taught facts", compatiblePages: ["today", "journal", "goals", "weekly_summary"], defaultPriority: 10 },
+  { id: "task_backlog_peek", name: "Backlog", description: "Unscheduled + overdue tasks at a glance", compatiblePages: ["tasks"], defaultPriority: 11 },
+  { id: "task_patterns", name: "Task patterns", description: "When you complete tasks, what gets deferred", compatiblePages: ["tasks"], defaultPriority: 12 },
 ];
 
 export function getWidgetDef(id: string): WidgetDef | undefined {
