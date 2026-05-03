@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useRailWidgets } from "../hooks/useRailWidgets";
 import { useSettings } from "../hooks/useSettings";
 import type { PageId } from "../types/api";
+import { JarvisTasksRail } from "./JarvisTasksRail";
 import { RailEditMode } from "./RailEditMode";
 import { RailWidget } from "./RailWidget";
 
@@ -87,36 +88,42 @@ export function CompanionRail() {
       </button>
 
       <div className={`${isCollapsed ? "hidden md:flex" : "flex"} flex-1 flex-col`}>
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
-          {editing ? (
-            <RailEditMode
-              enabledWidgets={visibleWidgets}
-              availableWidgets={availableWidgets}
-              onReorder={(widgets) => update({ enabled_widgets: widgets })}
-              onRemove={(id) => {
-                const next = (settings?.enabled_widgets ?? []).filter((w) => w !== id);
-                update({ enabled_widgets: next });
-              }}
-              onAdd={(id) => {
-                const next = [...(settings?.enabled_widgets ?? []), id];
-                update({ enabled_widgets: next });
-              }}
-              onDone={() => setEditing(false)}
-            />
-          ) : (
-            visibleWidgets.map((id) => <RailWidget key={id} widgetId={id} />)
-          )}
-        </div>
-        <div className="px-6 py-4 border-t border-border-subtle">
-          {!editing && (
-            <button
-              onClick={() => setEditing(true)}
-              className="text-xs text-text-dim hover:text-text-primary flex items-center gap-1"
-            >
-              <span>⚙</span> Manage widgets
-            </button>
-          )}
-        </div>
+        {pageId === "tasks" ? (
+          <JarvisTasksRail />
+        ) : (
+          <>
+            <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
+              {editing ? (
+                <RailEditMode
+                  enabledWidgets={visibleWidgets}
+                  availableWidgets={availableWidgets}
+                  onReorder={(widgets) => update({ enabled_widgets: widgets })}
+                  onRemove={(id) => {
+                    const next = (settings?.enabled_widgets ?? []).filter((w) => w !== id);
+                    update({ enabled_widgets: next });
+                  }}
+                  onAdd={(id) => {
+                    const next = [...(settings?.enabled_widgets ?? []), id];
+                    update({ enabled_widgets: next });
+                  }}
+                  onDone={() => setEditing(false)}
+                />
+              ) : (
+                visibleWidgets.map((id) => <RailWidget key={id} widgetId={id} />)
+              )}
+            </div>
+            <div className="px-6 py-4 border-t border-border-subtle">
+              {!editing && (
+                <button
+                  onClick={() => setEditing(true)}
+                  className="text-xs text-text-dim hover:text-text-primary flex items-center gap-1"
+                >
+                  <span>⚙</span> Manage widgets
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </aside>
   );
