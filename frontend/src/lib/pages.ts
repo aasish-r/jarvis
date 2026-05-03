@@ -50,6 +50,6 @@ export const PAGE_META: Record<PageId, PageMeta> = {
     supportedWidgets: [
       "task_backlog_peek", "task_patterns", "open_loops", "open_goals", "momentum",
     ],
-    defaultRailWidgets: ["task_backlog_peek", "task_patterns", "momentum"],
+    defaultRailWidgets: [],
   },
 };
