@@ -28,19 +28,23 @@ function reactivateStatus(task: Task): "scheduled" | "confirmed" {
 const primaryBtnClass =
   "bg-text-primary text-bg-page px-3 py-1.5 rounded text-xs font-medium";
 
+type OpenForm = "defer" | "skip" | "schedule" | null;
+
 export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [deferDate, setDeferDate] = useState("");
   const [deferReason, setDeferReason] = useState("");
   const [skipReason, setSkipReason] = useState("");
-  const [showDefer, setShowDefer] = useState(false);
-  const [showSkip, setShowSkip] = useState(false);
-  const [showScheduleDate, setShowScheduleDate] = useState(false);
+  const [openForm, setOpenForm] = useState<OpenForm>(null);
   const [scheduleDate, setScheduleDate] = useState("");
 
   useEffect(() => {
     getTaskEvents(task.id).then(setEvents);
   }, [task.id]);
+
+  function toggleForm(form: OpenForm) {
+    setOpenForm((prev) => (prev === form ? null : form));
+  }
 
   async function runAndClose(fn: () => Promise<unknown>) {
     await fn();
@@ -71,7 +75,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
       case "confirmed":
         return (
           <button
-            onClick={() => setShowScheduleDate((v) => !v)}
+            onClick={() => toggleForm("schedule")}
             className={primaryBtnClass}
           >
             Schedule…
@@ -112,8 +116,8 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
       case "scheduled":
         return [
           { label: "Mark complete", onSelect: () => runAndClose(() => completeTask(task.id)) },
-          { label: "Defer…", onSelect: () => setShowDefer((v) => !v) },
-          { label: "Skip…", onSelect: () => setShowSkip((v) => !v) },
+          { label: "Defer…", onSelect: () => toggleForm("defer") },
+          { label: "Skip…", onSelect: () => toggleForm("skip") },
           {
             label: "Move to backlog",
             onSelect: () => runAndClose(() => updateTask(task.id, { status: "confirmed" })),
@@ -126,21 +130,25 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             onSelect: () =>
               runAndClose(() => updateTask(task.id, { status: reactivateStatus(task) })),
           },
-          { label: "Defer…", onSelect: () => setShowDefer((v) => !v) },
-          { label: "Skip…", onSelect: () => setShowSkip((v) => !v) },
+          { label: "Defer…", onSelect: () => toggleForm("defer") },
+          { label: "Skip…", onSelect: () => toggleForm("skip") },
         ];
       case "confirmed":
         return [
           { label: "Mark complete", onSelect: () => runAndClose(() => completeTask(task.id)) },
-          { label: "Skip…", onSelect: () => setShowSkip((v) => !v) },
+          { label: "Skip…", onSelect: () => toggleForm("skip") },
         ];
       case "done":
         return [
-          {
-            label: "Move to in progress",
-            onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: "in_progress" })),
-          },
+          ...(task.scheduled_date
+            ? [
+                {
+                  label: "Move to in progress",
+                  onSelect: () =>
+                    runAndClose(() => updateTask(task.id, { status: "in_progress" })),
+                },
+              ]
+            : []),
           {
             label: "Move to scheduled",
             onSelect: () =>
@@ -160,7 +168,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           },
         ];
       case "pending_review":
-        return [{ label: "Skip…", onSelect: () => setShowSkip((v) => !v) }];
+        return [{ label: "Skip…", onSelect: () => toggleForm("skip") }];
       default:
         return [];
     }
@@ -192,7 +200,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
               <StatusMenu items={menuItems()} />
             </div>
 
-            {showScheduleDate && (
+            {openForm === "schedule" && (
               <div className="mt-3 p-3 bg-bg-page rounded border border-border-subtle space-y-2">
                 <input
                   type="date"
@@ -212,7 +220,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
               </div>
             )}
 
-            {showDefer && (
+            {openForm === "defer" && (
               <div className="mt-3 p-3 bg-bg-page rounded border border-border-subtle space-y-2">
                 <input
                   type="date"
@@ -241,7 +249,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
               </div>
             )}
 
-            {showSkip && (
+            {openForm === "skip" && (
               <div className="mt-3 p-3 bg-bg-page rounded border border-border-subtle space-y-2">
                 <input
                   type="text"
