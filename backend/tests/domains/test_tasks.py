@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 
@@ -147,9 +149,6 @@ async def test_patch_without_status_change_does_not_log_event(client, auth_heade
 
     events = await client.get(f"/api/tasks/{tid}/events", headers=auth_headers)
     assert events.json() == []
-
-
-from datetime import UTC, datetime, timedelta
 
 
 async def test_board_returns_all_six_buckets(client, auth_headers):
