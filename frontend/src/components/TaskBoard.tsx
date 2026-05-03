@@ -6,12 +6,13 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { useCallback, useState } from "react";
-import { scheduleTask, updateTask } from "../api/tasks";
+import { scheduleTask, skipTask, updateTask } from "../api/tasks";
 import { useBoardTasks } from "../hooks/useBoardTasks";
 import type { BoardStatus, BoardTasks, Task } from "../types/api";
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
 import { DatePickerPopover } from "./DatePickerPopover";
+import { SkipReasonPopover } from "./SkipReasonPopover";
 
 interface Props {
   onOpenDetail: (task: Task) => void;
@@ -113,6 +114,12 @@ export function TaskBoard({ onOpenDetail }: Props) {
     x: number;
     y: number;
   } | null>(null);
+  const [skipPopover, setSkipPopover] = useState<{
+    task: Task;
+    fromColumn: BoardStatus;
+    x: number;
+    y: number;
+  } | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
@@ -190,7 +197,14 @@ export function TaskBoard({ onOpenDetail }: Props) {
     }
 
     if (toColumn === "skipped") {
-      flashRejected(task.id);
+      const rect = (event.active.rect.current.translated ??
+        event.active.rect.current.initial) as { left: number; top: number } | null;
+      setSkipPopover({
+        task,
+        fromColumn,
+        x: rect?.left ?? window.innerWidth / 2,
+        y: rect?.top ?? window.innerHeight / 2,
+      });
       return;
     }
 
@@ -233,6 +247,21 @@ export function TaskBoard({ onOpenDetail }: Props) {
     }
   }
 
+  async function confirmSkip(reason: string | null) {
+    if (!skipPopover) return;
+    const { task, fromColumn } = skipPopover;
+    const before = board;
+    setBoard(moveLocally(board, task.id, fromColumn, "skipped"));
+    setSkipPopover(null);
+    try {
+      await skipTask(task.id, reason ?? undefined);
+      await refresh();
+    } catch {
+      setBoard(before);
+      flashRejected(task.id);
+    }
+  }
+
   if (loading) {
     return <p className="text-text-dim text-sm italic">Loading board…</p>;
   }
@@ -250,6 +279,14 @@ export function TaskBoard({ onOpenDetail }: Props) {
           y={datePicker.y}
           onConfirm={confirmSchedule}
           onCancel={() => setDatePicker(null)}
+        />
+      )}
+      {skipPopover && (
+        <SkipReasonPopover
+          x={skipPopover.x}
+          y={skipPopover.y}
+          onConfirm={confirmSkip}
+          onCancel={() => setSkipPopover(null)}
         />
       )}
     </DndContext>
