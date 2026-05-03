@@ -115,12 +115,16 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     switch (task.status) {
       case "scheduled":
         return [
-          { label: "Mark complete", onSelect: () => runAndClose(() => completeTask(task.id)) },
+          {
+            label: "Mark complete",
+            onSelect: () => runAndClose(() => completeTask(task.id)),
+          },
           { label: "Defer…", onSelect: () => toggleForm("defer") },
           { label: "Skip…", onSelect: () => toggleForm("skip") },
           {
             label: "Move to backlog",
-            onSelect: () => runAndClose(() => updateTask(task.id, { status: "confirmed" })),
+            onSelect: () =>
+              runAndClose(() => updateTask(task.id, { status: "confirmed" })),
           },
         ];
       case "in_progress":
@@ -128,14 +132,19 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           {
             label: "Back to scheduled",
             onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: reactivateStatus(task) })),
+              runAndClose(() =>
+                updateTask(task.id, { status: reactivateStatus(task) }),
+              ),
           },
           { label: "Defer…", onSelect: () => toggleForm("defer") },
           { label: "Skip…", onSelect: () => toggleForm("skip") },
         ];
       case "confirmed":
         return [
-          { label: "Mark complete", onSelect: () => runAndClose(() => completeTask(task.id)) },
+          {
+            label: "Mark complete",
+            onSelect: () => runAndClose(() => completeTask(task.id)),
+          },
           { label: "Skip…", onSelect: () => toggleForm("skip") },
         ];
       case "done":
@@ -145,14 +154,18 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 {
                   label: "Move to in progress",
                   onSelect: () =>
-                    runAndClose(() => updateTask(task.id, { status: "in_progress" })),
+                    runAndClose(() =>
+                      updateTask(task.id, { status: "in_progress" }),
+                    ),
                 },
               ]
             : []),
           {
             label: "Move to scheduled",
             onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: reactivateStatus(task) })),
+              runAndClose(() =>
+                updateTask(task.id, { status: reactivateStatus(task) }),
+              ),
           },
         ];
       case "skipped":
@@ -160,11 +173,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           {
             label: "Move to scheduled",
             onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: reactivateStatus(task) })),
+              runAndClose(() =>
+                updateTask(task.id, { status: reactivateStatus(task) }),
+              ),
           },
           {
             label: "Move to backlog",
-            onSelect: () => runAndClose(() => updateTask(task.id, { status: "confirmed" })),
+            onSelect: () =>
+              runAndClose(() => updateTask(task.id, { status: "confirmed" })),
           },
         ];
       case "pending_review":
@@ -185,7 +201,10 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
       >
         <div className="flex justify-between items-start p-5 border-b border-border-subtle">
           <h2 className="font-serif text-lg font-normal">{task.title}</h2>
-          <button onClick={onClose} className="text-text-dim hover:text-text-primary text-lg">
+          <button
+            onClick={onClose}
+            className="text-text-dim hover:text-text-primary text-lg"
+          >
             ✕
           </button>
         </div>
@@ -239,7 +258,11 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 <button
                   onClick={() =>
                     runAndClose(() =>
-                      deferTask(task.id, deferDate || undefined, deferReason || undefined),
+                      deferTask(
+                        task.id,
+                        deferDate || undefined,
+                        deferReason || undefined,
+                      ),
                     )
                   }
                   className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs"
@@ -260,7 +283,9 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 />
                 <button
                   onClick={() =>
-                    runAndClose(() => skipTask(task.id, skipReason || undefined))
+                    runAndClose(() =>
+                      skipTask(task.id, skipReason || undefined),
+                    )
                   }
                   className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs"
                 >
@@ -295,7 +320,9 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             </div>
             <div>
               <span className="text-text-dim block mb-1">Scheduled</span>
-              <span className="text-text-primary">{task.scheduled_date ?? "—"}</span>
+              <span className="text-text-primary">
+                {task.scheduled_date ?? "—"}
+              </span>
             </div>
             <div>
               <span className="text-text-dim block mb-1">Deferred</span>
@@ -308,7 +335,9 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
               <span className="text-[10px] uppercase tracking-wider text-text-dim block mb-1">
                 AI Reasoning
               </span>
-              <p className="text-xs text-text-secondary italic">{task.ai_reasoning}</p>
+              <p className="text-xs text-text-secondary italic">
+                {task.ai_reasoning}
+              </p>
             </div>
           )}
 
@@ -324,9 +353,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                       {new Date(e.created_at).toLocaleDateString()}
                     </span>{" "}
                     {e.from_status} → {e.to_status}
-                    {e.reason && (
-                      <span className="italic"> — {e.reason}</span>
-                    )}
+                    {e.reason && <span className="italic"> — {e.reason}</span>}
                   </div>
                 ))}
               </div>

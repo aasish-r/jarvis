@@ -10,10 +10,14 @@ export function useJournal(selectedDate?: string) {
   const isToday = date === todayDate();
 
   const [text, setText] = useState("");
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">(
+    "idle",
+  );
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [extracting, setExtracting] = useState(false);
-  const [extractResult, setExtractResult] = useState<{ count: number } | null>(null);
+  const [extractResult, setExtractResult] = useState<{ count: number } | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [extractionStatus, setExtractionStatus] = useState<string>("pending");
   const [wordCount, setWordCount] = useState(0);

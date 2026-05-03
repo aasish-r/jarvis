@@ -32,11 +32,14 @@ export function useAuth() {
     setUser(res.data.user);
   }, []);
 
-  const register = useCallback(async (email: string, password: string, name: string) => {
-    const res = await api.post("/auth/register", { email, password, name });
-    localStorage.setItem("jarvis_token", res.data.token);
-    setUser(res.data.user);
-  }, []);
+  const register = useCallback(
+    async (email: string, password: string, name: string) => {
+      const res = await api.post("/auth/register", { email, password, name });
+      localStorage.setItem("jarvis_token", res.data.token);
+      setUser(res.data.user);
+    },
+    [],
+  );
 
   const logout = useCallback(() => {
     localStorage.removeItem("jarvis_token");

@@ -61,7 +61,9 @@ export function TopNav({ userName, onLogout, bellSlot }: Props) {
               defaultPath={verb.defaultPath}
               items={verb.items}
               isActive={verb.matchPaths.some((p) =>
-                p === "/" ? location.pathname === "/" : location.pathname.startsWith(p),
+                p === "/"
+                  ? location.pathname === "/"
+                  : location.pathname.startsWith(p),
               )}
             />
           ))}
@@ -73,8 +75,18 @@ export function TopNav({ userName, onLogout, bellSlot }: Props) {
           className="md:hidden text-text-muted"
           aria-label="Menu"
         >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+          <svg
+            className="w-5 h-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={1.5}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+            />
           </svg>
         </button>
       </div>
@@ -110,7 +122,10 @@ export function TopNav({ userName, onLogout, bellSlot }: Props) {
             </Link>
           ))}
           <button
-            onClick={() => { onLogout(); setMobileMenuOpen(false); }}
+            onClick={() => {
+              onLogout();
+              setMobileMenuOpen(false);
+            }}
             className="block text-sm text-text-muted py-1"
           >
             Log out

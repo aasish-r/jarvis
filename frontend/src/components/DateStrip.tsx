@@ -82,11 +82,15 @@ export function DateStrip({ entryDates, selectedDate, onSelect }: Props) {
     const idx = weekDates.indexOf(date);
     if (e.key === "ArrowLeft" && idx > 0) {
       const prev = weekDates[idx - 1];
-      const el = document.querySelector(`[data-testid="date-${prev}"]`) as HTMLElement;
+      const el = document.querySelector(
+        `[data-testid="date-${prev}"]`,
+      ) as HTMLElement;
       el?.focus();
     } else if (e.key === "ArrowRight" && idx < weekDates.length - 1) {
       const next = weekDates[idx + 1];
-      const el = document.querySelector(`[data-testid="date-${next}"]`) as HTMLElement;
+      const el = document.querySelector(
+        `[data-testid="date-${next}"]`,
+      ) as HTMLElement;
       el?.focus();
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -104,7 +108,11 @@ export function DateStrip({ entryDates, selectedDate, onSelect }: Props) {
         &larr;
       </button>
 
-      <div className="flex gap-1 md:gap-1 overflow-x-auto md:overflow-visible scrollbar-none" role="group" aria-label="Date navigator">
+      <div
+        className="flex gap-1 md:gap-1 overflow-x-auto md:overflow-visible scrollbar-none"
+        role="group"
+        aria-label="Date navigator"
+      >
         {weekDates.map((date) => (
           <button
             key={date}

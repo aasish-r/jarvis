@@ -18,32 +18,40 @@ function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-    <BrowserRouter>
-      <Routes>
-        <Route
-          path="/login"
-          element={user ? <Navigate to="/" replace /> : <Login onLogin={login} />}
-        />
-        <Route
-          path="/register"
-          element={user ? <Navigate to="/" replace /> : <Register onRegister={register} />}
-        />
-        <Route
-          element={
-            <ProtectedRoute user={user} loading={loading}>
-              <AppShell userName={user?.name ?? ""} onLogout={logout} />
-            </ProtectedRoute>
-          }
-        >
-          <Route path="/" element={<Today />} />
-          <Route path="/journal" element={<Journal />} />
-          <Route path="/goals" element={<Goals />} />
-          <Route path="/progress" element={<Progress />} />
-          <Route path="/weekly-summary" element={<WeeklySummary />} />
-          <Route path="/tasks" element={<Tasks />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+      <BrowserRouter>
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              user ? <Navigate to="/" replace /> : <Login onLogin={login} />
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              user ? (
+                <Navigate to="/" replace />
+              ) : (
+                <Register onRegister={register} />
+              )
+            }
+          />
+          <Route
+            element={
+              <ProtectedRoute user={user} loading={loading}>
+                <AppShell userName={user?.name ?? ""} onLogout={logout} />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/" element={<Today />} />
+            <Route path="/journal" element={<Journal />} />
+            <Route path="/goals" element={<Goals />} />
+            <Route path="/progress" element={<Progress />} />
+            <Route path="/weekly-summary" element={<WeeklySummary />} />
+            <Route path="/tasks" element={<Tasks />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }

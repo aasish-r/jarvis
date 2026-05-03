@@ -168,7 +168,13 @@ export interface TaskInsight {
   date: string | null;
 }
 
-export type PageId = "today" | "journal" | "goals" | "progress" | "weekly_summary" | "tasks";
+export type PageId =
+  | "today"
+  | "journal"
+  | "goals"
+  | "progress"
+  | "weekly_summary"
+  | "tasks";
 
 export type BoardStatus =
   | "pending_review"

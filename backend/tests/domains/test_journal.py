@@ -305,7 +305,9 @@ async def test_extraction_routes_reflection_to_goal_progress(client, auth_header
     await client.put(
         "/api/journal/2026-05-02",
         headers=auth_headers,
-        json={"text": "Made lovely progress on Jarvis today but sleeping very late. Sleeping now at 2"},
+        json={
+            "text": "Made lovely progress on Jarvis today but sleeping very late. Sleeping now at 2"
+        },
     )
 
     # Mock LLM to return goal_progress + sleep (NOT task)

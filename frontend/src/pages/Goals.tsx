@@ -5,7 +5,10 @@ import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
 import type { Goal } from "../types/api";
 
-async function updateGoalStatus(goalId: string, status: "active" | "inactive" | "completed") {
+async function updateGoalStatus(
+  goalId: string,
+  status: "active" | "inactive" | "completed",
+) {
   await api.patch(`/goals/${goalId}/status`, { status });
 }
 

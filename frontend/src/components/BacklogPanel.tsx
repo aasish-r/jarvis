@@ -11,7 +11,8 @@ interface Props {
 export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
   const today = formatLocalDate(new Date());
   const overdue = tasks.filter(
-    (t) => t.status === "scheduled" && t.scheduled_date && t.scheduled_date < today
+    (t) =>
+      t.status === "scheduled" && t.scheduled_date && t.scheduled_date < today,
   );
   const unscheduled = tasks.filter((t) => t.status === "confirmed");
 
@@ -19,7 +20,10 @@ export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
     <div className="flex flex-col h-full">
       <div className="flex justify-between items-center px-6 py-4 border-b border-border-subtle">
         <h2 className="font-serif text-lg font-normal">Backlog</h2>
-        <button onClick={onClose} className="text-text-dim hover:text-text-primary text-lg">
+        <button
+          onClick={onClose}
+          className="text-text-dim hover:text-text-primary text-lg"
+        >
           ✕
         </button>
       </div>

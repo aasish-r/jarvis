@@ -35,5 +35,7 @@ async def create_input_source(db: AsyncSession, user_id: str, data: dict) -> Inp
     input_source = InputSource(user_id=user_id, metadata_=metadata, **data)
     db.add(input_source)
     await db.flush()
-    logger.info("InputSource created id=%s type=%s user=%s", input_source.id, input_source.type, user_id)
+    logger.info(
+        "InputSource created id=%s type=%s user=%s", input_source.id, input_source.type, user_id
+    )
     return input_source

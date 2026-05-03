@@ -24,7 +24,10 @@ export function useScheduleTask(weekStart: string) {
       await queryClient.cancelQueries({ queryKey: ["weekTasks", weekStart] });
 
       const prevBacklog = queryClient.getQueryData<Task[]>(["backlog"]);
-      const prevWeek = queryClient.getQueryData<Task[]>(["weekTasks", weekStart]);
+      const prevWeek = queryClient.getQueryData<Task[]>([
+        "weekTasks",
+        weekStart,
+      ]);
 
       queryClient.setQueryData<Task[]>(["backlog"], (old = []) =>
         old.filter((t) => t.id !== task.id),
@@ -55,14 +58,22 @@ export function useScheduleTask(weekStart: string) {
       await queryClient.cancelQueries({ queryKey: ["weekTasks", weekStart] });
 
       const prevBacklog = queryClient.getQueryData<Task[]>(["backlog"]);
-      const prevWeek = queryClient.getQueryData<Task[]>(["weekTasks", weekStart]);
+      const prevWeek = queryClient.getQueryData<Task[]>([
+        "weekTasks",
+        weekStart,
+      ]);
 
       queryClient.setQueryData<Task[]>(["weekTasks", weekStart], (old = []) =>
         old.filter((t) => t.id !== task.id),
       );
       queryClient.setQueryData<Task[]>(["backlog"], (old = []) => [
         ...old,
-        { ...task, scheduled_date: null, scheduled_time: null, status: "confirmed" },
+        {
+          ...task,
+          scheduled_date: null,
+          scheduled_time: null,
+          status: "confirmed",
+        },
       ]);
 
       return { prevBacklog, prevWeek };
@@ -85,12 +96,13 @@ export function useScheduleTask(weekStart: string) {
     onMutate: async ({ task, date }) => {
       await queryClient.cancelQueries({ queryKey: ["weekTasks", weekStart] });
 
-      const prevWeek = queryClient.getQueryData<Task[]>(["weekTasks", weekStart]);
+      const prevWeek = queryClient.getQueryData<Task[]>([
+        "weekTasks",
+        weekStart,
+      ]);
 
       queryClient.setQueryData<Task[]>(["weekTasks", weekStart], (old = []) =>
-        old.map((t) =>
-          t.id === task.id ? { ...t, scheduled_date: date } : t,
-        ),
+        old.map((t) => (t.id === task.id ? { ...t, scheduled_date: date } : t)),
       );
 
       return { prevWeek };
@@ -108,6 +120,7 @@ export function useScheduleTask(weekStart: string) {
     scheduleAsync: schedule.mutateAsync,
     unschedule: unschedule.mutate,
     reschedule: reschedule.mutate,
-    isScheduling: schedule.isPending || unschedule.isPending || reschedule.isPending,
+    isScheduling:
+      schedule.isPending || unschedule.isPending || reschedule.isPending,
   };
 }

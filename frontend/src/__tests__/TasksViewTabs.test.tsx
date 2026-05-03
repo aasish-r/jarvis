@@ -6,7 +6,9 @@ describe("TasksViewTabs", () => {
   it("renders both tab labels", () => {
     render(<TasksViewTabs value="week" onChange={vi.fn()} />);
     expect(screen.getByRole("tab", { name: /week view/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /board view/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: /board view/i }),
+    ).toBeInTheDocument();
   });
 
   it("marks the active tab with aria-selected", () => {

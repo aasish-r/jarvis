@@ -4,7 +4,8 @@ interface Props {
 
 export function JarvisMemory({ data }: Props) {
   const items = data["items"] as string[] | undefined;
-  if (!items || items.length === 0) return <p className="text-text-dim italic text-xs">—</p>;
+  if (!items || items.length === 0)
+    return <p className="text-text-dim italic text-xs">—</p>;
   return (
     <ul className="space-y-1">
       {items.map((item, i) => (

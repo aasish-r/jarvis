@@ -118,4 +118,7 @@ async def test_today_includes_goal_progress_in_tending(client, auth_headers):
     tending = res.json()["tending"]
     assert len(tending) >= 1
     assert tending[0]["goal_name"] == "Build Jarvis"
-    assert "progress" in tending[0]["effort_summary"].lower() or "update" in tending[0]["effort_summary"].lower()
+    assert (
+        "progress" in tending[0]["effort_summary"].lower()
+        or "update" in tending[0]["effort_summary"].lower()
+    )

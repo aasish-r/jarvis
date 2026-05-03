@@ -63,7 +63,9 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
             response.headers["X-Request-ID"] = rid
             return response
         except Exception:
-            logger.exception("%s %s %s → unhandled exception", rid, request.method, request.url.path)
+            logger.exception(
+                "%s %s %s → unhandled exception", rid, request.method, request.url.path
+            )
             raise
         finally:
             request_id_var.reset(token)

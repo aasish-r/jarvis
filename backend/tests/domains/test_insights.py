@@ -54,7 +54,8 @@ async def test_capacity_warning_insight(client, auth_headers):
     today = str(date.today())
     for i in range(4):
         await _create_task(
-            client, auth_headers,
+            client,
+            auth_headers,
             title=f"Big task {i}",
             scheduled_date=today,
             estimated_minutes=120,

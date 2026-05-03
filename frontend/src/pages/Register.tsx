@@ -28,7 +28,9 @@ export function Register({ onRegister }: Props) {
   return (
     <div className="min-h-screen bg-bg-page flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
-        <h1 className="font-serif text-2xl text-text-primary text-center mb-8">Jarvis</h1>
+        <h1 className="font-serif text-2xl text-text-primary text-center mb-8">
+          Jarvis
+        </h1>
         <form onSubmit={handleSubmit} className="space-y-4">
           <input
             type="text"

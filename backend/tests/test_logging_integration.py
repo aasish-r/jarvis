@@ -1,5 +1,3 @@
-
-
 async def test_response_has_request_id_header(client):
     res = await client.get("/api/health")
     assert res.status_code == 200

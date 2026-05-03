@@ -50,13 +50,19 @@ export default function Tasks() {
   }, [tasks, days]);
 
   function scrollToDay(date: string) {
-    document.getElementById(`day-${date}`)?.scrollIntoView({ behavior: "smooth" });
+    document
+      .getElementById(`day-${date}`)
+      ?.scrollIntoView({ behavior: "smooth" });
   }
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
-      const source = event.active.data.current as Record<string, unknown> | undefined;
-      const target = event.over?.data.current as Record<string, unknown> | undefined;
+      const source = event.active.data.current as
+        | Record<string, unknown>
+        | undefined;
+      const target = event.over?.data.current as
+        | Record<string, unknown>
+        | undefined;
       if (!source || !target) return;
 
       const zone = target.zone as string;

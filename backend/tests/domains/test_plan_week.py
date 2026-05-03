@@ -26,16 +26,12 @@ async def test_plan_week_endpoint_exists(client, auth_headers):
             }
         ],
     }
-    with patch("app.domains.tasks.router.WeekPlanner") as MockPlanner:
-        instance = MockPlanner.return_value
+    with patch("app.domains.tasks.router.WeekPlanner") as mock_planner:
+        instance = mock_planner.return_value
         instance.plan = AsyncMock(return_value=mock_result)
 
-        await client.post(
-            "/api/tasks", headers=auth_headers, json={"title": "Test task"}
-        )
-        res = await client.post(
-            f"/api/tasks/plan-week?date={today}", headers=auth_headers
-        )
+        await client.post("/api/tasks", headers=auth_headers, json={"title": "Test task"})
+        res = await client.post(f"/api/tasks/plan-week?date={today}", headers=auth_headers)
         assert res.status_code == 200
         body = res.json()
         assert "week_summary" in body
@@ -45,7 +41,5 @@ async def test_plan_week_endpoint_exists(client, auth_headers):
 
 async def test_old_arrange_week_endpoint_removed(client, auth_headers):
     today = str(date.today())
-    res = await client.post(
-        f"/api/tasks/arrange-week?date={today}", headers=auth_headers
-    )
+    res = await client.post(f"/api/tasks/arrange-week?date={today}", headers=auth_headers)
     assert res.status_code in (404, 405)
