@@ -16,7 +16,9 @@ async def list_audit_logs(
         query = query.where(AiAuditLog.action_type == action_type)
     result = await db.execute(query)
     logs = list(result.scalars().all())
-    logger.debug("Listed audit logs user=%s action_type=%s count=%d", user_id, action_type, len(logs))
+    logger.debug(
+        "Listed audit logs user=%s action_type=%s count=%d", user_id, action_type, len(logs)
+    )
     return logs
 
 

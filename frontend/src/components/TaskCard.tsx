@@ -1,3 +1,5 @@
+import { useDraggable } from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
 import { completeTask } from "../api/tasks";
 import type { Task } from "../types/api";
 
@@ -11,6 +13,19 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const isDone = task.status === "done";
   const isHighPriority = task.priority <= 2;
   const isAiSuggested = task.ai_reasoning !== null;
+
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useDraggable({
+      id: `task-${task.id}`,
+      data: { type: "scheduled", task },
+    });
+
+  const style = transform
+    ? {
+        transform: CSS.Translate.toString(transform),
+        opacity: isDragging ? 0.5 : 1,
+      }
+    : undefined;
 
   async function handleCheck() {
     if (!isDone) {
@@ -27,7 +42,11 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
 
   return (
     <div
-      className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 cursor-pointer hover:border-border-focus transition-colors ${borderClass} ${isDone ? "opacity-50" : ""}`}
+      ref={setNodeRef}
+      style={style}
+      {...listeners}
+      {...attributes}
+      className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 cursor-grab active:cursor-grabbing hover:border-border-focus transition-colors ${borderClass} ${isDone ? "opacity-50" : ""} ${isDragging ? "opacity-50" : ""}`}
     >
       <button
         onClick={handleCheck}
@@ -40,11 +59,10 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         {isDone && <span className="text-white text-[10px]">&#10003;</span>}
       </button>
 
-      <div
-        className="flex-1 min-w-0"
-        onClick={() => onOpenDetail(task)}
-      >
-        <p className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}>
+      <div className="flex-1 min-w-0" onClick={() => onOpenDetail(task)}>
+        <p
+          className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
+        >
           {task.title}
         </p>
 

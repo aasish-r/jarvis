@@ -123,7 +123,9 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
     entry.extraction_status = "extracted"
     await db.flush()
-    logger.info("Extraction complete entry=%s items=%d user=%s", entry.id, len(result.items), user_id)
+    logger.info(
+        "Extraction complete entry=%s items=%d user=%s", entry.id, len(result.items), user_id
+    )
 
     # Trigger weekly summary on Saturday
     if entry.date.weekday() == 5:  # Saturday
@@ -133,6 +135,8 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
             await generate_weekly_summary(db, user_id, week_start)
         except Exception:
-            logger.warning("Weekly summary generation failed for week=%s user=%s", week_start, user_id)
+            logger.warning(
+                "Weekly summary generation failed for week=%s user=%s", week_start, user_id
+            )
 
     return len(result.items)

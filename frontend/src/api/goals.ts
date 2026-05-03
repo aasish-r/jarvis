@@ -16,7 +16,10 @@ export async function getGoal(id: string): Promise<Goal> {
   return res.data;
 }
 
-export async function updateGoal(id: string, data: Partial<GoalCreate>): Promise<Goal> {
+export async function updateGoal(
+  id: string,
+  data: Partial<GoalCreate>,
+): Promise<Goal> {
   const res = await api.patch<Goal>(`/goals/${id}`, data);
   return res.data;
 }

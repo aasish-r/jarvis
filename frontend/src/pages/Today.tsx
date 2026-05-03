@@ -6,7 +6,11 @@ export function Today() {
 
   const today = new Date();
   const dateLabel = today
-    .toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
+    .toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    })
     .toUpperCase();
 
   return (

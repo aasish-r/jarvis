@@ -14,7 +14,10 @@ import { WeekQuestion } from "../widgets/WeekQuestion";
 import { Yesterday } from "../widgets/Yesterday";
 import { getWidgetDef } from "../widgets/registry";
 
-const WIDGET_COMPONENTS: Record<string, React.ComponentType<{ data: Record<string, unknown> }>> = {
+const WIDGET_COMPONENTS: Record<
+  string,
+  React.ComponentType<{ data: Record<string, unknown> }>
+> = {
   yesterday: Yesterday,
   open_loops: OpenLoops,
   patterns: Patterns,

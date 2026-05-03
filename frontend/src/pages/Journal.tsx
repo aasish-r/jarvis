@@ -13,7 +13,10 @@ function weekRange(centerDate: string): { from: string; to: string } {
   from.setDate(center.getDate() - 28);
   const to = new Date(center);
   to.setDate(center.getDate() + 7);
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+  return {
+    from: from.toISOString().slice(0, 10),
+    to: to.toISOString().slice(0, 10),
+  };
 }
 
 export function Journal() {
@@ -42,7 +45,11 @@ export function Journal() {
 
   const displayDate = new Date(date + "T12:00:00");
   const dateLabel = displayDate
-    .toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
+    .toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    })
     .toUpperCase();
 
   useEffect(() => {

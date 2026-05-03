@@ -6,7 +6,9 @@ export async function getSettings(): Promise<UserSettings> {
   return res.data;
 }
 
-export async function updateSettings(data: UserSettingsUpdate): Promise<UserSettings> {
+export async function updateSettings(
+  data: UserSettingsUpdate,
+): Promise<UserSettings> {
   const res = await api.patch<UserSettings>("/settings", data);
   return res.data;
 }

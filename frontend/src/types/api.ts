@@ -154,11 +154,27 @@ export interface ArrangementItem {
   reasoning: string;
 }
 
-export interface ArrangeWeekResponse {
+export interface PlanWeekResponse {
+  week_summary: string;
   arrangements: ArrangementItem[];
 }
 
-export type PageId = "today" | "journal" | "goals" | "progress" | "weekly_summary" | "tasks";
+export interface TaskInsight {
+  type: string;
+  severity: string;
+  message: string;
+  detail: string | null;
+  task_id: string | null;
+  date: string | null;
+}
+
+export type PageId =
+  | "today"
+  | "journal"
+  | "goals"
+  | "progress"
+  | "weekly_summary"
+  | "tasks";
 
 export type BoardStatus =
   | "pending_review"

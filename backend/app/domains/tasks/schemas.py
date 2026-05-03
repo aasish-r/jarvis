@@ -103,7 +103,8 @@ class ParsedTaskResponse(BaseModel):
     ai_reasoning: str | None = None
 
 
-class ArrangeWeekResponse(BaseModel):
+class PlanWeekResponse(BaseModel):
+    week_summary: str
     arrangements: list[dict]
 
 
@@ -114,3 +115,12 @@ class BoardResponse(BaseModel):
     in_progress: list[TaskResponse]
     done: list[TaskResponse]
     skipped: list[TaskResponse]
+
+
+class InsightResponse(BaseModel):
+    type: str
+    severity: str
+    message: str
+    detail: str | None = None
+    task_id: str | None = None
+    date: str | None = None

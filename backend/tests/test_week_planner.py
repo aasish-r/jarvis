@@ -1,7 +1,7 @@
 import json
 from unittest.mock import AsyncMock, patch
 
-from app.ai.week_arranger import WeekArranger
+from app.ai.week_planner import WeekPlanner
 
 
 def _mock_llm_response(content: str) -> AsyncMock:
@@ -11,8 +11,9 @@ def _mock_llm_response(content: str) -> AsyncMock:
     return mock
 
 
-async def test_arrange_distributes_tasks():
-    arrangements = {
+async def test_plan_distributes_tasks():
+    plan = {
+        "week_summary": "Front-loaded admin tasks.",
         "arrangements": [
             {
                 "task_id": "task-1",
@@ -26,15 +27,15 @@ async def test_arrange_distributes_tasks():
                 "suggested_time": None,
                 "reasoning": "Medium effort deep work — mid-week slot",
             },
-        ]
+        ],
     }
 
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(arrangements))):
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(plan))):
         from app.ai.llm import LiteLLMClient
 
         llm = LiteLLMClient(model="test", api_key="test")
-        arranger = WeekArranger(llm)
-        result = await arranger.arrange(
+        planner = WeekPlanner(llm)
+        result = await planner.plan(
             backlog_tasks=[
                 {
                     "id": "task-1",
@@ -44,6 +45,7 @@ async def test_arrange_distributes_tasks():
                     "effort_category": "admin",
                     "estimated_minutes": 15,
                     "due_date": "2026-05-07",
+                    "deferred_count": 0,
                 },
                 {
                     "id": "task-2",
@@ -53,27 +55,28 @@ async def test_arrange_distributes_tasks():
                     "effort_category": "deep_work",
                     "estimated_minutes": 60,
                     "due_date": None,
+                    "deferred_count": 0,
                 },
             ],
             already_scheduled=[],
             week_start="2026-05-04",
+            insights=[],
         )
 
+    assert result["week_summary"] == "Front-loaded admin tasks."
     assert len(result["arrangements"]) == 2
     assert result["arrangements"][0]["task_id"] == "task-1"
     assert result["arrangements"][0]["suggested_date"] == "2026-05-06"
 
 
-async def test_arrange_empty_backlog():
-    arrangements = {"arrangements": []}
+async def test_plan_empty_backlog():
+    from app.ai.llm import LiteLLMClient
 
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(arrangements))):
-        from app.ai.llm import LiteLLMClient
-
-        llm = LiteLLMClient(model="test", api_key="test")
-        arranger = WeekArranger(llm)
-        result = await arranger.arrange(
-            backlog_tasks=[], already_scheduled=[], week_start="2026-05-04"
-        )
+    llm = LiteLLMClient(model="test", api_key="test")
+    planner = WeekPlanner(llm)
+    result = await planner.plan(
+        backlog_tasks=[], already_scheduled=[], week_start="2026-05-04", insights=[]
+    )
 
     assert len(result["arrangements"]) == 0
+    assert "No backlog" in result["week_summary"]

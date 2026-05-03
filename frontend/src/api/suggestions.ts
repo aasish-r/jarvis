@@ -11,17 +11,28 @@ export async function getCount(): Promise<number> {
   return res.data.count;
 }
 
-export async function editSuggestion(id: string, body_text: string): Promise<Suggestion> {
+export async function editSuggestion(
+  id: string,
+  body_text: string,
+): Promise<Suggestion> {
   const res = await api.patch<Suggestion>(`/suggestions/${id}`, { body_text });
   return res.data;
 }
 
-export async function approveSuggestion(id: string): Promise<{ approved: boolean }> {
-  const res = await api.post<{ approved: boolean }>(`/suggestions/${id}/approve`);
+export async function approveSuggestion(
+  id: string,
+): Promise<{ approved: boolean }> {
+  const res = await api.post<{ approved: boolean }>(
+    `/suggestions/${id}/approve`,
+  );
   return res.data;
 }
 
-export async function dismissSuggestion(id: string): Promise<{ dismissed: boolean }> {
-  const res = await api.post<{ dismissed: boolean }>(`/suggestions/${id}/dismiss`);
+export async function dismissSuggestion(
+  id: string,
+): Promise<{ dismissed: boolean }> {
+  const res = await api.post<{ dismissed: boolean }>(
+    `/suggestions/${id}/dismiss`,
+  );
   return res.data;
 }

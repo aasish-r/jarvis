@@ -5,9 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.insights import compute_insights
 from app.ai.llm import LiteLLMClient
 from app.ai.task_parser import TaskParser
-from app.ai.week_arranger import WeekArranger
+from app.ai.week_planner import WeekPlanner
 from app.config import settings
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
@@ -15,11 +16,12 @@ from app.core.models import User
 from app.domains.goals.service import list_goals
 from app.domains.tasks.events_service import list_events_for_task
 from app.domains.tasks.schemas import (
-    ArrangeWeekResponse,
     BoardResponse,
     DeferRequest,
+    InsightResponse,
     ParsedTaskResponse,
     ParseTaskRequest,
+    PlanWeekResponse,
     ScheduleRequest,
     SkipRequest,
     TaskCreate,
@@ -95,6 +97,15 @@ async def list_board_route(
     )
 
 
+@router.get("/insights", response_model=list[InsightResponse])
+async def insights_route(
+    week_start: DateType = Query(..., alias="week_start"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await compute_insights(current_user.id, week_start, db)
+
+
 @router.post("/parse", response_model=ParsedTaskResponse)
 async def parse_task_route(
     req: ParseTaskRequest,
@@ -115,14 +126,16 @@ async def parse_task_route(
     return ParsedTaskResponse.model_validate(result.model_dump())
 
 
-@router.post("/arrange-week", response_model=ArrangeWeekResponse)
-async def arrange_week_route(
+@router.post("/plan-week", response_model=PlanWeekResponse)
+async def plan_week_route(
     date: DateType = Query(...),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
-    arranger = WeekArranger(llm)
+    planner = WeekPlanner(llm)
+
+    insights = await compute_insights(current_user.id, date, db)
 
     backlog_tasks = await list_backlog(db, current_user.id)
     backlog_data = [
@@ -134,6 +147,7 @@ async def arrange_week_route(
             "effort_category": t.effort_category,
             "estimated_minutes": t.estimated_minutes,
             "due_date": str(t.due_date) if t.due_date else None,
+            "deferred_count": t.deferred_count,
         }
         for t in backlog_tasks
     ]
@@ -150,8 +164,8 @@ async def arrange_week_route(
         for t in week_tasks
     ]
 
-    result = await arranger.arrange(backlog_data, scheduled_data, str(date))
-    return ArrangeWeekResponse.model_validate(result)
+    result = await planner.plan(backlog_data, scheduled_data, str(date), insights)
+    return PlanWeekResponse.model_validate(result)
 
 
 @router.post("", response_model=TaskResponse)
@@ -161,10 +175,7 @@ async def create_task_route(
     db: AsyncSession = Depends(get_db),
 ):
     data = req.model_dump(exclude_unset=True)
-    # User-created tasks skip pending_review — that status is reserved for AI suggestions
-    data.setdefault(
-        "status", "scheduled" if data.get("scheduled_date") else "confirmed"
-    )
+    data.setdefault("status", "scheduled" if data.get("scheduled_date") else "confirmed")
     task = await create_task(db, current_user.id, data)
     return TaskResponse.model_validate(task)
 

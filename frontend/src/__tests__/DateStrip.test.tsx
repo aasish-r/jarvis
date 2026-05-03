@@ -15,9 +15,9 @@ describe("DateStrip", () => {
         onSelect={vi.fn()}
       />,
     );
-    const buttons = screen.getAllByRole("button").filter((b) =>
-      b.getAttribute("data-date"),
-    );
+    const buttons = screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("data-date"));
     expect(buttons).toHaveLength(7);
   });
 
@@ -74,9 +74,9 @@ describe("DateStrip", () => {
         onSelect={onSelect}
       />,
     );
-    const buttons = screen.getAllByRole("button").filter((b) =>
-      b.getAttribute("data-date"),
-    );
+    const buttons = screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("data-date"));
     const emptyDay = buttons.find(
       (b) => b.getAttribute("data-date") !== today(),
     );
@@ -111,9 +111,9 @@ describe("DateStrip", () => {
     );
     const leftArrow = screen.getByLabelText("Previous week");
     fireEvent.click(leftArrow);
-    const buttons = screen.getAllByRole("button").filter((b) =>
-      b.getAttribute("data-date"),
-    );
+    const buttons = screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("data-date"));
     expect(buttons).toHaveLength(7);
   });
 });

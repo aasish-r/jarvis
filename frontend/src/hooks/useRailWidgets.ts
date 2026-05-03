@@ -11,7 +11,9 @@ export function useRailWidgets(pageId: PageId, settings: UserSettings | null) {
     const enabled = new Set(settings.enabled_widgets);
     const defaults = page.defaultRailWidgets;
     const merged = [
-      ...settings.enabled_widgets.filter((w) => page.supportedWidgets.includes(w)),
+      ...settings.enabled_widgets.filter((w) =>
+        page.supportedWidgets.includes(w),
+      ),
       ...defaults.filter((w) => !enabled.has(w)),
     ];
     return merged;

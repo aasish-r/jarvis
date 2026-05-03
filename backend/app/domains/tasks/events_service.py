@@ -35,9 +35,7 @@ async def log_event(
 
 async def list_events_for_task(db: AsyncSession, task_id: str) -> list[TaskEvent]:
     result = await db.execute(
-        select(TaskEvent)
-        .where(TaskEvent.task_id == task_id)
-        .order_by(TaskEvent.created_at.asc())
+        select(TaskEvent).where(TaskEvent.task_id == task_id).order_by(TaskEvent.created_at.asc())
     )
     return list(result.scalars().all())
 

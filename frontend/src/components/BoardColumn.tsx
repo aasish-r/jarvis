@@ -10,7 +10,13 @@ interface Props {
   children: ReactNode;
 }
 
-export function BoardColumn({ status, label, count, overdueCount = 0, children }: Props) {
+export function BoardColumn({
+  status,
+  label,
+  count,
+  overdueCount = 0,
+  children,
+}: Props) {
   const { setNodeRef, isOver, active } = useDroppable({
     id: status,
     data: { columnStatus: status },

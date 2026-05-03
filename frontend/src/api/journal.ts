@@ -1,7 +1,14 @@
-import type { ExtractResponse, JournalEntry, JournalSaveResponse } from "../types/api";
+import type {
+  ExtractResponse,
+  JournalEntry,
+  JournalSaveResponse,
+} from "../types/api";
 import api from "./client";
 
-export async function saveEntry(date: string, text: string): Promise<JournalSaveResponse> {
+export async function saveEntry(
+  date: string,
+  text: string,
+): Promise<JournalSaveResponse> {
   const res = await api.put<JournalSaveResponse>(`/journal/${date}`, { text });
   return res.data;
 }
@@ -21,7 +28,10 @@ export async function extractEntry(date: string): Promise<ExtractResponse> {
   return res.data;
 }
 
-export async function listEntryDates(from: string, to: string): Promise<string[]> {
+export async function listEntryDates(
+  from: string,
+  to: string,
+): Promise<string[]> {
   const res = await api.get<{ dates: string[] }>(
     `/journal/dates?from_date=${from}&to_date=${to}`,
   );
