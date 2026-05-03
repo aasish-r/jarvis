@@ -1,3 +1,5 @@
+import { useDraggable } from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
 import type { BoardStatus, Task } from "../types/api";
 
 interface Props {
@@ -12,6 +14,12 @@ function formatDate(iso: string): string {
 }
 
 export function BoardCard({ task, column, onOpen }: Props) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useDraggable({
+      id: task.id,
+      data: { task, fromColumn: column },
+    });
+
   const today = new Date().toISOString().slice(0, 10);
   const isOverdue =
     column === "scheduled" &&
@@ -24,12 +32,35 @@ export function BoardCard({ task, column, onOpen }: Props) {
       ? "border-l-2 border-l-accent-red"
       : "";
 
+  const style: React.CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    opacity: isDragging ? 0.4 : 1,
+  };
+
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(task)}
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
       data-task-id={task.id}
-      className={`w-full text-left bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 hover:border-border-focus transition-colors ${borderClass}`}
+      className={`bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 hover:border-border-focus transition-colors cursor-grab active:cursor-grabbing ${borderClass}`}
+      onClick={(e) => {
+        // Only open detail on plain clicks — dnd-kit filters out drags before
+        // firing click, but guard against accidental clicks during drag.
+        if (isDragging) return;
+        // `e.detail` === 0 for synthetic keyboard activations; ignore those.
+        if (e.detail === 0) return;
+        onOpen(task);
+      }}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(task);
+        }
+      }}
     >
       <p className="text-[13px] leading-snug text-text-primary">{task.title}</p>
 
@@ -65,6 +96,6 @@ export function BoardCard({ task, column, onOpen }: Props) {
           due {formatDate(task.due_date)}
         </p>
       )}
-    </button>
+    </div>
   );
 }
