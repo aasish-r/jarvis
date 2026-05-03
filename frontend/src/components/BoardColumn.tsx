@@ -1,3 +1,4 @@
+import { useDroppable } from "@dnd-kit/core";
 import type { ReactNode } from "react";
 import type { BoardStatus } from "../types/api";
 
@@ -10,12 +11,35 @@ interface Props {
 }
 
 export function BoardColumn({ status, label, count, overdueCount = 0, children }: Props) {
+  const { setNodeRef, isOver, active } = useDroppable({
+    id: status,
+    data: { columnStatus: status },
+  });
+
   const suffix = overdueCount > 0 ? ` (${overdueCount} overdue)` : "";
+
+  const fromColumn = (active?.data?.current?.fromColumn ?? null) as BoardStatus | null;
+  const isDragging = fromColumn !== null;
+  // Pending review is illegal as a manual drop target.
+  const illegal = status === "pending_review" && isDragging;
+  // Pending review source restricts targets to backlog or skipped.
+  const restrictedSource =
+    fromColumn === "pending_review" && status !== "confirmed" && status !== "skipped";
+
+  let dropClass = "border-border-subtle";
+  if (isDragging && !illegal && !restrictedSource) {
+    dropClass = isOver
+      ? "border-accent-gold bg-accent-gold-pale/40 border-dashed"
+      : "border-accent-gold-pale border-dashed";
+  } else if (isDragging && (illegal || restrictedSource) && isOver) {
+    dropClass = "border-accent-red border-dashed";
+  }
 
   return (
     <div
+      ref={setNodeRef}
       data-column={status}
-      className="flex flex-col w-[220px] shrink-0 bg-bg-rail border border-border-subtle rounded-lg p-2.5 max-h-[calc(100vh-220px)]"
+      className={`flex flex-col w-[220px] shrink-0 bg-bg-rail border rounded-lg p-2.5 max-h-[calc(100vh-220px)] transition-colors ${dropClass}`}
     >
       <header className="flex justify-between items-baseline mb-2 px-1">
         <span className="text-[10px] uppercase tracking-wider text-text-muted font-medium">
