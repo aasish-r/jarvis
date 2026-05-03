@@ -147,3 +147,112 @@ async def test_patch_without_status_change_does_not_log_event(client, auth_heade
 
     events = await client.get(f"/api/tasks/{tid}/events", headers=auth_headers)
     assert events.json() == []
+
+
+from datetime import UTC, datetime, timedelta
+
+
+async def test_board_returns_all_six_buckets(client, auth_headers):
+    res = await client.get("/api/tasks/board", headers=auth_headers)
+    assert res.status_code == 200
+    body = res.json()
+    for key in ["pending_review", "confirmed", "scheduled", "in_progress", "done", "skipped"]:
+        assert key in body
+        assert isinstance(body[key], list)
+
+
+async def test_board_buckets_by_status(client, auth_headers):
+    # confirmed (via POST without scheduled_date)
+    c = await client.post("/api/tasks", headers=auth_headers, json={"title": "In backlog"})
+    # scheduled
+    s = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Has a date", "scheduled_date": "2026-05-10"},
+    )
+    # in_progress
+    ip = await client.post("/api/tasks", headers=auth_headers, json={"title": "Working"})
+    await client.patch(
+        f"/api/tasks/{ip.json()['id']}", headers=auth_headers, json={"status": "in_progress"}
+    )
+
+    res = await client.get("/api/tasks/board", headers=auth_headers)
+    body = res.json()
+    assert [t["id"] for t in body["confirmed"]] == [c.json()["id"]]
+    assert [t["id"] for t in body["scheduled"]] == [s.json()["id"]]
+    assert [t["id"] for t in body["in_progress"]] == [ip.json()["id"]]
+
+
+async def test_board_done_windowed_to_30_days(client, auth_headers, db):
+    from app.domains.tasks.models import Task
+
+    recent = await client.post("/api/tasks", headers=auth_headers, json={"title": "Recent"})
+    old = await client.post("/api/tasks", headers=auth_headers, json={"title": "Old"})
+    await client.patch(
+        f"/api/tasks/{recent.json()['id']}", headers=auth_headers, json={"status": "done"}
+    )
+    await client.patch(
+        f"/api/tasks/{old.json()['id']}", headers=auth_headers, json={"status": "done"}
+    )
+    # Backdate old to 40 days ago
+    old_row = await db.get(Task, old.json()["id"])
+    old_row.completed_at = datetime.now(UTC) - timedelta(days=40)
+    await db.flush()
+
+    res = await client.get("/api/tasks/board", headers=auth_headers)
+    ids = [t["id"] for t in res.json()["done"]]
+    assert recent.json()["id"] in ids
+    assert old.json()["id"] not in ids
+
+
+async def test_board_skipped_windowed_to_30_days(client, auth_headers, db):
+    from app.domains.tasks.models import Task
+
+    recent = await client.post("/api/tasks", headers=auth_headers, json={"title": "Recent skip"})
+    old = await client.post("/api/tasks", headers=auth_headers, json={"title": "Old skip"})
+    await client.post(f"/api/tasks/{recent.json()['id']}/skip", headers=auth_headers)
+    await client.post(f"/api/tasks/{old.json()['id']}/skip", headers=auth_headers)
+    # Backdate old's updated_at to 40 days ago
+    old_row = await db.get(Task, old.json()["id"])
+    old_row.updated_at = datetime.now(UTC) - timedelta(days=40)
+    await db.flush()
+
+    res = await client.get("/api/tasks/board", headers=auth_headers)
+    ids = [t["id"] for t in res.json()["skipped"]]
+    assert recent.json()["id"] in ids
+    assert old.json()["id"] not in ids
+
+
+async def test_board_scheduled_includes_overdue(client, auth_headers):
+    past = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Overdue", "scheduled_date": "2000-01-01"},
+    )
+    future = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Upcoming", "scheduled_date": "2099-01-01"},
+    )
+
+    res = await client.get("/api/tasks/board", headers=auth_headers)
+    ids = [t["id"] for t in res.json()["scheduled"]]
+    assert past.json()["id"] in ids
+    assert future.json()["id"] in ids
+
+
+async def test_board_is_user_scoped(client):
+    r1 = await client.post(
+        "/api/auth/register", json={"email": "b1@e.com", "password": "p", "name": "B1"}
+    )
+    r2 = await client.post(
+        "/api/auth/register", json={"email": "b2@e.com", "password": "p", "name": "B2"}
+    )
+    h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
+    h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
+    await client.post("/api/tasks", headers=h1, json={"title": "u1 only"})
+
+    res = await client.get("/api/tasks/board", headers=h2)
+    assert res.status_code == 200
+    all_tasks = sum(len(v) for v in res.json().values())
+    assert all_tasks == 0

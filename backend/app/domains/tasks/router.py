@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.insights import compute_insights
 from app.ai.llm import LiteLLMClient
 from app.ai.task_parser import TaskParser
 from app.ai.week_arranger import WeekArranger
@@ -16,7 +17,9 @@ from app.domains.goals.service import list_goals
 from app.domains.tasks.events_service import list_events_for_task
 from app.domains.tasks.schemas import (
     ArrangeWeekResponse,
+    BoardResponse,
     DeferRequest,
+    InsightResponse,
     ParsedTaskResponse,
     ParseTaskRequest,
     ScheduleRequest,
@@ -33,6 +36,7 @@ from app.domains.tasks.service import (
     delete_task,
     get_task,
     list_backlog,
+    list_board_tasks,
     list_tasks,
     list_tasks_for_week,
     schedule_task,
@@ -75,6 +79,31 @@ async def list_backlog_route(
 ):
     tasks = await list_backlog(db, current_user.id)
     return [TaskResponse.model_validate(t) for t in tasks]
+
+
+@router.get("/board", response_model=BoardResponse)
+async def list_board_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    buckets = await list_board_tasks(db, current_user.id)
+    return BoardResponse(
+        pending_review=[TaskResponse.model_validate(t) for t in buckets["pending_review"]],
+        confirmed=[TaskResponse.model_validate(t) for t in buckets["confirmed"]],
+        scheduled=[TaskResponse.model_validate(t) for t in buckets["scheduled"]],
+        in_progress=[TaskResponse.model_validate(t) for t in buckets["in_progress"]],
+        done=[TaskResponse.model_validate(t) for t in buckets["done"]],
+        skipped=[TaskResponse.model_validate(t) for t in buckets["skipped"]],
+    )
+
+
+@router.get("/insights", response_model=list[InsightResponse])
+async def insights_route(
+    week_start: DateType = Query(..., alias="week_start"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await compute_insights(current_user.id, week_start, db)
 
 
 @router.post("/parse", response_model=ParsedTaskResponse)
