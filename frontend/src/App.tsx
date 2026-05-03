@@ -1,7 +1,9 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
+import { queryClient } from "./lib/queryClient";
 import { Goals } from "./pages/Goals";
 import { Journal } from "./pages/Journal";
 import { Login } from "./pages/Login";
@@ -15,32 +17,42 @@ function App() {
   const { user, loading, login, register, logout } = useAuth();
 
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route
-          path="/login"
-          element={user ? <Navigate to="/" replace /> : <Login onLogin={login} />}
-        />
-        <Route
-          path="/register"
-          element={user ? <Navigate to="/" replace /> : <Register onRegister={register} />}
-        />
-        <Route
-          element={
-            <ProtectedRoute user={user} loading={loading}>
-              <AppShell userName={user?.name ?? ""} onLogout={logout} />
-            </ProtectedRoute>
-          }
-        >
-          <Route path="/" element={<Today />} />
-          <Route path="/journal" element={<Journal />} />
-          <Route path="/goals" element={<Goals />} />
-          <Route path="/progress" element={<Progress />} />
-          <Route path="/weekly-summary" element={<WeeklySummary />} />
-          <Route path="/tasks" element={<Tasks />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              user ? <Navigate to="/" replace /> : <Login onLogin={login} />
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              user ? (
+                <Navigate to="/" replace />
+              ) : (
+                <Register onRegister={register} />
+              )
+            }
+          />
+          <Route
+            element={
+              <ProtectedRoute user={user} loading={loading}>
+                <AppShell userName={user?.name ?? ""} onLogout={logout} />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/" element={<Today />} />
+            <Route path="/journal" element={<Journal />} />
+            <Route path="/goals" element={<Goals />} />
+            <Route path="/progress" element={<Progress />} />
+            <Route path="/weekly-summary" element={<WeeklySummary />} />
+            <Route path="/tasks" element={<Tasks />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }
 

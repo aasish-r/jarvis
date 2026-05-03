@@ -1,24 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { listWeekTasks } from "../api/tasks";
-import type { Task } from "../types/api";
 
 export function useWeekTasks(weekStart: string) {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    data: tasks = [],
+    isLoading: loading,
+    refetch,
+  } = useQuery({
+    queryKey: ["weekTasks", weekStart],
+    queryFn: () => listWeekTasks(weekStart),
+  });
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listWeekTasks(weekStart);
-      setTasks(data);
-    } finally {
-      setLoading(false);
-    }
-  }, [weekStart]);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  return { tasks, loading, refresh };
+  return { tasks, loading, refresh: refetch };
 }

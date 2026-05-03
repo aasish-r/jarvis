@@ -62,7 +62,10 @@ export function WeeklySummary() {
           </p>
           <ul className="space-y-2">
             {summary.patterns.map((p, i) => (
-              <li key={i} className="text-sm text-text-secondary leading-relaxed">
+              <li
+                key={i}
+                className="text-sm text-text-secondary leading-relaxed"
+              >
                 {p}
               </li>
             ))}
@@ -78,7 +81,10 @@ export function WeeklySummary() {
           </p>
           <ul className="space-y-2">
             {summary.wins.map((w, i) => (
-              <li key={i} className="text-sm text-text-secondary leading-relaxed">
+              <li
+                key={i}
+                className="text-sm text-text-secondary leading-relaxed"
+              >
                 {w}
               </li>
             ))}

@@ -1,18 +1,16 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { getTodayNarration } from "../api/narration";
-import type { NarrationResponse } from "../types/api";
 
 export function useNarration() {
-  const [narration, setNarration] = useState<NarrationResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    getTodayNarration()
-      .then(setNarration)
-      .catch(() => setError(true))
-      .finally(() => setLoading(false));
-  }, []);
+  const {
+    data: narration = null,
+    isLoading: loading,
+    isError: error,
+  } = useQuery({
+    queryKey: ["narration"],
+    queryFn: getTodayNarration,
+    staleTime: 5 * 60 * 1000,
+  });
 
   return { narration, loading, error };
 }

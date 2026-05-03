@@ -3,8 +3,11 @@ interface Props {
 }
 
 export function OpenGoals({ data }: Props) {
-  const goals = data["goals"] as Array<{ name: string; summary: string }> | undefined;
-  if (!goals || goals.length === 0) return <p className="text-text-dim italic text-xs">No active goals</p>;
+  const goals = data["goals"] as
+    | Array<{ name: string; summary: string }>
+    | undefined;
+  if (!goals || goals.length === 0)
+    return <p className="text-text-dim italic text-xs">No active goals</p>;
   return (
     <div className="space-y-2">
       {goals.map((g) => (

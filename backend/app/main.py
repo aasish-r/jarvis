@@ -65,7 +65,9 @@ logger = logging.getLogger(__name__)
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     rid = get_request_id()
-    logger.exception("Unhandled exception on %s %s (request_id=%s)", request.method, request.url.path, rid)
+    logger.exception(
+        "Unhandled exception on %s %s (request_id=%s)", request.method, request.url.path, rid
+    )
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error", "request_id": rid},

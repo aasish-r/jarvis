@@ -1,10 +1,11 @@
 import type {
-  ArrangeWeekResponse,
   BoardTasks,
   ParsedTask,
+  PlanWeekResponse,
   Task,
   TaskCreate,
   TaskEvent,
+  TaskInsight,
 } from "../types/api";
 import api from "./client";
 
@@ -31,7 +32,7 @@ export async function parseTask(text: string): Promise<ParsedTask> {
 export async function scheduleTask(
   id: string,
   scheduledDate: string,
-  scheduledTime?: string
+  scheduledTime?: string,
 ): Promise<Task> {
   const res = await api.patch<Task>(`/tasks/${id}/schedule`, {
     scheduled_date: scheduledDate,
@@ -58,7 +59,7 @@ export async function skipTask(id: string, reason?: string): Promise<Task> {
 export async function deferTask(
   id: string,
   newDate?: string,
-  reason?: string
+  reason?: string,
 ): Promise<Task> {
   const res = await api.post<Task>(`/tasks/${id}/defer`, {
     new_date: newDate,
@@ -72,21 +73,40 @@ export async function getTaskEvents(id: string): Promise<TaskEvent[]> {
   return res.data;
 }
 
-export async function updateTask(id: string, patch: Partial<Task>): Promise<Task> {
+export async function updateTask(
+  id: string,
+  patch: Partial<Task>,
+): Promise<Task> {
   const res = await api.patch<Task>(`/tasks/${id}`, patch);
   return res.data;
 }
 
-export async function arrangeWeek(date: string): Promise<ArrangeWeekResponse> {
-  const res = await api.post<ArrangeWeekResponse>("/tasks/arrange-week", null, {
+export async function planWeek(date: string): Promise<PlanWeekResponse> {
+  const res = await api.post<PlanWeekResponse>("/tasks/plan-week", null, {
     params: { date },
+  });
+  return res.data;
+}
+
+export async function getInsights(weekStart: string): Promise<TaskInsight[]> {
+  const res = await api.get<TaskInsight[]>("/tasks/insights", {
+    params: { week_start: weekStart },
+  });
+  return res.data;
+}
+
+export async function unscheduleTask(id: string): Promise<Task> {
+  const res = await api.patch<Task>(`/tasks/${id}`, {
+    scheduled_date: null,
+    scheduled_time: null,
+    status: "confirmed",
   });
   return res.data;
 }
 
 export async function updateGoalStatus(
   goalId: string,
-  status: "active" | "inactive" | "completed"
+  status: "active" | "inactive" | "completed",
 ): Promise<void> {
   await api.patch(`/goals/${goalId}/status`, { status });
 }

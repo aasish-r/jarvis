@@ -47,11 +47,16 @@ export function InlineEdit({ value, onSave, className = "" }: Props) {
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={handleKeyDown}
-        onBlur={() => { setDraft(value); setEditing(false); }}
+        onBlur={() => {
+          setDraft(value);
+          setEditing(false);
+        }}
         className="w-full bg-bg-edit border border-dashed border-border-focus rounded-sm px-2 py-1 text-sm text-text-primary focus:outline-none"
         aria-live="polite"
       />
-      <p className="text-[10px] italic text-text-dim mt-1">Enter to save · Esc to cancel</p>
+      <p className="text-[10px] italic text-text-dim mt-1">
+        Enter to save · Esc to cancel
+      </p>
     </div>
   );
 }

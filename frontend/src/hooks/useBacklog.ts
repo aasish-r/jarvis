@@ -1,24 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { listBacklog } from "../api/tasks";
-import type { Task } from "../types/api";
 
 export function useBacklog() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    data: tasks = [],
+    isLoading: loading,
+    refetch,
+  } = useQuery({
+    queryKey: ["backlog"],
+    queryFn: listBacklog,
+  });
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listBacklog();
-      setTasks(data);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  return { tasks, loading, refresh };
+  return { tasks, loading, refresh: refetch };
 }

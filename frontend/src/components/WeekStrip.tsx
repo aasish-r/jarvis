@@ -47,9 +47,7 @@ export function WeekStrip({ weekStart, tasks, onDayClick }: Props) {
                 <div
                   key={t.id}
                   className={`w-[5px] h-[5px] rounded-full ${
-                    t.priority <= 2
-                      ? "bg-accent-red"
-                      : "bg-accent-gold"
+                    t.priority <= 2 ? "bg-accent-red" : "bg-accent-gold"
                   }`}
                 />
               ))}

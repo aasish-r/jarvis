@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   approveSuggestion,
   dismissSuggestion,
@@ -6,47 +6,49 @@ import {
   getCount,
   listPending,
 } from "../api/suggestions";
-import type { Suggestion } from "../types/api";
 
 export function useSuggestions() {
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [count, setCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
 
-  const refresh = useCallback(async () => {
-    const [items, c] = await Promise.all([listPending(), getCount()]);
-    setSuggestions(items);
-    setCount(c);
-    setLoading(false);
-  }, []);
+  const { data: suggestions = [], isLoading: loading } = useQuery({
+    queryKey: ["suggestions"],
+    queryFn: listPending,
+  });
 
-  useEffect(() => {
-    refresh().catch(() => setLoading(false));
-  }, [refresh]);
+  const { data: count = 0 } = useQuery({
+    queryKey: ["suggestionsCount"],
+    queryFn: getCount,
+  });
 
-  const approve = useCallback(
-    async (id: string) => {
-      await approveSuggestion(id);
-      await refresh();
-    },
-    [refresh],
-  );
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ["suggestions"] });
+    queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
+  };
 
-  const dismiss = useCallback(
-    async (id: string) => {
-      await dismissSuggestion(id);
-      await refresh();
-    },
-    [refresh],
-  );
+  const approveMut = useMutation({
+    mutationFn: approveSuggestion,
+    onSuccess: invalidate,
+  });
 
-  const edit = useCallback(
-    async (id: string, bodyText: string) => {
-      await editSuggestion(id, bodyText);
-      await refresh();
-    },
-    [refresh],
-  );
+  const dismissMut = useMutation({
+    mutationFn: dismissSuggestion,
+    onSuccess: invalidate,
+  });
 
-  return { suggestions, count, loading, approve, dismiss, edit, refresh };
+  const editMut = useMutation({
+    mutationFn: ({ id, bodyText }: { id: string; bodyText: string }) =>
+      editSuggestion(id, bodyText),
+    onSuccess: invalidate,
+  });
+
+  return {
+    suggestions,
+    count,
+    loading,
+    approve: approveMut.mutateAsync,
+    dismiss: dismissMut.mutateAsync,
+    edit: (id: string, bodyText: string) =>
+      editMut.mutateAsync({ id, bodyText }),
+    refresh: invalidate,
+  };
 }

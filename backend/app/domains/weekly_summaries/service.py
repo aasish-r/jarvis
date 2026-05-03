@@ -86,7 +86,9 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     user_name = user.name if user else "there"
 
     llm = LiteLLMClient(model=settings.llm_model, api_key=settings.llm_api_key)
-    system, user_msg = weekly_summary_prompt(user_name, push_level, journal_entries, {"goal_progress": goal_progress}, goals)
+    system, user_msg = weekly_summary_prompt(
+        user_name, push_level, journal_entries, {"goal_progress": goal_progress}, goals
+    )
     result = await llm.complete(user_msg, response_model=WeeklySummaryResult, system_prompt=system)
 
     await log_llm_call(
