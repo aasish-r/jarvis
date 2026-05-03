@@ -169,3 +169,23 @@ async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
     tasks = list(result.scalars().all())
     logger.debug("Listed backlog user=%s count=%d", user_id, len(tasks))
     return tasks
+
+
+BOARD_WINDOW_DAYS = 30
+
+
+async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Task]]:
+    cutoff = datetime.now(UTC) - timedelta(days=BOARD_WINDOW_DAYS)
+
+    async def q(*conds):
+        res = await db.execute(select(Task).where(Task.user_id == user_id, *conds))
+        return list(res.scalars().all())
+
+    return {
+        "pending_review": await q(Task.status == "pending_review"),
+        "confirmed": await q(Task.status == "confirmed"),
+        "scheduled": await q(Task.status == "scheduled"),
+        "in_progress": await q(Task.status == "in_progress"),
+        "done": await q(Task.status == "done", Task.completed_at >= cutoff),
+        "skipped": await q(Task.status == "skipped", Task.updated_at >= cutoff),
+    }
