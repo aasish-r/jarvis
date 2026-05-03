@@ -7,7 +7,6 @@ import {
 } from "@dnd-kit/core";
 import { useCallback, useState } from "react";
 import { scheduleTask, skipTask, updateTask } from "../api/tasks";
-import { useBoardTasks } from "../hooks/useBoardTasks";
 import type { BoardStatus, BoardTasks, Task } from "../types/api";
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
@@ -15,6 +14,10 @@ import { DatePickerPopover } from "./DatePickerPopover";
 import { SkipReasonPopover } from "./SkipReasonPopover";
 
 interface Props {
+  board: BoardTasks;
+  setBoard: (b: BoardTasks) => void;
+  loading: boolean;
+  refresh: () => Promise<void>;
   onOpenDetail: (task: Task) => void;
 }
 
@@ -105,8 +108,7 @@ function moveLocally(
   return next;
 }
 
-export function TaskBoard({ onOpenDetail }: Props) {
-  const { board, setBoard, loading, refresh } = useBoardTasks();
+export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: Props) {
   const [rejectedId, setRejectedId] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<{
     task: Task;
