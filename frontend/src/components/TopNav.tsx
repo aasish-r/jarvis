@@ -10,12 +10,6 @@ interface Props {
 
 const VERBS = [
   {
-    label: "Today",
-    defaultPath: "/",
-    items: [],
-    matchPaths: ["/"],
-  },
-  {
     label: "Reflect",
     defaultPath: "/journal",
     items: [
@@ -48,9 +42,12 @@ export function TopNav({ userName, onLogout, bellSlot }: Props) {
   return (
     <header className="h-14 bg-bg-card border-b border-border-subtle px-4 md:px-8 flex items-center justify-between shrink-0">
       <div className="flex items-center gap-6">
-        <span className="font-serif text-sm font-medium tracking-tight text-text-primary">
+        <Link
+          to="/"
+          className="font-serif text-sm font-medium tracking-tight text-text-primary hover:text-accent-gold"
+        >
           Jarvis
-        </span>
+        </Link>
 
         {/* Desktop nav */}
         <nav className="hidden md:flex items-center gap-4">
@@ -61,9 +58,7 @@ export function TopNav({ userName, onLogout, bellSlot }: Props) {
               defaultPath={verb.defaultPath}
               items={verb.items}
               isActive={verb.matchPaths.some((p) =>
-                p === "/"
-                  ? location.pathname === "/"
-                  : location.pathname.startsWith(p),
+                location.pathname.startsWith(p),
               )}
             />
           ))}
