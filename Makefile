@@ -98,3 +98,16 @@ db-restore:
 
 db-pull:
 	deploy/scripts/db-pull.sh
+
+secret-set:
+	@[ -n "$(KEY)" ] && [ -n "$(VALUE)" ] || (echo "Usage: make secret-set KEY=LLM_API_KEY VALUE=sk-..."; exit 1)
+	@SECRET_NAME=jarvis-$$(echo $(KEY) | tr '[:upper:]_' '[:lower:]-'); \
+	printf '%s' "$(VALUE)" | gcloud secrets versions add $$SECRET_NAME --data-file=- && \
+	echo "Updated $$SECRET_NAME" && \
+	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
+
+secret-rotate-jwt:
+	@NEW=$$(openssl rand -hex 32); \
+	printf '%s' "$$NEW" | gcloud secrets versions add jarvis-jwt-secret --data-file=- && \
+	echo "Rotated JWT_SECRET. All existing sessions invalidated." && \
+	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
