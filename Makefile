@@ -38,3 +38,76 @@ db-reset:
 	rm -f data/jarvis.db
 	mkdir -p data
 	$(MAKE) db-migrate
+
+# ─────────────────────────── deploy ────────────────────────────
+# Targets added incrementally across the deployment plan.
+# See docs/superpowers/specs/2026-05-06-deployment-design.md
+
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag ssh logs status url db-backup db-restore db-pull secret-set secret-rotate-jwt
+
+gcp-bootstrap:
+	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
+	PROJECT_ID=$(PROJECT_ID) deploy/scripts/bootstrap.sh
+
+TFDIR := deploy/terraform
+
+tf-init:
+	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make tf-init PROJECT_ID=your-project-id"; exit 1)
+	cd $(TFDIR) && terraform init -reconfigure \
+	  -backend-config="bucket=$(PROJECT_ID)-tfstate"
+
+tf-plan:
+	cd $(TFDIR) && terraform plan
+
+tf-apply:
+	cd $(TFDIR) && terraform apply
+
+# Default: tear down only the VM; keep data disk, bucket, secrets.
+# Use `make tf-destroy FULL=1` to tear down everything (still respects prevent_destroy).
+tf-destroy:
+ifeq ($(FULL),1)
+	cd $(TFDIR) && terraform destroy
+else
+	cd $(TFDIR) && terraform destroy -target=google_compute_instance.jarvis
+endif
+deploy:
+	deploy/scripts/deploy.sh
+
+deploy-tag:
+	@[ -n "$(TAG)" ] || (echo "Usage: make deploy-tag TAG=<sha>"; exit 1)
+	ALLOW_DIRTY=1 ALLOW_BRANCH=1 TAG=$(TAG) deploy/scripts/deploy.sh
+
+ssh:
+	deploy/scripts/ssh.sh
+
+logs:
+	deploy/scripts/ssh.sh --command='sudo journalctl -u jarvis -f --no-pager'
+
+status:
+	deploy/scripts/ssh.sh --command='systemctl status caddy jarvis jarvis-backup.timer duckdns-update.timer --no-pager'
+
+url:
+	@cd deploy/terraform && terraform output -raw url && echo
+
+db-backup:
+	deploy/scripts/ssh.sh --command='sudo systemctl start jarvis-backup.service && echo OK'
+
+db-restore:
+	@[ -n "$(DATE)" ] || (echo "Usage: make db-restore DATE=YYYY-MM-DD"; exit 1)
+	DATE=$(DATE) deploy/scripts/db-restore.sh
+
+db-pull:
+	deploy/scripts/db-pull.sh
+
+secret-set:
+	@[ -n "$(KEY)" ] && [ -n "$(VALUE)" ] || (echo "Usage: make secret-set KEY=LLM_API_KEY VALUE=sk-..."; exit 1)
+	@SECRET_NAME=jarvis-$$(echo $(KEY) | tr '[:upper:]_' '[:lower:]-'); \
+	printf '%s' "$(VALUE)" | gcloud secrets versions add $$SECRET_NAME --data-file=- && \
+	echo "Updated $$SECRET_NAME" && \
+	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
+
+secret-rotate-jwt:
+	@NEW=$$(openssl rand -hex 32); \
+	printf '%s' "$$NEW" | gcloud secrets versions add jarvis-jwt-secret --data-file=- && \
+	echo "Rotated JWT_SECRET. All existing sessions invalidated." && \
+	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'

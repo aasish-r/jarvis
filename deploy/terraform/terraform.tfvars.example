@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars and fill in.
+# This file is .gitignored — never commit real values.
+
+project_id         = "jarvis-yourname-prod"
+region             = "us-central1"
+zone               = "us-central1-a"
+
+duckdns_subdomain  = "jarvis-yourname"  # results in jarvis-yourname.duckdns.org
+duckdns_token      = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+
+llm_api_key        = "sk-..."
+llm_model          = "deepseek/deepseek-chat"
+
+github_owner       = "yourname"
+github_repo        = "jarvis"
+
+billing_account_id = "AAAAAA-BBBBBB-CCCCCC"  # gcloud billing accounts list
+budget_alert_email = "you@example.com"
