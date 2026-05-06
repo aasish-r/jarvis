@@ -65,7 +65,10 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
     engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, suggestion.user_id)
-    goals_context = [{"id": g.id, "name": g.name, "description": g.description} for g in goals]
+    goals_context = [
+        {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
+        for g in goals
+    ]
 
     result = await engine.reparse(new_body, goals=goals_context)
 
