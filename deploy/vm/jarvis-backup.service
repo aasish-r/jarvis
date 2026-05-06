@@ -1,0 +1,8 @@
+[Unit]
+Description=Jarvis SQLite backup to GCS
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jarvis/backup.sh
+User=root

@@ -1,0 +1,40 @@
+# JWT_SECRET — generated inside Terraform; never seen by the human.
+resource "random_password" "jwt_secret" {
+  length  = 64
+  special = false
+}
+
+locals {
+  secrets = {
+    JWT_SECRET        = random_password.jwt_secret.result
+    LLM_API_KEY       = var.llm_api_key
+    LLM_MODEL         = var.llm_model
+    DUCKDNS_TOKEN     = var.duckdns_token
+    DUCKDNS_SUBDOMAIN = var.duckdns_subdomain
+  }
+}
+
+resource "google_secret_manager_secret" "jarvis" {
+  for_each  = local.secrets
+  secret_id = "jarvis-${lower(replace(each.key, "_", "-"))}"
+
+  replication {
+    auto {}
+  }
+
+  labels = local.labels
+}
+
+resource "google_secret_manager_secret_version" "jarvis" {
+  for_each    = local.secrets
+  secret      = google_secret_manager_secret.jarvis[each.key].id
+  secret_data = each.value
+}
+
+# VM SA reads each secret
+resource "google_secret_manager_secret_iam_member" "vm_accessor" {
+  for_each  = local.secrets
+  secret_id = google_secret_manager_secret.jarvis[each.key].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.jarvis_vm.email}"
+}

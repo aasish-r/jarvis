@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Fetch secrets from Secret Manager and write /etc/jarvis/.env.
+# Runs at first boot AND before jarvis.service restarts (so rotation takes effect).
+set -euo pipefail
+
+ENV_FILE=/etc/jarvis/.env
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+
+SECRETS=(
+  "JWT_SECRET:jarvis-jwt-secret"
+  "LLM_API_KEY:jarvis-llm-api-key"
+  "LLM_MODEL:jarvis-llm-model"
+  "DUCKDNS_TOKEN:jarvis-duckdns-token"
+  "DUCKDNS_SUBDOMAIN:jarvis-duckdns-subdomain"
+)
+
+mkdir -p "$(dirname "$ENV_FILE")"
+
+{
+  for entry in "${SECRETS[@]}"; do
+    key="${entry%%:*}"
+    name="${entry##*:}"
+    value="$(gcloud secrets versions access latest --secret="$name")"
+    printf '%s=%s\n' "$key" "$value"
+  done
+} > "$TMP"
+
+install -m 0600 "$TMP" "$ENV_FILE"
+echo "Wrote $ENV_FILE ($(wc -l < "$ENV_FILE") entries)"
