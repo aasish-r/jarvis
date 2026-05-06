@@ -48,3 +48,25 @@ db-reset:
 gcp-bootstrap:
 	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
 	PROJECT_ID=$(PROJECT_ID) deploy/scripts/bootstrap.sh
+
+TFDIR := deploy/terraform
+
+tf-init:
+	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make tf-init PROJECT_ID=your-project-id"; exit 1)
+	cd $(TFDIR) && terraform init -reconfigure \
+	  -backend-config="bucket=$(PROJECT_ID)-tfstate"
+
+tf-plan:
+	cd $(TFDIR) && terraform plan
+
+tf-apply:
+	cd $(TFDIR) && terraform apply
+
+# Default: tear down only the VM; keep data disk, bucket, secrets.
+# Use `make tf-destroy FULL=1` to tear down everything (still respects prevent_destroy).
+tf-destroy:
+ifeq ($(FULL),1)
+	cd $(TFDIR) && terraform destroy
+else
+	cd $(TFDIR) && terraform destroy -target=google_compute_instance.jarvis
+endif
