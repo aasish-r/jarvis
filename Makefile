@@ -38,3 +38,9 @@ db-reset:
 	rm -f data/jarvis.db
 	mkdir -p data
 	$(MAKE) db-migrate
+
+# ─────────────────────────── deploy ────────────────────────────
+# Targets added incrementally across the deployment plan.
+# See docs/superpowers/specs/2026-05-06-deployment-design.md
+
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag ssh logs status url db-backup db-restore db-pull secret-set secret-rotate-jwt
