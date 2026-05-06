@@ -6,6 +6,8 @@ interface Props {
   userName: string;
   onLogout: () => void;
   bellSlot: React.ReactNode;
+  railCollapsed?: boolean;
+  onToggleRail?: () => void;
 }
 
 const VERBS = [
@@ -35,7 +37,7 @@ const VERBS = [
   },
 ];
 
-export function TopNav({ userName, onLogout, bellSlot }: Props) {
+export function TopNav({ userName, onLogout, bellSlot, railCollapsed, onToggleRail }: Props) {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -46,7 +48,7 @@ export function TopNav({ userName, onLogout, bellSlot }: Props) {
           to="/"
           className="font-serif text-sm font-medium tracking-tight text-text-primary hover:text-accent-gold"
         >
-          Jarvis
+          Today
         </Link>
 
         {/* Desktop nav */}
@@ -86,8 +88,25 @@ export function TopNav({ userName, onLogout, bellSlot }: Props) {
         </button>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         {bellSlot}
+        {onToggleRail && (
+          <button
+            onClick={onToggleRail}
+            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] transition-colors ${
+              railCollapsed
+                ? "text-text-muted hover:text-accent-gold hover:bg-accent-gold-pale/40"
+                : "text-accent-gold bg-accent-gold-pale/30 hover:bg-accent-gold-pale/50"
+            }`}
+            title={railCollapsed ? "Show Jarvis panel" : "Hide Jarvis panel"}
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <rect x="1" y="2" width="14" height="12" rx="2" />
+              <line x1="10" y1="2" x2="10" y2="14" />
+            </svg>
+            Jarvis
+          </button>
+        )}
         <div className="relative group hidden md:block">
           <button className="text-[11px] text-text-muted hover:text-text-primary">
             {userName} ▾

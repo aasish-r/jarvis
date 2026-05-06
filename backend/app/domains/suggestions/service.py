@@ -260,6 +260,23 @@ def _materialize_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
     return None
 
 
+async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> None:
+    parsed = suggestion.parsed_data or {}
+    target_goal_id = parsed.get("target_goal_id")
+    if not target_goal_id:
+        return
+    result = await db.execute(
+        select(Goal).where(Goal.id == target_goal_id, Goal.user_id == user_id)
+    )
+    goal = result.scalar_one_or_none()
+    if not goal:
+        return
+    if parsed.get("action") == "activate":
+        goal.status = "active"
+        goal.finished_at = None
+        logger.info("Goal nudge activated goal=%s user=%s", goal.id, user_id)
+
+
 MATERIALIZE_MAP = {
     "task": ("tasks", _materialize_task),
     "workout": ("fitness", _materialize_fitness),
@@ -278,6 +295,8 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     if materialize_fn is None:
         raise ValueError(f"Unknown suggestion type: {suggestion.type}")
     record = materialize_fn(db, suggestion.user_id, suggestion)
+    if record is None and suggestion.type == "goal_nudge":
+        await _apply_goal_nudge(db, suggestion.user_id, suggestion)
     suggestion.status = "approved"
     suggestion.resolved_at = datetime.now(UTC)
     logger.info(
@@ -288,7 +307,7 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
         suggestion.user_id,
     )
     await db.flush()
-    return {"table": table_name, "id": record.id}
+    return {"table": table_name, "id": record.id if record else None}
 
 
 async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> int:

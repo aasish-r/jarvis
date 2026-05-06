@@ -19,6 +19,7 @@ const PATH_TO_PAGE: Record<string, PageId> = {
 export function CompanionRail() {
   const location = useLocation();
   const pageId = PATH_TO_PAGE[location.pathname] ?? "today";
+
   const { settings, update } = useSettings();
   const { visibleWidgets, availableWidgets, isCollapsed } = useRailWidgets(
     pageId,
@@ -27,15 +28,6 @@ export function CompanionRail() {
   const [editing, setEditing] = useState(false);
   const [railWidth, setRailWidth] = useState(260);
   const [resizing, setResizing] = useState(false);
-
-  async function toggleCollapse() {
-    await update({
-      rail_collapsed_by_page: {
-        ...settings?.rail_collapsed_by_page,
-        [pageId]: !isCollapsed,
-      },
-    });
-  }
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -62,17 +54,7 @@ export function CompanionRail() {
     [railWidth],
   );
 
-  if (isCollapsed) {
-    return (
-      <button
-        onClick={toggleCollapse}
-        className="w-4 shrink-0 border-l border-border-subtle bg-bg-rail flex items-center justify-center hover:bg-bg-chip"
-        aria-label="Expand companion rail"
-      >
-        <span className="text-text-dim text-[10px]">‹</span>
-      </button>
-    );
-  }
+  if (isCollapsed) return null;
 
   return (
     <aside
@@ -85,17 +67,7 @@ export function CompanionRail() {
         className={`hidden md:block absolute left-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-accent-gold-pale transition-colors ${resizing ? "bg-accent-gold-pale" : ""}`}
       />
 
-      {/* Mobile header */}
-      <button
-        onClick={toggleCollapse}
-        className="md:hidden px-6 py-3 text-left text-xs text-text-dim"
-      >
-        Jarvis notices — tap to {isCollapsed ? "expand" : "collapse"}
-      </button>
-
-      <div
-        className={`${isCollapsed ? "hidden md:flex" : "flex"} flex-1 flex-col`}
-      >
+      <div className="flex flex-1 flex-col">
         {pageId === "tasks" ? (
           <JarvisTasksRail />
         ) : (

@@ -78,18 +78,28 @@ Renders six columns horizontally, each scrollable vertically, with the full boar
 |---|---|---|
 | Pending review | `pending_review` | AI-extracted, awaiting user confirm |
 | Backlog | `confirmed` | User-created or AI-confirmed, not yet scheduled |
-| Overdue | `scheduled` AND `scheduled_date < today` | Past-due scheduled tasks needing attention |
-| Scheduled | `scheduled` AND `scheduled_date >= today` | Has a `scheduled_date`, upcoming or today |
+| Scheduled | `scheduled` | Has a `scheduled_date`; overdue tasks float to the top with red accent |
 | In progress | `in_progress` | Actively being worked on |
 | Done | `done` AND `completed_at >= now - 30d` | Rolling 30-day window |
 | Skipped | `skipped` AND `updated_at >= now - 30d` | Rolling 30-day window |
 
-Seven columns total. Column headers show the status name + count: `Backlog · 12`.
+Column headers show the status name + count: `Backlog · 12`.
 
-Within each column, cards are sorted by:
+#### Overdue treatment in the Scheduled column
+
+Tasks with `scheduled_date < today` appear at the **top** of the Scheduled column, visually distinguished:
+- Red left border (`border-l-2 border-accent-red`).
+- "Overdue · May 1" label replacing the normal scheduled date.
+- Grouped together above the "upcoming" scheduled tasks, with a subtle divider line between the overdue and on-time sections.
+
+The column header reflects this: `Scheduled · 14 (3 overdue)` when overdue tasks exist.
+
+#### Sort order within each column
+
+Each column has a default sort function. The sort logic is encapsulated per-column (not hardcoded in the board), making it easy to swap in AI-driven ordering later (see Phase 6 in TRACKING.md).
+
 - **Pending review / Backlog**: `priority` asc, then `created_at` desc.
-- **Overdue**: `scheduled_date` asc (oldest overdue first — most urgent at top).
-- **Scheduled**: `scheduled_date` asc, then `scheduled_time` asc.
+- **Scheduled**: overdue first (`scheduled_date < today`, sorted `scheduled_date` asc), then upcoming (`scheduled_date` asc, `scheduled_time` asc).
 - **In progress**: `updated_at` desc.
 - **Done / Skipped**: `completed_at` / `updated_at` desc (most recent first).
 
@@ -124,7 +134,7 @@ When a column has zero cards, show a muted placeholder: "No tasks" in `text-text
 
 #### Responsive
 
-- Desktop: all 7 columns visible, each ~200px wide, horizontal scroll if viewport < 1500px.
+- Desktop: all 6 columns visible, each ~220px wide, horizontal scroll if viewport < 1400px.
 - Tablet (~768–1100px): horizontal scroll required; touch-friendly.
 - Mobile (< 768px): Board tab is hidden. The weekly agenda is the mobile-friendly view. No mobile fallback for the board in this spec.
 
@@ -137,8 +147,7 @@ When a column has zero cards, show a muted placeholder: "No tasks" in `text-text
 | Drop column | On drop |
 |---|---|
 | Pending review | Reject (you can't manually push a task back to AI-pending). Card snaps back. |
-| Backlog | `PATCH { status: "confirmed", scheduled_date: null, scheduled_time: null }`. If coming from Scheduled/In progress/Overdue, clears date. |
-| Overdue | Reject. Overdue is a derived view, not a target — reschedule via Scheduled instead. Card snaps back. |
+| Backlog | `PATCH { status: "confirmed", scheduled_date: null, scheduled_time: null }`. If coming from Scheduled/In progress, clears date. |
 | **Scheduled** | **Requires a date.** Open inline date picker popover (react-datepicker) at drop location; on date confirm, `PATCH { status: "scheduled", scheduled_date: <picked>, scheduled_time: null }`. On cancel, card snaps back. |
 | In progress | `PATCH { status: "in_progress" }`. |
 | Done | `PATCH { status: "done" }`. Backend sets `completed_at`. |
@@ -149,7 +158,7 @@ The date picker and skip-reason popover are **inline popovers** positioned at th
 **Drag visual feedback:**
 - Lifted card rotates 2° + shadow.
 - All eligible drop columns get a `border-accent-gold-pale` dashed outline when any drag is in progress.
-- Rejected drops (Pending review or Overdue target) get the `border-accent-red` flash treatment.
+- Rejected drops (Pending review target) get the `border-accent-red` flash treatment.
 - Hovered drop column gets `bg-accent-gold-pale` tint on its column body.
 
 **Drag restrictions:**
@@ -176,6 +185,8 @@ Add a new endpoint: `GET /api/tasks/board` that returns one payload with all six
   "skipped": [...]        // last 30d
 }
 ```
+
+The `scheduled` bucket includes **all** scheduled tasks (both overdue and upcoming). The frontend sorts overdue tasks to the top and styles them with a red accent — the API doesn't split them.
 
 Service function `list_board_tasks(db, user_id)` runs the six queries (or a single query with `IN (...)` + a CASE-sorted result, whichever is simpler). Default window: 30 days, constant in the service.
 
@@ -221,10 +232,11 @@ Single route `/tasks` keeps ownership. Tab switch via `?view=board`. No new rout
 Backend:
 - `GET /api/tasks/board` returns six bucketed lists for the current user.
 - `done` and `skipped` respect the 30-day window (tasks older than 30d are excluded).
-- `confirmed` excludes tasks that have a `scheduled_date` (those belong in `scheduled`).
+- `scheduled` includes all scheduled tasks (overdue and upcoming).
 
 Frontend:
 - `TaskBoard` renders six columns with correct counts.
+- Scheduled column shows overdue tasks at the top with red accent.
 - Dragging a card from Backlog to Scheduled opens a date picker popover; confirming schedules; cancelling snaps back.
 - Dragging to Pending review is rejected.
 - Tab switch writes `?view=board` to URL and persists across refresh.
@@ -247,21 +259,21 @@ Frontend:
 | `frontend/src/components/TaskBoard.tsx` | **New.** 6-column kanban grid |
 | `frontend/src/components/BoardColumn.tsx` | **New.** Single column with droppable area + header + card list |
 | `frontend/src/components/BoardCard.tsx` | **New.** Draggable compact task card variant |
-| `frontend/src/components/DatePickerPopover.tsx` | **New.** Inline date picker for drag-to-scheduled |
+| `frontend/src/components/DatePickerPopover.tsx` | **New.** Inline date picker (react-datepicker) for drag-to-scheduled |
 | `frontend/src/components/SkipReasonPopover.tsx` | **New.** Inline reason input for drag-to-skipped |
 | `frontend/src/hooks/useBoardTasks.ts` | **New.** Fetches and refreshes board data |
 | `frontend/src/api/tasks.ts` | Add `listBoardTasks()`, ensure `updateTask()` |
 | `frontend/src/types/api.ts` | Add `BoardTasks` type |
-| `frontend/package.json` | `@dnd-kit/core`, `@dnd-kit/utilities` (if not already added by Spec C) |
+| `frontend/package.json` | `@dnd-kit/core`, `@dnd-kit/utilities`, `react-datepicker`, `@types/react-datepicker` |
 
 ## Risks and mitigations
 
 - **`done` / `skipped` windowing feels arbitrary.** 30 days is a starting point; easy to make configurable later via query param or user setting. Don't build that now.
-- **Drag-drop on mobile is awkward.** The board is desktop-first; mobile shows a fallback stacked view. Not ideal but acceptable since the weekly agenda remains the mobile-friendly way to interact with tasks.
-- **Six columns on a 1280px laptop are cramped.** Columns are min-width 200px with horizontal scroll. Users on smaller screens can scroll; we don't hide columns.
+- **Board not available on mobile.** Intentional — the weekly agenda is the mobile-friendly view. Board tab is hidden on viewports < 768px.
+- **Six columns on a 1280px laptop are cramped.** Columns are min-width 220px with horizontal scroll. Users on smaller screens can scroll; we don't hide columns.
 - **Pending review → Done shortcut blocked.** Some users may want to mark an AI suggestion "done" directly. Intentional friction: pending_review means Jarvis proposed it and the user hasn't confirmed the task is real. Jumping to Done would bypass the "is this actually a task?" check. If this becomes painful, revisit; don't add a shortcut pre-emptively.
 - **Optimistic UI diverges from server on concurrent edits.** Low risk (single-user app), but worth noting. If the board shows a stale card after a drop, a `refresh()` cleans it up.
-- **Cards in Scheduled column with past dates**: they technically match the "backlog" concept (overdue). Keep them in Scheduled column per the status-literal rule (Q1=a); the card's overdue indicator handles the visual distinction. Don't dual-home cards.
+- **Overdue tasks shown inline in Scheduled.** Overdue is a visual treatment (red accent, sorted to top), not a separate column or status. This avoids column sprawl and keeps the data model clean. The sort function per column is encapsulated, making it easy to swap in AI-driven ordering in Phase 6.
 
 ## Interaction walkthroughs
 
@@ -274,6 +286,12 @@ Frontend:
 1. On Board view, drags the card from Backlog column toward Scheduled column.
 2. On drop, date picker popover opens at drop location.
 3. User picks Tuesday, clicks confirm. Card moves to Scheduled column.
+
+**User has 3 overdue tasks from last week:**
+1. Board view → Scheduled column shows 3 red-accented overdue cards at the top, oldest first, above a divider, then upcoming tasks below.
+2. Drags one overdue card to Backlog → task unscheduled, moves to Backlog column.
+3. Clicks another overdue card → TaskDetailModal opens → reschedules to tomorrow.
+4. Drags the third to Done → marked complete immediately.
 
 **User wants to see what they finished last week:**
 1. Board view → Done column.

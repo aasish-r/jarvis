@@ -86,7 +86,7 @@
 - Create: `app/domains/tasks/events_models.py`
 - Modify: `backend/tests/conftest.py`
 
-- [ ] **Step 1: Add new columns to Task model**
+- [x] **Step 1: Add new columns to Task model**
 
 In `app/domains/tasks/models.py`, add after the existing `updated_at` field:
 
@@ -126,7 +126,7 @@ class Task(Base):
     )
 ```
 
-- [ ] **Step 2: Create TaskEvent model**
+- [x] **Step 2: Create TaskEvent model**
 
 Create `app/domains/tasks/events_models.py`:
 
@@ -154,7 +154,7 @@ class TaskEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 ```
 
-- [ ] **Step 3: Add model import to conftest.py**
+- [x] **Step 3: Add model import to conftest.py**
 
 In `backend/tests/conftest.py`, add after the existing task models import:
 
@@ -162,25 +162,25 @@ In `backend/tests/conftest.py`, add after the existing task models import:
 import app.domains.tasks.events_models  # noqa: F401
 ```
 
-- [ ] **Step 4: Generate Alembic migration**
+- [x] **Step 4: Generate Alembic migration**
 
 Run: `cd backend && alembic revision --autogenerate -m "task manager phase3: new columns and task_events table"`
 
 Expected: New migration file created in `alembic/versions/`
 
-- [ ] **Step 5: Run migration**
+- [x] **Step 5: Run migration**
 
 Run: `cd backend && alembic upgrade head`
 
 Expected: Migration applied successfully
 
-- [ ] **Step 6: Run existing tests to verify no breakage**
+- [x] **Step 6: Run existing tests to verify no breakage**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All existing tests pass
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add backend/app/domains/tasks/models.py backend/app/domains/tasks/events_models.py backend/alembic/versions/ backend/tests/conftest.py
@@ -195,7 +195,7 @@ git commit -m "feat: add task manager columns and task_events table"
 - Create: `app/domains/tasks/events_service.py`
 - Create: `backend/tests/domains/test_task_events.py`
 
-- [ ] **Step 1: Write failing tests for task events**
+- [x] **Step 1: Write failing tests for task events**
 
 Create `backend/tests/domains/test_task_events.py`:
 
@@ -277,13 +277,13 @@ async def test_get_deferral_stats(db, auth_and_user):
     assert stats["most_deferred_task"]["count"] == 3
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cd backend && python -m pytest tests/domains/test_task_events.py -v`
 
 Expected: FAIL — `events_service` module not found
 
-- [ ] **Step 3: Implement task events service**
+- [x] **Step 3: Implement task events service**
 
 Create `app/domains/tasks/events_service.py`:
 
@@ -354,13 +354,13 @@ async def get_deferral_stats(db: AsyncSession, user_id: str) -> dict:
     }
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `cd backend && python -m pytest tests/domains/test_task_events.py -v`
 
 Expected: All 4 tests PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/app/domains/tasks/events_service.py backend/tests/domains/test_task_events.py
@@ -376,7 +376,7 @@ git commit -m "feat: add task events service for status transition audit trail"
 - Modify: `app/domains/tasks/schemas.py`
 - Create: `backend/tests/domains/test_task_lifecycle.py`
 
-- [ ] **Step 1: Write failing tests for task lifecycle**
+- [x] **Step 1: Write failing tests for task lifecycle**
 
 Create `backend/tests/domains/test_task_lifecycle.py`:
 
@@ -565,13 +565,13 @@ async def test_task_events_logged_on_complete(client, auth_and_user, db):
     assert events[0]["to_status"] == "done"
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cd backend && python -m pytest tests/domains/test_task_lifecycle.py -v`
 
 Expected: FAIL — new endpoints and service functions don't exist yet
 
-- [ ] **Step 3: Update task schemas**
+- [x] **Step 3: Update task schemas**
 
 Replace `app/domains/tasks/schemas.py`:
 
@@ -684,7 +684,7 @@ class ArrangeWeekResponse(BaseModel):
     arrangements: list[dict]
 ```
 
-- [ ] **Step 4: Extend task service**
+- [x] **Step 4: Extend task service**
 
 Replace `app/domains/tasks/service.py`:
 
@@ -851,7 +851,7 @@ async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
     return tasks
 ```
 
-- [ ] **Step 5: Extend task router with new endpoints**
+- [x] **Step 5: Extend task router with new endpoints**
 
 Replace `app/domains/tasks/router.py`:
 
@@ -1060,19 +1060,19 @@ async def list_task_events_route(
     return [TaskEventResponse.model_validate(e) for e in events]
 ```
 
-- [ ] **Step 6: Run all tests**
+- [x] **Step 6: Run all tests**
 
 Run: `cd backend && python -m pytest tests/domains/test_task_lifecycle.py tests/domains/test_task_events.py -v`
 
 Expected: All tests PASS
 
-- [ ] **Step 7: Run full test suite for regressions**
+- [x] **Step 7: Run full test suite for regressions**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All existing tests still pass
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add backend/app/domains/tasks/
@@ -1089,7 +1089,7 @@ git commit -m "feat: add task lifecycle endpoints — schedule, complete, skip, 
 - Modify: `app/domains/goals/router.py`
 - Create: `backend/tests/domains/test_goal_status.py`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Create `backend/tests/domains/test_goal_status.py`:
 
@@ -1180,13 +1180,13 @@ async def test_list_goals_includes_inactive(client, auth_and_user):
     assert "inactive" in statuses
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cd backend && python -m pytest tests/domains/test_goal_status.py -v`
 
 Expected: FAIL — `/api/goals/{id}/status` endpoint doesn't exist
 
-- [ ] **Step 3: Add GoalStatusUpdate schema**
+- [x] **Step 3: Add GoalStatusUpdate schema**
 
 In `app/domains/goals/schemas.py`, add:
 
@@ -1197,7 +1197,7 @@ class GoalStatusUpdate(BaseModel):
     status: Literal["active", "inactive", "completed"]
 ```
 
-- [ ] **Step 4: Add update_goal_status to service**
+- [x] **Step 4: Add update_goal_status to service**
 
 In `app/domains/goals/service.py`, add:
 
@@ -1217,7 +1217,7 @@ async def update_goal_status(db: AsyncSession, goal: Goal, new_status: str) -> G
     return goal
 ```
 
-- [ ] **Step 5: Add status endpoint to goals router**
+- [x] **Step 5: Add status endpoint to goals router**
 
 In `app/domains/goals/router.py`, add:
 
@@ -1240,19 +1240,19 @@ async def update_goal_status_route(
     return GoalResponse.model_validate(updated)
 ```
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run: `cd backend && python -m pytest tests/domains/test_goal_status.py -v`
 
 Expected: All 5 tests PASS
 
-- [ ] **Step 7: Run full suite**
+- [x] **Step 7: Run full suite**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All tests pass
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add backend/app/domains/goals/ backend/tests/domains/test_goal_status.py
@@ -1267,7 +1267,7 @@ git commit -m "feat: add goal active/inactive/completed status endpoint"
 - Create: `app/ai/task_parser.py`
 - Create: `backend/tests/test_task_parser.py`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Create `backend/tests/test_task_parser.py`:
 
@@ -1340,13 +1340,13 @@ async def test_parse_with_goal_matching():
     assert result.effort_category == "deep_work"
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cd backend && python -m pytest tests/test_task_parser.py -v`
 
 Expected: FAIL — `task_parser` module not found
 
-- [ ] **Step 3: Implement task parser**
+- [x] **Step 3: Implement task parser**
 
 Create `app/ai/task_parser.py`:
 
@@ -1403,7 +1403,7 @@ class TaskParser:
         return result
 ```
 
-- [ ] **Step 4: Add ParsedTask to ai/schemas.py**
+- [x] **Step 4: Add ParsedTask to ai/schemas.py**
 
 In `app/ai/schemas.py`, add:
 
@@ -1421,13 +1421,13 @@ class ParsedTask(BaseModel):
     ai_reasoning: str | None = None
 ```
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cd backend && python -m pytest tests/test_task_parser.py -v`
 
 Expected: All 2 tests PASS
 
-- [ ] **Step 6: Add parse endpoint to task router**
+- [x] **Step 6: Add parse endpoint to task router**
 
 In `app/domains/tasks/router.py`, add after the imports:
 
@@ -1461,13 +1461,13 @@ async def parse_task_route(
     return ParsedTaskResponse.model_validate(result.model_dump())
 ```
 
-- [ ] **Step 7: Run full suite**
+- [x] **Step 7: Run full suite**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All tests pass
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add backend/app/ai/task_parser.py backend/app/ai/schemas.py backend/app/domains/tasks/router.py backend/tests/test_task_parser.py
@@ -1483,7 +1483,7 @@ git commit -m "feat: add natural language task parser with AI enrichment"
 - Create: `backend/tests/test_goal_decomposer.py`
 - Modify: `app/domains/weekly_summaries/router.py`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Create `backend/tests/test_goal_decomposer.py`:
 
@@ -1569,13 +1569,13 @@ async def test_decompose_avoids_duplicate_tasks():
     assert len(result.items) == 0
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cd backend && python -m pytest tests/test_goal_decomposer.py -v`
 
 Expected: FAIL — `goal_decomposer` module not found
 
-- [ ] **Step 3: Implement goal decomposer**
+- [x] **Step 3: Implement goal decomposer**
 
 Create `app/ai/goal_decomposer.py`:
 
@@ -1636,13 +1636,13 @@ class GoalDecomposer:
         return result
 ```
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cd backend && python -m pytest tests/test_goal_decomposer.py -v`
 
 Expected: All 2 tests PASS
 
-- [ ] **Step 5: Piggyback on weekly summary generation**
+- [x] **Step 5: Piggyback on weekly summary generation**
 
 In `app/domains/weekly_summaries/router.py`, update the `generate_route` function:
 
@@ -1711,13 +1711,13 @@ async def generate_route(
     return WeeklySummaryResponse.model_validate(summary)
 ```
 
-- [ ] **Step 6: Run full suite**
+- [x] **Step 6: Run full suite**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All tests pass
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add backend/app/ai/goal_decomposer.py backend/app/domains/weekly_summaries/router.py backend/tests/test_goal_decomposer.py
@@ -1733,7 +1733,7 @@ git commit -m "feat: add goal decomposer — creates task suggestions from activ
 - Create: `backend/tests/test_week_arranger.py`
 - Modify: `app/domains/tasks/router.py`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Create `backend/tests/test_week_arranger.py`:
 
@@ -1811,13 +1811,13 @@ async def test_arrange_empty_backlog():
     assert len(result["arrangements"]) == 0
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cd backend && python -m pytest tests/test_week_arranger.py -v`
 
 Expected: FAIL — `week_arranger` module not found
 
-- [ ] **Step 3: Implement week arranger**
+- [x] **Step 3: Implement week arranger**
 
 Create `app/ai/week_arranger.py`:
 
@@ -1875,7 +1875,7 @@ class WeekArranger:
         return {"arrangements": [a.model_dump() for a in result.arrangements]}
 ```
 
-- [ ] **Step 4: Add WeekArrangementResult schema**
+- [x] **Step 4: Add WeekArrangementResult schema**
 
 In `app/ai/schemas.py`, add:
 
@@ -1891,7 +1891,7 @@ class WeekArrangementResult(BaseModel):
     arrangements: list[ArrangementItem] = []
 ```
 
-- [ ] **Step 5: Add arrange-week endpoint to task router**
+- [x] **Step 5: Add arrange-week endpoint to task router**
 
 In `app/domains/tasks/router.py`, add imports and endpoint:
 
@@ -1939,19 +1939,19 @@ async def arrange_week_route(
     return ArrangeWeekResponse.model_validate(result)
 ```
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run: `cd backend && python -m pytest tests/test_week_arranger.py -v`
 
 Expected: All 2 tests PASS
 
-- [ ] **Step 7: Run full suite**
+- [x] **Step 7: Run full suite**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All tests pass
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add backend/app/ai/week_arranger.py backend/app/ai/schemas.py backend/app/domains/tasks/router.py backend/tests/test_week_arranger.py
@@ -1968,7 +1968,7 @@ git commit -m "feat: add AI week arranger — distributes backlog tasks across t
 - Modify: `app/domains/suggestions/service.py`
 - Modify: `backend/tests/test_extraction.py`
 
-- [ ] **Step 1: Update ExtractedTask schema**
+- [x] **Step 1: Update ExtractedTask schema**
 
 In `app/ai/schemas.py`, update the existing `ExtractedTask`:
 
@@ -1984,7 +1984,7 @@ class ExtractedTask(BaseModel):
     ai_reasoning: str | None = None
 ```
 
-- [ ] **Step 2: Update extraction prompt**
+- [x] **Step 2: Update extraction prompt**
 
 In `app/ai/prompts.py`, update the `extraction_prompt` function's task section within the system prompt. Find the line:
 
@@ -2001,7 +2001,7 @@ Replace with:
 "effort_category ('deep_work'/'errand'/'admin'/'creative'/'social'/'exercise')}\n"
 ```
 
-- [ ] **Step 3: Update task materializer**
+- [x] **Step 3: Update task materializer**
 
 In `app/domains/suggestions/service.py`, update `_materialize_task`:
 
@@ -2026,19 +2026,19 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
     return task
 ```
 
-- [ ] **Step 4: Run existing extraction tests**
+- [x] **Step 4: Run existing extraction tests**
 
 Run: `cd backend && python -m pytest tests/test_extraction.py tests/domains/test_suggestions.py -v`
 
 Expected: All tests pass (existing tests don't check for new fields, but shouldn't break)
 
-- [ ] **Step 5: Run full suite**
+- [x] **Step 5: Run full suite**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All tests pass
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add backend/app/ai/schemas.py backend/app/ai/prompts.py backend/app/domains/suggestions/service.py
@@ -2054,7 +2054,7 @@ git commit -m "feat: extend extraction pipeline with effort/estimate fields and 
 - Create: `app/widgets/task_patterns.py`
 - Modify: `app/widgets/router.py`
 
-- [ ] **Step 1: Implement task_backlog_peek widget**
+- [x] **Step 1: Implement task_backlog_peek widget**
 
 Create `app/widgets/task_backlog_peek.py`:
 
@@ -2108,7 +2108,7 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
     }
 ```
 
-- [ ] **Step 2: Implement task_patterns widget**
+- [x] **Step 2: Implement task_patterns widget**
 
 Create `app/widgets/task_patterns.py`:
 
@@ -2165,7 +2165,7 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
     return {"patterns": patterns, "completions_by_day": completions_by_day}
 ```
 
-- [ ] **Step 3: Register widgets in router**
+- [x] **Step 3: Register widgets in router**
 
 In `app/widgets/router.py`, add imports:
 
@@ -2192,13 +2192,13 @@ async def task_patterns_route(
     return await task_patterns.fetch(db, current_user.id)
 ```
 
-- [ ] **Step 4: Run full suite**
+- [x] **Step 4: Run full suite**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All tests pass
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/app/widgets/task_backlog_peek.py backend/app/widgets/task_patterns.py backend/app/widgets/router.py
@@ -2213,7 +2213,7 @@ git commit -m "feat: add task_backlog_peek and task_patterns companion rail widg
 - Modify: `frontend/src/types/api.ts`
 - Create: `frontend/src/api/tasks.ts`
 
-- [ ] **Step 1: Add Task types**
+- [x] **Step 1: Add Task types**
 
 In `frontend/src/types/api.ts`, add:
 
@@ -2295,7 +2295,7 @@ Update the `PageId` type:
 export type PageId = "today" | "journal" | "goals" | "progress" | "weekly_summary" | "tasks";
 ```
 
-- [ ] **Step 2: Create tasks API client**
+- [x] **Step 2: Create tasks API client**
 
 Create `frontend/src/api/tasks.ts`:
 
@@ -2382,7 +2382,7 @@ export async function updateGoalStatus(
 }
 ```
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add frontend/src/types/api.ts frontend/src/api/tasks.ts
@@ -2405,7 +2405,7 @@ git commit -m "feat: add Task types and API client for frontend"
 
 This is the largest frontend task. It wires together the week view, task cards, and page routing. The implementation details for each component should follow the patterns established in the existing codebase (functional components, Tailwind, hooks for data fetching).
 
-- [ ] **Step 1: Create useWeekTasks hook**
+- [x] **Step 1: Create useWeekTasks hook**
 
 Create `frontend/src/hooks/useWeekTasks.ts`:
 
@@ -2436,7 +2436,7 @@ export function useWeekTasks(weekStart: string) {
 }
 ```
 
-- [ ] **Step 2: Create TaskCard component**
+- [x] **Step 2: Create TaskCard component**
 
 Create `frontend/src/components/TaskCard.tsx`:
 
@@ -2531,7 +2531,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
 }
 ```
 
-- [ ] **Step 3: Create WeekStrip component**
+- [x] **Step 3: Create WeekStrip component**
 
 Create `frontend/src/components/WeekStrip.tsx`:
 
@@ -2600,7 +2600,7 @@ export function WeekStrip({ weekStart, tasks, onDayClick }: Props) {
 }
 ```
 
-- [ ] **Step 4: Create DaySection component**
+- [x] **Step 4: Create DaySection component**
 
 Create `frontend/src/components/DaySection.tsx`:
 
@@ -2652,7 +2652,7 @@ export function DaySection({ date, tasks, isToday, onUpdate, onOpenDetail }: Pro
 }
 ```
 
-- [ ] **Step 5: Create Tasks page**
+- [x] **Step 5: Create Tasks page**
 
 Create `frontend/src/pages/Tasks.tsx`:
 
@@ -2768,7 +2768,7 @@ export default function Tasks() {
 }
 ```
 
-- [ ] **Step 6: Add route in App.tsx**
+- [x] **Step 6: Add route in App.tsx**
 
 In `frontend/src/App.tsx`, add import and route:
 
@@ -2782,7 +2782,7 @@ Add inside the protected routes, after the weekly-summary route:
 <Route path="/tasks" element={<Tasks />} />
 ```
 
-- [ ] **Step 7: Update TopNav with Plan verb**
+- [x] **Step 7: Update TopNav with Plan verb**
 
 In `frontend/src/components/TopNav.tsx`, add "Plan" to the verb navigation with "Tasks" as its destination. Follow the existing pattern for verb dropdowns (Today, Reflect, Track).
 
@@ -2792,7 +2792,7 @@ Add to the nav links array:
 { label: "Plan", items: [{ label: "Tasks", path: "/tasks" }] }
 ```
 
-- [ ] **Step 8: Update CompanionRail page mapping**
+- [x] **Step 8: Update CompanionRail page mapping**
 
 In `frontend/src/components/CompanionRail.tsx`, add to `PATH_TO_PAGE`:
 
@@ -2800,13 +2800,13 @@ In `frontend/src/components/CompanionRail.tsx`, add to `PATH_TO_PAGE`:
 "/tasks": "tasks",
 ```
 
-- [ ] **Step 9: Start dev server and verify the page renders**
+- [x] **Step 9: Start dev server and verify the page renders**
 
 Run: `cd /Users/arampalli/code/misc/jarvis && make dev`
 
 Open `http://localhost:5173/tasks` — verify the week view renders with the week strip, day sections, and "Arrange my week" button.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add frontend/src/pages/Tasks.tsx frontend/src/components/WeekStrip.tsx frontend/src/components/DaySection.tsx frontend/src/components/TaskCard.tsx frontend/src/hooks/useWeekTasks.ts frontend/src/App.tsx frontend/src/components/TopNav.tsx frontend/src/components/CompanionRail.tsx
@@ -2821,7 +2821,7 @@ git commit -m "feat: add Tasks page with week view, day sections, task cards"
 - Create: `frontend/src/components/TaskDetailModal.tsx`
 - Modify: `frontend/src/pages/Tasks.tsx`
 
-- [ ] **Step 1: Create TaskDetailModal**
+- [x] **Step 1: Create TaskDetailModal**
 
 Create `frontend/src/components/TaskDetailModal.tsx`:
 
@@ -3032,7 +3032,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
 }
 ```
 
-- [ ] **Step 2: Wire modal into Tasks page**
+- [x] **Step 2: Wire modal into Tasks page**
 
 In `frontend/src/pages/Tasks.tsx`, add import and render:
 
@@ -3052,11 +3052,11 @@ Add at the bottom of the JSX, before the closing `</div>`:
 )}
 ```
 
-- [ ] **Step 3: Test in browser**
+- [x] **Step 3: Test in browser**
 
 Open `http://localhost:5173/tasks`, click a task title → modal should open with fields, status buttons, and event history.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add frontend/src/components/TaskDetailModal.tsx frontend/src/pages/Tasks.tsx
@@ -3074,7 +3074,7 @@ git commit -m "feat: add task detail modal with status transitions and event his
 - Modify: `frontend/src/components/CompanionRail.tsx`
 - Modify: `frontend/src/pages/Tasks.tsx`
 
-- [ ] **Step 1: Create useBacklog hook**
+- [x] **Step 1: Create useBacklog hook**
 
 Create `frontend/src/hooks/useBacklog.ts`:
 
@@ -3105,7 +3105,7 @@ export function useBacklog() {
 }
 ```
 
-- [ ] **Step 2: Create BacklogPanel component**
+- [x] **Step 2: Create BacklogPanel component**
 
 Create `frontend/src/components/BacklogPanel.tsx`:
 
@@ -3198,7 +3198,7 @@ export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
 }
 ```
 
-- [ ] **Step 3: Create InlineTaskInput component**
+- [x] **Step 3: Create InlineTaskInput component**
 
 Create `frontend/src/components/InlineTaskInput.tsx`:
 
@@ -3331,7 +3331,7 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
 }
 ```
 
-- [ ] **Step 4: Wire InlineTaskInput into DaySection**
+- [x] **Step 4: Wire InlineTaskInput into DaySection**
 
 In `frontend/src/components/DaySection.tsx`, add import and render at the bottom of each day:
 
@@ -3345,13 +3345,13 @@ Add after the task cards `</div>`:
 <InlineTaskInput scheduledDate={date} onCreated={onUpdate} />
 ```
 
-- [ ] **Step 5: Test in browser**
+- [x] **Step 5: Test in browser**
 
 Open `http://localhost:5173/tasks`:
 - Click "+ Add a task for this day" → type "call amma tomorrow ~15m" → Enter → preview card appears → Confirm
 - Verify task appears in the day section
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add frontend/src/components/BacklogPanel.tsx frontend/src/components/InlineTaskInput.tsx frontend/src/hooks/useBacklog.ts frontend/src/components/DaySection.tsx
@@ -3366,7 +3366,7 @@ git commit -m "feat: add backlog panel, inline task creation with NL parsing"
 - Modify: `frontend/src/pages/Goals.tsx`
 - Modify: `frontend/src/api/tasks.ts` (already has updateGoalStatus)
 
-- [ ] **Step 1: Update Goals page**
+- [x] **Step 1: Update Goals page**
 
 In `frontend/src/pages/Goals.tsx`, update to show two sections — active goals as full cards, inactive goals as a compact list below. Add a three-dot menu to each goal card with "Deactivate" / "Mark complete" options. For inactive goals, show "Activate" / "Mark complete".
 
@@ -3409,11 +3409,11 @@ Render inactive section below active:
 )}
 ```
 
-- [ ] **Step 2: Test in browser**
+- [x] **Step 2: Test in browser**
 
 Open `http://localhost:5173/goals` — verify active/inactive sections render correctly.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add frontend/src/pages/Goals.tsx
@@ -3429,7 +3429,7 @@ git commit -m "feat: add active/inactive goal sections with status toggle"
 - Modify: `frontend/src/types/api.ts` (UserSettings)
 - Modify: `frontend/src/api/settings.ts`
 
-- [ ] **Step 1: Add rail_width to settings type**
+- [x] **Step 1: Add rail_width to settings type**
 
 In `frontend/src/types/api.ts`, add `rail_width` to `UserSettings`:
 
@@ -3450,7 +3450,7 @@ export interface UserSettingsUpdate {
 }
 ```
 
-- [ ] **Step 2: Add resize handle to CompanionRail**
+- [x] **Step 2: Add resize handle to CompanionRail**
 
 In `frontend/src/components/CompanionRail.tsx`, add a resize handle on the left edge:
 
@@ -3498,7 +3498,7 @@ Update the aside element to use dynamic width:
 </aside>
 ```
 
-- [ ] **Step 3: Add rail_width to backend settings model if needed**
+- [x] **Step 3: Add rail_width to backend settings model if needed**
 
 In `backend/app/domains/settings/models.py`, check if `rail_width` needs to be added. If the settings model uses a JSON column for flexible storage, no change needed. If it uses explicit columns, add:
 
@@ -3506,11 +3506,11 @@ In `backend/app/domains/settings/models.py`, check if `rail_width` needs to be a
 rail_width: Mapped[int] = mapped_column(Integer, nullable=False, default=260)
 ```
 
-- [ ] **Step 4: Test in browser**
+- [x] **Step 4: Test in browser**
 
 Open any page — drag the left edge of the companion rail. Verify it resizes between 200px and 400px and persists on reload.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend/src/components/CompanionRail.tsx frontend/src/types/api.ts
@@ -3521,31 +3521,31 @@ git commit -m "feat: add resizable companion rail — drag to resize, persisted 
 
 ## Task 16: Final Integration Test + Lint
 
-- [ ] **Step 1: Run full backend test suite**
+- [x] **Step 1: Run full backend test suite**
 
 Run: `cd backend && python -m pytest tests/ -v`
 
 Expected: All tests pass
 
-- [ ] **Step 2: Run backend linter**
+- [x] **Step 2: Run backend linter**
 
 Run: `cd backend && ruff check . && ruff format --check .`
 
 Expected: No lint errors. If there are, fix them.
 
-- [ ] **Step 3: Run frontend type check**
+- [x] **Step 3: Run frontend type check**
 
 Run: `cd frontend && npx tsc --noEmit`
 
 Expected: No type errors
 
-- [ ] **Step 4: Run frontend linter**
+- [x] **Step 4: Run frontend linter**
 
 Run: `cd frontend && npx eslint src/`
 
 Expected: No lint errors
 
-- [ ] **Step 5: Manual smoke test**
+- [x] **Step 5: Manual smoke test**
 
 Open `http://localhost:5173/tasks`:
 1. Create a task via inline input ("call amma tomorrow ~15m")
@@ -3557,7 +3557,7 @@ Open `http://localhost:5173/tasks`:
 7. Navigate to Goals → verify active/inactive sections
 8. Resize companion rail → verify it persists
 
-- [ ] **Step 6: Commit any remaining fixes**
+- [x] **Step 6: Commit any remaining fixes**
 
 ```bash
 git add -A
@@ -3573,7 +3573,7 @@ git commit -m "fix: lint and integration fixes for task manager"
 - Modify: `app/domains/suggestions/service.py`
 - Create: `backend/tests/test_goal_nudges.py`
 
-- [ ] **Step 1: Write failing test for goal nudge generation**
+- [x] **Step 1: Write failing test for goal nudge generation**
 
 Create `backend/tests/test_goal_nudges.py`:
 
@@ -3620,13 +3620,13 @@ async def test_stale_goal_triggers_park_nudge(db, auth_and_user):
     assert any("Learn driving" in n.body_text for n in nudges)
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cd backend && python -m pytest tests/test_goal_nudges.py -v`
 
 Expected: FAIL — `generate_goal_nudges` not found
 
-- [ ] **Step 3: Add goal nudge generation to suggestions service**
+- [x] **Step 3: Add goal nudge generation to suggestions service**
 
 In `app/domains/suggestions/service.py`, add:
 
@@ -3719,7 +3719,7 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
     return nudges
 ```
 
-- [ ] **Step 4: Add goal_nudge materializer**
+- [x] **Step 4: Add goal_nudge materializer**
 
 In `app/domains/suggestions/service.py`, add the materializer function and register it in `MATERIALIZE_MAP`:
 
@@ -3733,7 +3733,7 @@ MATERIALIZE_MAP["goal_nudge"] = ("goals", _materialize_goal_nudge)
 
 The `goal_nudge` type uses custom actions (activate/deactivate) rather than standard materialization, so the materializer is a no-op. The actual status change happens through the goal status endpoint when the user clicks "Activate" or "Deactivate" in the bell.
 
-- [ ] **Step 5: Wire nudges into weekly summary generation**
+- [x] **Step 5: Wire nudges into weekly summary generation**
 
 In `app/domains/weekly_summaries/router.py`, add after the goal decomposition try/except block:
 
@@ -3745,19 +3745,19 @@ In `app/domains/weekly_summaries/router.py`, add after the goal decomposition tr
         logger.exception("Goal nudge generation failed user=%s", current_user.id)
 ```
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run: `cd backend && python -m pytest tests/test_goal_nudges.py -v`
 
 Expected: All 2 tests PASS
 
-- [ ] **Step 7: Run full suite**
+- [x] **Step 7: Run full suite**
 
 Run: `cd backend && python -m pytest tests/ -x -q`
 
 Expected: All tests pass
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add backend/app/domains/suggestions/service.py backend/app/domains/weekly_summaries/router.py backend/tests/test_goal_nudges.py

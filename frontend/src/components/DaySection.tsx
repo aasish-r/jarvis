@@ -1,6 +1,5 @@
 import { useDndContext, useDroppable } from "@dnd-kit/core";
 import type { Task } from "../types/api";
-import { InlineTaskInput } from "./InlineTaskInput";
 import { TaskCard } from "./TaskCard";
 
 interface Props {
@@ -89,8 +88,6 @@ export function DaySection({
           />
         ))}
       </div>
-
-      <InlineTaskInput scheduledDate={date} onCreated={onUpdate} />
     </div>
   );
 }

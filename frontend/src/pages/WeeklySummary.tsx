@@ -41,7 +41,7 @@ export function WeeklySummary() {
   const weekRange = formatWeekRange(summary.week_start);
 
   return (
-    <div>
+    <div className="max-w-[640px] mx-auto">
       <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">
         {weekRange}
       </p>

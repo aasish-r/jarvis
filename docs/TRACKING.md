@@ -53,9 +53,12 @@ Self-hosted family edition. Multiple family members each get their own account w
 |-------|--------|-------|
 | **Phase 1: Foundation** | `done` | All 10 components complete |
 | **Phase 2: MVP** | `done` | 5 planned + 13 additional components |
-| **Phase 3: Active Coaching** | `not started` | Task manager, Telegram bot, daily planner |
-| **Phase 4: Depth** | `not started` | Encouragement, chat, voice, specialized coaches |
-| **Phase 5: Hardening + Intelligence** | `not started` | Password reset, account recovery, AI feedback loop |
+| **Phase 3: Active Coaching** | `in progress` | Task manager, Telegram bot, daily planner |
+| **Phase 3.5: Execution & Reflection** | `not started` | Slot notifications, end-of-slot check-in, daily retro |
+| **Phase 4: Personalized Planning** | `not started` | Guidelines, snooze-comment mining, AI feedback loop, user memory, intelligent scheduling |
+| **Phase 5: Depth** | `not started` | Encouragement, chat, voice, specialized coaches, calendar defense |
+| **Phase 6: AI-Native Ordering** | `not started` | Smart column sorting, priority inference, board insights |
+| **Phase 7: Hardening** | `not started` | Password reset, account recovery (deferred — lower priority than shipping product) |
 
 ### What's Built (Backend)
 | Feature | Endpoints | Domain |
@@ -141,25 +144,120 @@ Phase 3: Active Coaching
   ├─ Telegram Bot — quick capture + day re-plan confirmations (core to planner)
   └─ Daily Planner — plan days from goals + Google Calendar, GPS rerouting
 
-Phase 4: Depth
-  ├─ Encouragement Engine — forgiving streaks, progress metrics, nudges
-  ├─ Chat Interface — conversational AI on dashboard for journaling
-  ├─ Voice Input — voice-to-journal for lower friction capture
-  ├─ Specialized Coaches — fitness, mental fitness, etc.
-  └─ [deferred from Phase 2] Journal conversational rail search
+Phase 3.5: Execution & Reflection
+  (natural completion of Daily Planner — scheduled days are only useful if Jarvis helps you
+   execute them and reflect on how they went. Splits out of Phase 3 to keep Phase 3 shippable.)
+  ├─ Slot Notifications & Session Logging — browser notifications at scheduled slot start
+  │  Flow: notification fires → user picks Start / Snooze / Cancel, each with optional comment
+  │    - Start: log start time + optional "kickoff" comment
+  │    - Snooze: ask why (quick reasons + free text), reschedule within the day
+  │    - Cancel: ask why, free the slot
+  │  Heuristics:
+  │    - Repeated snoozes on same slot → suggest cancel + re-plan rather than death-by-a-thousand-pushes
+  │    - After a cancel/skip, optionally let user add a compensating slot elsewhere in the day
+  │  Platform: Web Notifications API for web app first; extend to native Mac app later
+  │    (open question: service worker / background scheduling — web notifications only fire when tab/SW alive)
+  │  Signal value: every start/snooze/cancel + comment is a behavioral data point →
+  │    THE primary data source feeding Phase 4 (snooze mining, feedback loop, intelligent scheduling)
+  ├─ End-of-Slot Check-in — companion to Start notification; closes the execution loop
+  │  Flow: slot end time reached (or user marks done) → prompt: finished? 1-5 how'd it go? optional note
+  │  Captures: actual duration, completion state, self-rated session quality, free-text reflection
+  │  Why it matters: without this, we know when slots *started* but not whether they *worked* —
+  │    half the signal. Pairs with Slot Notifications above.
+  │  Open questions:
+  │    - Auto-prompt at end vs. wait for user to mark done? (auto likely wins — else we lose data)
+  │    - How many 1-5 ratings before it's annoying? (maybe just one: "how did that go?")
+  ├─ Scheduler / Cron Infrastructure — in-process scheduler for periodic jobs
+  │  Prerequisite for Daily Retro (end-of-day cron), Phase 4 snooze mining, weekly summary generation.
+  │  Leaning: APScheduler (AsyncIOScheduler) inside the FastAPI process, running on the same pod.
+  │    - Rationale: double-fire is acceptable (jobs written to be idempotent), so no need for
+  │      managed exactly-once scheduling (Cloud Scheduler, Composer, etc.) — keeps cost at $0.
+  │    - Jobs live in `backend/app/jobs/`, each a plain function taking a DB session,
+  │      so they're testable without the scheduler and callable on-demand via HTTP too.
+  │  Open questions (brainstorm at implementation time):
+  │    - In-process APScheduler vs. system cron sidecar vs. separate worker process
+  │    - How to guard against double-fire if we ever scale to >1 replica
+  │    - Manual-trigger HTTP endpoints for jobs (for debugging / forcing reruns)
+  │    - Observability: where do job runs get logged, how do failures surface
+  └─ Daily Retro — auto-generated end-of-day recap, surfaced where the user already looks
+     Content: 3-ish lines — planned vs. completed count, slot outcomes, notable snooze/cancel reasons
+       Example: "Planned 7, completed 5. Both personal-project slots snoozed — cited 'tired after work'."
+     Surfaces:
+       - Today page (day-of / morning after)
+       - Journal page right rail (retro for the date being viewed)
+     Generation: LLM pass over the day's slot events + completed tasks, short-form like weekly summary
+     Open questions:
+       - When does it generate? (end of day cron? first page load after 9pm? on demand?)
+       - Does it write to journal/input_sources, or live in its own table?
 
-Phase 5: Hardening + Intelligence
-  ├─ Password Reset — email-based reset flow, token table, account recovery
-  │  (requires: email delivery infra — first user of it in the project)
+Phase 4: Personalized Planning
+  ├─ Guidelines — user-declared rules + time budgets that shape day planning
+  │  (umbrella covering both categories: time budgets AND rules/constraints)
+  │  Examples:
+  │    - Time budgets: "4h focus work/day on office stuff", "1h personal project/learning per day"
+  │    - Rules: "no meetings before 10am", "protect Friday afternoons", "gym 3x/week"
+  │  Rough scope: CRUD for guidelines, daily planner honors them when proposing a day,
+  │  weekly summary reports adherence, guidelines feed into Intelligent Scheduling below.
+  │  Open questions (defer to brainstorming when we build this):
+  │    - How rigid vs. soft are guidelines? (hard cap vs. target with slack)
+  │    - Do they compose with goals/tasks or override them?
+  │    - Per-day, per-week, or rolling budgets?
+  │    - Do rules apply to all days or day-of-week specific?
+  ├─ Snooze-Comment Mining — cluster + surface patterns in snooze/cancel comments from Phase 3.5
+  │  The free-text reasons users give when deferring a slot are a gold mine —
+  │  their own words for why plans fail. Over weeks these group into meaningful patterns.
+  │  Example surfaces:
+  │    - "You snooze workouts 40% of the time citing 'tired' — try morning slots?"
+  │    - "Personal-project slots get cancelled most on Mondays — protect them from meetings?"
+  │  Inputs: comments + metadata (time, task, category, mood if available)
+  │  Open questions:
+  │    - Embedding-based clustering vs. LLM summarization vs. both
+  │    - When to surface — weekly summary? in-app nudge? dedicated insights view?
+  │    - Minimum data threshold before insights are trustworthy (cold-start problem)
   ├─ AI Feedback Loop — feed task outcome signals into prompts for smarter suggestions
-  │  (requires: task_events history from Phase 3)
+  │  (requires: slot_events + end-of-slot check-ins from Phase 3.5)
   ├─ User Memory — per-user preference store for AI personalization
   │  (task difficulty perception, energy patterns, drudgery tolerance, scheduling style)
   │  Research: embedding-based memory vs structured preference table vs hybrid
   ├─ Intelligent Scheduling — AI learns from outcomes to improve time estimates,
   │  task distribution, and drudgery balancing across days/weeks
+  │  (consumes Guidelines as constraints; consumes User Memory as soft preferences)
   └─ Cron Infrastructure — proper scheduled job support (APScheduler or Cloud Run cron)
      (Phase 3 piggybacks goal decomposition on weekly summary trigger as interim)
+
+Phase 5: Depth
+  ├─ Encouragement Engine — forgiving streaks, progress metrics, nudges
+  ├─ Chat Interface — conversational AI on dashboard for journaling
+  ├─ Voice Input — voice-to-journal for lower friction capture
+  ├─ Specialized Coaches — fitness, mental fitness, etc.
+  ├─ Calendar Defense — Jarvis actively protects Guidelines time budgets from meetings/Slack
+  │  Idea: once Guidelines declare "4h focus/day", Jarvis graduates from "planner honors them"
+  │  to "Jarvis fights for them" — auto-block calendar holds, DnD scheduling, real-time nudges
+  │  ("90 min of focus left today, it's 3pm").
+  │  Rough surface area:
+  │    - Two-way Google Calendar write (currently read-only)
+  │    - Integration with macOS Focus modes / Slack status (later)
+  │  Open questions:
+  │    - How aggressive? (silent auto-block vs. suggest-and-confirm)
+  │    - What happens when defense conflicts with incoming meetings — who wins?
+  │    - Slack/Teams write integration is a bigger commitment than Google Calendar
+  └─ [deferred from Phase 2] Journal conversational rail search
+
+Phase 6: AI-Native Ordering
+  ├─ Smart Column Sorting — AI-driven card ordering within board columns
+  │  (replace static sort functions with AI-ranked ordering based on urgency,
+  │   energy patterns, task dependencies, and user behavior signals)
+  │  Prep: Phase 3 board encapsulates sort-per-column behind a function interface
+  ├─ Priority Inference — AI adjusts task priority dynamically based on context
+  │  (deadline proximity, goal alignment, user energy/time-of-day patterns)
+  └─ Board Insights — AI-generated column summaries and triage suggestions
+     ("3 overdue tasks — want me to reschedule?", "backlog growing — time to prune?")
+
+Phase 7: Hardening
+  └─ Password Reset — email-based reset flow, token table, account recovery
+     (requires: email delivery infra — first user of it in the project)
+     Deprioritized: single-user / family self-hosted deployments can reset via DB edit;
+     revisit once the product is actually shipping to users who aren't in the same house.
 ```
 
 ## Deviations from Original Plan
@@ -204,3 +302,4 @@ Phase 5: Hardening + Intelligence
 | 2026-04-29 | Makefile as command interface | One entry point for setup, dev, test, lint, format, migrate — agents don't memorize commands |
 | 2026-04-29 | ruff + eslint/prettier | Pre-configured linting so AI-written code is always consistent |
 | 2026-04-29 | Domain-based backend structure | Each domain (fitness, nutrition, etc.) owns models/service/router/schemas. Domains can read each other, never write to each other. AI layer sits above all. New domains = new folder. |
+| 2026-05-05 | Route third-party SaaS integrations through OpenClaw (future) | For agent-driven interactions with Google Calendar, Slack, and similar systems (Phase 5 Calendar Defense and beyond), prefer routing through OpenClaw rather than hand-rolling per-SaaS OAuth + action code. Keeps integration surface uniform and benefits from shared auth/permissioning. Interim integrations (read-only Google Calendar in Phase 3) can stay direct — adopt OpenClaw when we start *writing* to external systems. |
