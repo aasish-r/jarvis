@@ -50,3 +50,14 @@ Thumbs.db
 
 # Worktrees
 .worktrees/
+
+# Terraform — ignore local state, keep lockfile + .tf + tfvars.example committed
+deploy/terraform/.terraform/
+deploy/terraform/*.tfstate
+deploy/terraform/*.tfstate.*
+deploy/terraform/*.tfvars
+deploy/terraform/*.tfvars.json
+!deploy/terraform/terraform.tfvars.example
+
+# Deploy-local artifacts
+data/prod-snapshot.db
