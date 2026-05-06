@@ -44,3 +44,7 @@ db-reset:
 # See docs/superpowers/specs/2026-05-06-deployment-design.md
 
 .PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag ssh logs status url db-backup db-restore db-pull secret-set secret-rotate-jwt
+
+gcp-bootstrap:
+	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
+	PROJECT_ID=$(PROJECT_ID) deploy/scripts/bootstrap.sh
