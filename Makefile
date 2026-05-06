@@ -70,3 +70,9 @@ ifeq ($(FULL),1)
 else
 	cd $(TFDIR) && terraform destroy -target=google_compute_instance.jarvis
 endif
+deploy:
+	deploy/scripts/deploy.sh
+
+deploy-tag:
+	@[ -n "$(TAG)" ] || (echo "Usage: make deploy-tag TAG=<sha>"; exit 1)
+	ALLOW_DIRTY=1 ALLOW_BRANCH=1 TAG=$(TAG) deploy/scripts/deploy.sh
