@@ -1,0 +1,122 @@
+#cloud-config
+# Jarvis VM first-boot orchestration. Idempotent.
+
+package_update: true
+package_upgrade: false
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - sqlite3
+  - rsync
+
+write_files:
+  # Bucket name used by backup.sh
+  - path: /etc/jarvis/backup_bucket
+    content: "${backup_bucket}"
+    permissions: "0644"
+
+  # Artifact Registry hostname — docker-credential-gcloud is configured below
+  - path: /etc/jarvis/image.env
+    content: "IMAGE=${image_url}\n"
+    permissions: "0644"
+
+  # docker-compose.prod.yml
+  - path: /opt/jarvis/docker-compose.prod.yml
+    content: |
+${indent(6, compose_file)}
+    permissions: "0644"
+
+  # Caddyfile
+  - path: /etc/caddy/Caddyfile
+    content: |
+${indent(6, caddyfile)}
+    permissions: "0644"
+
+  # systemd units
+  - path: /etc/systemd/system/jarvis.service
+    content: |
+${indent(6, jarvis_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-backup.service
+    content: |
+${indent(6, backup_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-backup.timer
+    content: |
+${indent(6, backup_timer)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/duckdns-update.service
+    content: |
+${indent(6, duckdns_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/duckdns-update.timer
+    content: |
+${indent(6, duckdns_timer)}
+    permissions: "0644"
+
+  # scripts
+  - path: /opt/jarvis/backup.sh
+    content: |
+${indent(6, backup_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/load-env.sh
+    content: |
+${indent(6, load_env_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/duckdns-update.sh
+    content: |
+${indent(6, duckdns_script)}
+    permissions: "0755"
+
+runcmd:
+  # ── 1. Install Docker ─────────────────────────────────────────────
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+  - chmod a+r /etc/apt/keyrings/docker.gpg
+  - echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian bookworm stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+  # ── 2. Install Caddy ──────────────────────────────────────────────
+  - curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  - curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+  - apt-get update
+  - apt-get install -y caddy
+
+  # ── 3. Ensure gcloud is present, then configure as Docker cred helper ─
+  - |
+    if ! command -v gcloud >/dev/null; then
+      echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list
+      curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+      apt-get update && apt-get install -y google-cloud-cli
+    fi
+  - gcloud --quiet auth configure-docker ${artifact_registry}
+
+  # ── 4. Format (if needed) and mount the data disk ─────────────────
+  - DISK=/dev/disk/by-id/google-jarvis-data
+  - if ! blkid $DISK; then mkfs.ext4 -F $DISK; fi
+  - mkdir -p /mnt/data
+  - grep -q "^$DISK" /etc/fstab || echo "$DISK /mnt/data ext4 defaults,nofail 0 2" >> /etc/fstab
+  - mount -a
+
+  # ── 5. Populate /etc/jarvis/.env from Secret Manager ──────────────
+  - /opt/jarvis/load-env.sh
+
+  # ── 6. Enable and start services ──────────────────────────────────
+  - systemctl daemon-reload
+  - systemctl enable --now caddy.service
+  - systemctl enable --now jarvis.service
+  - systemctl enable --now jarvis-backup.timer
+  - systemctl enable --now duckdns-update.timer
+
+  # ── 7. Seed the DuckDNS record once, immediately ──────────────────
+  - systemctl start duckdns-update.service
