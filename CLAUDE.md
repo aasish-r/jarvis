@@ -59,3 +59,12 @@
     make format         # auto-fix formatting
     make db-migrate     # run pending migrations
     make db-reset       # wipe DB and recreate (dev only)
+
+## Deployment
+- Production URL: `make url`
+- Deploy: push to main (CI will deploy) or `make deploy` locally
+- Logs: `make logs`
+- Shell: `make ssh`
+- Backup now: `make db-backup`
+- Full design: `docs/superpowers/specs/2026-05-06-deployment-design.md`
+- Full plan (what was implemented): `docs/superpowers/plans/2026-05-06-deployment.md`
