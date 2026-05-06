@@ -88,3 +88,13 @@ status:
 
 url:
 	@cd deploy/terraform && terraform output -raw url && echo
+
+db-backup:
+	deploy/scripts/ssh.sh --command='sudo systemctl start jarvis-backup.service && echo OK'
+
+db-restore:
+	@[ -n "$(DATE)" ] || (echo "Usage: make db-restore DATE=YYYY-MM-DD"; exit 1)
+	DATE=$(DATE) deploy/scripts/db-restore.sh
+
+db-pull:
+	deploy/scripts/db-pull.sh
