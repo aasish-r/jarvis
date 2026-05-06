@@ -76,3 +76,15 @@ deploy:
 deploy-tag:
 	@[ -n "$(TAG)" ] || (echo "Usage: make deploy-tag TAG=<sha>"; exit 1)
 	ALLOW_DIRTY=1 ALLOW_BRANCH=1 TAG=$(TAG) deploy/scripts/deploy.sh
+
+ssh:
+	deploy/scripts/ssh.sh
+
+logs:
+	deploy/scripts/ssh.sh --command='sudo journalctl -u jarvis -f --no-pager'
+
+status:
+	deploy/scripts/ssh.sh --command='systemctl status caddy jarvis jarvis-backup.timer duckdns-update.timer --no-pager'
+
+url:
+	@cd deploy/terraform && terraform output -raw url && echo
