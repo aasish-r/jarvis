@@ -42,7 +42,7 @@ export function Progress() {
   }
 
   return (
-    <div>
+    <div className="max-w-[640px] mx-auto">
       <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-8">
         Progress
       </h1>

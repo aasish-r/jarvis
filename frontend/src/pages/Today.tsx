@@ -14,7 +14,7 @@ export function Today() {
     .toUpperCase();
 
   return (
-    <div>
+    <div className="max-w-[640px] mx-auto">
       <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-6">
         {dateLabel}
       </p>

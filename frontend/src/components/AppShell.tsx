@@ -4,14 +4,24 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { useState } from "react";
-import { Outlet } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { Outlet, useLocation } from "react-router-dom";
+import { useSettings } from "../hooks/useSettings";
 import { useTasksPageStore } from "../stores/tasksPageStore";
-import type { Task } from "../types/api";
+import type { PageId, Task } from "../types/api";
 import { BellDropdown } from "./BellDropdown";
 import { CompanionRail } from "./CompanionRail";
 import { DraggableTaskChip } from "./DraggableTaskChip";
 import { TopNav } from "./TopNav";
+
+const PATH_TO_PAGE: Record<string, PageId> = {
+  "/": "today",
+  "/journal": "journal",
+  "/goals": "goals",
+  "/progress": "progress",
+  "/weekly-summary": "weekly_summary",
+  "/tasks": "tasks",
+};
 
 interface Props {
   userName: string;
@@ -20,6 +30,20 @@ interface Props {
 
 export function AppShell({ userName, onLogout }: Props) {
   const { onDragEnd } = useTasksPageStore();
+  const location = useLocation();
+  const pageId = PATH_TO_PAGE[location.pathname] ?? "today";
+  const { settings, update } = useSettings();
+  const railCollapsed = settings?.rail_collapsed_by_page[pageId] ?? false;
+
+  const toggleRail = useCallback(async () => {
+    await update({
+      rail_collapsed_by_page: {
+        ...settings?.rail_collapsed_by_page,
+        [pageId]: !railCollapsed,
+      },
+    });
+  }, [update, settings, pageId, railCollapsed]);
+
   const [activeDragData, setActiveDragData] = useState<Record<
     string,
     unknown
@@ -42,13 +66,13 @@ export function AppShell({ userName, onLogout }: Props) {
         userName={userName}
         onLogout={onLogout}
         bellSlot={<BellDropdown />}
+        railCollapsed={railCollapsed}
+        onToggleRail={toggleRail}
       />
       <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         <div className="flex flex-col md:flex-row flex-1">
-          <main className="flex-1 flex justify-center">
-            <div className="w-full max-w-[640px] px-6 py-8 md:px-12 md:py-10">
-              <Outlet />
-            </div>
+          <main className="flex-1 min-w-0 px-6 py-8 md:px-12 md:py-10">
+            <Outlet />
           </main>
           <CompanionRail />
         </div>

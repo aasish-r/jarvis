@@ -102,7 +102,7 @@ export function Journal() {
   }
 
   return (
-    <div>
+    <div className="max-w-[640px] mx-auto">
       <DateStrip
         entryDates={entryDates}
         selectedDate={selectedDate}

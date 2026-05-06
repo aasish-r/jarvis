@@ -37,3 +37,22 @@ async def test_stale_goal_triggers_park_nudge(db, auth_and_user):
     nudges = await generate_goal_nudges(db, user_id)
     assert len(nudges) >= 1
     assert any("Learn driving" in n.body_text for n in nudges)
+
+
+async def test_approve_activation_nudge_activates_goal(db, auth_and_user):
+    _, user_id = auth_and_user
+    inactive = Goal(user_id=user_id, name="Learn music", category="personal", status="inactive")
+    db.add(inactive)
+    await db.flush()
+
+    from app.domains.suggestions.service import approve_suggestion, generate_goal_nudges
+
+    nudges = await generate_goal_nudges(db, user_id)
+    activation_nudge = next(n for n in nudges if "Learn music" in n.body_text)
+
+    result = await approve_suggestion(db, activation_nudge)
+    assert result["table"] == "goals"
+    assert result["id"] is None
+
+    await db.refresh(inactive)
+    assert inactive.status == "active"

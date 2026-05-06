@@ -2,10 +2,10 @@ import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DaySection } from "../components/DaySection";
-import { InlineTaskInput } from "../components/InlineTaskInput";
+import { QuickAddModal } from "../components/QuickAddModal";
 import { TaskBoard } from "../components/TaskBoard";
 import { TaskDetailModal } from "../components/TaskDetailModal";
-import { TasksViewTabs, type TasksView } from "../components/TasksViewTabs";
+import type { TasksView } from "../components/TasksViewTabs";
 import { WeekStrip } from "../components/WeekStrip";
 import { useBacklog } from "../hooks/useBacklog";
 import { useBoardTasks } from "../hooks/useBoardTasks";
@@ -38,7 +38,7 @@ export default function Tasks() {
     refresh: refreshBoard,
   } = useBoardTasks();
   const [detailTask, setDetailTask] = useState<Task | null>(null);
-  const [showBoardAdd, setShowBoardAdd] = useState(false);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
   const { removeSuggestion } = useTasksPageStore();
 
@@ -64,12 +64,6 @@ export default function Tasks() {
     }
     return map;
   }, [tasks, days]);
-
-  function scrollToDay(date: string) {
-    document
-      .getElementById(`day-${date}`)
-      ?.scrollIntoView({ behavior: "smooth" });
-  }
 
   function setView(v: TasksView) {
     const next = new URLSearchParams(searchParams);
@@ -123,62 +117,50 @@ export default function Tasks() {
     return () => tasksPageStore.clear();
   }, [handleDragEnd]);
 
-  const weekEnd = new Date(monday);
-  weekEnd.setDate(weekEnd.getDate() + 6);
-  const headerRange = `${monday.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
-
   return (
-    <div>
-      <div className="flex justify-between items-start mb-4">
-        <div>
-          <h1 className="font-serif text-[26px] font-normal tracking-tight">
-            {isBoard ? "Task Board" : "This Week"}
-          </h1>
-          <p className="text-[13px] text-text-muted mt-1">
-            {isBoard ? "All your tasks by status" : headerRange}
-          </p>
+    <div className={isBoard ? "flex flex-col h-[calc(100vh-100px)]" : ""}>
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-baseline gap-4">
+          <div className="hidden md:flex items-baseline gap-1" role="tablist" aria-label="Tasks view">
+            {(["week", "board"] as const).map((v) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                className={`font-serif text-[22px] font-normal tracking-tight px-1 transition-colors ${
+                  view === v
+                    ? "text-text-primary"
+                    : "text-text-disabled hover:text-text-muted"
+                }`}
+              >
+                {v === "week" ? "Week" : "Board"}
+              </button>
+            ))}
+          </div>
+          {isBoard && (
+            <span className="text-[12px] text-text-dim">by status</span>
+          )}
         </div>
         <button
-          onClick={() => {
-            if (isBoard) {
-              setShowBoardAdd(true);
-              return;
-            }
-            document
-              .getElementById(`day-${today}`)
-              ?.scrollIntoView({ behavior: "smooth" });
-          }}
+          onClick={() => setShowQuickAdd(true)}
           className="bg-text-primary text-bg-page px-4 py-2 rounded-[5px] text-xs font-medium"
         >
           + Add
         </button>
       </div>
 
-      <TasksViewTabs value={view} onChange={setView} />
-
       {isBoard ? (
-        <>
-          {showBoardAdd && (
-            <div className="mb-3">
-              <InlineTaskInput
-                onCreated={() => {
-                  setShowBoardAdd(false);
-                  refreshBoard();
-                }}
-              />
-            </div>
-          )}
-          <TaskBoard
-            board={board}
-            setBoard={setBoard}
-            loading={boardLoading}
-            refresh={refreshBoard}
-            onOpenDetail={setDetailTask}
-          />
-        </>
+        <TaskBoard
+          board={board}
+          setBoard={setBoard}
+          loading={boardLoading}
+          refresh={refreshBoard}
+          onOpenDetail={setDetailTask}
+        />
       ) : (
-        <>
-          <WeekStrip weekStart={monday} tasks={tasks} onDayClick={scrollToDay} />
+        <div className="max-w-[640px] mx-auto">
+          <WeekStrip weekStart={monday} />
 
           {loading ? (
             <p className="text-text-dim text-sm italic">Loading tasks…</p>
@@ -196,7 +178,17 @@ export default function Tasks() {
                 />
               ))
           )}
-        </>
+        </div>
+      )}
+
+      {showQuickAdd && (
+        <QuickAddModal
+          onClose={() => setShowQuickAdd(false)}
+          onCreated={() => {
+            setShowQuickAdd(false);
+            refreshBoard();
+          }}
+        />
       )}
 
       {detailTask && (

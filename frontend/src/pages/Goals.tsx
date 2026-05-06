@@ -38,7 +38,7 @@ export function Goals() {
   const inactiveGoals = goals.filter((g) => g.status === "inactive");
 
   return (
-    <div>
+    <div className="max-w-[640px] mx-auto">
       <div className="flex items-center justify-between mb-8">
         <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
           Goals

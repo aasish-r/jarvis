@@ -270,7 +270,7 @@ export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: P
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-      <div className="flex gap-3 overflow-x-auto pb-2">
+      <div className="flex gap-3 overflow-x-auto pb-2 flex-1 min-h-0">
         {COLUMN_ORDER.map(({ status, label }) =>
           renderColumn(status, label, board[status as keyof BoardTasks]),
         )}
