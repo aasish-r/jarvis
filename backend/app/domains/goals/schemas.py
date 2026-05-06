@@ -7,6 +7,7 @@ from pydantic import BaseModel
 class GoalCreate(BaseModel):
     name: str
     description: str = ""
+    why: str = ""
     category: str = "general"
     target_value: float | None = None
     target_unit: str | None = None
@@ -16,6 +17,7 @@ class GoalCreate(BaseModel):
 class GoalUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
+    why: str | None = None
     category: str | None = None
     target_value: float | None = None
     target_unit: str | None = None
@@ -28,6 +30,7 @@ class GoalResponse(BaseModel):
     id: str
     name: str
     description: str
+    why: str
     category: str
     target_value: float | None = None
     target_unit: str | None = None

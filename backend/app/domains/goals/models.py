@@ -14,6 +14,7 @@ class Goal(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    why: Mapped[str] = mapped_column(Text, nullable=False, default="")
     category: Mapped[str] = mapped_column(String(100), nullable=False)
     target_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     target_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)

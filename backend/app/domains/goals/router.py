@@ -44,7 +44,7 @@ async def create_goal_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    goal = await create_goal(db, current_user.id, req.model_dump(exclude_unset=True))
+    goal = await create_goal(db, current_user.id, req.model_dump(exclude_none=True))
     return GoalResponse.model_validate(goal)
 
 
