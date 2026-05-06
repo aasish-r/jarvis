@@ -71,7 +71,8 @@ async def generate_route(
                 if t.status not in ("done", "skipped")
             ]
             goals_context = [
-                {"id": g.id, "name": g.name, "description": g.description} for g in active_goals
+                {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
+                for g in active_goals
             ]
 
             recent_progress = []

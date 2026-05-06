@@ -85,7 +85,10 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, user_id)
-    goals_context = [{"id": g.id, "name": g.name, "description": g.description} for g in goals]
+    goals_context = [
+        {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
+        for g in goals
+    ]
 
     try:
         result = await engine.run(entry.content, goals=goals_context)

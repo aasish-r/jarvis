@@ -61,7 +61,7 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
         select(Goal).where(Goal.user_id == user_id, Goal.status == "active")
     )
     goals = [
-        {"id": g.id, "name": g.name, "description": g.description}
+        {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
         for g in goals_result.scalars().all()
     ]
 

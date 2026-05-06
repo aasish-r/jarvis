@@ -116,7 +116,7 @@ async def parse_task_route(
     parser = TaskParser(llm)
     goals = await list_goals(db, current_user.id)
     goals_context = [
-        {"id": g.id, "name": g.name, "description": g.description}
+        {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
         for g in goals
         if g.status == "active"
     ]
