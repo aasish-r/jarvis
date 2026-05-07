@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.extraction import ExtractionEngine
+from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import LiteLLMClient
 from app.config import settings
 from app.domains.events.models import GenericEvent
@@ -334,6 +335,30 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
     today = date.today()
     slippage_cutoff = today - timedelta(days=settings.goal_slippage_window_days)
 
+    llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+    composer = GoalNudgeComposer(llm)
+
+    async def _compose_or_fallback(
+        *,
+        goal_name: str,
+        why: str,
+        trigger: str,
+        last_progress_date: str | None,
+        fallback: str,
+    ) -> str:
+        try:
+            result = await composer.compose(
+                goal_name=goal_name,
+                why=why,
+                trigger=trigger,
+                last_progress_date=last_progress_date,
+                push_level=3,
+            )
+            return result.body_text
+        except Exception:
+            logger.warning("Goal nudge composer failed; using fallback")
+            return fallback
+
     completed_goals = await db.execute(
         select(Goal).where(Goal.user_id == user_id, Goal.status == "completed")
     )
@@ -356,10 +381,23 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
             if existing.scalar_one_or_none():
                 continue
 
-            body = f"Want to activate '{inactive.name}'?"
             if completed_list:
                 completed_name = completed_list[0].name
-                body = f"You finished '{completed_name}' — want to activate '{inactive.name}'?"
+                fallback = (
+                    f"You finished '{completed_name}' — want to activate '{inactive.name}'?"
+                )
+                trigger = "activate_after_completion"
+            else:
+                fallback = f"Want to activate '{inactive.name}'?"
+                trigger = "reactivate_inactive"
+
+            body = await _compose_or_fallback(
+                goal_name=inactive.name,
+                why=inactive.why,
+                trigger=trigger,
+                last_progress_date=None,
+                fallback=fallback,
+            )
 
             nudge = Suggestion(
                 user_id=user_id,
@@ -383,7 +421,8 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
                 GoalProgress.date >= slippage_cutoff,
             )
         )
-        if not list(progress.scalars().all()):
+        recent_progress = list(progress.scalars().all())
+        if not recent_progress:
             existing = await db.execute(
                 select(Suggestion).where(
                     Suggestion.user_id == user_id,
@@ -395,12 +434,21 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
             if existing.scalar_one_or_none():
                 continue
 
+            fallback = (
+                f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?"
+            )
+            body = await _compose_or_fallback(
+                goal_name=goal.name,
+                why=goal.why,
+                trigger="slippage",
+                last_progress_date=None,
+                fallback=fallback,
+            )
+
             nudge = Suggestion(
                 user_id=user_id,
                 type="goal_nudge",
-                body_text=(
-                    f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?"
-                ),
+                body_text=body,
                 parsed_data={"action": "park_or_keep", "target_goal_id": goal.id},
                 goal_id=goal.id,
                 status="pending",
