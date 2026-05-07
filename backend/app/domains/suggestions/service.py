@@ -67,8 +67,7 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
 
     goals = await list_goals(db, suggestion.user_id)
     goals_context = [
-        {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
-        for g in goals
+        {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
 
     result = await engine.reparse(new_body, goals=goals_context)
@@ -383,9 +382,7 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
 
             if completed_list:
                 completed_name = completed_list[0].name
-                fallback = (
-                    f"You finished '{completed_name}' — want to activate '{inactive.name}'?"
-                )
+                fallback = f"You finished '{completed_name}' — want to activate '{inactive.name}'?"
                 trigger = "activate_after_completion"
             else:
                 fallback = f"Want to activate '{inactive.name}'?"
@@ -434,9 +431,7 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
             if existing.scalar_one_or_none():
                 continue
 
-            fallback = (
-                f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?"
-            )
+            fallback = f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?"
             body = await _compose_or_fallback(
                 goal_name=goal.name,
                 why=goal.why,
