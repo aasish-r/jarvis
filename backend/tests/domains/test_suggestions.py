@@ -215,6 +215,73 @@ async def test_edit_triggers_reparse(client, seed_suggestions):
     assert res.json()["parsed_data"]["priority"] == 4
 
 
+async def test_approve_task_with_scheduled_date_creates_scheduled_task(client, db):
+    """A task suggestion whose parsed_data has scheduled_date should materialize
+    as a scheduled task (not confirmed/unscheduled)."""
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "sched@example.com", "password": "secret123", "name": "Test"},
+    )
+    headers = {"Authorization": f"Bearer {res.json()['token']}"}
+    user_id = res.json()["user"]["id"]
+
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Do a workout tomorrow",
+        parsed_data={
+            "title": "Do a workout",
+            "priority": 3,
+            "scheduled_date": "2026-05-09",
+            "scheduled_time": None,
+            "effort_level": "medium",
+            "effort_category": "exercise",
+            "ai_reasoning": "User said tomorrow",
+        },
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["created_record"]["table"] == "tasks"
+
+    tasks = await client.get("/api/tasks?status=scheduled", headers=headers)
+    assert len(tasks.json()) == 1
+    assert tasks.json()[0]["scheduled_date"] == "2026-05-09"
+    assert tasks.json()[0]["title"] == "Do a workout"
+    assert tasks.json()[0]["effort_category"] == "exercise"
+
+
+async def test_approve_task_without_scheduled_date_stays_confirmed(client, db):
+    """A task suggestion with no scheduled_date should materialize as confirmed
+    (unscheduled backlog)."""
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "noschd@example.com", "password": "secret123", "name": "Test"},
+    )
+    headers = {"Authorization": f"Bearer {res.json()['token']}"}
+    user_id = res.json()["user"]["id"]
+
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Call amma",
+        parsed_data={"title": "Call amma", "priority": 3, "scheduled_date": None},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+    assert res.status_code == 200
+
+    tasks = await client.get("/api/tasks?status=confirmed", headers=headers)
+    assert len(tasks.json()) == 1
+    assert tasks.json()[0]["scheduled_date"] is None
+
+
 async def test_approve_goal_progress_creates_progress_record(client, db):
     res = await client.post(
         "/api/auth/register",

@@ -90,7 +90,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     ]
 
     try:
-        result = await engine.run(entry.content, goals=goals_context)
+        result = await engine.run(entry.content, goals=goals_context, today=entry.date)
         await log_llm_call(
             db,
             user_id,

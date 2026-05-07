@@ -24,8 +24,9 @@ async def test_journal_extraction_builds_context_with_why(db, auth_and_user, mon
         def __init__(self, llm):
             pass
 
-        async def run(self, text, goals):
+        async def run(self, text, goals, today=None):
             captured["goals"] = goals
+            captured["today"] = today
 
             class R:
                 items = []
@@ -92,8 +93,9 @@ async def test_reparse_suggestion_builds_context_with_why(db, auth_and_user, mon
         def __init__(self, llm):
             pass
 
-        async def reparse(self, text, goals):
+        async def reparse(self, text, goals, today=None):
             captured["goals"] = goals
+            captured["today"] = today
 
             from app.ai.schemas import ExtractedItem
 
