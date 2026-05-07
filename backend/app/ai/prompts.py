@@ -127,6 +127,13 @@ def weekly_summary_prompt(
     system = (
         f"{WITNESS_FRAMING}\n\n"
         f"Generate a weekly summary for {user_name}. Push level: {push_level}/5.\n\n"
+        "Each active goal has an optional `why` — the user's reason for caring about it. "
+        "When acknowledging progress on a goal, weave the `why` into the win or reflection "
+        "naturally — do not parrot it verbatim. When a goal the user cares about shows "
+        "slippage, use the `why` to frame the reflection question "
+        "(e.g. 'you said this mattered because ___ — is that still true?'). "
+        "Do not mention the `why` for every goal every week; surface it only when it "
+        "meaningfully sharpens the narrative, a win, or the reflection question.\n\n"
         "Return JSON with:\n"
         "- narrative: 3-5 sentences synthesizing the week (Fraunces tone — warm, reflective)\n"
         "- patterns: [{observation: str, domain: str}] — 2-4 observations\n"
