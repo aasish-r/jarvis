@@ -45,7 +45,7 @@ export function DatePickerPopover({ x, y, onConfirm, onCancel }: Props) {
     >
       <DatePicker
         selected={date}
-        onChange={(d) => setDate(d)}
+        onChange={(d: Date | null) => setDate(d)}
         inline
       />
       <div className="flex justify-end gap-2 mt-2">
