@@ -22,6 +22,10 @@ output "backup_bucket" {
   value = google_storage_bucket.backups.name
 }
 
+output "project_id" {
+  value = var.project_id
+}
+
 output "github_actions_sa_email" {
   value = google_service_account.github_actions.email
 }
