@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     llm_simple_model: str | None = None
     llm_api_key: str = ""
     log_level: str = "INFO"
+    goal_slippage_window_days: int = 14
 
     @property
     def extraction_model(self) -> str:

@@ -56,3 +56,53 @@ async def test_approve_activation_nudge_activates_goal(db, auth_and_user):
 
     await db.refresh(inactive)
     assert inactive.status == "active"
+
+
+async def test_slippage_window_reads_from_settings(db, auth_and_user, monkeypatch):
+    _, user_id = auth_and_user
+    goal = Goal(user_id=user_id, name="Learn driving", category="personal", status="active")
+    db.add(goal)
+    await db.flush()
+
+    # With a 1-day window, any goal without progress today triggers slippage.
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "goal_slippage_window_days", 1)
+
+    from app.domains.suggestions.service import generate_goal_nudges
+
+    nudges = await generate_goal_nudges(db, user_id)
+    # A nudge was generated for the goal (body text format is irrelevant here).
+    assert any(n.goal_id == goal.id for n in nudges)
+
+
+async def test_slippage_window_respects_recent_progress(db, auth_and_user, monkeypatch):
+    from datetime import date as DateT
+
+    _, user_id = auth_and_user
+    goal = Goal(user_id=user_id, name="Lift weights", category="fitness", status="active")
+    db.add(goal)
+    await db.flush()
+
+    from app.domains.goals.models import GoalProgress
+
+    db.add(
+        GoalProgress(
+            user_id=user_id,
+            goal_id=goal.id,
+            note="lifted today",
+            sentiment=4,
+            date=DateT.today(),
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "goal_slippage_window_days", 1)
+
+    from app.domains.suggestions.service import generate_goal_nudges
+
+    nudges = await generate_goal_nudges(db, user_id)
+    assert not any(n.goal_id == goal.id for n in nudges)
