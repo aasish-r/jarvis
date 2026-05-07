@@ -28,8 +28,8 @@ export function Goals() {
     refresh();
   }, [refresh]);
 
-  async function handleCreate(text: string) {
-    await createGoal({ name: text });
+  async function handleCreate({ name, why }: { name: string; why: string }) {
+    await createGoal({ name, why });
     setCreating(false);
     refresh();
   }
