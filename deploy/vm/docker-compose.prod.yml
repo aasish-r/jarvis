@@ -9,7 +9,9 @@ services:
     env_file:
       - /etc/jarvis/.env
     environment:
-      - DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
+      # Four slashes → absolute path /data/jarvis.db. Three slashes would make it
+      # relative to the container CWD (/app), which points at a non-existent dir.
+      - DATABASE_URL=sqlite+aiosqlite:////data/jarvis.db
     labels:
       service: "jarvis"
     logging:
