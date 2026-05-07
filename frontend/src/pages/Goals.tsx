@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { createGoal, listGoals } from "../api/goals";
+import { createGoal, listGoals, updateGoal } from "../api/goals";
 import api from "../api/client";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
@@ -16,6 +16,7 @@ export function Goals() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     listGoals()
@@ -73,16 +74,28 @@ export function Goals() {
       <div className="space-y-3">
         {activeGoals.map((goal) => (
           <div key={goal.id} className="group relative">
-            <GoalCard goal={goal} onClick={() => {}} />
-            <button
-              onClick={async () => {
-                await updateGoalStatus(goal.id, "inactive");
+            <GoalCard
+              goal={goal}
+              isExpanded={expandedGoalId === goal.id}
+              onExpand={() => setExpandedGoalId(goal.id)}
+              onCollapse={() => setExpandedGoalId(null)}
+              onSave={async (patch) => {
+                await updateGoal(goal.id, patch);
+                setExpandedGoalId(null);
                 refresh();
               }}
-              className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-[9px] text-text-dim hover:text-text-primary transition-opacity px-2 py-1 rounded border border-border-default bg-bg-card"
-            >
-              Deactivate
-            </button>
+            />
+            {expandedGoalId !== goal.id && (
+              <button
+                onClick={async () => {
+                  await updateGoalStatus(goal.id, "inactive");
+                  refresh();
+                }}
+                className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-[9px] text-text-dim hover:text-text-primary transition-opacity px-2 py-1 rounded border border-border-default bg-bg-card"
+              >
+                Deactivate
+              </button>
+            )}
           </div>
         ))}
       </div>
