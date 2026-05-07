@@ -44,10 +44,9 @@ def extraction_prompt(
         '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event", "goal_progress"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
-        "  - task: {priority (1-5), due_date (YYYY-MM-DD or null), description, ai_reasoning, "
-        "estimated_minutes (int or null — infer: 'call'→15, 'research'→60, 'draft'→45), "
-        "effort_level ('light'/'medium'/'heavy'), "
-        "effort_category ('deep_work'/'errand'/'admin'/'creative'/'social'/'exercise')}\n"
+        "  - task: leave as {} — tasks are parsed in a separate pass. "
+        "Just put the task text in body_text as the user phrased it, "
+        'including any timing like "tomorrow" or "at 7pm".\n'
         "  - workout: {log_type, exercise_name, duration_minutes, value, unit, is_pr, notes}\n"
         "  - meal: {meal_type, calories, water_ml, is_cheat_meal, notes}\n"
         "  - sleep: {bed_time (HH:MM), wake_time (HH:MM), quality_score (1-5), "
@@ -80,7 +79,8 @@ def reparse_prompt(body_text: str, goals: list[dict]) -> tuple[str, str]:
         "Parse this single item into structured data. Return JSON with:\n"
         '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event", "goal_progress"\n'
         "- body_text: the text as-is\n"
-        "- parsed_data: structured fields relevant to the type (see extraction schema)\n"
+        "- parsed_data: structured fields relevant to the type (see extraction schema). "
+        "If type is 'task', leave parsed_data as {} — tasks are parsed in a separate pass.\n"
         "- goal_id: if it clearly relates to a goal, include the id. Otherwise null.\n\n"
         f"User's active goals:\n{goals_block}"
     )

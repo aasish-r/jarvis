@@ -70,7 +70,7 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
         {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
 
-    result = await engine.reparse(new_body, goals=goals_context)
+    result = await engine.reparse(new_body, goals=goals_context, today=date.today())
 
     suggestion.body_text = result.body_text
     suggestion.type = result.type
@@ -131,16 +131,22 @@ def _parse_date(val: str | None) -> date | None:
 
 
 def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) -> Task:
-    parsed = suggestion.parsed_data
+    parsed = suggestion.parsed_data or {}
+    scheduled_date = _parse_date(parsed.get("scheduled_date"))
+    scheduled_time = _parse_time(parsed.get("scheduled_time")) if scheduled_date else None
+    status = "scheduled" if scheduled_date else "confirmed"
+    title = parsed.get("title") or suggestion.body_text
     task = Task(
         user_id=user_id,
         source_id=suggestion.input_source_id,
-        goal_id=suggestion.goal_id,
-        title=suggestion.body_text,
+        goal_id=parsed.get("goal_id") or suggestion.goal_id,
+        title=title,
         description=parsed.get("description"),
         priority=parsed.get("priority", 3),
-        status="confirmed",
+        status=status,
         due_date=_parse_date(parsed.get("due_date")),
+        scheduled_date=scheduled_date,
+        scheduled_time=scheduled_time,
         ai_reasoning=parsed.get("ai_reasoning"),
         estimated_minutes=parsed.get("estimated_minutes"),
         effort_level=parsed.get("effort_level"),
