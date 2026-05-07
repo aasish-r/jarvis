@@ -332,7 +332,7 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
 async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestion]:
     nudges: list[Suggestion] = []
     today = date.today()
-    two_weeks_ago = today - timedelta(days=14)
+    slippage_cutoff = today - timedelta(days=settings.goal_slippage_window_days)
 
     completed_goals = await db.execute(
         select(Goal).where(Goal.user_id == user_id, Goal.status == "completed")
@@ -380,7 +380,7 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
         progress = await db.execute(
             select(GoalProgress).where(
                 GoalProgress.goal_id == goal.id,
-                GoalProgress.date >= two_weeks_ago,
+                GoalProgress.date >= slippage_cutoff,
             )
         )
         if not list(progress.scalars().all()):
