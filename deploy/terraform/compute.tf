@@ -39,7 +39,11 @@ resource "google_compute_instance" "jarvis" {
 
   boot_disk {
     initialize_params {
-      image = "debian-cloud/debian-12"
+      # Ubuntu 22.04 LTS ships with cloud-init preinstalled and active.
+      # GCE's debian-cloud images do NOT include cloud-init (Debian uses
+      # startup-script metadata instead); switching to Ubuntu is the simplest
+      # path that keeps our cloud-init-first design working on always-free tier.
+      image = "ubuntu-os-cloud/ubuntu-2204-lts"
       size  = 10 # GB; within 30GB free-tier
       type  = "pd-standard"
     }
