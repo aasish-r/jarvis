@@ -57,6 +57,7 @@ export interface Goal {
   id: string;
   name: string;
   description: string | null;
+  why: string;
   category: string | null;
   target_value: number | null;
   current_value: number | null;
@@ -70,6 +71,7 @@ export interface Goal {
 export interface GoalCreate {
   name: string;
   description?: string;
+  why?: string;
   category?: string;
   target_value?: number;
   unit?: string;
