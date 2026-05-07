@@ -47,9 +47,28 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       {...listeners}
       {...attributes}
       className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 cursor-grab active:cursor-grabbing hover:border-border-focus transition-colors ${borderClass} ${isDone ? "opacity-50" : ""} ${isDragging ? "opacity-50" : ""}`}
+      onClick={(e) => {
+        // Only open detail on plain clicks — dnd-kit filters out drags before
+        // firing click, but guard against accidental clicks during drag.
+        if (isDragging) return;
+        // `e.detail` === 0 for synthetic keyboard activations; ignore those.
+        if (e.detail === 0) return;
+        onOpenDetail(task);
+      }}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenDetail(task);
+        }
+      }}
     >
       <button
-        onClick={handleCheck}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleCheck();
+        }}
         className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
           isDone
             ? "bg-accent-gold border-accent-gold"
@@ -59,7 +78,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         {isDone && <span className="text-white text-[10px]">&#10003;</span>}
       </button>
 
-      <div className="flex-1 min-w-0" onClick={() => onOpenDetail(task)}>
+      <div className="flex-1 min-w-0">
         <p
           className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
         >
