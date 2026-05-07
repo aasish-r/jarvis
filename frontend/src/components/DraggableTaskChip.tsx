@@ -52,8 +52,24 @@ export function DraggableTaskChip({
             ? "border-border-default border-l-2 border-l-accent-red"
             : "border-border-default"
       } ${isDragging ? "opacity-50" : ""}`}
+      onClick={(e) => {
+        // Only open detail on plain clicks — dnd-kit filters out drags before
+        // firing click, but guard against accidental clicks during drag.
+        if (isDragging) return;
+        // `e.detail` === 0 for synthetic keyboard activations; ignore those.
+        if (e.detail === 0) return;
+        onClick();
+      }}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
     >
-      <div className="p-2 flex items-start gap-2" onClick={onClick}>
+      <div className="p-2 flex items-start gap-2">
         <div className="flex-1 min-w-0">
           <div className="flex justify-between items-center">
             <span className="text-[11px] text-text-primary truncate">
