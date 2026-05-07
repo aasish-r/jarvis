@@ -4,6 +4,14 @@ resource "google_service_account" "jarvis_vm" {
   display_name = "Jarvis VM runtime"
 }
 
+# Docker's gcplogs driver uses the VM's attached SA to write container stdout/stderr
+# to Cloud Logging. Without this role, logs silently stay on the VM.
+resource "google_project_iam_member" "vm_log_writer" {
+  project = var.project_id
+  role    = "roles/logging.logWriter"
+  member  = "serviceAccount:${google_service_account.jarvis_vm.email}"
+}
+
 # ─────────────── GitHub Actions service account ──────────────────
 resource "google_service_account" "github_actions" {
   account_id   = "${local.name_prefix}-gha"

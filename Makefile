@@ -43,7 +43,7 @@ db-reset:
 # Targets added incrementally across the deployment plan.
 # See docs/superpowers/specs/2026-05-06-deployment-design.md
 
-.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag ssh logs status url db-backup db-restore db-pull secret-set secret-rotate-jwt
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt
 
 gcp-bootstrap:
 	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
@@ -82,6 +82,14 @@ ssh:
 
 logs:
 	deploy/scripts/ssh.sh --command='sudo journalctl -u jarvis -f --no-pager'
+
+# Read app container logs from Cloud Logging (no SSH needed).
+# Override LINES (default 100) or SINCE (default 1h, e.g. 24h, 7d).
+logs-cloud:
+	@PROJECT=$$(cd $(TFDIR) && terraform output -raw project_id); \
+	gcloud logging read 'logName=~"gcplogs-docker-driver" AND jsonPayload.container.metadata.service="jarvis"' \
+	  --project=$$PROJECT --limit=$${LINES:-100} --freshness=$${SINCE:-1h} \
+	  --format='value(timestamp,jsonPayload.message)' --order=asc
 
 status:
 	deploy/scripts/ssh.sh --command='systemctl status caddy jarvis jarvis-backup.timer duckdns-update.timer --no-pager'

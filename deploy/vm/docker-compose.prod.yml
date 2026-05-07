@@ -10,3 +10,9 @@ services:
       - /etc/jarvis/.env
     environment:
       - DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
+    labels:
+      service: "jarvis"
+    logging:
+      driver: gcplogs
+      options:
+        labels: "service"
