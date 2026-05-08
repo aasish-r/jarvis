@@ -43,3 +43,11 @@ resource "google_service_account_iam_member" "gha_token_creator" {
   role               = "roles/iam.serviceAccountTokenCreator"
   member             = "serviceAccount:${google_service_account.github_actions.email}"
 }
+
+# gcloud compute ssh into a VM requires actAs on the VM's attached SA,
+# because anything the SSH session runs inherits that identity.
+resource "google_service_account_iam_member" "gha_acts_as_vm" {
+  service_account_id = google_service_account.jarvis_vm.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.github_actions.email}"
+}
