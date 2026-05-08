@@ -68,8 +68,8 @@ resource "google_compute_instance" "jarvis" {
   }
 
   metadata = {
-    user-data         = local.cloud_init
-    enable-oslogin    = "TRUE"
+    user-data              = local.cloud_init
+    enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
   }
 
