@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DateStrip } from "../components/DateStrip";
 
 function today(): string {
@@ -7,6 +7,18 @@ function today(): string {
 }
 
 describe("DateStrip", () => {
+  // Anchor "today" inside the week of the hardcoded entry dates below so the
+  // strip actually renders them. Without this, the test becomes time-dependent
+  // and starts failing once the real clock moves past that week.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-01T12:00:00"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("renders 7 date bubbles", () => {
     render(
       <DateStrip
