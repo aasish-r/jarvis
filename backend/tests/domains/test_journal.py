@@ -362,3 +362,443 @@ async def test_extraction_routes_reflection_to_goal_progress(client, auth_header
     assert "goal_progress" in types
     assert "sleep" in types
     assert "task" not in types
+
+
+# ========================================================================
+# Re-extract Dedup Tests (Task 5)
+# ========================================================================
+
+
+async def test_re_extract_no_existing_creates_all_new(client, auth_headers):
+    """Judge is not called if there are no existing suggestions; all items are created."""
+    await client.put(
+        "/api/journal/2026-05-10",
+        headers=auth_headers,
+        json={"text": "Buy groceries. Drink water."},
+    )
+
+    triage = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Buy groceries",
+                    "parsed_data": {"priority": 3},
+                    "goal_id": None,
+                },
+                {
+                    "type": "task",
+                    "body_text": "Drink water",
+                    "parsed_data": {"priority": 4},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+
+    call_count = 0
+
+    async def mock_calls(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _mock_llm_response(triage)
+        return _mock_llm_response(extract)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_calls):
+        res = await client.post("/api/journal/2026-05-10/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json()["suggestion_count"] == 2
+
+    sugs = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(sugs.json()) == 2
+
+
+async def test_re_extract_skips_duplicate_of_pending(client, auth_headers):
+    """
+    Judge identifies existing=pending as a match with merge_preferred=existing.
+    The pending suggestion is preserved; no new suggestion is created.
+    """
+    await client.put(
+        "/api/journal/2026-05-11",
+        headers=auth_headers,
+        json={"text": "Call dentist tomorrow."},
+    )
+
+    triage = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract_v1 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call dentist tomorrow",
+                    "parsed_data": {"priority": 3},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+    extract_v2 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call dentist tomorrow",
+                    "parsed_data": {"priority": 3},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+
+    call_count = 0
+    first_extract_done = False
+
+    async def mock_llm(**kwargs):
+        nonlocal call_count, first_extract_done
+        call_count += 1
+        # Check if this is a judge call FIRST (before count-based logic)
+        messages = kwargs.get("messages", [])
+        prompt_text = json.dumps(messages)
+        if "existing:" in prompt_text and "new_items:" in prompt_text:
+            # Mock judge response: match found, prefer existing
+            sugs_res = await client.get("/api/suggestions", headers=auth_headers)
+            first_id = sugs_res.json()[0]["id"]
+            judge = json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "new_index": 0,
+                            "match_id": first_id,
+                            "merge_preferred": "existing",
+                        }
+                    ]
+                }
+            )
+            return _mock_llm_response(judge)
+        # Otherwise use content-based detection
+        if "has_tasks" in prompt_text or "has_fitness" in prompt_text:
+            return _mock_llm_response(triage)
+        # Default: extract response - use flag to determine version
+        if not first_extract_done:
+            return _mock_llm_response(extract_v1)
+        return _mock_llm_response(extract_v2)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_llm):
+        await client.post("/api/journal/2026-05-11/extract", headers=auth_headers)
+        sugs1 = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs1.json()) == 1
+        original_id = sugs1.json()[0]["id"]
+        original_text = sugs1.json()[0]["body_text"]
+
+        call_count = 0
+        first_extract_done = True
+        await client.post("/api/journal/2026-05-11/extract", headers=auth_headers)
+
+        sugs2 = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs2.json()) == 1
+        assert sugs2.json()[0]["id"] == original_id
+        assert sugs2.json()[0]["body_text"] == original_text
+
+
+async def test_re_extract_updates_pending_in_place_when_new_preferred(client, auth_headers):
+    """
+    Judge identifies a match with merge_preferred=new. The pending suggestion
+    is updated in place with the new body_text/parsed_data.
+    """
+    await client.put(
+        "/api/journal/2026-05-12",
+        headers=auth_headers,
+        json={"text": "Run 3 miles."},
+    )
+
+    triage = json.dumps(
+        {
+            "has_tasks": False,
+            "has_fitness": True,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract_v1 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "workout",
+                    "body_text": "Run 3 miles",
+                    "parsed_data": {"activity": "running", "distance": 3},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+    extract_v2 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "workout",
+                    "body_text": "Run 5 miles instead",
+                    "parsed_data": {"activity": "running", "distance": 5},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+
+    call_count = 0
+    first_extract_done = False
+
+    async def mock_llm(**kwargs):
+        nonlocal call_count, first_extract_done
+        call_count += 1
+        # Check if this is a judge call FIRST
+        messages = kwargs.get("messages", [])
+        prompt_text = json.dumps(messages)
+        if "existing:" in prompt_text and "new_items:" in prompt_text:
+            sugs_res = await client.get("/api/suggestions", headers=auth_headers)
+            first_id = sugs_res.json()[0]["id"]
+            judge = json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "new_index": 0,
+                            "match_id": first_id,
+                            "merge_preferred": "new",
+                        }
+                    ]
+                }
+            )
+            return _mock_llm_response(judge)
+        # Otherwise use content-based detection
+        if "has_tasks" in prompt_text or "has_fitness" in prompt_text:
+            return _mock_llm_response(triage)
+        # Extraction calls - use flag to determine which version
+        if not first_extract_done:
+            return _mock_llm_response(extract_v1)
+        return _mock_llm_response(extract_v2)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_llm):
+        await client.post("/api/journal/2026-05-12/extract", headers=auth_headers)
+        sugs1 = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs1.json()) == 1
+        original_id = sugs1.json()[0]["id"]
+        assert sugs1.json()[0]["body_text"] == "Run 3 miles"
+
+        call_count = 0
+        first_extract_done = True
+        await client.post("/api/journal/2026-05-12/extract", headers=auth_headers)
+
+        sugs2 = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs2.json()) == 1
+        assert sugs2.json()[0]["id"] == original_id
+        assert sugs2.json()[0]["body_text"] == "Run 5 miles instead"
+        assert sugs2.json()[0]["parsed_data"]["distance"] == 5
+
+
+async def test_re_extract_does_not_resurrect_dismissed(client, auth_headers):
+    """
+    User dismisses a suggestion. Re-extract yields the same item again.
+    Judge finds a match (dismissed). The dismissed suggestion is NOT resurrected
+    or duplicated. Suggestion list remains empty.
+    """
+    await client.put(
+        "/api/journal/2026-05-13",
+        headers=auth_headers,
+        json={"text": "Take vitamins."},
+    )
+
+    triage = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Take vitamins",
+                    "parsed_data": {"priority": 5},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+
+    call_count = 0
+    dismissed_id = None
+
+    async def mock_llm(**kwargs):
+        nonlocal call_count, dismissed_id
+        call_count += 1
+        # Check if this is a judge call FIRST
+        messages = kwargs.get("messages", [])
+        prompt_text = json.dumps(messages)
+        if "existing:" in prompt_text and "new_items:" in prompt_text:
+            # Return the dismissed suggestion ID
+            judge = json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "new_index": 0,
+                            "match_id": dismissed_id,
+                            "merge_preferred": "existing",
+                        }
+                    ]
+                }
+            )
+            return _mock_llm_response(judge)
+        # Otherwise use content-based detection
+        if "has_tasks" in prompt_text:
+            return _mock_llm_response(triage)
+        return _mock_llm_response(extract)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_llm):
+        await client.post("/api/journal/2026-05-13/extract", headers=auth_headers)
+        sugs1 = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs1.json()) == 1
+        sug_id = sugs1.json()[0]["id"]
+        dismissed_id = sug_id  # Save for later use in judge mock
+
+        # Dismiss
+        await client.post(f"/api/suggestions/{sug_id}/dismiss", headers=auth_headers)
+        sugs_after_dismiss = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs_after_dismiss.json()) == 0
+
+        # Re-extract
+        call_count = 0
+        await client.post("/api/journal/2026-05-13/extract", headers=auth_headers)
+
+        sugs_final = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs_final.json()) == 0  # still dismissed, no new suggestion
+
+
+async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_headers):
+    """
+    Re-extract yields a genuinely new item (no match). Judge returns match_id=null.
+    A new suggestion is created alongside any existing ones.
+    """
+    await client.put(
+        "/api/journal/2026-05-14",
+        headers=auth_headers,
+        json={"text": "Meditate. Walk."},
+    )
+
+    triage = json.dumps(
+        {
+            "has_tasks": False,
+            "has_fitness": True,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": True,
+            "has_events": False,
+        }
+    )
+    extract_v1 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "meditation",
+                    "body_text": "Meditate",
+                    "parsed_data": {"duration_minutes": 10},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+    extract_v2 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "meditation",
+                    "body_text": "Meditate",
+                    "parsed_data": {"duration_minutes": 10},
+                    "goal_id": None,
+                },
+                {
+                    "type": "workout",
+                    "body_text": "Walk outside",
+                    "parsed_data": {"activity": "walking"},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
+
+    call_count = 0
+    first_extract_done = False
+
+    async def mock_llm(**kwargs):
+        nonlocal call_count, first_extract_done
+        call_count += 1
+        # Check if this is a judge call FIRST
+        messages = kwargs.get("messages", [])
+        prompt_text = json.dumps(messages)
+        if "existing:" in prompt_text and "new_items:" in prompt_text:
+            sugs_res = await client.get("/api/suggestions", headers=auth_headers)
+            first_id = sugs_res.json()[0]["id"]
+            judge = json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "new_index": 0,
+                            "match_id": first_id,
+                            "merge_preferred": "existing",
+                        },
+                        {
+                            "new_index": 1,
+                            "match_id": None,
+                            "merge_preferred": None,
+                        },
+                    ]
+                }
+            )
+            return _mock_llm_response(judge)
+        # Otherwise use content-based detection
+        if "has_tasks" in prompt_text or "has_fitness" in prompt_text or "has_mental" in prompt_text:
+            return _mock_llm_response(triage)
+        if not first_extract_done:
+            return _mock_llm_response(extract_v1)
+        return _mock_llm_response(extract_v2)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_llm):
+        await client.post("/api/journal/2026-05-14/extract", headers=auth_headers)
+        sugs1 = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs1.json()) == 1
+
+        call_count = 0
+        first_extract_done = True
+        await client.post("/api/journal/2026-05-14/extract", headers=auth_headers)
+
+        sugs2 = await client.get("/api/suggestions", headers=auth_headers)
+        assert len(sugs2.json()) == 2
+        types = [s["type"] for s in sugs2.json()]
+        assert "meditation" in types
+        assert "workout" in types
