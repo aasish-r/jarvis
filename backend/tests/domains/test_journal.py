@@ -169,54 +169,64 @@ async def test_extract_without_entry_returns_404(client, auth_headers):
     assert res.status_code == 404
 
 
-async def test_re_extract_dismisses_old_suggestions(client, auth_headers):
+async def test_re_extract_preserves_existing_pending_via_judge(client, auth_headers):
+    """Re-extract does not duplicate pending suggestions; judge skips exact matches."""
     await client.put(
         "/api/journal/2026-05-01",
         headers=auth_headers,
         json={"text": "Need to call amma."},
     )
 
-    extract_one = json.dumps(
-        {
-            "items": [
-                {
-                    "type": "task",
-                    "body_text": "Call amma",
-                    "parsed_data": {"priority": 3},
-                    "goal_id": None,
-                },
-            ]
-        }
-    )
-    triage_true = json.dumps(
-        {
-            "has_tasks": True,
-            "has_fitness": False,
-            "has_nutrition": False,
-            "has_sleep": False,
-            "has_mental": False,
-            "has_events": False,
-        }
-    )
+    triage_true = json.dumps({
+        "has_tasks": True, "has_fitness": False, "has_nutrition": False,
+        "has_sleep": False, "has_mental": False, "has_events": False,
+    })
+    extract_one = json.dumps({
+        "items": [
+            {"type": "task", "body_text": "Call amma",
+             "parsed_data": {"priority": 3, "title": "Call amma"},
+             "goal_id": None},
+        ]
+    })
 
+    # First extract: triage + extract → 1 pending suggestion
     call_count = 0
-
-    async def mock_calls(**kwargs):
+    async def first_pass(**kwargs):
         nonlocal call_count
         call_count += 1
-        if call_count % 2 == 1:
+        if call_count == 1:
             return _mock_llm_response(triage_true)
         return _mock_llm_response(extract_one)
 
-    with patch("app.ai.llm.acompletion", side_effect=mock_calls):
+    with patch("app.ai.llm.acompletion", side_effect=first_pass):
         await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)
-        count1 = await client.get("/api/suggestions/count", headers=auth_headers)
-        assert count1.json()["count"] == 1
 
-        call_count = 0
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(suggestions.json()) == 1
+    original_id = suggestions.json()[0]["id"]
+
+    # Second extract: triage + extract + judge (match, prefer existing) → still 1
+    judge_json = json.dumps({
+        "decisions": [
+            {"new_index": 0, "match_id": original_id, "merge_preferred": "existing"}
+        ]
+    })
+    call_count = 0
+    async def second_pass(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _mock_llm_response(triage_true)
+        if call_count == 2:
+            return _mock_llm_response(extract_one)
+        return _mock_llm_response(judge_json)
+
+    with patch("app.ai.llm.acompletion", side_effect=second_pass):
         await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)
-        count2 = await client.get("/api/suggestions/count", headers=auth_headers)
-        assert count2.json()["count"] == 1  # still 1, not 2
+
+    final = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(final.json()) == 1
+    assert final.json()[0]["id"] == original_id  # same row, not a new one
 
 
 async def test_extract_sets_extraction_status(client, auth_headers):
