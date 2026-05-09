@@ -122,7 +122,8 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         except Exception:
             logger.warning(
                 "Judge failed entry=%s user=%s; falling back to dismiss-and-recreate",
-                entry.id, user_id,
+                entry.id,
+                user_id,
                 exc_info=True,
             )
             await dismiss_by_input_source(db, user_id, entry.id)
@@ -153,7 +154,8 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
         if match is None:
             await create_suggestion(
-                db, user_id,
+                db,
+                user_id,
                 {
                     "input_source_id": entry.id,
                     "type": item.type,
@@ -175,7 +177,8 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         # match is pending
         if decision.merge_preferred == "new":
             await update_suggestion(
-                db, match,
+                db,
+                match,
                 {
                     "body_text": item.body_text,
                     "parsed_data": item.parsed_data,
@@ -189,16 +192,20 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     logger.info(
         "Extraction complete entry=%s user=%s created=%d updated=%d "
         "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d",
-        entry.id, user_id,
-        counters["new_created"], counters["updated_in_place"],
-        counters["skipped_pending"], counters["skipped_approved"],
+        entry.id,
+        user_id,
+        counters["new_created"],
+        counters["updated_in_place"],
+        counters["skipped_pending"],
+        counters["skipped_approved"],
         counters["skipped_dismissed"],
     )
 
     # Only log a judge audit entry when we actually called the judge
     if existing and result.items:
         await log_llm_call(
-            db, user_id,
+            db,
+            user_id,
             "judge",
             f"{len(existing)} existing, {len(result.items)} new",
             counters,
