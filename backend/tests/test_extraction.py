@@ -250,3 +250,50 @@ async def test_extract_goal_progress_item():
         types = [item.type for item in result.items]
         assert "goal_progress" in types
         assert "task" not in types
+
+
+def test_judge_decision_schema_shape():
+    from app.ai.schemas import JudgeDecision, JudgeResult
+
+    d = JudgeDecision(new_index=0, match_id=None, merge_preferred=None)
+    assert d.new_index == 0
+    assert d.match_id is None
+    assert d.merge_preferred is None
+
+    d2 = JudgeDecision(new_index=1, match_id="abc", merge_preferred="new")
+    assert d2.merge_preferred == "new"
+
+    result = JudgeResult(decisions=[d, d2])
+    assert len(result.decisions) == 2
+
+
+def test_suggestion_judge_prompt_shape():
+    from app.ai.prompts import suggestion_judge_prompt
+
+    existing = [
+        {
+            "id": "a",
+            "type": "task",
+            "status": "pending",
+            "body_text": "Call amma",
+            "parsed_data": {"title": "Call amma", "priority": 3},
+        }
+    ]
+    new_items = [
+        {
+            "index": 0,
+            "type": "task",
+            "body_text": "Phone amma tonight",
+            "parsed_data": {"title": "Phone amma", "priority": 3},
+        }
+    ]
+
+    system, user = suggestion_judge_prompt(existing, new_items)
+    # System prompt mentions the core contract
+    assert "duplicate" in system.lower() or "same" in system.lower()
+    assert "match_id" in system
+    assert "merge_preferred" in system
+    assert "new_index" in system
+    # User prompt embeds both lists as JSON
+    assert "Call amma" in user
+    assert "Phone amma tonight" in user

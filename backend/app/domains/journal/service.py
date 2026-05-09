@@ -106,28 +106,115 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         await db.flush()
         raise
 
-    # Dismiss old pending suggestions from same input_source
-    await dismiss_by_input_source(db, user_id, entry.id)
+    # Dedup against existing suggestions for this entry
+    from app.ai.schemas import JudgeDecision
+    from app.ai.suggestion_judge import SuggestionJudge
+    from app.domains.suggestions.service import list_by_input_source, update_suggestion
 
-    # Create new suggestions
-    for item in result.items:
-        await create_suggestion(
+    existing = await list_by_input_source(db, user_id, entry.id)
+
+    if result.items and existing:
+        judge_llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+        judge = SuggestionJudge(judge_llm)
+        try:
+            decisions = await judge.judge(existing, result.items)
+            logger.info("Judge returned %d decisions", len(decisions))
+        except Exception:
+            logger.warning(
+                "Judge failed entry=%s user=%s; falling back to dismiss-and-recreate",
+                entry.id,
+                user_id,
+                exc_info=True,
+            )
+            await dismiss_by_input_source(db, user_id, entry.id)
+            decisions = [
+                JudgeDecision(new_index=i, match_id=None, merge_preferred=None)
+                for i in range(len(result.items))
+            ]
+    else:
+        decisions = [
+            JudgeDecision(new_index=i, match_id=None, merge_preferred=None)
+            for i in range(len(result.items))
+        ]
+
+    decisions_by_index = {d.new_index: d for d in decisions}
+    counters = {
+        "new_created": 0,
+        "updated_in_place": 0,
+        "skipped_pending": 0,
+        "skipped_approved": 0,
+        "skipped_dismissed": 0,
+    }
+
+    for i, item in enumerate(result.items):
+        decision = decisions_by_index.get(i) or JudgeDecision(
+            new_index=i, match_id=None, merge_preferred=None
+        )
+        match = next((s for s in existing if s.id == decision.match_id), None)
+
+        if match is None:
+            await create_suggestion(
+                db,
+                user_id,
+                {
+                    "input_source_id": entry.id,
+                    "type": item.type,
+                    "body_text": item.body_text,
+                    "parsed_data": item.parsed_data,
+                    "goal_id": item.goal_id,
+                },
+            )
+            counters["new_created"] += 1
+            continue
+
+        if match.status == "approved":
+            counters["skipped_approved"] += 1
+            continue
+        if match.status == "dismissed":
+            counters["skipped_dismissed"] += 1
+            continue
+
+        # match is pending
+        if decision.merge_preferred == "new":
+            await update_suggestion(
+                db,
+                match,
+                {
+                    "body_text": item.body_text,
+                    "parsed_data": item.parsed_data,
+                    "goal_id": item.goal_id,
+                },
+            )
+            counters["updated_in_place"] += 1
+        else:
+            counters["skipped_pending"] += 1
+
+    logger.info(
+        "Extraction complete entry=%s user=%s created=%d updated=%d "
+        "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d",
+        entry.id,
+        user_id,
+        counters["new_created"],
+        counters["updated_in_place"],
+        counters["skipped_pending"],
+        counters["skipped_approved"],
+        counters["skipped_dismissed"],
+    )
+
+    # Only log a judge audit entry when we actually called the judge
+    if existing and result.items:
+        await log_llm_call(
             db,
             user_id,
-            {
-                "input_source_id": entry.id,
-                "type": item.type,
-                "body_text": item.body_text,
-                "parsed_data": item.parsed_data,
-                "goal_id": item.goal_id,
-            },
+            "judge",
+            f"{len(existing)} existing, {len(result.items)} new",
+            counters,
+            settings.simple_model,
+            source_id=entry.id,
         )
 
     entry.extraction_status = "extracted"
     await db.flush()
-    logger.info(
-        "Extraction complete entry=%s items=%d user=%s", entry.id, len(result.items), user_id
-    )
 
     # Trigger weekly summary on Saturday
     if entry.date.weekday() == 5:  # Saturday
@@ -141,4 +228,4 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
                 "Weekly summary generation failed for week=%s user=%s", week_start, user_id
             )
 
-    return len(result.items)
+    return counters["new_created"] + counters["updated_in_place"]
