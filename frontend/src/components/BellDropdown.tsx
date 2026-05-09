@@ -5,12 +5,14 @@ import { BellCard } from "./BellCard";
 export function BellDropdown() {
   const { suggestions, count, approve, dismiss, edit } = useSuggestions();
   const [open, setOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
+        setExpandedId(null);
       }
     }
     if (open) document.addEventListener("mousedown", handleClick);
@@ -19,7 +21,10 @@ export function BellDropdown() {
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        setExpandedId(null);
+      }
     }
     if (open) document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
@@ -36,7 +41,11 @@ export function BellDropdown() {
   return (
     <div className="relative" ref={ref}>
       <button
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (!next) setExpandedId(null);
+        }}
         className="relative text-text-muted hover:text-text-primary"
         aria-label={`Notifications${count > 0 ? `, ${count} pending` : ""}`}
       >
@@ -78,6 +87,10 @@ export function BellDropdown() {
               <BellCard
                 key={s.id}
                 suggestion={s}
+                expanded={expandedId === s.id}
+                onToggleExpand={() =>
+                  setExpandedId((prev) => (prev === s.id ? null : s.id))
+                }
                 onApprove={() => approve(s.id)}
                 onDismiss={() => dismiss(s.id)}
                 onEdit={(text) => edit(s.id, text)}
