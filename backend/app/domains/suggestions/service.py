@@ -111,6 +111,18 @@ async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_i
     return len(suggestions)
 
 
+async def list_by_input_source(
+    db: AsyncSession, user_id: str, input_source_id: str
+) -> list[Suggestion]:
+    result = await db.execute(
+        select(Suggestion).where(
+            Suggestion.user_id == user_id,
+            Suggestion.input_source_id == input_source_id,
+        )
+    )
+    return list(result.scalars().all())
+
+
 def _parse_time(val: str | None) -> time | None:
     if not val:
         return None

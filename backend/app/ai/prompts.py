@@ -176,3 +176,37 @@ def weekly_summary_prompt(
         f"Active goals:\n{json.dumps(goals, indent=2, default=str)}"
     )
     return system, user
+
+
+def suggestion_judge_prompt(
+    existing: list[dict],
+    new_items: list[dict],
+) -> tuple[str, str]:
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        "You decide whether newly-extracted items from a journal entry are "
+        "duplicates of suggestions that already exist for the same entry.\n\n"
+        "Two items are the same if they refer to the same underlying intent "
+        "or activity, even if reworded. Only match items of the same `type`. "
+        "Never match across types (e.g. do not match a task to a workout).\n\n"
+        "For each new item, return a decision:\n"
+        "- new_index: the item's index in the new_items list\n"
+        "- match_id: the id of an existing item it duplicates, or null if "
+        "it is genuinely new\n"
+        "- merge_preferred: when match_id is set and the matched item is "
+        "pending, set this to 'new' if the new item has more/better "
+        "information (richer parsed_data, more specific scheduling, clearer "
+        "title), 'existing' if the existing item has more/better info, or "
+        "null if they are roughly equivalent. Ignored for approved/dismissed "
+        "matches.\n\n"
+        "Constraints:\n"
+        "- Every new_index MUST appear exactly once in decisions.\n"
+        "- match_id MUST be one of the ids in the existing list, or null. "
+        "Never invent ids.\n\n"
+        'Return JSON: {"decisions": [...]}'
+    )
+    user = (
+        f"existing:\n{json.dumps(existing, indent=2, default=str)}\n\n"
+        f"new_items:\n{json.dumps(new_items, indent=2, default=str)}"
+    )
+    return system, user

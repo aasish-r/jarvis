@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -138,3 +140,13 @@ class ArrangementItem(BaseModel):
 class WeekPlanResult(BaseModel):
     week_summary: str = ""
     arrangements: list[ArrangementItem] = []
+
+
+class JudgeDecision(BaseModel):
+    new_index: int
+    match_id: str | None = None
+    merge_preferred: Literal["new", "existing"] | None = None
+
+
+class JudgeResult(BaseModel):
+    decisions: list[JudgeDecision] = []
