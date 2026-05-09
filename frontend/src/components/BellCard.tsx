@@ -32,6 +32,7 @@ export function BellCard({
       }`}
       tabIndex={0}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter") onApprove();
         if (e.key === "Escape") onDismiss();
       }}

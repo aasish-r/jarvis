@@ -60,4 +60,21 @@ describe("BellCard", () => {
     expect(onApprove).toHaveBeenCalledTimes(1);
     expect(onToggleExpand).not.toHaveBeenCalled();
   });
+
+  it("does not call onApprove when Enter is pressed inside a descendant button", () => {
+    const onApprove = vi.fn();
+    render(
+      <BellCard
+        suggestion={makeSuggestion()}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onApprove={onApprove}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: /show details/i });
+    fireEvent.keyDown(toggle, { key: "Enter" });
+    expect(onApprove).not.toHaveBeenCalled();
+  });
 });
