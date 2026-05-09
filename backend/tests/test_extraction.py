@@ -303,3 +303,35 @@ def test_judge_decision_schema_shape():
 
     result = JudgeResult(decisions=[d, d2])
     assert len(result.decisions) == 2
+
+
+def test_suggestion_judge_prompt_shape():
+    from app.ai.prompts import suggestion_judge_prompt
+
+    existing = [
+        {
+            "id": "a",
+            "type": "task",
+            "status": "pending",
+            "body_text": "Call amma",
+            "parsed_data": {"title": "Call amma", "priority": 3},
+        }
+    ]
+    new_items = [
+        {
+            "index": 0,
+            "type": "task",
+            "body_text": "Phone amma tonight",
+            "parsed_data": {"title": "Phone amma", "priority": 3},
+        }
+    ]
+
+    system, user = suggestion_judge_prompt(existing, new_items)
+    # System prompt mentions the core contract
+    assert "duplicate" in system.lower() or "same" in system.lower()
+    assert "match_id" in system
+    assert "merge_preferred" in system
+    assert "new_index" in system
+    # User prompt embeds both lists as JSON
+    assert "Call amma" in user
+    assert "Phone amma tonight" in user
