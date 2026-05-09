@@ -16,7 +16,10 @@ def _mock_llm_response(content: str) -> AsyncMock:
 
 class _FakeSuggestion:
     """Light stand-in for a Suggestion ORM instance."""
-    def __init__(self, id: str, type: str, status: str, body_text: str, parsed_data: dict | None = None):
+
+    def __init__(
+        self, id: str, type: str, status: str, body_text: str, parsed_data: dict | None = None
+    ):
         self.id = id
         self.type = type
         self.status = status

@@ -25,7 +25,8 @@ class SuggestionJudge:
         if not shared_types:
             logger.info(
                 "Judge skipped: no shared types (existing=%s new=%s)",
-                existing_types, new_types,
+                existing_types,
+                new_types,
             )
             return []
 
@@ -58,7 +59,9 @@ class SuggestionJudge:
         system, user = suggestion_judge_prompt(existing_payload, new_payload)
         logger.info(
             "Judge calling LLM existing=%d new=%d shared_types=%s",
-            len(existing_payload), len(new_payload), shared_types,
+            len(existing_payload),
+            len(new_payload),
+            shared_types,
         )
         raw = await self.llm.complete(user, response_model=JudgeResult, system_prompt=system)
 
@@ -76,9 +79,7 @@ class SuggestionJudge:
         cleaned: list[JudgeDecision] = []
 
         # Build set of indices that were sent to the LLM (items of shared types)
-        eligible_indices = {
-            i for i, item in enumerate(new_items) if item.type in shared_types
-        }
+        eligible_indices = {i for i, item in enumerate(new_items) if item.type in shared_types}
 
         for d in raw_decisions:
             if d.new_index in seen_indices:
@@ -104,7 +105,7 @@ class SuggestionJudge:
         # are NOT added here — the caller treats their absence as "no match".
         # But for the contract guarantee that every new_index has a decision
         # if we returned any decisions, we also add no-match for them.
-        for i, item in enumerate(new_items):
+        for i in range(len(new_items)):
             if i in eligible_indices:
                 continue
             if any(c.new_index == i for c in cleaned):

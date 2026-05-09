@@ -177,20 +177,32 @@ async def test_re_extract_preserves_existing_pending_via_judge(client, auth_head
         json={"text": "Need to call amma."},
     )
 
-    triage_true = json.dumps({
-        "has_tasks": True, "has_fitness": False, "has_nutrition": False,
-        "has_sleep": False, "has_mental": False, "has_events": False,
-    })
-    extract_one = json.dumps({
-        "items": [
-            {"type": "task", "body_text": "Call amma",
-             "parsed_data": {"priority": 3, "title": "Call amma"},
-             "goal_id": None},
-        ]
-    })
+    triage_true = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract_one = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"priority": 3, "title": "Call amma"},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
 
     # First extract: triage + extract → 1 pending suggestion
     call_count = 0
+
     async def first_pass(**kwargs):
         nonlocal call_count
         call_count += 1
@@ -206,12 +218,11 @@ async def test_re_extract_preserves_existing_pending_via_judge(client, auth_head
     original_id = suggestions.json()[0]["id"]
 
     # Second extract: triage + extract + judge (match, prefer existing) → still 1
-    judge_json = json.dumps({
-        "decisions": [
-            {"new_index": 0, "match_id": original_id, "merge_preferred": "existing"}
-        ]
-    })
+    judge_json = json.dumps(
+        {"decisions": [{"new_index": 0, "match_id": original_id, "merge_preferred": "existing"}]}
+    )
     call_count = 0
+
     async def second_pass(**kwargs):
         nonlocal call_count
         call_count += 1
@@ -792,7 +803,11 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
             )
             return _mock_llm_response(judge)
         # Otherwise use content-based detection
-        if "has_tasks" in prompt_text or "has_fitness" in prompt_text or "has_mental" in prompt_text:
+        if (
+            "has_tasks" in prompt_text
+            or "has_fitness" in prompt_text
+            or "has_mental" in prompt_text
+        ):
             return _mock_llm_response(triage)
         if not first_extract_done:
             return _mock_llm_response(extract_v1)
@@ -817,6 +832,7 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
 async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
     """A judge call should produce an AiAuditLog with action_type='judge'."""
     from sqlalchemy import select
+
     from app.domains.audit.models import AiAuditLog
 
     await client.put(
@@ -825,19 +841,32 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
         json={"text": "Call amma."},
     )
 
-    triage_json = json.dumps({
-        "has_tasks": True, "has_fitness": False, "has_nutrition": False,
-        "has_sleep": False, "has_mental": False, "has_events": False,
-    })
-    extract_json = json.dumps({
-        "items": [
-            {"type": "task", "body_text": "Call amma",
-             "parsed_data": {"title": "Call amma"}, "goal_id": None},
-        ]
-    })
+    triage_json = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"title": "Call amma"},
+                    "goal_id": None,
+                },
+            ]
+        }
+    )
 
     # First extract creates 1 suggestion
     call_count = 0
+
     async def first_pass(**kwargs):
         nonlocal call_count
         call_count += 1
@@ -851,10 +880,11 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
     before = await client.get("/api/suggestions", headers=auth_headers)
     pending_id = before.json()[0]["id"]
 
-    judge_json = json.dumps({
-        "decisions": [{"new_index": 0, "match_id": pending_id, "merge_preferred": "existing"}]
-    })
+    judge_json = json.dumps(
+        {"decisions": [{"new_index": 0, "match_id": pending_id, "merge_preferred": "existing"}]}
+    )
     call_count = 0
+
     async def second_pass(**kwargs):
         nonlocal call_count
         call_count += 1
@@ -867,9 +897,7 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
     with patch("app.ai.llm.acompletion", side_effect=second_pass):
         await client.post("/api/journal/2026-05-08/extract", headers=auth_headers)
 
-    result = await db.execute(
-        select(AiAuditLog).where(AiAuditLog.action_type == "judge")
-    )
+    result = await db.execute(select(AiAuditLog).where(AiAuditLog.action_type == "judge"))
     judge_logs = list(result.scalars().all())
     assert len(judge_logs) == 1
     output = judge_logs[0].output_data
