@@ -1,6 +1,9 @@
 import {
   DndContext,
   DragOverlay,
+  PointerSensor,
+  useSensor,
+  useSensors,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -60,6 +63,10 @@ export function AppShell({ userName, onLogout }: Props) {
 
   const dragTask = activeDragData?.task as Task | undefined;
 
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  );
+
   return (
     <div className="min-h-screen bg-bg-page flex flex-col">
       <TopNav
@@ -69,7 +76,11 @@ export function AppShell({ userName, onLogout }: Props) {
         railCollapsed={railCollapsed}
         onToggleRail={toggleRail}
       />
-      <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+      <DndContext
+        sensors={sensors}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+      >
         <div className="flex flex-col md:flex-row flex-1">
           <main className="flex-1 min-w-0 px-6 py-8 md:px-12 md:py-10">
             <Outlet />
