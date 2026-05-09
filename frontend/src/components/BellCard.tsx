@@ -3,17 +3,27 @@ import { InlineEdit } from "./InlineEdit";
 
 interface Props {
   suggestion: Suggestion;
+  expanded: boolean;
+  onToggleExpand: () => void;
   onApprove: () => void;
   onDismiss: () => void;
   onEdit: (bodyText: string) => void;
 }
 
-export function BellCard({ suggestion, onApprove, onDismiss, onEdit }: Props) {
+export function BellCard({
+  suggestion,
+  expanded,
+  onToggleExpand,
+  onApprove,
+  onDismiss,
+  onEdit,
+}: Props) {
   const isHighPriority =
     typeof suggestion.parsed_data["priority"] === "number" &&
     (suggestion.parsed_data["priority"] as number) >= 4;
 
   const timeAgo = formatTimeAgo(suggestion.created_at);
+  const detailsId = `bell-details-${suggestion.id}`;
 
   return (
     <div
@@ -28,7 +38,14 @@ export function BellCard({ suggestion, onApprove, onDismiss, onEdit }: Props) {
       role="article"
       aria-label={`${suggestion.type}: ${suggestion.body_text}`}
     >
-      <div className="flex items-center gap-2 mb-1">
+      <button
+        type="button"
+        onClick={onToggleExpand}
+        aria-expanded={expanded}
+        aria-controls={detailsId}
+        aria-label={expanded ? "Hide details" : "Show details"}
+        className="flex items-center gap-2 mb-1 w-full text-left hover:text-text-primary"
+      >
         <span className="text-[9px] uppercase tracking-[0.1em] text-text-dim font-sans">
           {suggestion.type}
         </span>
@@ -41,7 +58,13 @@ export function BellCard({ suggestion, onApprove, onDismiss, onEdit }: Props) {
           <span className="text-[9px] text-text-dim">· from journal</span>
         )}
         <span className="text-[9px] text-text-dim">· {timeAgo}</span>
-      </div>
+        <span
+          aria-hidden="true"
+          className="ml-auto text-[10px] text-text-dim"
+        >
+          {expanded ? "▾" : "▸"}
+        </span>
+      </button>
 
       <div className="mb-2">
         <InlineEdit
