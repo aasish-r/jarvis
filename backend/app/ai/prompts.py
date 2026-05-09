@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 WITNESS_FRAMING = (
     "You are Jarvis, a personal life coach AI. "
@@ -27,26 +28,43 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
     return system, user
 
 
+_TASK_PARSED_DATA_SPEC = (
+    "  - task: {title (clean imperative), priority (1-5, default 3), "
+    "due_date (YYYY-MM-DD or null), scheduled_date (YYYY-MM-DD or null — "
+    "when to do it), scheduled_time (HH:MM or null), estimated_minutes "
+    "(infer from context: 'call'→15, 'research'→60, 'draft'→45, 'meeting'→30, "
+    "'buy'→30; respect user-stated durations like '~2hr'), "
+    "effort_level ('light'|'medium'|'heavy'), effort_category "
+    "('deep_work'|'errand'|'admin'|'creative'|'social'|'exercise'), "
+    "ai_reasoning (brief explanation of how fields were inferred)}. "
+    "Use today's date to resolve relative timing ('tomorrow', 'next week'). "
+    "If the entry has a section header like 'Today:', 'Works for today:', or "
+    "'Tomorrow:' that frames a list of tasks, apply that timing to every "
+    "task in the list via scheduled_date.\n"
+)
+
+
 def extraction_prompt(
     journal_text: str,
     triaged_domains: dict,
     goals: list[dict],
+    today: date | None = None,
 ) -> tuple[str, str]:
     active_domains = [k.replace("has_", "") for k, v in triaged_domains.items() if v]
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
+    today_str = str(today) if today else "not specified"
 
     system = (
         f"{WITNESS_FRAMING}\n\n"
         "Extract structured data from this journal entry. "
         "Only extract what is explicitly stated or clearly implied. Never fabricate.\n\n"
+        f"Today's date: {today_str}\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
         '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event", "goal_progress"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
-        "  - task: leave as {} — tasks are parsed in a separate pass. "
-        "Just put the task text in body_text as the user phrased it, "
-        'including any timing like "tomorrow" or "at 7pm".\n'
+        f"{_TASK_PARSED_DATA_SPEC}"
         "  - workout: {log_type, exercise_name, duration_minutes, value, unit, is_pr, notes}\n"
         "  - meal: {meal_type, calories, water_ml, is_cheat_meal, notes}\n"
         "  - sleep: {bed_time (HH:MM), wake_time (HH:MM), quality_score (1-5), "
@@ -57,7 +75,8 @@ def extraction_prompt(
         "  - goal_progress: {sentiment (1-5, where 1=frustrated 3=neutral 5=elated), "
         "note (what the user said about their progress)}\n"
         "- goal_id: if the item clearly relates to a user goal, include the "
-        "goal id. Otherwise omit.\n\n"
+        "goal id. Otherwise omit. For tasks, also include goal_id inside parsed_data "
+        "when it matches a goal.\n\n"
         "Classification guidance:\n"
         "- task: ONLY future-oriented actionable items the user intends to do. "
         "Past-tense statements about work completed are NOT tasks.\n"
@@ -71,16 +90,23 @@ def extraction_prompt(
     return system, user
 
 
-def reparse_prompt(body_text: str, goals: list[dict]) -> tuple[str, str]:
+def reparse_prompt(
+    body_text: str, goals: list[dict], today: date | None = None
+) -> tuple[str, str]:
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
+    today_str = str(today) if today else "not specified"
 
     system = (
         f"{WITNESS_FRAMING}\n\n"
-        "Parse this single item into structured data. Return JSON with:\n"
-        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event", "goal_progress"\n'
+        "Parse this single item into structured data. "
+        f"Today's date: {today_str}\n\n"
+        "Return JSON with:\n"
+        '- type: one of "task", "workout", "meal", "sleep", "mood", '
+        '"mental", "event", "goal_progress"\n'
         "- body_text: the text as-is\n"
-        "- parsed_data: structured fields relevant to the type (see extraction schema). "
-        "If type is 'task', leave parsed_data as {} — tasks are parsed in a separate pass.\n"
+        "- parsed_data: structured fields relevant to the type. Task schema:\n"
+        f"{_TASK_PARSED_DATA_SPEC}"
+        "  For other types, see the extraction prompt schema.\n"
         "- goal_id: if it clearly relates to a goal, include the id. Otherwise null.\n\n"
         f"User's active goals:\n{goals_block}"
     )
