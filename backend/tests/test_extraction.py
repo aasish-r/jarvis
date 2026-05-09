@@ -46,7 +46,15 @@ async def test_extract_returns_items():
                 {
                     "type": "task",
                     "body_text": "Call amma",
-                    "parsed_data": {},
+                    "parsed_data": {
+                        "title": "Call amma",
+                        "priority": 3,
+                        "scheduled_date": None,
+                        "effort_level": "light",
+                        "effort_category": "social",
+                        "estimated_minutes": 15,
+                        "ai_reasoning": "Short call",
+                    },
                     "goal_id": None,
                 },
                 {
@@ -62,34 +70,11 @@ async def test_extract_returns_items():
             ]
         }
     )
-    task_parse_json = json.dumps(
-        {
-            "title": "Call amma",
-            "priority": 3,
-            "due_date": None,
-            "scheduled_date": None,
-            "scheduled_time": None,
-            "estimated_minutes": 15,
-            "effort_level": "light",
-            "effort_category": "social",
-            "goal_id": None,
-            "ai_reasoning": "Short call",
-        }
-    )
 
     triage = TriageResult(has_tasks=True, has_fitness=True)
     goals = [{"id": "g1", "name": "Run 5k", "description": "Run 5k under 25 min"}]
 
-    call_count = 0
-
-    async def mock_acompletion(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            return _mock_llm_response(extract_json)
-        return _mock_llm_response(task_parse_json)
-
-    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(extract_json)) as mock:
         result = await engine.extract_from_triage(
             "Went for a run. Need to call amma.", triage, goals
         )
@@ -97,9 +82,10 @@ async def test_extract_returns_items():
         assert len(result.items) == 2
         assert result.items[0].type == "task"
         assert result.items[1].type == "workout"
-        # Task item is post-processed by TaskParser: parsed_data is replaced.
         assert result.items[0].parsed_data["title"] == "Call amma"
         assert result.items[0].parsed_data["effort_category"] == "social"
+        # Journal extraction is a single LLM call — no separate task-parse pass.
+        assert mock.call_count == 1
 
 
 async def test_full_pipeline():
@@ -119,27 +105,21 @@ async def test_full_pipeline():
     extract_json = json.dumps(
         {
             "items": [
-                {"type": "task", "body_text": "Call amma", "parsed_data": {}},
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {
+                        "title": "Call amma",
+                        "priority": 3,
+                        "effort_category": "social",
+                    },
+                },
                 {
                     "type": "sleep",
                     "body_text": "Slept at midnight",
                     "parsed_data": {"bed_time": "00:00"},
                 },
             ]
-        }
-    )
-    task_parse_json = json.dumps(
-        {
-            "title": "Call amma",
-            "priority": 3,
-            "due_date": None,
-            "scheduled_date": None,
-            "scheduled_time": None,
-            "estimated_minutes": 15,
-            "effort_level": "light",
-            "effort_category": "social",
-            "goal_id": None,
-            "ai_reasoning": "default",
         }
     )
 
@@ -150,15 +130,13 @@ async def test_full_pipeline():
         call_count += 1
         if call_count == 1:
             return _mock_llm_response(triage_json)
-        if call_count == 2:
-            return _mock_llm_response(extract_json)
-        return _mock_llm_response(task_parse_json)
+        return _mock_llm_response(extract_json)
 
     with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
         result = await engine.run("Journal text", goals=[])
         assert len(result.items) == 2
-        # triage + extract + task parse for the single task item
-        assert call_count == 3
+        # Journal pipeline is two LLM calls: triage + single extraction pass.
+        assert call_count == 2
 
 
 async def test_triage_all_false_skips_extraction():
@@ -190,39 +168,23 @@ async def test_reparse_single_item():
         {
             "type": "task",
             "body_text": "Call amma at 8pm, high priority",
-            "parsed_data": {},
+            "parsed_data": {
+                "title": "Call amma",
+                "priority": 4,
+                "scheduled_time": "20:00",
+                "effort_category": "social",
+                "ai_reasoning": "explicit high priority",
+            },
             "goal_id": None,
         }
     )
-    task_parse_json = json.dumps(
-        {
-            "title": "Call amma",
-            "priority": 4,
-            "due_date": "2026-05-02",
-            "scheduled_date": None,
-            "scheduled_time": "20:00",
-            "estimated_minutes": 15,
-            "effort_level": "light",
-            "effort_category": "social",
-            "goal_id": None,
-            "ai_reasoning": "explicit high priority",
-        }
-    )
 
-    call_count = 0
-
-    async def mock_acompletion(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            return _mock_llm_response(reparse_json)
-        return _mock_llm_response(task_parse_json)
-
-    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(reparse_json)) as mock:
         result = await engine.reparse("Call amma at 8pm, high priority", goals=[])
         assert result.type == "task"
-        # Reparse flow now runs the task through TaskParser too.
         assert result.parsed_data["priority"] == 4
+        # Reparse is a single LLM call — parsed_data comes directly from the LLM.
+        assert mock.call_count == 1
 
 
 async def test_triage_reflection_does_not_flag_tasks():
