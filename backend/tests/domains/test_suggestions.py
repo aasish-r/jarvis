@@ -313,3 +313,114 @@ async def test_approve_goal_progress_creates_progress_record(client, db):
     progress = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
     assert len(progress.json()) == 1
     assert progress.json()[0]["sentiment"] == 5
+
+
+@pytest.mark.asyncio
+async def test_list_by_input_source_returns_all_statuses(client, db):
+    from app.domains.suggestions.service import (
+        create_suggestion,
+        dismiss_suggestion,
+        list_by_input_source,
+    )
+
+    # Register user
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "lbis1@example.com", "password": "secret123", "name": "Test"},
+    )
+    user_id = res.json()["user"]["id"]
+
+    # One pending, one dismissed, one approved (simulate by setting status directly)
+    s_pending = await create_suggestion(
+        db,
+        user_id,
+        {
+            "input_source_id": "src-1",
+            "type": "task",
+            "body_text": "Pending task",
+            "parsed_data": {},
+        },
+    )
+    s_dismissed = await create_suggestion(
+        db,
+        user_id,
+        {
+            "input_source_id": "src-1",
+            "type": "task",
+            "body_text": "Dismissed task",
+            "parsed_data": {},
+        },
+    )
+    await dismiss_suggestion(db, s_dismissed)
+
+    s_approved = await create_suggestion(
+        db,
+        user_id,
+        {
+            "input_source_id": "src-1",
+            "type": "task",
+            "body_text": "Approved task",
+            "parsed_data": {},
+        },
+    )
+    s_approved.status = "approved"
+    await db.flush()
+
+    # Different input_source — should NOT be returned
+    await create_suggestion(
+        db,
+        user_id,
+        {
+            "input_source_id": "src-2",
+            "type": "task",
+            "body_text": "Other source",
+            "parsed_data": {},
+        },
+    )
+
+    result = await list_by_input_source(db, user_id, "src-1")
+    ids = {s.id for s in result}
+    assert ids == {s_pending.id, s_dismissed.id, s_approved.id}
+
+
+@pytest.mark.asyncio
+async def test_list_by_input_source_user_scoped(client, db):
+    from app.domains.suggestions.service import create_suggestion, list_by_input_source
+
+    # Register two users
+    res1 = await client.post(
+        "/api/auth/register",
+        json={"email": "lbis2a@example.com", "password": "secret123", "name": "User1"},
+    )
+    user1_id = res1.json()["user"]["id"]
+
+    res2 = await client.post(
+        "/api/auth/register",
+        json={"email": "lbis2b@example.com", "password": "secret123", "name": "User2"},
+    )
+    user2_id = res2.json()["user"]["id"]
+
+    await create_suggestion(
+        db,
+        user1_id,
+        {
+            "input_source_id": "src-1",
+            "type": "task",
+            "body_text": "User 1",
+            "parsed_data": {},
+        },
+    )
+    await create_suggestion(
+        db,
+        user2_id,
+        {
+            "input_source_id": "src-1",
+            "type": "task",
+            "body_text": "User 2",
+            "parsed_data": {},
+        },
+    )
+
+    result = await list_by_input_source(db, user1_id, "src-1")
+    assert len(result) == 1
+    assert result[0].body_text == "User 1"
