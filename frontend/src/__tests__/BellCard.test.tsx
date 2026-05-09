@@ -77,4 +77,83 @@ describe("BellCard", () => {
     fireEvent.keyDown(toggle, { key: "Enter" });
     expect(onApprove).not.toHaveBeenCalled();
   });
+
+  it("does not render details when collapsed", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion()}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/Priority/)).not.toBeInTheDocument();
+  });
+
+  it("renders task details grid when expanded", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion()}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Priority")).toBeInTheDocument();
+    expect(screen.getByText("P4")).toBeInTheDocument();
+    expect(screen.getByText("~90m")).toBeInTheDocument();
+    expect(screen.getByText("high · deep")).toBeInTheDocument();
+    expect(screen.getByText("2026-05-15")).toBeInTheDocument();
+    expect(screen.getByText("2026-05-12 14:00")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Blocked by two other tasks/),
+    ).toBeInTheDocument();
+  });
+
+  it("renders em-dashes for missing task fields", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion({
+          parsed_data: { priority: 2 },
+        })}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("P2")).toBeInTheDocument();
+    // Estimate, Effort, Due date, Scheduled should all be em-dash
+    const dashes = screen.getAllByText("—");
+    expect(dashes.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("renders generic key/value list for non-task types", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion({
+          type: "fitness",
+          parsed_data: {
+            exercise_name: "deadlift",
+            duration_minutes: 45,
+            is_pr: true,
+          },
+        })}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Exercise name/)).toBeInTheDocument();
+    expect(screen.getByText("deadlift")).toBeInTheDocument();
+    expect(screen.getByText("45")).toBeInTheDocument();
+    expect(screen.getByText("true")).toBeInTheDocument();
+  });
 });
