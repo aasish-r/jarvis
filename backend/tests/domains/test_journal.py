@@ -812,3 +812,66 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
         types = [s["type"] for s in sugs2.json()]
         assert "meditation" in types
         assert "workout" in types
+
+
+async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
+    """A judge call should produce an AiAuditLog with action_type='judge'."""
+    from sqlalchemy import select
+    from app.domains.audit.models import AiAuditLog
+
+    await client.put(
+        "/api/journal/2026-05-08",
+        headers=auth_headers,
+        json={"text": "Call amma."},
+    )
+
+    triage_json = json.dumps({
+        "has_tasks": True, "has_fitness": False, "has_nutrition": False,
+        "has_sleep": False, "has_mental": False, "has_events": False,
+    })
+    extract_json = json.dumps({
+        "items": [
+            {"type": "task", "body_text": "Call amma",
+             "parsed_data": {"title": "Call amma"}, "goal_id": None},
+        ]
+    })
+
+    # First extract creates 1 suggestion
+    call_count = 0
+    async def first_pass(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _mock_llm_response(triage_json)
+        return _mock_llm_response(extract_json)
+
+    with patch("app.ai.llm.acompletion", side_effect=first_pass):
+        await client.post("/api/journal/2026-05-08/extract", headers=auth_headers)
+
+    before = await client.get("/api/suggestions", headers=auth_headers)
+    pending_id = before.json()[0]["id"]
+
+    judge_json = json.dumps({
+        "decisions": [{"new_index": 0, "match_id": pending_id, "merge_preferred": "existing"}]
+    })
+    call_count = 0
+    async def second_pass(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _mock_llm_response(triage_json)
+        if call_count == 2:
+            return _mock_llm_response(extract_json)
+        return _mock_llm_response(judge_json)
+
+    with patch("app.ai.llm.acompletion", side_effect=second_pass):
+        await client.post("/api/journal/2026-05-08/extract", headers=auth_headers)
+
+    result = await db.execute(
+        select(AiAuditLog).where(AiAuditLog.action_type == "judge")
+    )
+    judge_logs = list(result.scalars().all())
+    assert len(judge_logs) == 1
+    output = judge_logs[0].output_data
+    assert output["skipped_pending"] == 1
+    assert output["new_created"] == 0

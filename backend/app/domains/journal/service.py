@@ -119,10 +119,11 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         try:
             decisions = await judge.judge(existing, result.items)
             logger.info("Judge returned %d decisions", len(decisions))
-        except Exception as exc:
+        except Exception:
             logger.warning(
-                "Judge failed entry=%s user=%s error=%s; falling back to dismiss-and-recreate",
-                entry.id, user_id, exc,
+                "Judge failed entry=%s user=%s; falling back to dismiss-and-recreate",
+                entry.id, user_id,
+                exc_info=True,
             )
             await dismiss_by_input_source(db, user_id, entry.id)
             decisions = [
@@ -193,6 +194,17 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         counters["skipped_pending"], counters["skipped_approved"],
         counters["skipped_dismissed"],
     )
+
+    # Only log a judge audit entry when we actually called the judge
+    if existing and result.items:
+        await log_llm_call(
+            db, user_id,
+            "judge",
+            f"{len(existing)} existing, {len(result.items)} new",
+            counters,
+            settings.simple_model,
+            source_id=entry.id,
+        )
 
     entry.extraction_status = "extracted"
     await db.flush()
