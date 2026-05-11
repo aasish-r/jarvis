@@ -3,13 +3,16 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from sqlalchemy import select
 
+from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.core.models import User
+from app.domains.journal.service import append_entry, get_entry, upsert_entry
 from app.domains.settings.models import UserSettings
 from app.domains.telegram.client import TelegramClient
+from app.domains.telegram.inbound import process_message
 from app.domains.telegram.linking import complete_linking, generate_link_token
 from app.domains.telegram.models import TelegramLinkToken
-from app.domains.journal.service import append_entry, get_entry, upsert_entry
 from app.domains.telegram.schemas import TelegramUpdate
 
 
@@ -202,3 +205,58 @@ async def test_append_entry_existing(db):
     assert "Morning journal entry." in entry.content
     assert "telegram thought" in entry.content
     assert "\n\n---\n" in entry.content
+
+
+# --- Inbound Message Processing Tests ---
+
+
+async def test_process_message_extracts_task(db):
+    user = await _create_user(db, "inbound@test.com")
+    settings_result = await db.execute(
+        select(UserSettings).where(UserSettings.user_id == user.id)
+    )
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "55555"
+    await db.flush()
+
+    extracted = FullExtractionResult(items=[
+        ExtractedItem(
+            type="task",
+            body_text="Call amma tonight",
+            parsed_data={"title": "Call amma tonight", "priority": 3},
+        )
+    ])
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+
+        result = await process_message(db, user.id, "Call amma tonight", message_id=42, chat_id="55555")
+
+    assert result["committed"] == 1
+    assert result["items"][0]["type"] == "task"
+
+
+async def test_process_message_empty_extraction_appends_journal(db):
+    user = await _create_user(db, "inbound2@test.com")
+    settings_result = await db.execute(
+        select(UserSettings).where(UserSettings.user_id == user.id)
+    )
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "55556"
+    await db.flush()
+
+    extracted = FullExtractionResult(items=[])
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+
+        result = await process_message(db, user.id, "this work is hard", message_id=43, chat_id="55556")
+
+    assert result["committed"] == 0
+    assert result["journal_appended"] is True
+
+    # Verify journal entry exists
+    entry = await get_entry(db, user.id, date.today())
+    assert "this work is hard" in entry.content
