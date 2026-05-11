@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { extractEntry, getEntry, saveEntry } from "../api/journal";
 
@@ -8,6 +9,7 @@ function todayDate(): string {
 export function useJournal(selectedDate?: string) {
   const date = selectedDate ?? todayDate();
   const isToday = date === todayDate();
+  const queryClient = useQueryClient();
 
   const [text, setText] = useState("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">(
@@ -72,11 +74,13 @@ export function useJournal(selectedDate?: string) {
     setExtractResult(null);
     try {
       const result = await extractEntry(date);
-      setExtractResult({ count: result.suggestions_created });
+      setExtractResult({ count: result.suggestion_count });
+      queryClient.invalidateQueries({ queryKey: ["suggestions"] });
+      queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
     } finally {
       setExtracting(false);
     }
-  }, [text, save, date, isToday]);
+  }, [text, save, date, isToday, queryClient]);
 
   const dismissExtractResult = useCallback(() => setExtractResult(null), []);
 

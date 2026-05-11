@@ -36,8 +36,7 @@ export interface JournalEntry {
 }
 
 export interface ExtractResponse {
-  suggestions_created: number;
-  suggestion_ids: string[];
+  suggestion_count: number;
 }
 
 export interface NarrationResponse {
