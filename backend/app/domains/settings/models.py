@@ -20,6 +20,7 @@ class UserSettings(Base):
         default=lambda: ["yesterday", "open_loops", "body_today", "week_question"],
     )
     rail_collapsed_by_page: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
