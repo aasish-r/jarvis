@@ -72,10 +72,7 @@ export function Journal() {
       return `${formatted} · ${wordCount} word${wordCount !== 1 ? "s" : ""}`;
     }
     if (saveStatus === "saving") return "Autosaving…";
-    if (saveStatus === "saved" && lastSaved) {
-      const ago = Math.floor((Date.now() - lastSaved.getTime()) / 60000);
-      return ago < 1 ? "Saved just now" : `Saved · ${ago}m ago`;
-    }
+    if (saveStatus === "saved" && lastSaved) return "Saved";
     return "";
   }
 

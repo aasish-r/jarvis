@@ -35,8 +35,9 @@ async def test_journal_extraction_builds_context_with_why(db, auth_and_user, mon
 
     monkeypatch.setattr("app.domains.journal.service.ExtractionEngine", FakeEngine)
 
-    from app.core.models import InputSource
     from datetime import date as DateT
+
+    from app.core.models import InputSource
 
     entry = InputSource(user_id=user_id, type="journal", content="hi", date=DateT.today())
     db.add(entry)

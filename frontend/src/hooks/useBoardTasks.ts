@@ -26,8 +26,18 @@ export function useBoardTasks() {
   }, []);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    let cancelled = false;
+    listBoardTasks()
+      .then((data) => {
+        if (!cancelled) setBoard(data);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return { board, setBoard, loading, refresh };
 }

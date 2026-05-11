@@ -15,7 +15,8 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         "Determine which life domains are mentioned in this journal entry. "
         "Return JSON with boolean fields: has_tasks, has_fitness, has_nutrition, "
         "has_sleep, has_mental, has_events, has_goal_progress. "
-        "Only set true if the entry explicitly mentions or clearly implies activity in that domain.\n\n"
+        "Only set true if the entry explicitly mentions or clearly implies "
+        "activity in that domain.\n\n"
         "Classification guidance:\n"
         "- has_tasks: only for FUTURE actionable commitments the user intends to do "
         '(e.g. "I need to call amma", "finish the report by Friday"). '
@@ -61,7 +62,8 @@ def extraction_prompt(
         f"Today's date: {today_str}\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
-        '- type: one of "task", "workout", "meal", "sleep", "mood", "mental", "event", "goal_progress"\n'
+        '- type: one of "task", "workout", "meal", "sleep", "mood", '
+        '"mental", "event", "goal_progress"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         f"{_TASK_PARSED_DATA_SPEC}"
@@ -90,9 +92,7 @@ def extraction_prompt(
     return system, user
 
 
-def reparse_prompt(
-    body_text: str, goals: list[dict], today: date | None = None
-) -> tuple[str, str]:
+def reparse_prompt(body_text: str, goals: list[dict], today: date | None = None) -> tuple[str, str]:
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
     today_str = str(today) if today else "not specified"
 

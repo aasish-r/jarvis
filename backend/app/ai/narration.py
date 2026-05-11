@@ -4,8 +4,6 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-logger = logging.getLogger(__name__)
-
 from app.ai.audit import log_llm_call
 from app.ai.llm import LiteLLMClient
 from app.ai.prompts import narration_prompt
@@ -18,6 +16,8 @@ from app.domains.nutrition.models import NutritionLog
 from app.domains.settings.service import get_or_create
 from app.domains.sleep.models import SleepLog
 from app.domains.tasks.models import Task
+
+logger = logging.getLogger(__name__)
 
 
 async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
