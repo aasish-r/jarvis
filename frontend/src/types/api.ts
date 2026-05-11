@@ -3,6 +3,8 @@ export interface UserSettings {
   push_level: number;
   enabled_widgets: string[];
   rail_collapsed_by_page: Record<string, boolean>;
+  telegram_chat_id: string | null;
+  telegram_linked: boolean;
 }
 
 export interface UserSettingsUpdate {
@@ -175,7 +177,8 @@ export type PageId =
   | "goals"
   | "progress"
   | "weekly_summary"
-  | "tasks";
+  | "tasks"
+  | "settings";
 
 export type BoardStatus =
   | "pending_review"
