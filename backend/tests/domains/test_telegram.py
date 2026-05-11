@@ -315,6 +315,29 @@ async def test_notify_new_suggestion_sends_message(db):
         assert call_args.kwargs["chat_id"] == "77777"
 
 
+# --- Webhook Router Tests ---
+
+
+async def test_webhook_rejects_missing_secret(client):
+    """When webhook secret is not configured (empty), all requests are rejected."""
+    response = await client.post("/webhook/telegram", json={"update_id": 1})
+    assert response.status_code == 403
+
+
+async def test_webhook_rejects_wrong_secret(client, monkeypatch):
+    """When webhook secret IS configured but header doesn't match."""
+    monkeypatch.setattr("app.config.settings.telegram_webhook_secret", "test-secret")
+    response = await client.post(
+        "/webhook/telegram",
+        json={"update_id": 1},
+        headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"},
+    )
+    assert response.status_code == 403
+
+
+# --- Outbound Notification Tests (continued) ---
+
+
 async def test_notify_skips_telegram_sourced_suggestions(db):
     user = await _create_user(db, "outbound2@test.com")
     settings_result = await db.execute(
