@@ -1,0 +1,105 @@
+import logging
+from datetime import date
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.extraction import ExtractionEngine
+from app.ai.llm import LiteLLMClient
+from app.ai.schemas import ExtractedItem
+from app.config import settings as app_settings
+from app.core.inputs.service import create_input_source
+from app.domains.goals.service import list_goals
+from app.domains.journal.service import append_entry
+from app.domains.suggestions.service import MATERIALIZE_MAP
+
+logger = logging.getLogger(__name__)
+
+
+def _format_confirmation(item: ExtractedItem) -> str:
+    lines = [f"✓ <b>{item.type.title()} logged</b>\n"]
+    for key, value in (item.parsed_data or {}).items():
+        if value is not None and value != "" and value != [] and key != "ai_reasoning":
+            label = key.replace("_", " ").title()
+            lines.append(f"<b>{label}</b>  {value}")
+    return "\n".join(lines)
+
+
+async def process_message(
+    db: AsyncSession,
+    user_id: str,
+    text: str,
+    message_id: int,
+    chat_id: str,
+) -> dict:
+    today = date.today()
+
+    # Save InputSource
+    input_source = await create_input_source(db, user_id, {
+        "type": "telegram",
+        "content": text,
+        "date": today,
+        "metadata": {"telegram_message_id": message_id, "chat_id": chat_id},
+    })
+
+    # Run extraction
+    llm = LiteLLMClient(model=app_settings.extraction_model, api_key=app_settings.llm_api_key)
+    engine = ExtractionEngine(llm)
+
+    goals = await list_goals(db, user_id)
+    goals_context = [
+        {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
+    ]
+
+    try:
+        extraction = await engine.run(text, goals=goals_context, today=today)
+    except Exception:
+        logger.error("Extraction failed for telegram message user=%s", user_id, exc_info=True)
+        await append_entry(db, user_id, today, text)
+        return {"committed": 0, "journal_appended": True, "items": [], "error": True}
+
+    if not extraction.items:
+        await append_entry(db, user_id, today, text)
+        return {"committed": 0, "journal_appended": True, "items": []}
+
+    # Auto-commit each extracted item via materializers
+    committed_items = []
+    for item in extraction.items:
+        table_name, materialize_fn = MATERIALIZE_MAP.get(item.type, (None, None))
+        if materialize_fn is None:
+            logger.warning("Unknown extraction type=%s, skipping", item.type)
+            continue
+
+        from app.domains.suggestions.models import Suggestion
+
+        pseudo_suggestion = Suggestion(
+            user_id=user_id,
+            input_source_id=input_source.id,
+            type=item.type,
+            body_text=item.body_text,
+            parsed_data=item.parsed_data or {},
+            goal_id=item.goal_id,
+            status="approved",
+        )
+        db.add(pseudo_suggestion)
+        await db.flush()
+
+        materialize_fn(db, user_id, pseudo_suggestion)
+        committed_items.append({
+            "type": item.type,
+            "body_text": item.body_text,
+            "parsed_data": item.parsed_data,
+            "confirmation": _format_confirmation(item),
+        })
+
+    await db.flush()
+    logger.info(
+        "Telegram inbound processed user=%s committed=%d",
+        user_id,
+        len(committed_items),
+    )
+
+    return {
+        "committed": len(committed_items),
+        "journal_appended": False,
+        "items": committed_items,
+    }
