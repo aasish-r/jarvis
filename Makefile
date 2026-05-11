@@ -119,3 +119,16 @@ secret-rotate-jwt:
 	printf '%s' "$$NEW" | gcloud secrets versions add jarvis-jwt-secret --data-file=- && \
 	echo "Rotated JWT_SECRET. All existing sessions invalidated." && \
 	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
+
+# ─────────────────────────── telegram ────────────────────────────
+
+.PHONY: telegram-setup
+
+telegram-setup:
+	@[ -n "$${TELEGRAM_BOT_TOKEN}" ] || (echo "Error: TELEGRAM_BOT_TOKEN not set"; exit 1)
+	@[ -n "$${TELEGRAM_WEBHOOK_SECRET}" ] || (echo "Error: TELEGRAM_WEBHOOK_SECRET not set"; exit 1)
+	@WEBHOOK_URL=$${WEBHOOK_URL:-"https://jarvis-ar.duckdns.org/webhook/telegram"} && \
+	curl -s -X POST "https://api.telegram.org/bot$${TELEGRAM_BOT_TOKEN}/setWebhook" \
+	  -d "url=$${WEBHOOK_URL}" \
+	  -d "secret_token=$${TELEGRAM_WEBHOOK_SECRET}" \
+	  -d "allowed_updates=[\"message\",\"callback_query\"]" | python3 -m json.tool
