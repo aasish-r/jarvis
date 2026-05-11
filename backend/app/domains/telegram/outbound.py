@@ -78,9 +78,7 @@ async def notify_new_suggestion(db: AsyncSession, suggestion: Suggestion) -> Non
             text=text,
             reply_markup=keyboard,
         )
-        logger.info(
-            "Telegram push sent suggestion=%s user=%s", suggestion.id, suggestion.user_id
-        )
+        logger.info("Telegram push sent suggestion=%s user=%s", suggestion.id, suggestion.user_id)
     except Exception:
         logger.warning(
             "Telegram push failed suggestion=%s user=%s",

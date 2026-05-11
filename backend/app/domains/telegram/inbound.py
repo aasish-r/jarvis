@@ -34,12 +34,16 @@ async def process_message(
     today = date.today()
 
     # Save InputSource
-    input_source = await create_input_source(db, user_id, {
-        "type": "telegram",
-        "content": text,
-        "date": today,
-        "metadata": {"telegram_message_id": message_id, "chat_id": chat_id},
-    })
+    input_source = await create_input_source(
+        db,
+        user_id,
+        {
+            "type": "telegram",
+            "content": text,
+            "date": today,
+            "metadata": {"telegram_message_id": message_id, "chat_id": chat_id},
+        },
+    )
 
     # Run extraction
     llm = LiteLLMClient(model=app_settings.extraction_model, api_key=app_settings.llm_api_key)
@@ -84,12 +88,14 @@ async def process_message(
         await db.flush()
 
         materialize_fn(db, user_id, pseudo_suggestion)
-        committed_items.append({
-            "type": item.type,
-            "body_text": item.body_text,
-            "parsed_data": item.parsed_data,
-            "confirmation": _format_confirmation(item),
-        })
+        committed_items.append(
+            {
+                "type": item.type,
+                "body_text": item.body_text,
+                "parsed_data": item.parsed_data,
+                "confirmation": _format_confirmation(item),
+            }
+        )
 
     await db.flush()
     logger.info(

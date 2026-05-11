@@ -21,9 +21,7 @@ def _generate_random_token() -> str:
 
 
 async def generate_link_token(db: AsyncSession, user_id: str) -> str:
-    await db.execute(
-        delete(TelegramLinkToken).where(TelegramLinkToken.user_id == user_id)
-    )
+    await db.execute(delete(TelegramLinkToken).where(TelegramLinkToken.user_id == user_id))
 
     token = _generate_random_token()
     link_token = TelegramLinkToken(
@@ -37,12 +35,8 @@ async def generate_link_token(db: AsyncSession, user_id: str) -> str:
     return token
 
 
-async def complete_linking(
-    db: AsyncSession, token: str, chat_id: str
-) -> UserSettings | None:
-    result = await db.execute(
-        select(TelegramLinkToken).where(TelegramLinkToken.token == token)
-    )
+async def complete_linking(db: AsyncSession, token: str, chat_id: str) -> UserSettings | None:
+    result = await db.execute(select(TelegramLinkToken).where(TelegramLinkToken.token == token))
     link_token = result.scalar_one_or_none()
 
     if link_token is None:

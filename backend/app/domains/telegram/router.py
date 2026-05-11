@@ -187,9 +187,7 @@ async def _handle_callback(update: TelegramUpdate) -> None:
             return
 
         if suggestion.status != "pending":
-            await client.answer_callback_query(
-                callback.id, text=f"Already {suggestion.status}"
-            )
+            await client.answer_callback_query(callback.id, text=f"Already {suggestion.status}")
             return
 
         if action == "approve":
