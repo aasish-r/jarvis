@@ -90,6 +90,16 @@ export function TopNav({ userName, onLogout, bellSlot, railCollapsed, onToggleRa
 
       <div className="flex items-center gap-3">
         {bellSlot}
+        <Link
+          to="/settings"
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] text-text-muted hover:text-text-primary hover:bg-bg-chip transition-colors"
+          title="Settings"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6.5 1.5h3l.5 2 1.5.7 1.8-1 2.1 2.1-1 1.8.7 1.5 2 .5v3l-2 .5-0.7 1.5 1 1.8-2.1 2.1-1.8-1-1.5.7-.5 2h-3l-.5-2-1.5-.7-1.8 1-2.1-2.1 1-1.8-.7-1.5-2-.5v-3l2-.5.7-1.5-1-1.8 2.1-2.1 1.8 1 1.5-.7.5-2z" />
+            <circle cx="8" cy="8" r="2.5" />
+          </svg>
+        </Link>
         {onToggleRail && (
           <button
             onClick={onToggleRail}
@@ -135,6 +145,13 @@ export function TopNav({ userName, onLogout, bellSlot, railCollapsed, onToggleRa
               {verb.label}
             </Link>
           ))}
+          <Link
+            to="/settings"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-sm text-text-secondary py-1"
+          >
+            Settings
+          </Link>
           <button
             onClick={() => {
               onLogout();

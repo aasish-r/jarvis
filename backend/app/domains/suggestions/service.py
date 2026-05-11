@@ -49,6 +49,15 @@ async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Sugge
     db.add(suggestion)
     await db.flush()
     logger.info("Suggestion created id=%s type=%s user=%s", suggestion.id, suggestion.type, user_id)
+
+    # Push to Telegram (best-effort, non-blocking)
+    try:
+        from app.domains.telegram.outbound import notify_new_suggestion
+
+        await notify_new_suggestion(db, suggestion)
+    except Exception:
+        logger.warning("Telegram notification failed suggestion=%s", suggestion.id, exc_info=True)
+
     return suggestion
 
 
