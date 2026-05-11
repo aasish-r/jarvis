@@ -13,6 +13,9 @@ SECRETS=(
   "LLM_MODEL:jarvis-llm-model"
   "DUCKDNS_TOKEN:jarvis-duckdns-token"
   "DUCKDNS_SUBDOMAIN:jarvis-duckdns-subdomain"
+  "TELEGRAM_BOT_TOKEN:jarvis-telegram-bot-token"
+  "TELEGRAM_BOT_USERNAME:jarvis-telegram-bot-username"
+  "TELEGRAM_WEBHOOK_SECRET:jarvis-telegram-webhook-secret"
 )
 
 mkdir -p "$(dirname "$ENV_FILE")"
