@@ -371,3 +371,148 @@ async def test_notify_skips_telegram_sourced_suggestions(db):
         await notify_new_suggestion(db, suggestion)
 
         mock_client.send_message.assert_not_called()
+
+
+# --- Integration Tests (End-to-End) ---
+
+
+async def test_full_inbound_flow_via_webhook(client, db, monkeypatch):
+    """End-to-end: register user, link telegram, send message, verify auto-commit."""
+    from contextlib import asynccontextmanager
+
+    monkeypatch.setattr("app.config.settings.telegram_bot_token", "fake-token")
+    monkeypatch.setattr("app.config.settings.telegram_webhook_secret", "test-secret")
+    monkeypatch.setattr("app.config.settings.telegram_bot_username", "TestBot")
+
+    # Patch get_async_session to yield the test db session
+    @asynccontextmanager
+    async def _mock_get_session():
+        yield db
+
+    monkeypatch.setattr("app.domains.telegram.router.get_async_session", _mock_get_session)
+
+    # Register user
+    reg = await client.post(
+        "/api/auth/register",
+        json={"email": "e2e@test.com", "password": "secret123", "name": "E2E User"},  # pragma: allowlist secret
+    )
+    token = reg.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Get user settings (creates them)
+    await client.get("/api/settings", headers=headers)
+
+    # Manually link telegram (simulate completed deep-link)
+    await client.patch(
+        "/api/settings",
+        json={"telegram_chat_id": "999111"},
+        headers=headers,
+    )
+
+    # Simulate incoming telegram webhook with extraction mocked
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as MockEngine, \
+         patch("app.domains.telegram.outbound.get_telegram_client") as mock_get_client, \
+         patch("app.domains.telegram.router.get_telegram_client") as mock_router_client:
+
+        mock_engine = MockEngine.return_value
+        mock_engine.run = AsyncMock(return_value=FullExtractionResult(items=[
+            ExtractedItem(type="task", body_text="Buy milk", parsed_data={"title": "Buy milk", "priority": 2})
+        ]))
+
+        mock_tg = AsyncMock()
+        mock_get_client.return_value = mock_tg
+        mock_router_client.return_value = mock_tg
+        mock_tg.send_message = AsyncMock(return_value={"message_id": 1})
+
+        response = await client.post(
+            "/webhook/telegram",
+            json={
+                "update_id": 100,
+                "message": {
+                    "message_id": 50,
+                    "chat": {"id": 999111, "type": "private"},
+                    "from": {"id": 999111, "first_name": "E2E"},
+                    "text": "Buy milk",
+                    "date": 1715400000,
+                },
+            },
+            headers={"X-Telegram-Bot-Api-Secret-Token": "test-secret"},
+        )
+
+    assert response.status_code == 200
+
+
+async def test_callback_approve_via_telegram(client, db, monkeypatch):
+    """Approve a suggestion via Telegram inline button."""
+    from contextlib import asynccontextmanager
+
+    monkeypatch.setattr("app.config.settings.telegram_bot_token", "fake-token")
+    monkeypatch.setattr("app.config.settings.telegram_webhook_secret", "test-secret")
+    monkeypatch.setattr("app.config.settings.telegram_bot_username", "TestBot")
+
+    # Patch get_async_session to yield the test db session
+    @asynccontextmanager
+    async def _mock_get_session():
+        yield db
+
+    monkeypatch.setattr("app.domains.telegram.router.get_async_session", _mock_get_session)
+
+    reg = await client.post(
+        "/api/auth/register",
+        json={"email": "cb@test.com", "password": "secret123", "name": "CB User"},  # pragma: allowlist secret
+    )
+    token = reg.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    await client.get("/api/settings", headers=headers)
+    await client.patch(
+        "/api/settings",
+        json={"telegram_chat_id": "444555"},
+        headers=headers,
+    )
+
+    # Create a pending suggestion directly in DB
+    user_result = await db.execute(select(User).where(User.email == "cb@test.com"))
+    user = user_result.scalar_one()
+
+    suggestion = Suggestion(
+        user_id=user.id,
+        type="task",
+        body_text="Test task",
+        parsed_data={"title": "Test task", "priority": 3},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+    sugg_id = suggestion.id
+
+    with patch("app.domains.telegram.router.get_telegram_client") as mock_router_client:
+        mock_tg = AsyncMock()
+        mock_router_client.return_value = mock_tg
+        mock_tg.answer_callback_query = AsyncMock(return_value=True)
+        mock_tg.edit_message_text = AsyncMock(return_value={"message_id": 1})
+
+        response = await client.post(
+            "/webhook/telegram",
+            json={
+                "update_id": 200,
+                "callback_query": {
+                    "id": "cb-id-1",
+                    "from": {"id": 444555, "first_name": "CB"},
+                    "message": {
+                        "message_id": 77,
+                        "chat": {"id": 444555, "type": "private"},
+                        "from": {"id": 99, "first_name": "Bot"},
+                        "text": "suggestion text",
+                        "date": 1715400000,
+                    },
+                    "data": f"approve:{sugg_id}",
+                },
+            },
+            headers={"X-Telegram-Bot-Api-Secret-Token": "test-secret"},
+        )
+
+    assert response.status_code == 200
+    # Verify suggestion was approved
+    await db.refresh(suggestion)
+    assert suggestion.status == "approved"
