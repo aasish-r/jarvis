@@ -9,17 +9,10 @@ class UserSettingsResponse(BaseModel):
     telegram_chat_id: str | None = None
     telegram_linked: bool = False
 
-    @model_validator(mode="before")
-    @classmethod
-    def compute_telegram_linked(cls, data):
-        if hasattr(data, "telegram_chat_id"):
-            obj = data
-            chat_id = obj.telegram_chat_id
-        else:
-            chat_id = data.get("telegram_chat_id")
-        if isinstance(data, dict):
-            data["telegram_linked"] = bool(chat_id)
-        return data
+    @model_validator(mode="after")
+    def compute_telegram_linked(self):
+        self.telegram_linked = bool(self.telegram_chat_id)
+        return self
 
     model_config = {"from_attributes": True}
 
