@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     log_level: str = "INFO"
     goal_slippage_window_days: int = 14
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    telegram_webhook_secret: str = ""
 
     @property
     def extraction_model(self) -> str:

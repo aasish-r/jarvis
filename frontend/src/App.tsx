@@ -10,6 +10,7 @@ import { Login } from "./pages/Login";
 import { Progress } from "./pages/Progress";
 import { Register } from "./pages/Register";
 import { Today } from "./pages/Today";
+import Settings from "./pages/Settings";
 import Tasks from "./pages/Tasks";
 import { WeeklySummary } from "./pages/WeeklySummary";
 
@@ -49,6 +50,7 @@ function App() {
             <Route path="/progress" element={<Progress />} />
             <Route path="/weekly-summary" element={<WeeklySummary />} />
             <Route path="/tasks" element={<Tasks />} />
+            <Route path="/settings" element={<Settings />} />
           </Route>
         </Routes>
       </BrowserRouter>

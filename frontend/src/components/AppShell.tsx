@@ -24,6 +24,7 @@ const PATH_TO_PAGE: Record<string, PageId> = {
   "/progress": "progress",
   "/weekly-summary": "weekly_summary",
   "/tasks": "tasks",
+  "/settings": "settings",
 };
 
 interface Props {
