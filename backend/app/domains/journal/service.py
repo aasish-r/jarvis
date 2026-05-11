@@ -35,6 +35,26 @@ async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
     return entry
 
 
+async def append_entry(db: AsyncSession, user_id: str, entry_date: date, text: str) -> InputSource:
+    result = await db.execute(
+        select(InputSource).where(
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            InputSource.date == entry_date,
+        )
+    )
+    entry = result.scalar_one_or_none()
+    if entry is None:
+        entry = InputSource(user_id=user_id, type="journal", content=text, date=entry_date)
+        db.add(entry)
+    else:
+        entry.content = f"{entry.content}\n\n---\n{text}"
+    await db.flush()
+    logger.info("Journal entry appended date=%s user=%s id=%s", entry_date, user_id, entry.id)
+    await db.refresh(entry)
+    return entry
+
+
 async def get_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSource | None:
     result = await db.execute(
         select(InputSource).where(
