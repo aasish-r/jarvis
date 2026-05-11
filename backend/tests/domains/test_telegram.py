@@ -6,10 +6,10 @@ import pytest
 from sqlalchemy import select
 
 from app.ai.schemas import ExtractedItem, FullExtractionResult
+from app.core.inputs.service import create_input_source
 from app.core.models import User
 from app.domains.journal.service import append_entry, get_entry, upsert_entry
 from app.domains.settings.models import UserSettings
-from app.core.inputs.service import create_input_source
 from app.domains.suggestions.models import Suggestion
 from app.domains.telegram.client import TelegramClient
 from app.domains.telegram.inbound import process_message
@@ -69,7 +69,9 @@ async def test_send_message_with_inline_keyboard(tg_client):
     mock_response = httpx.Response(200, json={"ok": True, "result": {"message_id": 2}})
     keyboard = [[{"text": "Approve", "callback_data": "approve:xyz"}]]
     with patch.object(tg_client._http, "post", new_callable=AsyncMock, return_value=mock_response):
-        result = await tg_client.send_message(chat_id="123", text="Hi", reply_markup={"inline_keyboard": keyboard})
+        result = await tg_client.send_message(
+            chat_id="123", text="Hi", reply_markup={"inline_keyboard": keyboard}
+        )
         assert result == {"message_id": 2}
 
 
@@ -215,26 +217,28 @@ async def test_append_entry_existing(db):
 
 async def test_process_message_extracts_task(db):
     user = await _create_user(db, "inbound@test.com")
-    settings_result = await db.execute(
-        select(UserSettings).where(UserSettings.user_id == user.id)
-    )
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
     settings = settings_result.scalar_one()
     settings.telegram_chat_id = "55555"
     await db.flush()
 
-    extracted = FullExtractionResult(items=[
-        ExtractedItem(
-            type="task",
-            body_text="Call amma tonight",
-            parsed_data={"title": "Call amma tonight", "priority": 3},
-        )
-    ])
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="task",
+                body_text="Call amma tonight",
+                parsed_data={"title": "Call amma tonight", "priority": 3},
+            )
+        ]
+    )
 
     with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
         mock_engine = mock_engine_cls.return_value
         mock_engine.run = AsyncMock(return_value=extracted)
 
-        result = await process_message(db, user.id, "Call amma tonight", message_id=42, chat_id="55555")
+        result = await process_message(
+            db, user.id, "Call amma tonight", message_id=42, chat_id="55555"
+        )
 
     assert result["committed"] == 1
     assert result["items"][0]["type"] == "task"
@@ -242,9 +246,7 @@ async def test_process_message_extracts_task(db):
 
 async def test_process_message_empty_extraction_appends_journal(db):
     user = await _create_user(db, "inbound2@test.com")
-    settings_result = await db.execute(
-        select(UserSettings).where(UserSettings.user_id == user.id)
-    )
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
     settings = settings_result.scalar_one()
     settings.telegram_chat_id = "55556"
     await db.flush()
@@ -255,7 +257,9 @@ async def test_process_message_empty_extraction_appends_journal(db):
         mock_engine = mock_engine_cls.return_value
         mock_engine.run = AsyncMock(return_value=extracted)
 
-        result = await process_message(db, user.id, "this work is hard", message_id=43, chat_id="55556")
+        result = await process_message(
+            db, user.id, "this work is hard", message_id=43, chat_id="55556"
+        )
 
     assert result["committed"] == 0
     assert result["journal_appended"] is True
@@ -286,9 +290,7 @@ def test_format_suggestion_message_task():
 
 async def test_notify_new_suggestion_sends_message(db):
     user = await _create_user(db, "outbound@test.com")
-    settings_result = await db.execute(
-        select(UserSettings).where(UserSettings.user_id == user.id)
-    )
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
     settings = settings_result.scalar_one()
     settings.telegram_chat_id = "77777"
     await db.flush()
@@ -340,18 +342,20 @@ async def test_webhook_rejects_wrong_secret(client, monkeypatch):
 
 async def test_notify_skips_telegram_sourced_suggestions(db):
     user = await _create_user(db, "outbound2@test.com")
-    settings_result = await db.execute(
-        select(UserSettings).where(UserSettings.user_id == user.id)
-    )
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
     settings = settings_result.scalar_one()
     settings.telegram_chat_id = "88888"
     await db.flush()
 
-    input_source = await create_input_source(db, user.id, {
-        "type": "telegram",
-        "content": "test",
-        "date": date.today(),
-    })
+    input_source = await create_input_source(
+        db,
+        user.id,
+        {
+            "type": "telegram",
+            "content": "test",
+            "date": date.today(),
+        },
+    )
 
     suggestion = Suggestion(
         user_id=user.id,
@@ -394,7 +398,11 @@ async def test_full_inbound_flow_via_webhook(client, db, monkeypatch):
     # Register user
     reg = await client.post(
         "/api/auth/register",
-        json={"email": "e2e@test.com", "password": "secret123", "name": "E2E User"},  # pragma: allowlist secret
+        json={
+            "email": "e2e@test.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "E2E User",
+        },
     )
     token = reg.json()["token"]
     headers = {"Authorization": f"Bearer {token}"}
@@ -410,14 +418,23 @@ async def test_full_inbound_flow_via_webhook(client, db, monkeypatch):
     )
 
     # Simulate incoming telegram webhook with extraction mocked
-    with patch("app.domains.telegram.inbound.ExtractionEngine") as MockEngine, \
-         patch("app.domains.telegram.outbound.get_telegram_client") as mock_get_client, \
-         patch("app.domains.telegram.router.get_telegram_client") as mock_router_client:
-
-        mock_engine = MockEngine.return_value
-        mock_engine.run = AsyncMock(return_value=FullExtractionResult(items=[
-            ExtractedItem(type="task", body_text="Buy milk", parsed_data={"title": "Buy milk", "priority": 2})
-        ]))
+    with (
+        patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls,
+        patch("app.domains.telegram.outbound.get_telegram_client") as mock_get_client,
+        patch("app.domains.telegram.router.get_telegram_client") as mock_router_client,
+    ):
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(
+            return_value=FullExtractionResult(
+                items=[
+                    ExtractedItem(
+                        type="task",
+                        body_text="Buy milk",
+                        parsed_data={"title": "Buy milk", "priority": 2},
+                    )
+                ]
+            )
+        )
 
         mock_tg = AsyncMock()
         mock_get_client.return_value = mock_tg
@@ -459,7 +476,11 @@ async def test_callback_approve_via_telegram(client, db, monkeypatch):
 
     reg = await client.post(
         "/api/auth/register",
-        json={"email": "cb@test.com", "password": "secret123", "name": "CB User"},  # pragma: allowlist secret
+        json={
+            "email": "cb@test.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "CB User",
+        },
     )
     token = reg.json()["token"]
     headers = {"Authorization": f"Bearer {token}"}
