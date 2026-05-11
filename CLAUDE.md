@@ -41,6 +41,8 @@
 - Routers call services, services call DB — no raw DB in routers
 - Every AI action logged to ai_audit_logs
 - LLM calls go through app/ai/llm.py — never call LiteLLM directly
+- Telegram bot: webhook at /webhook/telegram, auto-commits extractions, mirrors bell outbound
+- Telegram config: TELEGRAM_BOT_TOKEN + TELEGRAM_BOT_USERNAME + TELEGRAM_WEBHOOK_SECRET in .env
 
 ## Environment
 - Copy .env.example to .env
