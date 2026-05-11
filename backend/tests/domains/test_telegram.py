@@ -1,19 +1,19 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 
+from app.core.models import User
 from app.domains.settings.models import UserSettings
 from app.domains.telegram.client import TelegramClient
+from app.domains.telegram.linking import complete_linking, generate_link_token
 from app.domains.telegram.models import TelegramLinkToken
 from app.domains.telegram.schemas import TelegramUpdate
 
 
 async def test_link_token_model(db):
     """TelegramLinkToken can be created and queried."""
-    from app.core.models import User
-
     user = User(email="tg@test.com", password_hash="x", name="TG User")
     db.add(user)
     await db.flush()
@@ -32,8 +32,6 @@ async def test_link_token_model(db):
 
 async def test_user_settings_telegram_chat_id(db):
     """UserSettings stores telegram_chat_id."""
-    from app.core.models import User
-
     user = User(email="tg2@test.com", password_hash="x", name="TG User 2")
     db.add(user)
     await db.flush()
@@ -137,3 +135,49 @@ def test_parse_start_command():
     }
     update = TelegramUpdate.model_validate(raw)
     assert update.message.text == "/start abc123"
+
+
+# --- Account Linking Tests ---
+
+
+async def _create_user(db, email="link@test.com"):
+    user = User(email=email, password_hash="x", name="Link User")
+    db.add(user)
+    await db.flush()
+    settings = UserSettings(user_id=user.id)
+    db.add(settings)
+    await db.flush()
+    return user
+
+
+async def test_generate_link_token(db):
+    user = await _create_user(db)
+    token = await generate_link_token(db, user.id)
+    assert len(token) == 6
+    assert token.isalnum()
+
+
+async def test_complete_linking_valid_token(db):
+    user = await _create_user(db, email="link2@test.com")
+    token = await generate_link_token(db, user.id)
+    result = await complete_linking(db, token, chat_id="777888")
+    assert result is not None
+    assert result.telegram_chat_id == "777888"
+
+
+async def test_complete_linking_expired_token(db):
+    user = await _create_user(db, email="link3@test.com")
+    token_obj = TelegramLinkToken(
+        user_id=user.id,
+        token="expired1",
+        expires_at=datetime.now(UTC) - timedelta(minutes=1),
+    )
+    db.add(token_obj)
+    await db.flush()
+    result = await complete_linking(db, "expired1", chat_id="111")
+    assert result is None
+
+
+async def test_complete_linking_invalid_token(db):
+    result = await complete_linking(db, "nonexistent", chat_id="111")
+    assert result is None
