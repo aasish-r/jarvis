@@ -26,23 +26,29 @@ export function useJournal(selectedDate?: string) {
   const timerRef = useRef<ReturnType<typeof setTimeout>>(null);
 
   useEffect(() => {
-    setLoading(true);
-    setText("");
-    setSaveStatus("idle");
-    setLastSaved(null);
-    setExtractResult(null);
-    setExtractionStatus("pending");
-    setWordCount(0);
-
+    let cancelled = false;
     getEntry(date)
       .then((entry) => {
+        if (cancelled) return;
         setText(entry.text);
         setExtractionStatus(entry.extraction_status);
         const words = entry.text.trim().split(/\s+/).filter(Boolean).length;
         setWordCount(words);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      setLoading(true);
+      setText("");
+      setSaveStatus("idle");
+      setLastSaved(null);
+      setExtractResult(null);
+      setExtractionStatus("pending");
+      setWordCount(0);
+    };
   }, [date]);
 
   const save = useCallback(
