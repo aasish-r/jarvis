@@ -34,6 +34,9 @@ export function TelegramLink() {
     onSuccess: (data) => {
       window.open(data.deep_link, "_blank");
     },
+    onError: () => {
+      alert("Telegram not configured on the server. Set TELEGRAM_BOT_TOKEN in .env");
+    },
   });
 
   const unlinkMut = useMutation({

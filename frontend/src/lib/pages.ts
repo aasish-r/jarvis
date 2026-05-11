@@ -78,4 +78,9 @@ export const PAGE_META: Record<PageId, PageMeta> = {
     ],
     defaultRailWidgets: [],
   },
+  settings: {
+    id: "settings",
+    supportedWidgets: [],
+    defaultRailWidgets: [],
+  },
 };
