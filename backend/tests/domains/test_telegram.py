@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -9,6 +9,7 @@ from app.domains.settings.models import UserSettings
 from app.domains.telegram.client import TelegramClient
 from app.domains.telegram.linking import complete_linking, generate_link_token
 from app.domains.telegram.models import TelegramLinkToken
+from app.domains.journal.service import append_entry, get_entry, upsert_entry
 from app.domains.telegram.schemas import TelegramUpdate
 
 
@@ -181,3 +182,23 @@ async def test_complete_linking_expired_token(db):
 async def test_complete_linking_invalid_token(db):
     result = await complete_linking(db, "nonexistent", chat_id="111")
     assert result is None
+
+
+# --- Journal Append Tests ---
+
+
+async def test_append_entry_no_existing(db):
+    user = await _create_user(db, "append1@test.com")
+    today = date.today()
+    entry = await append_entry(db, user.id, today, "first message")
+    assert entry.content == "first message"
+
+
+async def test_append_entry_existing(db):
+    user = await _create_user(db, "append2@test.com")
+    today = date.today()
+    await upsert_entry(db, user.id, today, "Morning journal entry.")
+    entry = await append_entry(db, user.id, today, "telegram thought")
+    assert "Morning journal entry." in entry.content
+    assert "telegram thought" in entry.content
+    assert "\n\n---\n" in entry.content
