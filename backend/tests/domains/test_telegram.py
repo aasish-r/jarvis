@@ -1,5 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -9,10 +9,13 @@ from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.core.models import User
 from app.domains.journal.service import append_entry, get_entry, upsert_entry
 from app.domains.settings.models import UserSettings
+from app.core.inputs.service import create_input_source
+from app.domains.suggestions.models import Suggestion
 from app.domains.telegram.client import TelegramClient
 from app.domains.telegram.inbound import process_message
 from app.domains.telegram.linking import complete_linking, generate_link_token
 from app.domains.telegram.models import TelegramLinkToken
+from app.domains.telegram.outbound import format_suggestion_message, notify_new_suggestion
 from app.domains.telegram.schemas import TelegramUpdate
 
 
@@ -260,3 +263,88 @@ async def test_process_message_empty_extraction_appends_journal(db):
     # Verify journal entry exists
     entry = await get_entry(db, user.id, date.today())
     assert "this work is hard" in entry.content
+
+
+# --- Outbound Notification Tests ---
+
+
+def test_format_suggestion_message_task():
+    suggestion = MagicMock()
+    suggestion.id = "sugg-1"
+    suggestion.type = "task"
+    suggestion.body_text = "Call amma tonight"
+    suggestion.parsed_data = {"title": "Call amma tonight", "priority": 3, "due_date": None}
+    suggestion.goal_id = None
+
+    text, keyboard = format_suggestion_message(suggestion)
+    assert "task" in text.lower()
+    assert "Call amma tonight" in text
+    assert len(keyboard["inline_keyboard"]) == 1
+    assert keyboard["inline_keyboard"][0][0]["callback_data"] == "approve:sugg-1"
+    assert keyboard["inline_keyboard"][0][1]["callback_data"] == "dismiss:sugg-1"
+
+
+async def test_notify_new_suggestion_sends_message(db):
+    user = await _create_user(db, "outbound@test.com")
+    settings_result = await db.execute(
+        select(UserSettings).where(UserSettings.user_id == user.id)
+    )
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "77777"
+    await db.flush()
+
+    suggestion = Suggestion(
+        user_id=user.id,
+        type="task",
+        body_text="Buy groceries",
+        parsed_data={"title": "Buy groceries", "priority": 2},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    with patch("app.domains.telegram.outbound.get_telegram_client") as mock_get_client:
+        mock_client = AsyncMock()
+        mock_get_client.return_value = mock_client
+        mock_client.send_message = AsyncMock(return_value={"message_id": 99})
+
+        await notify_new_suggestion(db, suggestion)
+
+        mock_client.send_message.assert_called_once()
+        call_args = mock_client.send_message.call_args
+        assert call_args.kwargs["chat_id"] == "77777"
+
+
+async def test_notify_skips_telegram_sourced_suggestions(db):
+    user = await _create_user(db, "outbound2@test.com")
+    settings_result = await db.execute(
+        select(UserSettings).where(UserSettings.user_id == user.id)
+    )
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "88888"
+    await db.flush()
+
+    input_source = await create_input_source(db, user.id, {
+        "type": "telegram",
+        "content": "test",
+        "date": date.today(),
+    })
+
+    suggestion = Suggestion(
+        user_id=user.id,
+        input_source_id=input_source.id,
+        type="task",
+        body_text="From telegram",
+        parsed_data={},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    with patch("app.domains.telegram.outbound.get_telegram_client") as mock_get_client:
+        mock_client = AsyncMock()
+        mock_get_client.return_value = mock_client
+
+        await notify_new_suggestion(db, suggestion)
+
+        mock_client.send_message.assert_not_called()
