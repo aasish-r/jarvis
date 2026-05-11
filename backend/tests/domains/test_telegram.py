@@ -7,6 +7,7 @@ import pytest
 from app.domains.settings.models import UserSettings
 from app.domains.telegram.client import TelegramClient
 from app.domains.telegram.models import TelegramLinkToken
+from app.domains.telegram.schemas import TelegramUpdate
 
 
 async def test_link_token_model(db):
@@ -79,3 +80,60 @@ async def test_edit_message_text(tg_client):
     with patch.object(tg_client._http, "post", new_callable=AsyncMock, return_value=mock_response):
         result = await tg_client.edit_message_text(chat_id="123", message_id=1, text="Updated")
         assert result == {"message_id": 1}
+
+
+# --- Telegram Webhook Schema Tests ---
+
+
+def test_parse_text_message():
+    raw = {
+        "update_id": 1,
+        "message": {
+            "message_id": 42,
+            "chat": {"id": 12345, "type": "private"},
+            "from": {"id": 12345, "first_name": "Test"},
+            "text": "weight 95kg",
+            "date": 1715400000,
+        },
+    }
+    update = TelegramUpdate.model_validate(raw)
+    assert update.message is not None
+    assert update.message.text == "weight 95kg"
+    assert update.message.chat.id == 12345
+
+
+def test_parse_callback_query():
+    raw = {
+        "update_id": 2,
+        "callback_query": {
+            "id": "cb123",
+            "from": {"id": 12345, "first_name": "Test"},
+            "message": {
+                "message_id": 42,
+                "chat": {"id": 12345, "type": "private"},
+                "from": {"id": 99, "first_name": "Bot"},
+                "text": "Suggestion",
+                "date": 1715400000,
+            },
+            "data": "approve:suggestion-uuid-123",
+        },
+    }
+    update = TelegramUpdate.model_validate(raw)
+    assert update.callback_query is not None
+    assert update.callback_query.data == "approve:suggestion-uuid-123"
+    assert update.callback_query.message.chat.id == 12345
+
+
+def test_parse_start_command():
+    raw = {
+        "update_id": 3,
+        "message": {
+            "message_id": 1,
+            "chat": {"id": 99999, "type": "private"},
+            "from": {"id": 99999, "first_name": "New"},
+            "text": "/start abc123",
+            "date": 1715400000,
+        },
+    }
+    update = TelegramUpdate.model_validate(raw)
+    assert update.message.text == "/start abc123"
