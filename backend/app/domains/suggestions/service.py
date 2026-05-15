@@ -45,6 +45,17 @@ async def get_suggestion(db: AsyncSession, user_id: str, suggestion_id: str) -> 
 
 
 async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Suggestion:
+    if data.get("type") == "goal_progress" and not data.get("goal_id"):
+        logger.info(
+            "Demoting orphan goal_progress to event user=%s body=%r",
+            user_id,
+            (data.get("body_text") or "")[:80],
+        )
+        data = {**data, "type": "event"}
+        parsed = dict(data.get("parsed_data") or {})
+        parsed.setdefault("event_type", "reflection")
+        parsed.setdefault("category", "goal_progress")
+        data["parsed_data"] = parsed
     suggestion = Suggestion(user_id=user_id, **data)
     db.add(suggestion)
     await db.flush()
@@ -271,8 +282,21 @@ def _materialize_event(db: AsyncSession, user_id: str, suggestion: Suggestion) -
 
 def _materialize_goal_progress(
     db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> GoalProgress:
-    parsed = suggestion.parsed_data
+) -> GoalProgress | GenericEvent:
+    parsed = suggestion.parsed_data or {}
+    if not suggestion.goal_id:
+        event = GenericEvent(
+            user_id=user_id,
+            source_id=suggestion.input_source_id,
+            date=date.today(),
+            event_type="reflection",
+            category="goal_progress",
+            title=suggestion.body_text,
+            data=parsed,
+            status="confirmed",
+        )
+        db.add(event)
+        return event
     record = GoalProgress(
         user_id=user_id,
         goal_id=suggestion.goal_id,
