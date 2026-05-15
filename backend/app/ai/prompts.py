@@ -18,9 +18,12 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         "Only set true if the entry explicitly mentions or clearly implies "
         "activity in that domain.\n\n"
         "Classification guidance:\n"
-        "- has_tasks: only for FUTURE actionable commitments the user intends to do "
-        '(e.g. "I need to call amma", "finish the report by Friday"). '
-        "Past-tense reflections about work done are NOT tasks.\n"
+        "- has_tasks: TRUE for FUTURE actionable commitments the user intends to do, "
+        "INCLUDING imperative meta-commands directed at Jarvis itself "
+        '(e.g. "I need to call amma", "finish the report by Friday", '
+        '"Add a task to X", "Remind me to X", "Todo: X", "Make a task for X"). '
+        "If the message asks for a task to be created or describes any future action, "
+        "set has_tasks=true. Past-tense reflections about work done are NOT tasks.\n"
         "- has_goal_progress: when the user reflects on progress, effort, or feelings "
         "about an ongoing goal — positive OR negative "
         '(e.g. "made great progress on X", "struggling with Y lately").'

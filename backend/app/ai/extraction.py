@@ -14,8 +14,10 @@ class ExtractionEngine:
 
     async def triage(self, text: str) -> TriageResult:
         system, user = triage_prompt(text)
-        result = await self.llm.complete(user, response_model=TriageResult, system_prompt=system)
-        logger.info("Triage complete text_len=%d", len(text))
+        result = await self.llm.complete(
+            user, response_model=TriageResult, system_prompt=system, temperature=0
+        )
+        logger.info("Triage complete text_len=%d result=%s", len(text), result.model_dump())
         return result
 
     async def extract_from_triage(
