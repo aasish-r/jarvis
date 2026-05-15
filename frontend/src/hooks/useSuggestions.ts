@@ -25,20 +25,30 @@ export function useSuggestions() {
     queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
   };
 
+  const onError = (action: string) => (err: unknown) => {
+    const detail =
+      (err as { response?: { data?: { detail?: string } } })?.response?.data
+        ?.detail ?? (err as Error)?.message ?? "Unknown error";
+    alert(`Couldn't ${action} suggestion: ${detail}`);
+  };
+
   const approveMut = useMutation({
     mutationFn: approveSuggestion,
     onSuccess: invalidate,
+    onError: onError("approve"),
   });
 
   const dismissMut = useMutation({
     mutationFn: dismissSuggestion,
     onSuccess: invalidate,
+    onError: onError("dismiss"),
   });
 
   const editMut = useMutation({
     mutationFn: ({ id, bodyText }: { id: string; bodyText: string }) =>
       editSuggestion(id, bodyText),
     onSuccess: invalidate,
+    onError: onError("edit"),
   });
 
   return {
