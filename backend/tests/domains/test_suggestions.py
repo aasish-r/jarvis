@@ -282,6 +282,45 @@ async def test_approve_task_without_scheduled_date_stays_confirmed(client, db):
     assert tasks.json()[0]["scheduled_date"] is None
 
 
+async def test_create_suggestion_demotes_orphan_goal_progress_to_event(client, db, auth_and_user):
+    from app.domains.suggestions.service import create_suggestion
+
+    _, user_id = auth_and_user
+    suggestion = await create_suggestion(
+        db,
+        user_id,
+        {
+            "type": "goal_progress",
+            "body_text": "Made progress on something vague",
+            "parsed_data": {"sentiment": 4},
+            "goal_id": None,
+        },
+    )
+    assert suggestion.type == "event"
+    assert suggestion.parsed_data["event_type"] == "reflection"
+    assert suggestion.parsed_data["category"] == "goal_progress"
+
+
+@pytest.mark.asyncio
+async def test_approve_orphan_goal_progress_does_not_500(client, db, auth_and_user):
+    headers, user_id = auth_and_user
+    orphan = Suggestion(
+        user_id=user_id,
+        type="goal_progress",
+        body_text="Reflecting on goals broadly",
+        parsed_data={"sentiment": 3},
+        goal_id=None,
+        status="pending",
+    )
+    db.add(orphan)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{orphan.id}/approve", headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["approved"] is True
+
+
+@pytest.mark.asyncio
 async def test_approve_goal_progress_creates_progress_record(client, db):
     res = await client.post(
         "/api/auth/register",
