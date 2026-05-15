@@ -29,6 +29,7 @@ class LiteLLMClient:
         prompt: str,
         response_model: type[T] | None = None,
         system_prompt: str | None = None,
+        temperature: float | None = None,
     ) -> str | T:
         messages = []
         if system_prompt:
@@ -36,11 +37,14 @@ class LiteLLMClient:
         messages.append({"role": "user", "content": prompt})
 
         logger.info("LLM call model=%s prompt_len=%d", self.model, len(prompt))
-        response = await acompletion(
-            model=self.model,
-            messages=messages,
-            api_key=self.api_key if self.api_key else None,
-        )
+        kwargs = {
+            "model": self.model,
+            "messages": messages,
+            "api_key": self.api_key if self.api_key else None,
+        }
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        response = await acompletion(**kwargs)
         content = response.choices[0].message.content
         logger.debug("LLM response len=%d", len(content))
 
