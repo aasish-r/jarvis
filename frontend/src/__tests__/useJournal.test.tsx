@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/journal", () => ({
   getEntry: vi.fn(async () => ({
@@ -32,6 +32,15 @@ function wrapper({
 }
 
 describe("useJournal.extract", () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+  });
+
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   it("invalidates the suggestions and count queries after a successful extract", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
