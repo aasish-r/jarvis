@@ -14,7 +14,12 @@ export function WeightChart() {
 
   const empty = !isLoading && points.length === 0;
   const hasPoints = points.length > 0;
-  const xs = points.map((_, i) => PADDING + (i * (WIDTH - 2 * PADDING)) / Math.max(1, points.length - 1));
+  // With a single point, place it in the horizontal center; otherwise spread evenly.
+  const xs = points.map((_, i) =>
+    points.length === 1
+      ? WIDTH / 2
+      : PADDING + (i * (WIDTH - 2 * PADDING)) / (points.length - 1),
+  );
   const weights = points.map((p) => p.weight_kg);
   const min = Math.min(...weights, Infinity);
   const max = Math.max(...weights, -Infinity);
@@ -49,6 +54,15 @@ export function WeightChart() {
       ) : hasPoints ? (
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full h-40">
           <path data-testid="weight-line" d={linePath} fill="none" stroke="currentColor" strokeWidth={1.25} className="text-text-secondary" />
+          {points.map((p, i) => (
+            <circle
+              key={p.date}
+              cx={xs[i]}
+              cy={yFor(p.weight_kg)}
+              r={2.5}
+              className="fill-text-secondary"
+            />
+          ))}
           {maPath && (
             <path data-testid="weight-ma7" d={maPath} fill="none" stroke="currentColor" strokeWidth={1.5} className="text-accent-gold" />
           )}
