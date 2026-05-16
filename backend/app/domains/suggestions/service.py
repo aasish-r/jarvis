@@ -455,9 +455,7 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     elif handler == "_async_fitness":
         record = await _materialize_fitness(db, suggestion.user_id, suggestion)
     elif handler == "_async_task_action":
-        dispatched = await materialize_task_action_high_conf(
-            db, suggestion.user_id, suggestion
-        )
+        dispatched = await materialize_task_action_high_conf(db, suggestion.user_id, suggestion)
         record = None
         suggestion.status = "approved"
         suggestion.resolved_at = datetime.now(UTC)
