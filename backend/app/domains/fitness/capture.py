@@ -44,7 +44,9 @@ async def capture_text(
         {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
     try:
-        result = await engine.run(text, goals=goals_ctx, today=capture_date)
+        result = await engine.run(
+            text, goals=goals_ctx, today=capture_date, db=db, user_id=user_id
+        )
     except Exception:
         logger.exception("Capture extraction failed source=%s user=%s", src.id, user_id)
         src.extraction_status = "failed"
