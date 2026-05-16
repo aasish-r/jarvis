@@ -60,3 +60,12 @@ class TelegramClient:
 
     async def delete_message(self, chat_id: str, message_id: int) -> bool | None:
         return await self._post("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+
+    async def get_file(self, file_id: str) -> dict | None:
+        return await self._post("getFile", {"file_id": file_id})
+
+    async def download_file(self, file_path: str) -> bytes:
+        url = f"https://api.telegram.org/file/bot{self._token}/{file_path}"
+        resp = await self._http.get(url)
+        resp.raise_for_status()
+        return resp.content
