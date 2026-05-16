@@ -4,19 +4,38 @@ from datetime import date
 from fastapi import APIRouter, Header, HTTPException, Request
 from sqlalchemy import select
 
+from app.ai.llm import LiteLLMClient
 from app.config import settings as app_settings
 from app.core.db import get_async_session
+from app.core.models import InputSource
+from app.domains.journal.service import append_entry
 from app.domains.settings.models import UserSettings
+from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.service import approve_suggestion, dismiss_suggestion, get_suggestion
+from app.domains.tasks.service import get_task
+from app.domains.telegram import outbound_messages
+from app.domains.telegram.action_messages import format_action_confirmation
 from app.domains.telegram.client import TelegramClient
 from app.domains.telegram.inbound import process_message
+from app.domains.telegram.inbound_reply import handle_reply
 from app.domains.telegram.linking import complete_linking
 from app.domains.telegram.outbound import get_telegram_client
+from app.domains.telegram.photo_ingest import ingest_photos
 from app.domains.telegram.schemas import TelegramUpdate
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["telegram"])
+
+
+def _get_llm() -> LiteLLMClient | None:
+    """Construct a LiteLLM client for reply classification, if configured."""
+    if not app_settings.llm_api_key:
+        return None
+    return LiteLLMClient(
+        model=app_settings.simple_model,
+        api_key=app_settings.llm_api_key,
+    )
 
 
 @router.post("/webhook/telegram")
@@ -83,20 +102,12 @@ async def _handle_message(update: TelegramUpdate) -> None:
 
         # --- Reply-to-task fast path ---
         if message.reply_to_message:
-            from app.domains.telegram import outbound_messages
-            from app.domains.telegram.action_messages import format_action_confirmation
-            from app.domains.telegram.inbound_reply import handle_reply
-            from app.domains.telegram.photo_ingest import ingest_photos
-
             ob = await outbound_messages.lookup(
                 db,
                 chat_id=chat_id,
                 message_id=message.reply_to_message.message_id,
             )
             if ob is not None and ob.user_id == settings.user_id:
-                from app.ai.llm import LiteLLMClient
-                from app.domains.tasks.service import get_task
-
                 task = await get_task(db, settings.user_id, ob.task_id)
                 if task is None:
                     await client.send_message(chat_id=chat_id, text="That task was deleted.")
@@ -111,14 +122,7 @@ async def _handle_message(update: TelegramUpdate) -> None:
                         client=client,
                     )
 
-                llm = (
-                    LiteLLMClient(
-                        model=app_settings.simple_model,
-                        api_key=app_settings.llm_api_key,
-                    )
-                    if app_settings.llm_api_key
-                    else None
-                )
+                llm = _get_llm()
 
                 actions = await handle_reply(
                     db,
@@ -133,6 +137,10 @@ async def _handle_message(update: TelegramUpdate) -> None:
                 await db.refresh(task)
                 for act in actions:
                     act.setdefault("title", task.title)
+                    # Intentional: do NOT record this confirmation as a task outbound.
+                    # Otherwise replying to a confirmation would trigger another action
+                    # against the same task instead of falling through to the free-form
+                    # pipeline.
                     await client.send_message(chat_id=chat_id, text=format_action_confirmation(act))
                 return
 
@@ -145,8 +153,6 @@ async def _handle_message(update: TelegramUpdate) -> None:
             return
 
         if len(text) > 2000:
-            from app.domains.journal.service import append_entry
-
             await append_entry(db, settings.user_id, date.today(), text)
             await client.send_message(chat_id=chat_id, text="Noted ✓")
             return
@@ -158,8 +164,6 @@ async def _handle_message(update: TelegramUpdate) -> None:
     if result.get("journal_appended"):
         await client.send_message(chat_id=chat_id, text="Noted ✓")
     elif result.get("items"):
-        from app.domains.telegram import outbound_messages
-
         for item in result["items"]:
             sent = await client.send_message(chat_id=chat_id, text=item["confirmation"])
             if (
@@ -198,8 +202,6 @@ async def _handle_start(client: TelegramClient, chat_id: str, token: str) -> Non
 
 async def _handle_undo(client: TelegramClient, chat_id: str) -> None:
     async with get_async_session() as db:
-        from app.core.models import InputSource
-
         result = await db.execute(
             select(UserSettings).where(UserSettings.telegram_chat_id == chat_id)
         )
@@ -219,8 +221,6 @@ async def _handle_undo(client: TelegramClient, chat_id: str) -> None:
         if source is None:
             await client.send_message(chat_id=chat_id, text="Nothing to undo.")
             return
-
-        from app.domains.suggestions.models import Suggestion
 
         sugg_result = await db.execute(
             select(Suggestion).where(Suggestion.input_source_id == source.id)

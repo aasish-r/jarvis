@@ -72,6 +72,18 @@ async def process_message(
         if materialize_fn is None:
             logger.warning("Unknown extraction type=%s, skipping", item.type)
             continue
+        # MATERIALIZE_MAP currently contains a few string sentinels (e.g.
+        # "_async_fitness", "_async_meal", "_async_weight") that approve_suggestion
+        # dispatches by name. The inbound auto-commit path does not know how to
+        # invoke those, so skip non-callable handlers defensively. This also
+        # prevents a TypeError if MATERIALIZE_MAP grows new string entries.
+        if not callable(materialize_fn):
+            logger.warning(
+                "Materializer for type=%s is not callable (handler=%r); skipping",
+                item.type,
+                materialize_fn,
+            )
+            continue
 
         from app.domains.suggestions.models import Suggestion
 
