@@ -14,7 +14,8 @@ class TaskComment(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), nullable=False, index=True)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
-    source: Mapped[str] = mapped_column(String(32), nullable=False)  # web|telegram_reply|telegram_ai
+    # source: web | telegram_reply | telegram_ai
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
     source_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ai_confidence: Mapped[float | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
