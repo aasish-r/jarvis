@@ -16,7 +16,6 @@ def _serialize(profile) -> UserProfileResponse:
         sex_at_birth=profile.sex_at_birth,
         birth_year=profile.birth_year,
         height_cm=profile.height_cm,
-        activity_level=profile.activity_level,
         primary_goal_id=profile.primary_goal_id,
         weekly_cheat_meals_limit=profile.weekly_cheat_meals_limit,
         weekly_cheat_workouts_limit=profile.weekly_cheat_workouts_limit,
