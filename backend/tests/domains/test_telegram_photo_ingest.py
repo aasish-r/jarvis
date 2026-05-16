@@ -14,7 +14,10 @@ async def test_ingest_photos_uploads_and_returns_attachment_ids(db, sample_user,
     from app.domains.telegram.photo_ingest import ingest_photos
 
     ids = await ingest_photos(
-        db, sample_user.id, telegram_file_ids=["a", "b"], client=_FakeClient(),
+        db,
+        sample_user.id,
+        telegram_file_ids=["a", "b"],
+        client=_FakeClient(),
     )
     assert len(ids) == 2
     assert len(fake_gcs.objects) == 2
