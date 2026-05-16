@@ -9,6 +9,7 @@ import {
   updateTask,
 } from "../api/tasks";
 import type { Task, TaskEvent } from "../types/api";
+import { CommentThread } from "./CommentThread";
 import { StatusMenu, type StatusMenuItem } from "./StatusMenu";
 
 interface Props {
@@ -340,6 +341,13 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
               </p>
             </div>
           )}
+
+          <div className="border-t pt-3 mt-3">
+            <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">
+              Comments
+            </h3>
+            <CommentThread taskId={task.id} />
+          </div>
 
           {events.length > 0 && (
             <div>
