@@ -23,6 +23,7 @@ export function useSuggestions() {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["suggestions"] });
     queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
+    queryClient.invalidateQueries({ queryKey: ["fitness"] });
   };
 
   const onError = (action: string) => (err: unknown) => {

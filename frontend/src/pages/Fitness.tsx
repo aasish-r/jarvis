@@ -56,7 +56,10 @@ export function Fitness() {
         isLoading={capture.isPending}
         onSubmit={async (text) => {
           const res = await capture.mutateAsync({ text, source_type: "fitness_page" });
-          setPending((prev) => [...res.suggestions, ...prev]);
+          // Only meal suggestions render inline; workout / weight / fitness_milestone
+          // are reviewed in the bell, where their type-specific cards already exist.
+          const meals = res.suggestions.filter((s) => s.type === "meal");
+          setPending((prev) => [...meals, ...prev]);
         }}
       />
 
