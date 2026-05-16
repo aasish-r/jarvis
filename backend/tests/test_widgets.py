@@ -46,9 +46,8 @@ async def test_body_today(client, auth_headers):
     res = await client.get("/api/widgets/body-today", headers=auth_headers)
     assert res.status_code == 200
     data = res.json()
-    assert "fitness" in data
-    assert "nutrition" in data
-    assert "sleep" in data
+    assert "entries" in data
+    assert isinstance(data["entries"], list)
 
 
 async def test_open_goals(client, auth_headers):
