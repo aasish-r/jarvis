@@ -1,8 +1,13 @@
+"""Extraction orchestrator — fans out to per-domain extractors."""
+
+import asyncio
 import logging
 from datetime import date
 
+from app.ai.extractors.generic import GenericExtractor
+from app.ai.extractors.meal import MealExtractor
 from app.ai.llm import LiteLLMClient
-from app.ai.prompts import extraction_prompt, reparse_prompt, triage_prompt
+from app.ai.prompts import extraction_prompt, triage_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult, TriageResult
 
 logger = logging.getLogger(__name__)
@@ -11,6 +16,8 @@ logger = logging.getLogger(__name__)
 class ExtractionEngine:
     def __init__(self, llm: LiteLLMClient):
         self.llm = llm
+        self.meal_extractor = MealExtractor(llm)
+        self.generic_extractor = GenericExtractor(llm)
 
     async def triage(self, text: str) -> TriageResult:
         system, user = triage_prompt(text)
@@ -27,9 +34,13 @@ class ExtractionEngine:
         goals: list[dict] | None = None,
         today: date | None = None,
     ) -> FullExtractionResult:
+        """Backward-compatible single-call extraction (uses combined prompt).
+
+        Preserved for callers/tests that exercised the pre-fanout pipeline. The
+        public ``run`` entrypoint now fans out to per-domain extractors.
+        """
         triaged_domains = triage.model_dump()
-        has_any = any(triaged_domains.values())
-        if not has_any:
+        if not any(triaged_domains.values()):
             logger.info("Triage found no domains, skipping extraction")
             return FullExtractionResult(items=[])
         resolved_today = today or date.today()
@@ -48,7 +59,21 @@ class ExtractionEngine:
     ) -> FullExtractionResult:
         logger.info("Extraction pipeline starting text_len=%d", len(text))
         triage = await self.triage(text)
-        return await self.extract_from_triage(text, triage, goals, today=today)
+        triage_dict = triage.model_dump()
+        if not any(triage_dict.values()):
+            logger.info("Triage found no domains, skipping extraction")
+            return FullExtractionResult(items=[])
+
+        tasks: list = []
+        if triage.has_nutrition:
+            tasks.append(self.meal_extractor.extract(text, today))
+        if any(v for k, v in triage_dict.items() if k != "has_nutrition"):
+            tasks.append(self.generic_extractor.extract(text, triage, goals, today))
+
+        results = await asyncio.gather(*tasks, return_exceptions=False)
+        items = [item for r in results for item in r.items]
+        logger.info("Extraction complete items=%d", len(items))
+        return FullExtractionResult(items=items)
 
     async def reparse(
         self,
@@ -56,7 +81,18 @@ class ExtractionEngine:
         goals: list[dict] | None = None,
         today: date | None = None,
     ) -> ExtractedItem:
-        logger.info("Reparse starting text_len=%d", len(body_text))
-        resolved_today = today or date.today()
-        system, user = reparse_prompt(body_text, goals or [], today=resolved_today)
-        return await self.llm.complete(user, response_model=ExtractedItem, system_prompt=system)
+        # Route by content: if body_text looks meal-ish, use MealExtractor; else generic.
+        meal_keywords = (
+            "ate",
+            "meal",
+            "lunch",
+            "dinner",
+            "breakfast",
+            "snack",
+            "kcal",
+            "cal",
+            "g protein",
+        )
+        if any(k in body_text.lower() for k in meal_keywords):
+            return await self.meal_extractor.reparse(body_text, today)
+        return await self.generic_extractor.reparse(body_text, goals, today)

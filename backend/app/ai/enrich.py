@@ -1,0 +1,87 @@
+"""Post-extraction enrichment: resolve meal ingredients via FoodLookup."""
+
+import logging
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.food_lookup import FoodLookup
+from app.ai.llm import LiteLLMClient
+from app.ai.schemas import ExtractedItem
+from app.ai.unit_conversion import to_grams
+
+logger = logging.getLogger(__name__)
+
+
+async def enrich_meal_extractions(
+    db: AsyncSession,
+    user_id: str,
+    items: list[ExtractedItem],
+    llm: LiteLLMClient | None,
+    usda_api_key: str,
+) -> list[ExtractedItem]:
+    lookup = FoodLookup(db=db, user_id=user_id, llm=llm, usda_api_key=usda_api_key)
+    for item in items:
+        if item.type != "meal":
+            continue
+        pd = dict(item.parsed_data or {})
+        ingredients = pd.get("ingredients") or []
+        enriched: list[dict] = []
+        issues: list[str] = []
+        for ing in ingredients:
+            result = await lookup.resolve(ing["name"])
+            food = result.food_item
+            grams = to_grams(
+                ing["qty"],
+                ing["unit"],
+                ing.get("food_hint"),
+                fallback_serving_g=food.serving_weight_g if food else None,
+            )
+            if grams is None:
+                grams = 0
+                issues.append(f"{ing['name']}: unit '{ing['unit']}' unresolvable")
+            factor = grams / 100 if grams else 0
+            kcal = (food.kcal_per_100g if food else 0) * factor
+            protein = (
+                (food.protein_g_per_100g if food else 0) * factor
+                if food and food.protein_g_per_100g
+                else 0
+            )
+            carbs = (
+                (food.carbs_g_per_100g if food else 0) * factor
+                if food and food.carbs_g_per_100g
+                else 0
+            )
+            fat = (
+                (food.fat_g_per_100g if food else 0) * factor if food and food.fat_g_per_100g else 0
+            )
+            fiber = food.fiber_g_per_100g if food else None
+            fiber_value = fiber * factor if fiber else None
+            if result.issue:
+                issues.append(result.issue)
+            enriched.append(
+                {
+                    **ing,
+                    "grams_equivalent": grams,
+                    "kcal": round(kcal, 1),
+                    "protein_g": round(protein, 1),
+                    "carbs_g": round(carbs, 1),
+                    "fat_g": round(fat, 1),
+                    "fiber_g": round(fiber_value, 1) if fiber_value is not None else None,
+                    "confidence": result.confidence,
+                    "source": result.source,
+                    "food_item_id": food.id if food else None,
+                }
+            )
+        countable = [e for e in enriched if not (e["source"] == "unresolved" and e["kcal"] == 0)]
+        pd["ingredients"] = enriched
+        pd["total_kcal"] = round(sum(e["kcal"] for e in countable), 1) if countable else None
+        pd["total_protein_g"] = (
+            round(sum(e["protein_g"] for e in countable), 1) if countable else None
+        )
+        pd["total_carbs_g"] = round(sum(e["carbs_g"] for e in countable), 1) if countable else None
+        pd["total_fat_g"] = round(sum(e["fat_g"] for e in countable), 1) if countable else None
+        fiber_vals = [e["fiber_g"] for e in countable if e["fiber_g"] is not None]
+        pd["total_fiber_g"] = round(sum(fiber_vals), 1) if fiber_vals else None
+        pd["resolution_issues"] = issues
+        item.parsed_data = pd
+    return items

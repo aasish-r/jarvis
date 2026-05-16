@@ -14,6 +14,7 @@ const PATH_TO_PAGE: Record<string, PageId> = {
   "/progress": "progress",
   "/weekly-summary": "weekly_summary",
   "/tasks": "tasks",
+  "/fitness": "fitness",
 };
 
 export function CompanionRail() {

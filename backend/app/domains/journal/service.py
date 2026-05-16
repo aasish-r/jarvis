@@ -126,6 +126,12 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         await db.flush()
         raise
 
+    from app.ai.enrich import enrich_meal_extractions
+
+    result.items = await enrich_meal_extractions(
+        db, user_id, result.items, llm=llm, usda_api_key=settings.usda_api_key
+    )
+
     # Dedup against existing suggestions for this entry
     from app.ai.schemas import JudgeDecision
     from app.ai.suggestion_judge import SuggestionJudge

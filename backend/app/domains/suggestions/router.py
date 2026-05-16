@@ -87,6 +87,14 @@ async def approve_suggestion_route(
     if not suggestion:
         logger.info("Suggestion not found id=%s user=%s", suggestion_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
+    if suggestion.status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "already_resolved",
+                "message": f"Suggestion is already {suggestion.status}",
+            },
+        )
     created = await approve_suggestion(db, suggestion)
     return {"approved": True, "created_record": created}
 

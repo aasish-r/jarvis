@@ -267,6 +267,29 @@ def test_judge_decision_schema_shape():
     assert len(result.decisions) == 2
 
 
+def test_meal_rules_in_prompt():
+    from datetime import date
+
+    from app.ai.prompts import extraction_prompt
+
+    triaged = {"has_nutrition": True}
+    system, _ = extraction_prompt("paneer bhurji", triaged, [], today=date(2026, 5, 15))
+    assert "ingredients" in system
+    assert "food_hint" in system
+    assert "is_cheat_meal" in system
+
+
+def test_milestone_rules_in_prompt():
+    from datetime import date
+
+    from app.ai.prompts import extraction_prompt
+
+    triaged = {"has_fitness": True}
+    system, _ = extraction_prompt("first pull-up", triaged, [], today=date(2026, 5, 15))
+    assert "fitness_milestone" in system
+    assert "first time" in system
+
+
 def test_suggestion_judge_prompt_shape():
     from app.ai.prompts import suggestion_judge_prompt
 
@@ -297,3 +320,59 @@ def test_suggestion_judge_prompt_shape():
     # User prompt embeds both lists as JSON
     assert "Call amma" in user
     assert "Phone amma tonight" in user
+
+
+# ---------------------------------------------------------------------------
+# Orchestrator fan-out tests (Task 12)
+# ---------------------------------------------------------------------------
+
+
+class _StubLLM:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def complete(self, *args, **kwargs):
+        return None  # not used; extractors are mocked
+
+
+async def test_orchestrator_fans_out_to_meal_and_generic():
+    from app.ai.schemas import ExtractedItem
+
+    engine = ExtractionEngine(_StubLLM())
+    engine.triage = AsyncMock(return_value=TriageResult(has_nutrition=True, has_tasks=True))
+    engine.meal_extractor.extract = AsyncMock(
+        return_value=FullExtractionResult(
+            items=[ExtractedItem(type="meal", body_text="paneer", parsed_data={})]
+        )
+    )
+    engine.generic_extractor.extract = AsyncMock(
+        return_value=FullExtractionResult(
+            items=[ExtractedItem(type="task", body_text="call mom", parsed_data={})]
+        )
+    )
+    result = await engine.run("paneer for lunch and call mom")
+    types = sorted(i.type for i in result.items)
+    assert types == ["meal", "task"]
+
+
+async def test_orchestrator_skips_meal_when_no_nutrition():
+    from app.ai.schemas import ExtractedItem
+
+    engine = ExtractionEngine(_StubLLM())
+    engine.triage = AsyncMock(return_value=TriageResult(has_tasks=True))
+    engine.meal_extractor.extract = AsyncMock()
+    engine.generic_extractor.extract = AsyncMock(
+        return_value=FullExtractionResult(
+            items=[ExtractedItem(type="task", body_text="x", parsed_data={})]
+        )
+    )
+    await engine.run("call amma")
+    engine.meal_extractor.extract.assert_not_called()
+    engine.generic_extractor.extract.assert_called_once()
+
+
+async def test_orchestrator_returns_empty_on_empty_triage():
+    engine = ExtractionEngine(_StubLLM())
+    engine.triage = AsyncMock(return_value=TriageResult())
+    result = await engine.run("nothing notable")
+    assert result.items == []

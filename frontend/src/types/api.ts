@@ -178,7 +178,227 @@ export type PageId =
   | "progress"
   | "weekly_summary"
   | "tasks"
-  | "settings";
+  | "settings"
+  | "fitness";
+
+// ---- Fitness API types (spec §4) ----
+
+export type CaptureSourceType = "fitness_page" | "telegram";
+
+export type FitnessSuggestionType =
+  | "meal"
+  | "weight"
+  | "workout"
+  | "fitness_milestone";
+
+export interface CaptureRequest {
+  text: string;
+  source_type: CaptureSourceType;
+  date?: string; // YYYY-MM-DD
+}
+
+export interface CaptureResponse {
+  input_source_id: string;
+  suggestions: Suggestion[];
+  resolution_issues: string[];
+}
+
+export interface FitnessWeightStat {
+  weight_kg: number;
+  change_7d: number | null;
+  ma7_kg: number | null;
+}
+
+export interface FitnessKcalStat {
+  consumed: number;
+  target: number | null;
+  deficit_today: number | null;
+  deficit_week_cum: number;
+  deficit_week_needed: number | null;
+  protein_g: number;
+}
+
+export interface FitnessWorkoutStat {
+  minutes_today: number;
+  exercise_names: string[];
+}
+
+export interface FitnessCheatBudget {
+  meals_used: number;
+  meals_limit: number;
+  workouts_skipped_used: number;
+  workouts_skipped_limit: number;
+  week_start: string; // YYYY-MM-DD (Monday)
+}
+
+export interface FitnessMealSummary {
+  id: string;
+  meal_type: string;
+  meal_name: string | null;
+  total_kcal: number | null;
+  consumed_at_time: string | null;
+  ingredient_count: number;
+  is_cheat_meal: boolean;
+}
+
+export interface FitnessDashboard {
+  date: string;
+  weight: FitnessWeightStat | null;
+  kcal: FitnessKcalStat;
+  workout: FitnessWorkoutStat | null;
+  cheat_budget: FitnessCheatBudget;
+  meals: FitnessMealSummary[];
+}
+
+export type WeightWindow = "30d" | "90d" | "1y";
+export interface WeightPoint {
+  date: string;
+  weight_kg: number;
+  ma7: number | null;
+}
+export interface WeightSeries {
+  window: WeightWindow;
+  points: WeightPoint[];
+}
+
+export type KcalWindow = "7d" | "30d" | "90d";
+export interface KcalPoint {
+  date: string;
+  kcal: number;
+  target: number | null;
+  deficit_day: number | null;
+  deficit_cum: number;
+}
+export interface KcalSeries {
+  window: KcalWindow;
+  points: KcalPoint[];
+}
+
+export interface HeatmapDay {
+  date: string;
+  duration_minutes: number;
+  exercise_names: string[];
+}
+export interface HeatmapWeek {
+  iso_week: string;
+  days: HeatmapDay[];
+}
+export interface WorkoutHeatmapResponse {
+  weeks: HeatmapWeek[];
+}
+
+export interface MealIngredient {
+  id?: string;
+  food_item_id: string | null;
+  raw_text: string;
+  name: string;
+  qty: number;
+  unit: string;
+  grams_equivalent: number | null;
+  kcal: number;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  fiber_g: number | null;
+  confidence: "high" | "medium" | "low";
+  source: "seed" | "usda" | "llm" | "user" | "unresolved";
+  user_edited?: boolean;
+}
+
+export interface NutritionLogWithIngredients {
+  id: string;
+  date: string;
+  meal_type: string;
+  meal_name: string | null;
+  consumed_at_time: string | null;
+  total_kcal: number | null;
+  total_protein_g: number | null;
+  total_carbs_g: number | null;
+  total_fat_g: number | null;
+  total_fiber_g: number | null;
+  is_cheat_meal: boolean;
+  ingredients: MealIngredient[];
+}
+
+export interface MealsResponse {
+  meals: NutritionLogWithIngredients[];
+}
+
+export interface PatchMealRequest {
+  meal_name?: string | null;
+  is_cheat_meal?: boolean;
+  consumed_at_time?: string | null;
+  ingredients?: Array<{ id?: string; name: string; qty: number; unit: string }>;
+}
+
+export type MilestoneKind = "workout" | "event";
+export interface FitnessMilestone {
+  id: string;
+  kind: MilestoneKind;
+  date: string;
+  title: string;
+  detail: string | null;
+  source: string | null;
+}
+export interface MilestonesResponse {
+  milestones: FitnessMilestone[];
+}
+
+export interface FoodItem {
+  id: string;
+  name: string;
+  serving_weight_g: number;
+  kcal_per_100g: number;
+  protein_g_per_100g: number | null;
+  carbs_g_per_100g: number | null;
+  fat_g_per_100g: number | null;
+  fiber_g_per_100g: number | null;
+  source: "seed" | "usda" | "llm" | "user";
+  confidence: "high" | "medium" | "low";
+  created_by: string | null;
+}
+export interface FoodsSearchResponse {
+  items: FoodItem[];
+}
+
+export interface WeightLog {
+  id: string;
+  date: string;
+  weight_kg: number;
+  notes: string | null;
+  status: "pending_review" | "confirmed";
+}
+
+export type ActivityLevel =
+  | "sedentary"
+  | "light"
+  | "moderate"
+  | "active"
+  | "very_active";
+
+export interface UserProfile {
+  user_id: string;
+  sex_at_birth: "male" | "female" | "other" | null;
+  birth_year: number | null;
+  height_cm: number | null;
+  activity_level: ActivityLevel | null;
+  primary_goal_id: string | null;
+  weekly_cheat_meals_limit: number;
+  weekly_cheat_workouts_limit: number;
+  is_complete: boolean;
+}
+
+export interface ApiError {
+  error:
+    | "profile_incomplete"
+    | "weight_log_conflict"
+    | "food_not_found"
+    | "extraction_failed"
+    | "api_unavailable"
+    | "validation_error";
+  message: string;
+  details?: Record<string, unknown>;
+}
 
 export type BoardStatus =
   | "pending_review"

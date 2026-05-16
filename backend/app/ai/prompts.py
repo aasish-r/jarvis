@@ -65,13 +65,32 @@ def extraction_prompt(
         f"Today's date: {today_str}\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
-        '- type: one of "task", "workout", "meal", "sleep", "mood", '
-        '"mental", "event", "goal_progress"\n'
+        '- type: one of "task", "workout", "weight", "meal", "sleep", "mood", '
+        '"mental", "event", "goal_progress", "fitness_milestone"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         f"{_TASK_PARSED_DATA_SPEC}"
         "  - workout: {log_type, exercise_name, duration_minutes, value, unit, is_pr, notes}\n"
-        "  - meal: {meal_type, calories, water_ml, is_cheat_meal, notes}\n"
+        "  - weight: {weight_kg (number), date (YYYY-MM-DD, default today), notes}\n"
+        "    Emit when the user mentions their body weight "
+        "(e.g. 'I weigh 72.4kg today', 'down to 70kg this morning', "
+        "'weighed in at 165 lb' — convert lb to kg: kg = lb * 0.45359237).\n"
+        "  - meal: {meal_type, meal_name, consumed_at_time, ingredients: [\n"
+        "      {raw_text, name, qty, unit, food_hint?}\n"
+        "    ], is_cheat_meal, notes, water_ml}\n"
+        "    Rules for ingredients:\n"
+        "    - Split mixed phrases at commas / 'with' / 'and': "
+        "'paneer bhurji with 200g paneer, 1 onion, 1 tbsp oil' → 3 ingredients, not 1.\n"
+        "    - Infer quantities when unstated: '2 rotis' → qty=2 unit=piece, "
+        "'rice' alone → qty=1 unit=bowl.\n"
+        "    - food_hint helps unit conversion: tbsp of oil is 14g; tbsp of sugar is 12g. "
+        "Set food_hint when the unit is ambiguous without context.\n"
+        "    - Never fabricate ingredients the user did not mention.\n"
+        "  - fitness_milestone: {title, category, notes}\n"
+        "    Only extract when the text contains first-time framing ('first time', "
+        "'never before', 'finally did'), landmark framing ('hit', 'reached', "
+        "'crossed under/over'), or body-composition observations ('fit into', "
+        "'saw my abs').\n"
         "  - sleep: {bed_time (HH:MM), wake_time (HH:MM), quality_score (1-5), "
         "nap_minutes, notes}\n"
         "  - mood/mental: {session_type, duration_minutes, mood_score (1-5), "
@@ -104,8 +123,8 @@ def reparse_prompt(body_text: str, goals: list[dict], today: date | None = None)
         "Parse this single item into structured data. "
         f"Today's date: {today_str}\n\n"
         "Return JSON with:\n"
-        '- type: one of "task", "workout", "meal", "sleep", "mood", '
-        '"mental", "event", "goal_progress"\n'
+        '- type: one of "task", "workout", "weight", "meal", "sleep", "mood", '
+        '"mental", "event", "goal_progress", "fitness_milestone"\n'
         "- body_text: the text as-is\n"
         "- parsed_data: structured fields relevant to the type. Task schema:\n"
         f"{_TASK_PARSED_DATA_SPEC}"

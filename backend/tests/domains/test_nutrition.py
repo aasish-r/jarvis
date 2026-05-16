@@ -17,11 +17,31 @@ async def test_create_meal_log(client, auth_headers):
             "date": "2026-04-29",
             "meal_type": "breakfast",
             "description": "Oatmeal",
-            "calories": 300,
+            "total_kcal": 300,
         },
     )
     assert res.status_code == 200
     assert res.json()["description"] == "Oatmeal"
+    assert res.json()["total_kcal"] == 300
+
+
+async def test_nutrition_log_has_totals(db):
+    from datetime import date, time
+    from app.core.models import User
+    from app.domains.nutrition.models import NutritionLog
+    user = User(email="totals@e.com", password_hash="x", name="T")
+    db.add(user)
+    await db.flush()
+    log = NutritionLog(
+        user_id=user.id, date=date.today(), meal_type="lunch",
+        description="paneer bhurji", meal_name="paneer bhurji",
+        consumed_at_time=time(13, 30), total_kcal=480, total_protein_g=42,
+        total_carbs_g=28, total_fat_g=18, total_fiber_g=4,
+    )
+    db.add(log)
+    await db.flush()
+    assert log.total_kcal == 480
+    assert log.meal_name == "paneer bhurji"
 
 
 async def test_cheat_meal_flag(client, auth_headers):

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { Suggestion } from "../types/api";
 import { InlineEdit } from "./InlineEdit";
 
@@ -86,10 +87,7 @@ export function BellCard({
           id={detailsId}
           className="mb-3 p-3 bg-bg-page rounded border border-border-subtle"
         >
-          <SuggestionDetails
-            type={suggestion.type}
-            parsedData={suggestion.parsed_data}
-          />
+          <SuggestionDetails suggestion={suggestion} />
         </div>
       )}
 
@@ -169,13 +167,86 @@ function formatValue(v: unknown): string {
 }
 
 interface DetailsProps {
-  type: string;
-  parsedData: Record<string, unknown>;
+  suggestion: Suggestion;
 }
 
-function SuggestionDetails({ type, parsedData }: DetailsProps) {
-  if (type === "task") return <TaskDetails parsedData={parsedData} />;
-  return <GenericDetails parsedData={parsedData} />;
+function SuggestionDetails({ suggestion }: DetailsProps) {
+  const { type, parsed_data } = suggestion;
+  if (type === "task") return <TaskDetails parsedData={parsed_data} />;
+  if (type === "meal") return <MealDetails suggestion={suggestion} />;
+  if (type === "weight") return <WeightDetails parsedData={parsed_data} />;
+  if (type === "workout") return <WorkoutDetails parsedData={parsed_data} />;
+  if (type === "fitness_milestone")
+    return <FitnessMilestoneDetails parsedData={parsed_data} />;
+  return <GenericDetails parsedData={parsed_data} />;
+}
+
+function MealDetails({ suggestion }: { suggestion: Suggestion }) {
+  const parsed = suggestion.parsed_data;
+  const ingredients =
+    (parsed.ingredients ?? []) as Array<{
+      name: string;
+      qty: number;
+      unit: string;
+      kcal: number;
+    }>;
+  return (
+    <div className="text-xs text-text-secondary space-y-1">
+      <div className="font-medium">
+        {(parsed.meal_name as string | null) ?? "Meal"} ·{" "}
+        {(parsed.total_kcal as number | null) ?? "—"} kcal
+      </div>
+      <ul className="text-text-muted">
+        {ingredients.map((ing, idx) => (
+          <li key={idx}>
+            {ing.qty}
+            {ing.unit === "g" || ing.unit === "ml" ? ing.unit : ` ${ing.unit}`}{" "}
+            {ing.name} — {ing.kcal} kcal
+          </li>
+        ))}
+      </ul>
+      <Link
+        to={`/fitness?suggestion=${suggestion.id}`}
+        className="inline-block text-accent-gold hover:underline"
+      >
+        Review on /fitness →
+      </Link>
+    </div>
+  );
+}
+
+function WeightDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
+  return (
+    <div className="text-xs text-text-secondary">
+      {(parsedData.weight_kg as number) ?? "—"} kg ·{" "}
+      {(parsedData.date as string) ?? ""}
+    </div>
+  );
+}
+
+function WorkoutDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
+  return (
+    <div className="text-xs text-text-secondary">
+      {(parsedData.exercise_name as string) ?? "Workout"} ·{" "}
+      {(parsedData.duration_minutes as number) ?? "—"} min
+    </div>
+  );
+}
+
+function FitnessMilestoneDetails({
+  parsedData,
+}: {
+  parsedData: Record<string, unknown>;
+}) {
+  const category = parsedData.category;
+  return (
+    <div className="text-xs text-text-secondary">
+      🎯 {(parsedData.title as string) ?? "Milestone"}
+      {category != null && category !== "" && (
+        <span className="text-text-muted"> · {String(category)}</span>
+      )}
+    </div>
+  );
 }
 
 function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {

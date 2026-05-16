@@ -1,0 +1,77 @@
+import type {
+  CaptureRequest,
+  CaptureResponse,
+  FitnessDashboard,
+  KcalSeries,
+  KcalWindow,
+  MealsResponse,
+  MilestonesResponse,
+  NutritionLogWithIngredients,
+  PatchMealRequest,
+  WeightLog,
+  WeightSeries,
+  WeightWindow,
+  WorkoutHeatmapResponse,
+} from "../types/api";
+import api from "./client";
+
+export async function postCapture(req: CaptureRequest): Promise<CaptureResponse> {
+  const res = await api.post<CaptureResponse>("/fitness/capture", req);
+  return res.data;
+}
+
+export async function getDashboard(date: string): Promise<FitnessDashboard> {
+  const res = await api.get<FitnessDashboard>("/fitness/dashboard", {
+    params: { date },
+  });
+  return res.data;
+}
+
+export async function getWeightSeries(window: WeightWindow): Promise<WeightSeries> {
+  const res = await api.get<WeightSeries>("/fitness/weight", { params: { window } });
+  return res.data;
+}
+
+export async function getKcalSeries(window: KcalWindow): Promise<KcalSeries> {
+  const res = await api.get<KcalSeries>("/fitness/kcal", { params: { window } });
+  return res.data;
+}
+
+export async function getHeatmap(weeks = 12): Promise<WorkoutHeatmapResponse> {
+  const res = await api.get<WorkoutHeatmapResponse>("/fitness/workouts/heatmap", {
+    params: { weeks },
+  });
+  return res.data;
+}
+
+export async function getMeals(date: string): Promise<MealsResponse> {
+  const res = await api.get<MealsResponse>("/fitness/meals", { params: { date } });
+  return res.data;
+}
+
+export async function patchMeal(
+  id: string,
+  body: PatchMealRequest,
+): Promise<NutritionLogWithIngredients> {
+  const res = await api.patch<NutritionLogWithIngredients>(
+    `/fitness/meals/${id}`,
+    body,
+  );
+  return res.data;
+}
+
+export async function getMilestones(limit = 20): Promise<MilestonesResponse> {
+  const res = await api.get<MilestonesResponse>("/fitness/milestones", {
+    params: { limit },
+  });
+  return res.data;
+}
+
+export async function postWeight(body: {
+  weight_kg: number;
+  date: string;
+  notes?: string;
+}): Promise<WeightLog> {
+  const res = await api.post<WeightLog>("/fitness/weight", body);
+  return res.data;
+}

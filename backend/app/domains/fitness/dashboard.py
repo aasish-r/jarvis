@@ -1,0 +1,151 @@
+"""Fitness dashboard aggregation: weight, kcal, workout, cheat budget, meals."""
+
+import logging
+from datetime import date as date_type
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.ai.tdee import daily_kcal_target
+from app.domains.fitness.models import PhysicalFitnessLog
+from app.domains.fitness.weight_service import compute_ma7, list_weights_in_range
+from app.domains.goals.models import Goal
+from app.domains.nutrition.models import NutritionLog
+from app.domains.profiles.service import ensure_profile
+
+logger = logging.getLogger(__name__)
+
+
+async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dict:
+    profile = await ensure_profile(db, user_id)
+    week_start = day - timedelta(days=day.weekday())  # Monday
+
+    # weight: latest <= day; ma7 from last 7 confirmed logs
+    recent = await list_weights_in_range(
+        db, user_id, day - timedelta(days=30), day
+    )
+    today_weight = next((r for r in reversed(recent) if r.date <= day), None)
+    weight_block = None
+    if today_weight is not None:
+        seven_days_ago = day - timedelta(days=7)
+        prior = next(
+            (r for r in reversed(recent) if r.date <= seven_days_ago), None
+        )
+        change_7d = (
+            today_weight.weight_kg - prior.weight_kg if prior else None
+        )
+        ma7 = compute_ma7(recent).get(today_weight.date)
+        weight_block = {
+            "weight_kg": today_weight.weight_kg,
+            "change_7d": change_7d,
+            "ma7_kg": ma7,
+        }
+
+    # kcal — eager-load ingredients so we can compute ingredient_count without
+    # an N+1 over today's meals when serializing the response below.
+    today_meals = (await db.execute(
+        select(NutritionLog)
+        .options(selectinload(NutritionLog.ingredients))
+        .where(
+            NutritionLog.user_id == user_id, NutritionLog.date == day,
+            NutritionLog.status == "confirmed",
+        )
+    )).scalars().all()
+    consumed = sum((m.total_kcal or 0) for m in today_meals)
+    protein_today = sum((m.total_protein_g or 0) for m in today_meals)
+
+    goal_weight: float | None = None
+    if profile.primary_goal_id:
+        g = (await db.execute(
+            select(Goal).where(Goal.id == profile.primary_goal_id)
+        )).scalar_one_or_none()
+        if g and g.target_value is not None and g.target_unit == "kg":
+            goal_weight = g.target_value
+
+    target = daily_kcal_target(
+        sex=profile.sex_at_birth, height_cm=profile.height_cm,
+        current_weight_kg=today_weight.weight_kg if today_weight else None,
+        birth_year=profile.birth_year, today=day,
+        activity_level=profile.activity_level, goal_weight_kg=goal_weight,
+    )
+    deficit_today = (target - consumed) if target is not None else None
+
+    week_meals = (await db.execute(
+        select(NutritionLog).where(
+            NutritionLog.user_id == user_id,
+            NutritionLog.date >= week_start, NutritionLog.date <= day,
+            NutritionLog.status == "confirmed",
+        )
+    )).scalars().all()
+    deficit_week_cum = (
+        sum((target - (m.total_kcal or 0)) for m in week_meals)
+        if target is not None else 0
+    )
+    weekly_deficit_needed = (
+        (goal_weight - today_weight.weight_kg) if goal_weight and today_weight else 0
+    )
+    deficit_week_needed = (
+        abs(weekly_deficit_needed) * 7700 / 1
+        if goal_weight and today_weight else None
+    )
+
+    # workout
+    today_workouts = (await db.execute(
+        select(PhysicalFitnessLog).where(
+            PhysicalFitnessLog.user_id == user_id,
+            PhysicalFitnessLog.date == day,
+            PhysicalFitnessLog.status == "confirmed",
+        )
+    )).scalars().all()
+    workout_block = None
+    if today_workouts:
+        workout_block = {
+            "minutes_today": sum(
+                (w.duration_minutes or 0) for w in today_workouts
+            ),
+            "exercise_names": [
+                w.exercise_name for w in today_workouts if w.exercise_name
+            ],
+        }
+
+    # cheat budget — count this week's confirmed cheat meals
+    cheat_meals_used = sum(1 for m in week_meals if m.is_cheat_meal)
+    workouts_skipped_used = 0  # placeholder — skip-event logic deferred
+
+    return {
+        "date": day.isoformat(),
+        "weight": weight_block,
+        "kcal": {
+            "consumed": round(consumed, 1),
+            "target": round(target, 1) if target is not None else None,
+            "deficit_today": round(deficit_today, 1) if deficit_today is not None else None,
+            "deficit_week_cum": round(deficit_week_cum, 1) if target is not None else 0,
+            "deficit_week_needed": (
+                round(deficit_week_needed, 1)
+                if deficit_week_needed is not None else None
+            ),
+            "protein_g": round(protein_today, 1),
+        },
+        "workout": workout_block,
+        "cheat_budget": {
+            "meals_used": cheat_meals_used,
+            "meals_limit": profile.weekly_cheat_meals_limit,
+            "workouts_skipped_used": workouts_skipped_used,
+            "workouts_skipped_limit": profile.weekly_cheat_workouts_limit,
+            "week_start": week_start.isoformat(),
+        },
+        "meals": [
+            {
+                "id": m.id, "meal_type": m.meal_type, "meal_name": m.meal_name,
+                "total_kcal": m.total_kcal,
+                "consumed_at_time": (
+                    m.consumed_at_time.isoformat() if m.consumed_at_time else None
+                ),
+                "ingredient_count": len(m.ingredients),
+                "is_cheat_meal": m.is_cheat_meal,
+            }
+            for m in today_meals
+        ],
+    }

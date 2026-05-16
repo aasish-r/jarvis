@@ -50,11 +50,11 @@ async def test_create_pr(client, auth_headers):
             "exercise_name": "Deadlift",
             "value": 180.0,
             "unit": "kg",
-            "is_pr": True,
+            "is_milestone": True,
         },
     )
     assert res.status_code == 200
-    assert res.json()["is_pr"] is True
+    assert res.json()["is_milestone"] is True
 
 
 async def test_list_logs(client, auth_headers):
