@@ -11,7 +11,11 @@ async def test_record_and_lookup_outbound(db, sample_user):
     await db.flush()
 
     await outbound_messages.record(
-        db, user_id=sample_user.id, chat_id="123", message_id=42, task_id=t.id,
+        db,
+        user_id=sample_user.id,
+        chat_id="123",
+        message_id=42,
+        task_id=t.id,
     )
     found = await outbound_messages.lookup(db, chat_id="123", message_id=42)
     assert found is not None

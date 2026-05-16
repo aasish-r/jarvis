@@ -16,15 +16,11 @@ async def record(
     )
     db.add(row)
     await db.flush()
-    logger.debug(
-        "Recorded task outbound chat=%s msg=%d task=%s", chat_id, message_id, task_id
-    )
+    logger.debug("Recorded task outbound chat=%s msg=%d task=%s", chat_id, message_id, task_id)
     return row
 
 
-async def lookup(
-    db: AsyncSession, *, chat_id: str, message_id: int
-) -> TaskOutboundMessage | None:
+async def lookup(db: AsyncSession, *, chat_id: str, message_id: int) -> TaskOutboundMessage | None:
     result = await db.execute(
         select(TaskOutboundMessage).where(
             TaskOutboundMessage.chat_id == chat_id,

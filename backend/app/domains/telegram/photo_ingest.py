@@ -29,9 +29,7 @@ async def ingest_photos(
         data = await client.download_file(info["file_path"])
         a_id = str(uuid.uuid4())
         gcs_object = f"users/{user_id}/comments/{a_id}/{uuid.uuid4()}.jpg"
-        comments_storage.upload_bytes(
-            gcs_object=gcs_object, data=data, mime_type="image/jpeg"
-        )
+        comments_storage.upload_bytes(gcs_object=gcs_object, data=data, mime_type="image/jpeg")
         a = await create_telegram_attachment(
             db,
             user_id,
