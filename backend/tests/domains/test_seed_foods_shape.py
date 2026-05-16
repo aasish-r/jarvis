@@ -8,8 +8,14 @@ def test_seed_foods_minimum_count():
 
 
 def test_seed_foods_required_columns():
-    required = {"name", "kcal_per_100g", "protein_g_per_100g",
-                "carbs_g_per_100g", "fat_g_per_100g", "serving_weight_g"}
+    required = {
+        "name",
+        "kcal_per_100g",
+        "protein_g_per_100g",
+        "carbs_g_per_100g",
+        "fat_g_per_100g",
+        "serving_weight_g",
+    }
     for food in SEED_FOODS:
         missing = required - set(food.keys())
         assert not missing, f"{food.get('name')} missing {missing}"
@@ -23,6 +29,5 @@ def test_seed_foods_unique_names():
 
 def test_seed_foods_macros_nonnegative():
     for f in SEED_FOODS:
-        for col in ("kcal_per_100g", "protein_g_per_100g",
-                    "carbs_g_per_100g", "fat_g_per_100g"):
+        for col in ("kcal_per_100g", "protein_g_per_100g", "carbs_g_per_100g", "fat_g_per_100g"):
             assert f[col] >= 0, f"{f['name']} has negative {col}"

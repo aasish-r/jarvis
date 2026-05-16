@@ -10,9 +10,7 @@ from app.core.models import Base
 class ExerciseMetValue(Base):
     __tablename__ = "exercise_met_values"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
-    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     exercise_key: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     met: Mapped[float] = mapped_column(Float, nullable=False)
     source: Mapped[str] = mapped_column(String(20), nullable=False)  # "seed" | "ai"

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useFoodsSearch } from "../hooks/useFoodsSearch";
 import { formatAmount, parseAmount } from "../lib/amount";
 import type { MealIngredient } from "../types/api";
@@ -13,12 +13,12 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
   const [activeNameRow, setActiveNameRow] = useState<number | null>(null);
   const [nameQuery, setNameQuery] = useState("");
   const { data: foodResults } = useFoodsSearch(nameQuery);
-  const latestRef = useRef<MealIngredient[]>(ingredients);
-  latestRef.current = ingredients.length >= latestRef.current.length ? ingredients : latestRef.current;
-  const current = latestRef.current;
+  const [override, setOverride] = useState<MealIngredient[] | null>(null);
+  const current =
+    override && override.length >= ingredients.length ? override : ingredients;
 
   const emit = (next: MealIngredient[]) => {
-    latestRef.current = next;
+    setOverride(next);
     onChange(next);
   };
 
@@ -34,15 +34,16 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
       return;
     }
     setErrors((p) => {
-      const { [i]: _, ...rest } = p;
-      return rest;
+      const next = { ...p };
+      delete next[i];
+      return next;
     });
     updateRow(i, { qty: parsed.qty, unit: parsed.unit, user_edited: true });
   };
 
   const addRow = () => {
     emit([
-      ...latestRef.current,
+      ...current,
       {
         food_item_id: null,
         raw_text: "",
@@ -63,7 +64,7 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
   };
 
   const removeRow = (i: number) => {
-    emit(latestRef.current.filter((_, idx) => idx !== i));
+    emit(current.filter((_, idx) => idx !== i));
   };
 
   return (

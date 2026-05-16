@@ -241,7 +241,11 @@ async def _materialize_nutrition_async(
 
     parsed = suggestion.parsed_data or {}
     return await confirm_meal_with_ingredients(
-        db, user_id, parsed, source_id=suggestion.input_source_id, log_date=date.today(),
+        db,
+        user_id,
+        parsed,
+        source_id=suggestion.input_source_id,
+        log_date=date.today(),
     )
 
 
@@ -251,8 +255,12 @@ async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: 
     parsed = suggestion.parsed_data or {}
     log_date = _parse_date(parsed.get("date")) or date.today()
     return await upsert_weight(
-        db, user_id, parsed["weight_kg"], log_date,
-        notes=parsed.get("notes"), source_id=suggestion.input_source_id,
+        db,
+        user_id,
+        parsed["weight_kg"],
+        log_date,
+        notes=parsed.get("notes"),
+        source_id=suggestion.input_source_id,
     )
 
 

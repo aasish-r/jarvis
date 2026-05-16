@@ -18,14 +18,20 @@ logger = logging.getLogger(__name__)
 
 
 async def capture_text(
-    db: AsyncSession, user_id: str, text: str, source_type: str,
+    db: AsyncSession,
+    user_id: str,
+    text: str,
+    source_type: str,
     capture_date: date_type | None = None,
 ) -> dict:
     if not text.strip():
         raise ValueError("validation_error")
     capture_date = capture_date or date_type.today()
     src = InputSource(
-        user_id=user_id, type=source_type, content=text, date=capture_date,
+        user_id=user_id,
+        type=source_type,
+        content=text,
+        date=capture_date,
         extraction_status="extracting",
     )
     db.add(src)
@@ -35,8 +41,7 @@ async def capture_text(
     engine = ExtractionEngine(llm)
     goals = await list_goals(db, user_id)
     goals_ctx = [
-        {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
-        for g in goals
+        {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
     try:
         result = await engine.run(text, goals=goals_ctx, today=capture_date)
@@ -47,7 +52,10 @@ async def capture_text(
         raise
 
     result.items = await enrich_meal_extractions(
-        db, user_id, result.items, llm=llm,
+        db,
+        user_id,
+        result.items,
+        llm=llm,
         usda_api_key=getattr(settings, "usda_api_key", "") or "",
     )
 
@@ -58,10 +66,13 @@ async def capture_text(
         if item.type == "workout":
             parsed = await preview_calories_from_parsed(db, user_id, parsed)
         s = await create_suggestion(
-            db, user_id,
+            db,
+            user_id,
             {
-                "input_source_id": src.id, "type": item.type,
-                "body_text": item.body_text, "parsed_data": parsed,
+                "input_source_id": src.id,
+                "type": item.type,
+                "body_text": item.body_text,
+                "parsed_data": parsed,
                 "goal_id": item.goal_id,
             },
         )

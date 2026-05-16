@@ -95,11 +95,16 @@ def _recompute_totals(log: NutritionLog, ingredients: list[MealIngredient]) -> N
 
 
 async def confirm_meal_with_ingredients(
-    db: AsyncSession, user_id: str, parsed: dict,
-    source_id: str | None, log_date: date_type,
+    db: AsyncSession,
+    user_id: str,
+    parsed: dict,
+    source_id: str | None,
+    log_date: date_type,
 ) -> NutritionLog:
     log = NutritionLog(
-        user_id=user_id, source_id=source_id, date=log_date,
+        user_id=user_id,
+        source_id=source_id,
+        date=log_date,
         meal_type=parsed.get("meal_type", "meal"),
         meal_name=parsed.get("meal_name"),
         description=parsed.get("description") or parsed.get("meal_name") or "meal",
@@ -125,11 +130,15 @@ async def confirm_meal_with_ingredients(
 
 
 async def update_meal_ingredients(
-    db: AsyncSession, log: NutritionLog, new_ingredients: list[dict],
+    db: AsyncSession,
+    log: NutritionLog,
+    new_ingredients: list[dict],
 ) -> NutritionLog:
-    existing = (await db.execute(
-        select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)
-    )).scalars().all()
+    existing = (
+        (await db.execute(select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)))
+        .scalars()
+        .all()
+    )
     for row in existing:
         await db.delete(row)
     await db.flush()

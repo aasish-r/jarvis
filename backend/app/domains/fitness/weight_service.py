@@ -20,11 +20,16 @@ def validate_weight(weight_kg: float) -> str | None:
 
 
 async def upsert_weight(
-    db: AsyncSession, user_id: str, weight_kg: float, date: date_type,
-    notes: str | None = None, source_id: str | None = None,
+    db: AsyncSession,
+    user_id: str,
+    weight_kg: float,
+    date: date_type,
+    notes: str | None = None,
+    source_id: str | None = None,
 ) -> WeightLog:
     stmt = select(WeightLog).where(
-        WeightLog.user_id == user_id, WeightLog.date == date,
+        WeightLog.user_id == user_id,
+        WeightLog.date == date,
         WeightLog.status == "confirmed",
     )
     existing = (await db.execute(stmt)).scalar_one_or_none()
@@ -40,8 +45,12 @@ async def upsert_weight(
         return existing
 
     log = WeightLog(
-        user_id=user_id, weight_kg=weight_kg, date=date,
-        notes=notes, source_id=source_id, status="confirmed",
+        user_id=user_id,
+        weight_kg=weight_kg,
+        date=date,
+        notes=notes,
+        source_id=source_id,
+        status="confirmed",
     )
     db.add(log)
     await db.flush()
@@ -56,8 +65,10 @@ async def list_weights_in_range(
     stmt = (
         select(WeightLog)
         .where(
-            WeightLog.user_id == user_id, WeightLog.status == "confirmed",
-            WeightLog.date >= start, WeightLog.date <= end,
+            WeightLog.user_id == user_id,
+            WeightLog.status == "confirmed",
+            WeightLog.date >= start,
+            WeightLog.date <= end,
         )
         .order_by(WeightLog.date.asc())
     )

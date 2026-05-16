@@ -24,7 +24,9 @@ class FoodItem(Base):
     source: Mapped[str] = mapped_column(String(20), nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
     confidence: Mapped[str] = mapped_column(String(10), nullable=False, default="medium")
-    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    created_by: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()

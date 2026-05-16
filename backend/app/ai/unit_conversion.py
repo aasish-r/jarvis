@@ -1,6 +1,6 @@
 """Unit -> grams conversion table (qty, unit, food_hint) -> grams."""
-from typing import Callable
 
+from collections.abc import Callable
 
 UNIT_TO_GRAMS: dict[tuple[str, str | None], Callable[[float], float]] = {
     ("g", None): lambda qty: qty,

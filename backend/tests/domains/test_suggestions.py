@@ -477,14 +477,28 @@ async def fitness_auth_headers(client):
 async def test_approve_meal_writes_ingredients(client, fitness_auth_headers, db):
     me = (await client.get("/api/profile", headers=fitness_auth_headers)).json()["user_id"]
     sug = Suggestion(
-        user_id=me, type="meal", body_text="paneer bhurji",
+        user_id=me,
+        type="meal",
+        body_text="paneer bhurji",
         parsed_data={
-            "meal_type": "lunch", "meal_name": "paneer bhurji",
+            "meal_type": "lunch",
+            "meal_name": "paneer bhurji",
             "consumed_at_time": "13:30",
             "ingredients": [
-                {"raw_text": "200g paneer", "name": "paneer", "qty": 200, "unit": "g",
-                 "grams_equivalent": 200, "kcal": 592, "protein_g": 50, "carbs_g": 7,
-                 "fat_g": 42, "fiber_g": 0, "confidence": "high", "source": "seed"},
+                {
+                    "raw_text": "200g paneer",
+                    "name": "paneer",
+                    "qty": 200,
+                    "unit": "g",
+                    "grams_equivalent": 200,
+                    "kcal": 592,
+                    "protein_g": 50,
+                    "carbs_g": 7,
+                    "fat_g": 42,
+                    "fiber_g": 0,
+                    "confidence": "high",
+                    "source": "seed",
+                },
             ],
             "is_cheat_meal": False,
         },
@@ -501,6 +515,7 @@ async def test_approve_meal_writes_ingredients(client, fitness_auth_headers, db)
     from sqlalchemy import func, select
 
     from app.domains.foods.models import MealIngredient
+
     count = (await db.execute(select(func.count()).select_from(MealIngredient))).scalar()
     assert count == 1
 
@@ -508,7 +523,9 @@ async def test_approve_meal_writes_ingredients(client, fitness_auth_headers, db)
 async def test_approve_weight_upserts(client, fitness_auth_headers, db):
     me = (await client.get("/api/profile", headers=fitness_auth_headers)).json()["user_id"]
     sug = Suggestion(
-        user_id=me, type="weight", body_text="weight 72.4",
+        user_id=me,
+        type="weight",
+        body_text="weight 72.4",
         parsed_data={"weight_kg": 72.4, "date": "2026-05-15"},
         status="pending",
     )
@@ -522,7 +539,9 @@ async def test_approve_weight_upserts(client, fitness_auth_headers, db):
 async def test_approve_fitness_milestone_creates_event(client, fitness_auth_headers, db):
     me = (await client.get("/api/profile", headers=fitness_auth_headers)).json()["user_id"]
     sug = Suggestion(
-        user_id=me, type="fitness_milestone", body_text="first pull-up",
+        user_id=me,
+        type="fitness_milestone",
+        body_text="first pull-up",
         parsed_data={"title": "first pull-up", "category": "strength"},
         status="pending",
     )
@@ -535,7 +554,14 @@ async def test_approve_fitness_milestone_creates_event(client, fitness_auth_head
     from sqlalchemy import select
 
     from app.domains.events.models import GenericEvent
-    rows = (await db.execute(
-        select(GenericEvent).where(GenericEvent.event_type == "fitness_milestone")
-    )).scalars().all()
+
+    rows = (
+        (
+            await db.execute(
+                select(GenericEvent).where(GenericEvent.event_type == "fitness_milestone")
+            )
+        )
+        .scalars()
+        .all()
+    )
     assert len(rows) == 1

@@ -31,7 +31,7 @@ describe("WorkoutHeatmap", () => {
   it("shows empty caption when no data at all", async () => {
     // Override mock for this test
     const { getHeatmap } = await import("../../api/fitness");
-    (getHeatmap as unknown as { mockResolvedValueOnce: Function }).mockResolvedValueOnce({ weeks: [] });
+    (getHeatmap as unknown as { mockResolvedValueOnce: (value: unknown) => void }).mockResolvedValueOnce({ weeks: [] });
     render(wrap(<WorkoutHeatmap />));
     expect(await screen.findByText(/Movement shows up here/i)).toBeInTheDocument();
   });

@@ -1,13 +1,18 @@
-from sqlalchemy import inspect
-
 from app.core.models import Base
 
 
 async def test_weight_logs_columns():
     insp_columns = {c.name for c in Base.metadata.tables["weight_logs"].columns}
     assert insp_columns >= {
-        "id", "user_id", "source_id", "date", "weight_kg",
-        "notes", "status", "created_at", "updated_at",
+        "id",
+        "user_id",
+        "source_id",
+        "date",
+        "weight_kg",
+        "notes",
+        "status",
+        "created_at",
+        "updated_at",
     }
 
 

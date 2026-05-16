@@ -13,9 +13,15 @@ async def auth_headers(client):
 
 async def _seed_paneer(db, user_id=None, source="seed"):
     f = FoodItem(
-        name="paneer", name_normalized="paneer", aliases=[],
-        kcal_per_100g=296, protein_g_per_100g=25, carbs_g_per_100g=3,
-        fat_g_per_100g=21, source=source, confidence="high",
+        name="paneer",
+        name_normalized="paneer",
+        aliases=[],
+        kcal_per_100g=296,
+        protein_g_per_100g=25,
+        carbs_g_per_100g=3,
+        fat_g_per_100g=21,
+        source=source,
+        confidence="high",
         created_by=user_id,
     )
     db.add(f)
@@ -43,12 +49,14 @@ async def test_search_user_row_ranks_first(client, auth_headers, db):
 async def test_search_limit_enforced(client, auth_headers, db):
     for i in range(15):
         f = FoodItem(
-            name=f"paneer variant {i}", name_normalized=f"paneer variant {i}",
-            aliases=[], kcal_per_100g=200, source="seed", confidence="high",
+            name=f"paneer variant {i}",
+            name_normalized=f"paneer variant {i}",
+            aliases=[],
+            kcal_per_100g=200,
+            source="seed",
+            confidence="high",
         )
         db.add(f)
     await db.flush()
-    r = await client.get(
-        "/api/fitness/foods/search?q=paneer&limit=5", headers=auth_headers
-    )
+    r = await client.get("/api/fitness/foods/search?q=paneer&limit=5", headers=auth_headers)
     assert len(r.json()["items"]) <= 5
