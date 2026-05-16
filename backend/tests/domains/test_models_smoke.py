@@ -26,7 +26,6 @@ async def test_create_user_profile(db):
         sex_at_birth="male",
         birth_year=1992,
         height_cm=178.0,
-        activity_level="moderate",
     )
     db.add(profile)
     await db.flush()
