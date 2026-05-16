@@ -83,7 +83,6 @@ async def kcal_chart(db: AsyncSession, user_id: str, window: str, today: date_ty
             current_weight_kg=last_weight,
             birth_year=profile.birth_year,
             today=cur,
-            activity_level=profile.activity_level,
             goal_weight_kg=goal_weight,
         )
         kcal = by_date.get(cur, 0)
