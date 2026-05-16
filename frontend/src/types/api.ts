@@ -294,6 +294,30 @@ export interface KcalSeries {
   points: KcalPoint[];
 }
 
+export type DeficitWindow = "7d" | "30d" | "90d";
+
+export interface DeficitPoint {
+  date: string;
+  diet_savings: number;
+  diet_surplus: number;
+  workout_burn: number;
+  net_deficit: number;
+  is_empty_day: boolean;
+}
+
+export interface DeficitSummary {
+  total_kcal: number;
+  fat_kg: number | null;
+  from_diet: number;
+  from_workouts: number;
+}
+
+export interface DeficitSeries {
+  window: DeficitWindow;
+  summary: DeficitSummary;
+  points: DeficitPoint[];
+}
+
 export interface HeatmapDay {
   date: string;
   duration_minutes: number;
@@ -389,19 +413,11 @@ export interface WeightLog {
   status: "pending_review" | "confirmed";
 }
 
-export type ActivityLevel =
-  | "sedentary"
-  | "light"
-  | "moderate"
-  | "active"
-  | "very_active";
-
 export interface UserProfile {
   user_id: string;
   sex_at_birth: "male" | "female" | "other" | null;
   birth_year: number | null;
   height_cm: number | null;
-  activity_level: ActivityLevel | null;
   primary_goal_id: string | null;
   weekly_cheat_meals_limit: number;
   weekly_cheat_workouts_limit: number;

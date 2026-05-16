@@ -9,7 +9,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.domains.fitness.capture import capture_text
-from app.domains.fitness.charts import kcal_chart, weight_chart, workout_heatmap
+from app.domains.fitness.charts import deficit_chart, kcal_chart, weight_chart, workout_heatmap
 from app.domains.fitness.dashboard import build_dashboard
 from app.domains.fitness.milestones import list_milestones
 from app.domains.fitness.schemas import (
@@ -163,6 +163,15 @@ async def kcal_chart_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await kcal_chart(db, current_user.id, window, date_type.today())
+
+
+@router.get("/deficit")
+async def deficit_chart_route(
+    window: str = Query("7d", pattern="^(7d|30d|90d)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await deficit_chart(db, current_user.id, window, date_type.today())
 
 
 @router.get("/workouts/heatmap")

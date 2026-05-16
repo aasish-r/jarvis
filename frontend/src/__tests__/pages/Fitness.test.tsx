@@ -14,6 +14,11 @@ vi.mock("../../api/fitness", () => ({
   })),
   getWeightSeries: vi.fn(async () => ({ window: "30d", points: [] })),
   getKcalSeries: vi.fn(async () => ({ window: "7d", points: [] })),
+  getDeficitSeries: vi.fn(async () => ({
+    window: "7d",
+    summary: { total_kcal: 0, fat_kg: null, from_diet: 0, from_workouts: 0 },
+    points: [],
+  })),
   getHeatmap: vi.fn(async () => ({ weeks: [] })),
   getMeals: vi.fn(async () => ({ meals: [] })),
   postCapture: vi.fn(),
@@ -21,7 +26,7 @@ vi.mock("../../api/fitness", () => ({
 vi.mock("../../api/profile", () => ({
   getProfile: vi.fn(async () => ({
     user_id: "u1", sex_at_birth: "male", birth_year: 1990, height_cm: 178,
-    activity_level: "moderate", primary_goal_id: null,
+    primary_goal_id: null,
     weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
   })),
   putProfile: vi.fn(),
