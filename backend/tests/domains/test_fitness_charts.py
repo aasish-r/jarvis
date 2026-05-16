@@ -259,3 +259,12 @@ async def test_deficit_chart_window_clamps_correctly(db, sample_user):
 
     assert len(seven["points"]) == 8  # inclusive of both endpoints
     assert len(thirty["points"]) == 31  # inclusive
+
+
+async def test_deficit_route_smoke(client, auth_headers):
+    response = await client.get("/api/fitness/deficit?window=7d", headers=auth_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["window"] == "7d"
+    assert "summary" in body and "points" in body
+    assert {"total_kcal", "fat_kg", "from_diet", "from_workouts"} <= set(body["summary"])
