@@ -188,9 +188,11 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
     return task
 
 
-def _materialize_fitness(
+async def _materialize_fitness(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> PhysicalFitnessLog:
+    from app.domains.fitness.calories import estimate_calories
+
     parsed = suggestion.parsed_data
     record = PhysicalFitnessLog(
         user_id=user_id,
@@ -202,10 +204,13 @@ def _materialize_fitness(
         value=parsed.get("value"),
         unit=parsed.get("unit"),
         is_milestone=parsed.get("is_milestone", False),
-        body_weight_kg=parsed.get("body_weight_kg"),
         notes=parsed.get("notes"),
         status="confirmed",
     )
+    cals, meta = await estimate_calories(db, user_id, record)
+    record.calories_burned = cals
+    record.met_value = meta.get("met")
+    record.calorie_source = meta.get("source")
     db.add(record)
     return record
 
@@ -374,7 +379,7 @@ async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
 
 MATERIALIZE_MAP = {
     "task": ("tasks", _materialize_task),
-    "workout": ("fitness", _materialize_fitness),
+    "workout": ("fitness", "_async_fitness"),
     "meal": ("nutrition", "_async_meal"),
     "weight": ("weight", "_async_weight"),
     "sleep": ("sleep", _materialize_sleep),
@@ -396,6 +401,8 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
         record = await _materialize_nutrition_async(db, suggestion.user_id, suggestion)
     elif handler == "_async_weight":
         record = await _materialize_weight_async(db, suggestion.user_id, suggestion)
+    elif handler == "_async_fitness":
+        record = await _materialize_fitness(db, suggestion.user_id, suggestion)
     else:
         record = handler(db, suggestion.user_id, suggestion)
         if record is None and suggestion.type == "goal_nudge":

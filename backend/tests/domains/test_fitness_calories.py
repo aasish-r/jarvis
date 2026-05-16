@@ -279,3 +279,29 @@ async def test_update_does_not_recompute_on_notes_change(
     )
     # Calories should NOT have changed despite weight change.
     assert upd.json()["calories_burned"] == original_cals
+
+
+from app.domains.suggestions.models import Suggestion
+from app.domains.suggestions.service import _materialize_fitness
+
+
+async def test_materialize_fitness_populates_calories(db, user_id):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    s = Suggestion(
+        user_id=user_id,
+        type="workout",
+        body_text="ran 30 min",
+        parsed_data={
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
+        status="pending",
+    )
+    db.add(s)
+    await db.flush()
+    record = await _materialize_fitness(db, user_id, s)
+    assert record.calories_burned == 343.0
+    assert record.met_value == 9.8
+    assert record.calorie_source == "table"
