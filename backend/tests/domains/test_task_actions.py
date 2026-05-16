@@ -7,6 +7,12 @@ import pytest
 # Register a lightweight TaskComment model + stub `app.domains.comments` modules at import
 # time, BEFORE the autouse setup_db fixture builds the schema. Comments is being built in a
 # parallel branch and is not present here yet.
+# TODO(phase1-merge): delete this stub once `app.domains.comments` lands.
+# `sys.modules.setdefault` is no-op if already set, so once Phase 1 merges
+# and pytest collection imports the real comments package first, this stub
+# becomes inert. If pytest happens to import this test file first, the stub
+# wins for the whole test run — at that point we want a hard error so we
+# remember to remove this scaffolding.
 def _install_comments_stub():
     from sqlalchemy import Column, ForeignKey, Integer, String
 
@@ -195,4 +201,21 @@ async def test_audit_log_written(db, sample_user, sample_task):
     rows = list(rows)
     assert len(rows) >= 1
     last = rows[-1]
-    assert "complete" in (last.action_type or "")
+    assert last.action_type == "task_action:complete"
+    assert last.output_data["target_task_id"] == sample_task.id
+    assert "payload" in last.output_data
+
+
+async def test_schedule_without_date_raises(db, sample_user, sample_task):
+    from app.domains.tasks.actions import apply_task_action
+
+    with pytest.raises(ValueError, match="schedule_date"):
+        await apply_task_action(
+            db,
+            sample_user.id,
+            action="schedule",
+            target_task_id=sample_task.id,
+            confidence=0.9,
+            auto_applied=True,
+            payload={},
+        )
