@@ -15,7 +15,7 @@ vi.mock("../../api/fitness", () => ({
 vi.mock("../../api/profile", () => ({
   getProfile: vi.fn(async () => ({
     user_id: "u1", sex_at_birth: "male", birth_year: 1990, height_cm: 178,
-    activity_level: "moderate", primary_goal_id: "g1",
+    primary_goal_id: "g1",
     weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
   })),
   putProfile: vi.fn(),
