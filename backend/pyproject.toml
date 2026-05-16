@@ -18,6 +18,7 @@ dependencies = [
     "pyjwt>=2.8.0",
     "litellm>=1.40.0",
     "python-multipart>=0.0.9",
+    "google-cloud-storage>=2.18.0",
 ]
 
 [tool.setuptools.packages.find]

@@ -4,19 +4,38 @@ from datetime import date
 from fastapi import APIRouter, Header, HTTPException, Request
 from sqlalchemy import select
 
+from app.ai.llm import LiteLLMClient
 from app.config import settings as app_settings
 from app.core.db import get_async_session
+from app.core.models import InputSource
+from app.domains.journal.service import append_entry
 from app.domains.settings.models import UserSettings
+from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.service import approve_suggestion, dismiss_suggestion, get_suggestion
+from app.domains.tasks.service import get_task
+from app.domains.telegram import outbound_messages
+from app.domains.telegram.action_messages import format_action_confirmation
 from app.domains.telegram.client import TelegramClient
 from app.domains.telegram.inbound import process_message
+from app.domains.telegram.inbound_reply import handle_reply
 from app.domains.telegram.linking import complete_linking
 from app.domains.telegram.outbound import get_telegram_client
+from app.domains.telegram.photo_ingest import ingest_photos
 from app.domains.telegram.schemas import TelegramUpdate
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["telegram"])
+
+
+def _get_llm() -> LiteLLMClient | None:
+    """Construct a LiteLLM client for reply classification, if configured."""
+    if not app_settings.llm_api_key:
+        return None
+    return LiteLLMClient(
+        model=app_settings.simple_model,
+        api_key=app_settings.llm_api_key,
+    )
 
 
 @router.post("/webhook/telegram")
@@ -38,14 +57,9 @@ async def telegram_webhook(
         return {"ok": True}
 
     if update.message:
-        if not update.message.text:
-            client = get_telegram_client()
-            if client and update.message.chat:
-                await client.send_message(
-                    chat_id=str(update.message.chat.id),
-                    text="I only understand text for now.",
-                )
-            return {"ok": True}
+        # Photo+caption replies need to flow through _handle_message; we no
+        # longer reject text-less messages here. _handle_message decides what
+        # to do when both text/caption and photo are missing.
         await _handle_message(update)
         return {"ok": True}
 
@@ -55,7 +69,10 @@ async def telegram_webhook(
 async def _handle_message(update: TelegramUpdate) -> None:
     message = update.message
     chat_id = str(message.chat.id)
-    text = message.text
+    text = message.text or message.caption or ""
+    photo_file_ids: list[str] = []
+    if message.photo:
+        photo_file_ids = [message.photo[-1].file_id]
 
     client = get_telegram_client()
     if client is None:
@@ -83,9 +100,59 @@ async def _handle_message(update: TelegramUpdate) -> None:
             )
             return
 
-        if len(text) > 2000:
-            from app.domains.journal.service import append_entry
+        # --- Reply-to-task fast path ---
+        if message.reply_to_message:
+            ob = await outbound_messages.lookup(
+                db,
+                chat_id=chat_id,
+                message_id=message.reply_to_message.message_id,
+            )
+            if ob is not None and ob.user_id == settings.user_id:
+                task = await get_task(db, settings.user_id, ob.task_id)
+                if task is None:
+                    await client.send_message(chat_id=chat_id, text="That task was deleted.")
+                    return
 
+                attachment_ids: list[str] = []
+                if photo_file_ids:
+                    attachment_ids = await ingest_photos(
+                        db,
+                        settings.user_id,
+                        telegram_file_ids=photo_file_ids,
+                        client=client,
+                    )
+
+                llm = _get_llm()
+
+                actions = await handle_reply(
+                    db,
+                    user_id=settings.user_id,
+                    task=task,
+                    text=text,
+                    photo_attachment_ids=attachment_ids,
+                    source_message_id=str(message.message_id),
+                    llm=llm,
+                )
+                # Hydrate title for formatting
+                await db.refresh(task)
+                for act in actions:
+                    act.setdefault("title", task.title)
+                    # Intentional: do NOT record this confirmation as a task outbound.
+                    # Otherwise replying to a confirmation would trigger another action
+                    # against the same task instead of falling through to the free-form
+                    # pipeline.
+                    await client.send_message(chat_id=chat_id, text=format_action_confirmation(act))
+                return
+
+        # --- Free-form path (existing logic) ---
+        if not text:
+            await client.send_message(
+                chat_id=chat_id,
+                text="I only understand text or photo+caption for now.",
+            )
+            return
+
+        if len(text) > 2000:
             await append_entry(db, settings.user_id, date.today(), text)
             await client.send_message(chat_id=chat_id, text="Noted ✓")
             return
@@ -98,7 +165,21 @@ async def _handle_message(update: TelegramUpdate) -> None:
         await client.send_message(chat_id=chat_id, text="Noted ✓")
     elif result.get("items"):
         for item in result["items"]:
-            await client.send_message(chat_id=chat_id, text=item["confirmation"])
+            sent = await client.send_message(chat_id=chat_id, text=item["confirmation"])
+            if (
+                item.get("type") == "task"
+                and item.get("record_id")
+                and sent
+                and sent.get("message_id")
+            ):
+                async with get_async_session() as db2:
+                    await outbound_messages.record(
+                        db2,
+                        user_id=settings.user_id,
+                        chat_id=chat_id,
+                        message_id=sent["message_id"],
+                        task_id=item["record_id"],
+                    )
     else:
         await client.send_message(chat_id=chat_id, text="Noted ✓")
 
@@ -121,8 +202,6 @@ async def _handle_start(client: TelegramClient, chat_id: str, token: str) -> Non
 
 async def _handle_undo(client: TelegramClient, chat_id: str) -> None:
     async with get_async_session() as db:
-        from app.core.models import InputSource
-
         result = await db.execute(
             select(UserSettings).where(UserSettings.telegram_chat_id == chat_id)
         )
@@ -142,8 +221,6 @@ async def _handle_undo(client: TelegramClient, chat_id: str) -> None:
         if source is None:
             await client.send_message(chat_id=chat_id, text="Nothing to undo.")
             return
-
-        from app.domains.suggestions.models import Suggestion
 
         sugg_result = await db.execute(
             select(Suggestion).where(Suggestion.input_source_id == source.id)

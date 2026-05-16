@@ -8,7 +8,7 @@ from app.domains.profiles.models import UserProfile
 logger = logging.getLogger(__name__)
 
 
-REQUIRED_FOR_COMPLETE = ("sex_at_birth", "birth_year", "height_cm", "activity_level")
+REQUIRED_FOR_COMPLETE = ("sex_at_birth", "birth_year", "height_cm")
 
 
 def is_complete(profile: UserProfile) -> bool:

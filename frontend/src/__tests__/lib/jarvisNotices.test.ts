@@ -32,7 +32,6 @@ const completeProfile: UserProfile = {
   sex_at_birth: "male",
   birth_year: 1990,
   height_cm: 178,
-  activity_level: "moderate",
   primary_goal_id: "goal-1",
   weekly_cheat_meals_limit: 2,
   weekly_cheat_workouts_limit: 1,

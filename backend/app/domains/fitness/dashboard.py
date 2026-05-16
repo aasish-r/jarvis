@@ -71,7 +71,6 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
         current_weight_kg=today_weight.weight_kg if today_weight else None,
         birth_year=profile.birth_year,
         today=day,
-        activity_level=profile.activity_level,
         goal_weight_kg=goal_weight,
     )
     deficit_today = (target - consumed) if target is not None else None

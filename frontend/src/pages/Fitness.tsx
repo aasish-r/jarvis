@@ -4,7 +4,8 @@ import { DayMealsList } from "../components/DayMealsList";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
 import { FitnessHeader, type FitnessTab } from "../components/FitnessHeader";
 import { FitnessStatRow } from "../components/FitnessStatRow";
-import { KcalChart } from "../components/KcalChart";
+import { DeficitChart } from "../components/DeficitChart";
+import { DietChart } from "../components/DietChart";
 import { PendingMealCard } from "../components/PendingMealCard";
 import { ProfileSetupBanner } from "../components/ProfileSetupBanner";
 import { WeightChart } from "../components/WeightChart";
@@ -86,7 +87,8 @@ export function Fitness() {
 
       {dashboard && <FitnessStatRow dashboard={dashboard} />}
       <WeightChart />
-      <KcalChart />
+      <DietChart />
+      <DeficitChart />
       <WorkoutHeatmap />
       {dashboard && (
         <DayMealsList

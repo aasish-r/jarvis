@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 import app.core.models  # noqa: F401
 import app.domains.audit.models  # noqa: F401
+import app.domains.comments.models  # noqa: F401
 import app.domains.events.models  # noqa: F401
 import app.domains.fitness.models  # noqa: F401
 import app.domains.fitness.weight_models  # noqa: F401
@@ -21,6 +22,8 @@ import app.domains.suggestions.models  # noqa: F401
 import app.domains.tasks.events_models  # noqa: F401
 import app.domains.tasks.models  # noqa: F401
 import app.domains.telegram.models  # noqa: F401
+import app.domains.telegram.outbound_models  # noqa: F401
+import app.domains.telegram.pending_actions_models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
 from app.core.db import get_db
 from app.core.models import Base
@@ -70,3 +73,6 @@ async def client(db):
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+
+
+from tests.conftest_storage import fake_gcs  # noqa: E402,F401
