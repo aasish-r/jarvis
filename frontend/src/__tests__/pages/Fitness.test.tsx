@@ -14,6 +14,11 @@ vi.mock("../../api/fitness", () => ({
   })),
   getWeightSeries: vi.fn(async () => ({ window: "30d", points: [] })),
   getKcalSeries: vi.fn(async () => ({ window: "7d", points: [] })),
+  getDeficitSeries: vi.fn(async () => ({
+    window: "7d",
+    summary: { total_kcal: 0, fat_kg: null, from_diet: 0, from_workouts: 0 },
+    points: [],
+  })),
   getHeatmap: vi.fn(async () => ({ weeks: [] })),
   getMeals: vi.fn(async () => ({ meals: [] })),
   postCapture: vi.fn(),
