@@ -14,7 +14,7 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         f"{WITNESS_FRAMING}\n\n"
         "Determine which life domains are mentioned in this journal entry. "
         "Return JSON with boolean fields: has_tasks, has_fitness, has_nutrition, "
-        "has_sleep, has_mental, has_events, has_goal_progress. "
+        "has_sleep, has_mental, has_events, has_goal_progress, has_task_action. "
         "Only set true if the entry explicitly mentions or clearly implies "
         "activity in that domain.\n\n"
         "Classification guidance:\n"
@@ -26,7 +26,12 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         "set has_tasks=true. Past-tense reflections about work done are NOT tasks.\n"
         "- has_goal_progress: when the user reflects on progress, effort, or feelings "
         "about an ongoing goal — positive OR negative "
-        '(e.g. "made great progress on X", "struggling with Y lately").'
+        '(e.g. "made great progress on X", "struggling with Y lately").\n'
+        "- has_task_action: TRUE when the message references an EXISTING task and "
+        "asks to mutate it or add information to it. Examples: "
+        '"mark X as done", "skip the gym today", "push laundry to next monday", '
+        '"budget for the redesign is 10k" (a comment on an existing task), '
+        '"complete the report", "schedule the dentist for tomorrow 3pm".'
     )
     user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user
@@ -53,10 +58,46 @@ def extraction_prompt(
     triaged_domains: dict,
     goals: list[dict],
     today: date | None = None,
+    active_tasks: list[dict] | None = None,
 ) -> tuple[str, str]:
     active_domains = [k.replace("has_", "") for k, v in triaged_domains.items() if v]
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
     today_str = str(today) if today else "not specified"
+    active_tasks = active_tasks or []
+
+    task_action_block = ""
+    if triaged_domains.get("has_task_action"):
+        if active_tasks:
+            tasks_block_lines = []
+            for t in active_tasks:
+                tasks_block_lines.append(
+                    f"- {t.get('id')} — {t.get('title')} — {t.get('status')} — "
+                    f"due={t.get('due_date') or '—'} — sched={t.get('scheduled_date') or '—'}"
+                )
+            tasks_block = "\n".join(tasks_block_lines)
+        else:
+            tasks_block = "(no active tasks)"
+
+        task_action_block = (
+            "\n\nIf the user references an existing task (by title or a clear paraphrase), "
+            "return one or more `task_action` items in the items[] array.\n\n"
+            f"Active tasks (id — title — status — due_date — scheduled_date):\n{tasks_block}\n\n"
+            "For each task_action item, set:\n"
+            '- type: "task_action"\n'
+            "- body_text: the user's natural language\n"
+            "- parsed_data:\n"
+            '  - action: one of "comment" | "complete" | "skip" | "defer" | "schedule"\n'
+            "  - target_task_id: best-match id from the active tasks list, or null\n"
+            "  - target_confidence: 0.0..1.0 (1.0 = unambiguous title match)\n"
+            "  - candidate_task_ids: top 1-3 ids you considered\n"
+            "  - body / skip_reason / defer_until / defer_reason / schedule_date / schedule_time\n"
+            "    only when relevant to the action.\n\n"
+            "Examples:\n"
+            '- "mark pick up dry cleaning as done" → action=complete\n'
+            '- "skip the gym today" → action=skip\n'
+            '- "budget is only 10k for the redesign" → action=comment, body="budget is only 10k"\n'
+            '- "push laundry to next monday" → action=defer, defer_until=YYYY-MM-DD\n'
+        )
 
     system = (
         f"{WITNESS_FRAMING}\n\n"
@@ -65,7 +106,7 @@ def extraction_prompt(
         f"Today's date: {today_str}\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
-        '- type: one of "task", "workout", "weight", "meal", "sleep", "mood", '
+        '- type: one of "task", "task_action", "workout", "weight", "meal", "sleep", "mood", '
         '"mental", "event", "goal_progress", "fitness_milestone"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
@@ -109,6 +150,7 @@ def extraction_prompt(
         "use goal_progress with the matching goal_id.\n\n"
         "Return JSON: {items: [...]}\n\n"
         f"User's active goals:\n{goals_block}"
+        f"{task_action_block}"
     )
     user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user

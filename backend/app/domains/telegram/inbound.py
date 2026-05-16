@@ -55,7 +55,9 @@ async def process_message(
     ]
 
     try:
-        extraction = await engine.run(text, goals=goals_context, today=today)
+        extraction = await engine.run(
+            text, goals=goals_context, today=today, db=db, user_id=user_id
+        )
     except Exception:
         logger.error("Extraction failed for telegram message user=%s", user_id, exc_info=True)
         await append_entry(db, user_id, today, text)
