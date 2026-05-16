@@ -31,3 +31,6 @@ class Task(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )
+
+    # Populated dynamically by service.py for response serialization. Not a column.
+    comment_count: int = 0  # type: ignore[assignment]

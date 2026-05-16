@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>KcalChart redesign — option compare</title>
+  <style>
+    /* Tokens lifted from frontend/src/index.css */
+    :root {
+      --bg-page: #faf7f2;
+      --bg-card: #ffffff;
+      --bg-chip: #f0ebe2;
+      --border-default: #e4ddd1;
+      --border-subtle: #f0ebe2;
+      --text-primary: #2d2a26;
+      --text-secondary: #4a453d;
+      --text-muted: #6b655c;
+      --text-dim: #8a8379;
+      --accent-gold: #c89b63;
+      --accent-gold-soft: #d9b889;
+      --accent-gold-pale: #ece0cc;
+      --accent-red: #c25a3e;
+      /* Semantic for "good" deficit days. Re-uses gold to stay on-palette. */
+      --good: #7c8a5c; /* warm sage — reads as "on track" without going neon green */
+    }
+
+    body {
+      margin: 0;
+      padding: 32px;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font: 14px/1.5 "Inter", system-ui, sans-serif;
+    }
+    h1 {
+      font: 600 22px/1.2 "Fraunces", Georgia, serif;
+      margin: 0 0 4px;
+    }
+    .subhead { color: var(--text-muted); margin: 0 0 24px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 24px;
+      max-width: 720px;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      border-radius: 8px;
+      padding: 20px 24px;
+    }
+    .card h2 {
+      font: 500 11px/1 "Inter", sans-serif;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin: 0 0 4px;
+    }
+    .card .title {
+      font: 500 16px/1.3 "Fraunces", Georgia, serif;
+      color: var(--text-primary);
+      margin: 0 0 2px;
+    }
+    .caption {
+      font: italic 13px/1.4 "Fraunces", Georgia, serif;
+      color: var(--text-muted);
+      margin: 0 0 16px;
+    }
+    .caption strong { color: var(--text-secondary); font-style: normal; font-weight: 500; }
+
+    .windows {
+      float: right;
+      display: flex;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+    .windows .active { color: var(--text-primary); }
+
+    svg { width: 100%; height: 200px; display: block; }
+    .legend {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 8px;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch {
+      display: inline-block;
+      width: 12px;
+      height: 8px;
+      border-radius: 2px;
+    }
+    .swatch.eaten { background: var(--text-secondary); }
+    .swatch.good { background: var(--good); }
+    .swatch.over { background: var(--accent-red); }
+    .swatch.target {
+      background: transparent;
+      border-top: 2px dashed var(--accent-gold);
+      height: 0;
+      width: 16px;
+    }
+    .swatch.deficit {
+      background: transparent;
+      border-top: 1.5px solid var(--accent-gold);
+      height: 0;
+      width: 16px;
+      opacity: 0.7;
+    }
+
+    /* Y-axis ticks */
+    .axis text { font: 10px "Inter", sans-serif; fill: var(--text-dim); }
+    .axis line { stroke: var(--border-subtle); }
+    .axis-right text { font: 10px "Inter", sans-serif; fill: var(--accent-gold); }
+
+    .bar-eaten   { fill: var(--text-secondary); }
+    .bar-good    { fill: var(--good); }
+    .bar-over    { fill: var(--accent-red); }
+    .bar-missing { fill: var(--bg-chip); stroke: var(--border-default); stroke-dasharray: 2 2; }
+    .target-line { stroke: var(--accent-gold); stroke-dasharray: 4 3; stroke-width: 1.5; }
+    .target-label { font: 10px "Inter", sans-serif; fill: var(--accent-gold); }
+    .deficit-path { fill: none; stroke: var(--accent-gold); stroke-width: 1.5; opacity: 0.7; }
+    .x-tick { font: 10px "Inter", sans-serif; fill: var(--text-dim); }
+  </style>
+</head>
+<body>
+  <h1>KcalChart redesign — bar-color options</h1>
+  <p class="subhead">Same data. Same layout. Three bar-color treatments to compare.</p>
+
+  <p style="background: var(--bg-chip); padding: 12px 16px; border-radius: 8px; max-width: 720px; font-size: 13px; color: var(--text-secondary); margin-bottom: 24px;">
+    <strong>Sample data (last 7 days):</strong> target = 2,100 kcal/day. Daily intake: 1,820 / 1,950 / 2,400 (Wed surplus) / 2,100 / 1,700 / — (no log Sat) / 1,880. Running deficit: +280 / +430 / +130 / +130 / +530 / +530 / +750.
+  </p>
+
+  <div class="grid">
+
+    <!-- ===================== OPTION A — neutral ===================== -->
+    <section class="card" id="opt-A">
+      <h2>Option A · Single neutral color (current behavior, just clarified)</h2>
+      <div class="title">Calories eaten vs target
+        <div class="windows"><span class="active">7d</span><span>30d</span><span>90d</span></div>
+      </div>
+      <p class="caption">Last 7 days · <strong>under target by 750 kcal</strong> (≈ 0.1 kg of fat). Surplus on Wed pulled the running total down.</p>
+      <svg viewBox="0 0 520 200" preserveAspectRatio="none"></svg>
+      <div class="legend">
+        <span><i class="swatch eaten"></i> eaten</span>
+        <span><i class="swatch target"></i> daily target (ceiling)</span>
+        <span><i class="swatch deficit"></i> running deficit (right axis)</span>
+      </div>
+    </section>
+
+    <!-- ===================== OPTION B — under/over ===================== -->
+    <section class="card" id="opt-B">
+      <h2>Option B · Color-code under vs over (recommended)</h2>
+      <div class="title">Calories eaten vs target
+        <div class="windows"><span class="active">7d</span><span>30d</span><span>90d</span></div>
+      </div>
+      <p class="caption">Last 7 days · <strong>under target by 750 kcal</strong> (≈ 0.1 kg of fat). Sage = under, red = over.</p>
+      <svg viewBox="0 0 520 200" preserveAspectRatio="none"></svg>
+      <div class="legend">
+        <span><i class="swatch good"></i> under target</span>
+        <span><i class="swatch over"></i> over target</span>
+        <span><i class="swatch target"></i> daily target</span>
+        <span><i class="swatch deficit"></i> running deficit (right axis)</span>
+      </div>
+    </section>
+
+    <!-- ===================== OPTION C — gradient ===================== -->
+    <section class="card" id="opt-C">
+      <h2>Option C · Continuous gradient by distance from target</h2>
+      <div class="title">Calories eaten vs target
+        <div class="windows"><span class="active">7d</span><span>30d</span><span>90d</span></div>
+      </div>
+      <p class="caption">Last 7 days · <strong>under target by 750 kcal</strong>. Color shifts from sage (well under) → neutral (at target) → red (over).</p>
+      <svg viewBox="0 0 520 200" preserveAspectRatio="none"></svg>
+      <div class="legend">
+        <span><i class="swatch" style="background: linear-gradient(to right, #7c8a5c, #4a453d, #c25a3e);"></i> under → at → over target</span>
+        <span><i class="swatch target"></i> daily target</span>
+        <span><i class="swatch deficit"></i> running deficit (right axis)</span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // === Render config — shared across all three options ===
+    const W = 520, H = 200, PT = 24, PB = 28, PL = 36, PR = 36;
+    const days = [
+      { d: "Mon", kcal: 1820, missing: false },
+      { d: "Tue", kcal: 1950, missing: false },
+      { d: "Wed", kcal: 2400, missing: false },
+      { d: "Thu", kcal: 2100, missing: false },
+      { d: "Fri", kcal: 1700, missing: false },
+      { d: "Sat", kcal: 0,    missing: true  },
+      { d: "Sun", kcal: 1880, missing: false },
+    ];
+    const target = 2100;
+    const deficitCum = [280, 430, 130, 130, 530, 530, 750];
+
+    const yMax = 2600;
+    const cumMax = Math.max(...deficitCum.map(Math.abs)) * 1.15;
+
+    const xFor = (i) => PL + (W - PL - PR) * (i + 0.5) / days.length;
+    const barW = (W - PL - PR) / days.length * 0.55;
+    const yFor = (v) => PT + (H - PT - PB) * (1 - v / yMax);
+    const yCum = (v) => PT + (H - PT - PB) * (1 - v / cumMax);
+
+    // Y-axis ticks (left, kcal scale)
+    const yTicks = [0, 700, 1400, 2100, 2600];
+
+    // Y-axis ticks (right, deficit scale) — 4 nicely spaced
+    const cumTicks = [0, Math.round(cumMax / 3 / 100) * 100, Math.round(cumMax * 2 / 3 / 100) * 100, Math.round(cumMax / 100) * 100];
+
+    // === Color strategies ===
+    function colorA(_kcal) { return "bar-eaten"; }
+    function colorB(kcal, missing) {
+      if (missing) return "bar-missing";
+      return kcal > target ? "bar-over" : "bar-good";
+    }
+    function colorC(kcal, missing) {
+      if (missing) return "bar-missing";
+      // Returned as inline fill via attr below; class kept for missing only.
+      return null;
+    }
+    // Continuous color for option C: lerp #7c8a5c (well under) → #4a453d (at) → #c25a3e (over)
+    function lerpColor(a, b, t) {
+      const ah = a.match(/\w\w/g).map(h => parseInt(h, 16));
+      const bh = b.match(/\w\w/g).map(h => parseInt(h, 16));
+      const r = Math.round(ah[0] + (bh[0] - ah[0]) * t);
+      const g = Math.round(ah[1] + (bh[1] - ah[1]) * t);
+      const bl = Math.round(ah[2] + (bh[2] - ah[2]) * t);
+      return `rgb(${r}, ${g}, ${bl})`;
+    }
+    function gradientFill(kcal) {
+      // Distance normalized: -1 (well under, 1000 below) ... 0 (at) ... +1 (well over, 500 above)
+      const delta = kcal - target;
+      const t = Math.max(-1, Math.min(1, delta / 600));
+      if (t < 0) return lerpColor("7c8a5c", "4a453d", t + 1);   // sage → neutral as kcal rises to target
+      return lerpColor("4a453d", "c25a3e", t);                  // neutral → red as kcal exceeds target
+    }
+
+    function render(svgEl, colorFn, useGradient) {
+      const NS = "http://www.w3.org/2000/svg";
+
+      // Y axis (left, kcal)
+      const axis = document.createElementNS(NS, "g");
+      axis.setAttribute("class", "axis");
+      yTicks.forEach(v => {
+        const y = yFor(v);
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("x", PL - 6); t.setAttribute("y", y + 3);
+        t.setAttribute("text-anchor", "end");
+        t.textContent = v.toLocaleString();
+        axis.appendChild(t);
+        const ln = document.createElementNS(NS, "line");
+        ln.setAttribute("x1", PL); ln.setAttribute("x2", W - PR);
+        ln.setAttribute("y1", y); ln.setAttribute("y2", y);
+        axis.appendChild(ln);
+      });
+      svgEl.appendChild(axis);
+
+      // Y axis (right, deficit) — only label, no gridlines (avoid clutter)
+      const axisR = document.createElementNS(NS, "g");
+      axisR.setAttribute("class", "axis-right");
+      cumTicks.forEach(v => {
+        const y = yCum(v);
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("x", W - PR + 6); t.setAttribute("y", y + 3);
+        t.setAttribute("text-anchor", "start");
+        t.textContent = "+" + v.toLocaleString();
+        axisR.appendChild(t);
+      });
+      const cumLabel = document.createElementNS(NS, "text");
+      cumLabel.setAttribute("x", W - PR + 6);
+      cumLabel.setAttribute("y", PT - 8);
+      cumLabel.setAttribute("class", "target-label");
+      cumLabel.textContent = "deficit";
+      axisR.appendChild(cumLabel);
+      svgEl.appendChild(axisR);
+
+      // Bars
+      days.forEach((day, i) => {
+        const x = xFor(i) - barW / 2;
+        const y = day.missing ? yFor(target * 0.15) : yFor(day.kcal);
+        const h = (H - PB) - y;
+        const rect = document.createElementNS(NS, "rect");
+        rect.setAttribute("x", x); rect.setAttribute("y", y);
+        rect.setAttribute("width", barW); rect.setAttribute("height", Math.max(2, h));
+        rect.setAttribute("rx", 2);
+        const cls = colorFn(day.kcal, day.missing);
+        if (cls) rect.setAttribute("class", cls);
+        if (useGradient && !day.missing) rect.setAttribute("fill", gradientFill(day.kcal));
+        if (useGradient && day.missing) rect.setAttribute("class", "bar-missing");
+        svgEl.appendChild(rect);
+
+        // X tick label
+        const tx = document.createElementNS(NS, "text");
+        tx.setAttribute("x", xFor(i));
+        tx.setAttribute("y", H - PB + 14);
+        tx.setAttribute("text-anchor", "middle");
+        tx.setAttribute("class", "x-tick");
+        tx.textContent = day.d;
+        svgEl.appendChild(tx);
+      });
+
+      // Target line + inline label
+      const ty = yFor(target);
+      const tline = document.createElementNS(NS, "line");
+      tline.setAttribute("x1", PL); tline.setAttribute("x2", W - PR);
+      tline.setAttribute("y1", ty); tline.setAttribute("y2", ty);
+      tline.setAttribute("class", "target-line");
+      svgEl.appendChild(tline);
+      const tlabel = document.createElementNS(NS, "text");
+      tlabel.setAttribute("x", PL + 4);
+      tlabel.setAttribute("y", ty - 5);
+      tlabel.setAttribute("class", "target-label");
+      tlabel.textContent = "target 2,100";
+      svgEl.appendChild(tlabel);
+
+      // Cumulative deficit path (right axis)
+      let dPath = "";
+      deficitCum.forEach((v, i) => {
+        const x = xFor(i);
+        const y = yCum(v);
+        dPath += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+      });
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", dPath);
+      path.setAttribute("class", "deficit-path");
+      svgEl.appendChild(path);
+
+      // Dots on the deficit line
+      deficitCum.forEach((v, i) => {
+        const c = document.createElementNS(NS, "circle");
+        c.setAttribute("cx", xFor(i));
+        c.setAttribute("cy", yCum(v));
+        c.setAttribute("r", 2.5);
+        c.setAttribute("fill", "var(--accent-gold)");
+        c.setAttribute("opacity", "0.7");
+        svgEl.appendChild(c);
+      });
+    }
+
+    render(document.querySelector("#opt-A svg"), colorA, false);
+    render(document.querySelector("#opt-B svg"), colorB, false);
+    render(document.querySelector("#opt-C svg"), colorC, true);
+  </script>
+</body>
+</html>

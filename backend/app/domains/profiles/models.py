@@ -13,7 +13,6 @@ class UserProfile(Base):
     sex_at_birth: Mapped[str | None] = mapped_column(String(10), nullable=True)
     birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
-    activity_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
     primary_goal_id: Mapped[str | None] = mapped_column(ForeignKey("goals.id"), nullable=True)
     weekly_cheat_meals_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
     weekly_cheat_workouts_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
