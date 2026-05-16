@@ -16,6 +16,7 @@ from app.core.inputs.router import router as inputs_router
 from app.core.logging import RequestIDMiddleware, configure_logging, get_request_id
 from app.core.models import User
 from app.domains.audit.router import router as audit_router
+from app.domains.comments.router import router as comments_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
 from app.domains.foods.router import router as foods_router
@@ -49,6 +50,7 @@ app.add_middleware(RequestIDMiddleware)
 app.include_router(auth_router)
 app.include_router(goals_router)
 app.include_router(tasks_router)
+app.include_router(comments_router)
 app.include_router(fitness_router)
 app.include_router(foods_router)
 app.include_router(nutrition_router)
