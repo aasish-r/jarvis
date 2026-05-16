@@ -93,3 +93,76 @@ async def test_lookup_met_ai_returns_out_of_range(db, user_id):
         met, source = await lookup_met(db, "lava bathing", user_id=user_id)
     assert met is None
     assert source is None
+
+
+from datetime import date as date_
+
+from app.domains.fitness.calories import estimate_calories
+from app.domains.fitness.models import PhysicalFitnessLog
+
+
+def _make_log(**overrides) -> PhysicalFitnessLog:
+    defaults = dict(
+        user_id="u",
+        date=date_(2026, 5, 16),
+        log_type="workout",
+        exercise_name="running",
+        duration_minutes=30,
+    )
+    defaults.update(overrides)
+    return PhysicalFitnessLog(**defaults)
+
+
+async def test_estimate_calories_happy_path(db, user_id):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    log = _make_log(user_id=user_id)
+
+    cals, meta = await estimate_calories(db, user_id, log)
+
+    # 9.8 MET * 70 kg * 0.5 h = 343.0
+    assert cals == 343.0
+    assert meta["met"] == 9.8
+    assert meta["source"] == "table"
+
+
+async def test_estimate_calories_no_duration(db, user_id):
+    log = _make_log(user_id=user_id, duration_minutes=None)
+    cals, meta = await estimate_calories(db, user_id, log)
+    assert cals is None
+    assert meta["reason"] == "no_duration"
+
+
+async def test_estimate_calories_zero_duration(db, user_id):
+    log = _make_log(user_id=user_id, duration_minutes=0)
+    cals, meta = await estimate_calories(db, user_id, log)
+    assert cals is None
+    assert meta["reason"] == "no_duration"
+
+
+async def test_estimate_calories_no_weight(db, user_id):
+    await seed_met_values(db)
+    log = _make_log(user_id=user_id)
+    cals, meta = await estimate_calories(db, user_id, log)
+    assert cals is None
+    assert meta["reason"] == "no_weight"
+
+
+async def test_estimate_calories_no_met(db, user_id):
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    log = _make_log(user_id=user_id, exercise_name="invented sport")
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
+        MockClient.return_value.complete = AsyncMock(return_value="nope")
+        cals, meta = await estimate_calories(db, user_id, log)
+    assert cals is None
+    assert meta["reason"] == "no_met"
+
+
+async def test_estimate_calories_uses_log_type_when_no_exercise_name(db, user_id):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    log = _make_log(user_id=user_id, exercise_name=None, log_type="yoga")
+    cals, meta = await estimate_calories(db, user_id, log)
+    # 2.5 * 70 * 0.5 = 87.5
+    assert cals == 87.5
+    assert meta["source"] == "table"
