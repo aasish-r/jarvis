@@ -109,8 +109,28 @@ export interface Task {
   scheduled_time: string | null;
   completed_at: string | null;
   deferred_count: number;
+  comment_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface CommentAttachment {
+  id: string;
+  mime_type: string;
+  width: number | null;
+  height: number | null;
+  size_bytes: number | null;
+}
+
+export interface Comment {
+  id: string;
+  task_id: string;
+  body: string | null;
+  source: "web" | "telegram_reply" | "telegram_ai";
+  ai_confidence: number | null;
+  created_at: string;
+  updated_at: string;
+  attachments: CommentAttachment[];
 }
 
 export interface TaskCreate {
