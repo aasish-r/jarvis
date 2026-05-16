@@ -163,8 +163,8 @@ async def _handle_message(update: TelegramUpdate) -> None:
 
     if result.get("journal_appended"):
         await client.send_message(chat_id=chat_id, text="Noted ✓")
-    elif result.get("items"):
-        for item in result["items"]:
+    elif result.get("items") or result.get("pending_actions"):
+        for item in result.get("items", []):
             sent = await client.send_message(chat_id=chat_id, text=item["confirmation"])
             if (
                 item.get("type") == "task"
@@ -180,6 +180,12 @@ async def _handle_message(update: TelegramUpdate) -> None:
                         message_id=sent["message_id"],
                         task_id=item["record_id"],
                     )
+        for pending in result.get("pending_actions", []):
+            await client.send_message(
+                chat_id=chat_id,
+                text=pending["prompt"],
+                reply_markup=pending["reply_markup"],
+            )
     else:
         await client.send_message(chat_id=chat_id, text="Noted ✓")
 
