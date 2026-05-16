@@ -1,7 +1,10 @@
 from datetime import date
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
+from app.domains.fitness.met_models import ExerciseMetValue
 from app.domains.fitness.met_seed import seed_met_values
 from app.domains.fitness.met_service import lookup_met
 from app.domains.fitness.weight_service import get_current_weight_kg, upsert_weight
@@ -39,3 +42,54 @@ async def test_lookup_met_normalizes_key(db):
     met, source = await lookup_met(db, "  Running  ", user_id="u")
     assert met == 9.8
     assert source == "table"
+
+
+async def test_lookup_met_ai_fallback_caches(db, user_id):
+    # Empty table — no seed call.
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
+        instance = MockClient.return_value
+        instance.complete = AsyncMock(return_value="6.5")
+        met, source = await lookup_met(
+            db, "underwater basket weaving", user_id=user_id
+        )
+    assert met == 6.5
+    assert source == "ai_fallback"
+    row = (await db.execute(
+        select(ExerciseMetValue).where(
+            ExerciseMetValue.exercise_key == "underwater basket weaving"
+        )
+    )).scalar_one()
+    assert row.source == "ai"
+    assert row.met == 6.5
+
+
+async def test_lookup_met_ai_cached_after_first_fallback(db, user_id):
+    db.add(ExerciseMetValue(
+        exercise_key="paddleboarding", met=6.0, source="ai"
+    ))
+    await db.flush()
+    met, source = await lookup_met(db, "paddleboarding", user_id=user_id)
+    assert met == 6.0
+    assert source == "ai_cached"
+
+
+async def test_lookup_met_ai_returns_garbage(db, user_id):
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
+        instance = MockClient.return_value
+        instance.complete = AsyncMock(return_value="banana")
+        met, source = await lookup_met(db, "wibbling", user_id=user_id)
+    assert met is None
+    assert source is None
+    row = (await db.execute(
+        select(ExerciseMetValue).where(ExerciseMetValue.exercise_key == "wibbling")
+    )).scalar_one_or_none()
+    assert row is None
+
+
+async def test_lookup_met_ai_returns_out_of_range(db, user_id):
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
+        instance = MockClient.return_value
+        instance.complete = AsyncMock(return_value="50")
+        met, source = await lookup_met(db, "lava bathing", user_id=user_id)
+    assert met is None
+    assert source is None
