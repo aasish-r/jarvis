@@ -38,7 +38,6 @@ async def test_dashboard_with_complete_profile_and_goal(client, auth_headers, db
             "sex_at_birth": "male",
             "birth_year": 1992,
             "height_cm": 178.0,
-            "activity_level": "moderate",
         },
     )
     # Log weight
