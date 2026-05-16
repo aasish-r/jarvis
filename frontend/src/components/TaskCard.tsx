@@ -106,6 +106,11 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
               {task.effort_level} &middot; {task.effort_category}
             </span>
           )}
+          {task.comment_count > 0 && (
+            <span className="text-xs text-gray-500 ml-1">
+              💬 {task.comment_count}
+            </span>
+          )}
         </div>
 
         {isAiSuggested && task.ai_reasoning && (
