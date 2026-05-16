@@ -269,6 +269,56 @@ async def test_process_message_empty_extraction_appends_journal(db):
     assert "this work is hard" in entry.content
 
 
+async def test_process_message_skips_non_callable_materializer(db, caplog):
+    """If MATERIALIZE_MAP holds a string sentinel for a type, inbound should
+    skip it gracefully and continue with subsequent items rather than crash."""
+    user = await _create_user(db, "inbound3@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "55557"
+    await db.flush()
+
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="workout",
+                body_text="Ran 5k",
+                parsed_data={"activity": "run"},
+            ),
+            ExtractedItem(
+                type="task",
+                body_text="Buy milk",
+                parsed_data={"title": "Buy milk", "priority": 3},
+            ),
+        ]
+    )
+
+    # Inject a non-callable handler for "workout" — mirrors the "_async_fitness"
+    # string sentinel that approve_suggestion dispatches by name.
+    fake_map = dict(
+        __import__("app.domains.suggestions.service", fromlist=["MATERIALIZE_MAP"]).MATERIALIZE_MAP
+    )
+    fake_map["workout"] = ("fitness", "_async_fitness")
+
+    with (
+        patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls,
+        patch("app.domains.telegram.inbound.MATERIALIZE_MAP", fake_map),
+    ):
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+
+        # Must not raise — the workout item is skipped, the task item is committed.
+        result = await process_message(
+            db, user.id, "Ran 5k. Also buy milk.", message_id=44, chat_id="55557"
+        )
+
+    # Only the task item should have been committed; the non-callable workout
+    # handler must be skipped.
+    assert result["committed"] == 1
+    types = [item["type"] for item in result["items"]]
+    assert types == ["task"]
+
+
 # --- Outbound Notification Tests ---
 
 
