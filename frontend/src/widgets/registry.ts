@@ -93,6 +93,27 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     compatiblePages: ["tasks"],
     defaultPriority: 12,
   },
+  {
+    id: "jarvis_notices",
+    name: "Jarvis notices",
+    description: "Deterministic encouragement based on today's data",
+    compatiblePages: ["fitness"],
+    defaultPriority: 13,
+  },
+  {
+    id: "cheat_budget",
+    name: "Cheat budget",
+    description: "Cheat meals + skipped workouts this week",
+    compatiblePages: ["fitness"],
+    defaultPriority: 14,
+  },
+  {
+    id: "fitness_milestones",
+    name: "Milestones",
+    description: "Recent fitness milestones",
+    compatiblePages: ["fitness"],
+    defaultPriority: 15,
+  },
 ];
 
 export function getWidgetDef(id: string): WidgetDef | undefined {

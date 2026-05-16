@@ -1,8 +1,11 @@
 import logging
+from datetime import date as date_type
+from datetime import time as time_type
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.foods.models import MealIngredient
 from app.domains.nutrition.models import NutritionLog
 
 logger = logging.getLogger(__name__)
@@ -46,3 +49,98 @@ async def delete_nutrition_log(db: AsyncSession, nutrition_log: NutritionLog) ->
     logger.info("Nutrition log deleted id=%s user=%s", nutrition_log.id, nutrition_log.user_id)
     await db.delete(nutrition_log)
     await db.flush()
+
+
+def _parse_time_str(val: str | None) -> time_type | None:
+    if not val:
+        return None
+    try:
+        h, m = val.split(":")
+        return time_type(int(h), int(m))
+    except (ValueError, IndexError):
+        return None
+
+
+def _ingredient_kwargs(ing: dict) -> dict:
+    # Coerce defaults for fields the schema/DB declare as non-null. LLM
+    # extraction sometimes omits raw_text/kcal/confidence/source; we fall back
+    # rather than 500-ing on a NOT NULL constraint.
+    return dict(
+        raw_text=ing.get("raw_text") or "",
+        name=ing["name"],
+        qty=ing["qty"],
+        unit=ing["unit"],
+        grams_equivalent=ing.get("grams_equivalent") or 0,
+        kcal=ing.get("kcal") or 0,
+        protein_g=ing.get("protein_g") or 0,
+        carbs_g=ing.get("carbs_g") or 0,
+        fat_g=ing.get("fat_g") or 0,
+        fiber_g=ing.get("fiber_g"),
+        confidence=ing.get("confidence") or "medium",
+        source=ing.get("source") or "unresolved",
+        food_item_id=ing.get("food_item_id"),
+        user_edited=ing.get("user_edited", False),
+    )
+
+
+def _recompute_totals(log: NutritionLog, ingredients: list[MealIngredient]) -> None:
+    # Exclude 0-kcal unresolved rows (per spec 6.2)
+    countable = [i for i in ingredients if not (i.source == "unresolved" and i.kcal == 0)]
+    log.total_kcal = sum(i.kcal for i in countable) or None
+    log.total_protein_g = sum(i.protein_g for i in countable) or None
+    log.total_carbs_g = sum(i.carbs_g for i in countable) or None
+    log.total_fat_g = sum(i.fat_g for i in countable) or None
+    fibers = [i.fiber_g for i in countable if i.fiber_g is not None]
+    log.total_fiber_g = sum(fibers) if fibers else None
+
+
+async def confirm_meal_with_ingredients(
+    db: AsyncSession, user_id: str, parsed: dict,
+    source_id: str | None, log_date: date_type,
+) -> NutritionLog:
+    log = NutritionLog(
+        user_id=user_id, source_id=source_id, date=log_date,
+        meal_type=parsed.get("meal_type", "meal"),
+        meal_name=parsed.get("meal_name"),
+        description=parsed.get("description") or parsed.get("meal_name") or "meal",
+        consumed_at_time=_parse_time_str(parsed.get("consumed_at_time")),
+        is_cheat_meal=parsed.get("is_cheat_meal", False),
+        notes=parsed.get("notes"),
+        water_ml=parsed.get("water_ml"),
+        status="confirmed",
+    )
+    db.add(log)
+    await db.flush()
+
+    ingredients: list[MealIngredient] = []
+    for ing in parsed.get("ingredients", []):
+        row = MealIngredient(nutrition_log_id=log.id, **_ingredient_kwargs(ing))
+        db.add(row)
+        ingredients.append(row)
+    await db.flush()
+    _recompute_totals(log, ingredients)
+    await db.flush()
+    await db.refresh(log)
+    return log
+
+
+async def update_meal_ingredients(
+    db: AsyncSession, log: NutritionLog, new_ingredients: list[dict],
+) -> NutritionLog:
+    existing = (await db.execute(
+        select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)
+    )).scalars().all()
+    for row in existing:
+        await db.delete(row)
+    await db.flush()
+
+    rebuilt: list[MealIngredient] = []
+    for ing in new_ingredients:
+        row = MealIngredient(nutrition_log_id=log.id, **_ingredient_kwargs(ing))
+        db.add(row)
+        rebuilt.append(row)
+    await db.flush()
+    _recompute_totals(log, rebuilt)
+    await db.flush()
+    await db.refresh(log)
+    return log

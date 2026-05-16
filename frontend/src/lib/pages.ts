@@ -83,4 +83,19 @@ export const PAGE_META: Record<PageId, PageMeta> = {
     supportedWidgets: [],
     defaultRailWidgets: [],
   },
+  fitness: {
+    id: "fitness",
+    supportedWidgets: [
+      "jarvis_notices",
+      "cheat_budget",
+      "fitness_milestones",
+      "open_goals",
+      "body_today",
+    ],
+    defaultRailWidgets: [
+      "jarvis_notices",
+      "cheat_budget",
+      "fitness_milestones",
+    ],
+  },
 };

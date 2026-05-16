@@ -25,12 +25,28 @@ class ExtractedFitness(BaseModel):
     notes: str | None = None
 
 
+class IngredientExtraction(BaseModel):
+    raw_text: str  # "200g low fat paneer"
+    name: str  # "paneer"
+    qty: float
+    unit: str  # g | ml | piece | tbsp | tsp | cup | bowl | slice
+    food_hint: str | None = None  # "rice_cooked", "oil", "onion"
+
+
 class ExtractedNutrition(BaseModel):
     meal_type: str
+    meal_name: str | None = None
     description: str
-    calories: int | None = None
-    water_ml: int | None = None
+    consumed_at_time: str | None = None  # "HH:MM"
+    ingredients: list[IngredientExtraction] = []
     is_cheat_meal: bool = False
+    notes: str | None = None
+    water_ml: int | None = None
+
+
+class ExtractedFitnessMilestone(BaseModel):
+    title: str
+    category: str | None = None  # body_composition | landmark_weight | strength | endurance
     notes: str | None = None
 
 

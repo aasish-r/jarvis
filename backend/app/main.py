@@ -18,10 +18,12 @@ from app.core.models import User
 from app.domains.audit.router import router as audit_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
+from app.domains.foods.router import router as foods_router
 from app.domains.goals.router import router as goals_router
 from app.domains.journal.router import router as journal_router
 from app.domains.mental.router import router as mental_router
 from app.domains.nutrition.router import router as nutrition_router
+from app.domains.profiles.router import router as profile_router
 from app.domains.settings.router import router as settings_router
 from app.domains.sleep.router import router as sleep_router
 from app.domains.suggestions.router import router as suggestions_router
@@ -48,7 +50,9 @@ app.include_router(auth_router)
 app.include_router(goals_router)
 app.include_router(tasks_router)
 app.include_router(fitness_router)
+app.include_router(foods_router)
 app.include_router(nutrition_router)
+app.include_router(profile_router)
 app.include_router(sleep_router)
 app.include_router(mental_router)
 app.include_router(events_router)
@@ -62,6 +66,13 @@ app.include_router(telegram_router)
 app.include_router(widgets_router)
 
 logger = logging.getLogger(__name__)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    if isinstance(exc.detail, dict) and "error" in exc.detail:
+        return JSONResponse(status_code=exc.status_code, content=exc.detail)
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
 @app.exception_handler(Exception)

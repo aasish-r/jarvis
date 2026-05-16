@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_bot_username: str = ""
     telegram_webhook_secret: str = ""
+    usda_api_key: str = ""
 
     @property
     def extraction_model(self) -> str:

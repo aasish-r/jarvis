@@ -1,12 +1,27 @@
 import logging
+from datetime import date as date_type
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.fitness.schemas import FitnessCreate, FitnessResponse, FitnessUpdate
+from app.domains.fitness.capture import capture_text
+from app.domains.fitness.charts import kcal_chart, weight_chart, workout_heatmap
+from app.domains.fitness.dashboard import build_dashboard
+from app.domains.fitness.milestones import list_milestones
+from app.domains.fitness.schemas import (
+    CaptureSuggestion,
+    FitnessCaptureRequest,
+    FitnessCaptureResponse,
+    FitnessCreate,
+    FitnessResponse,
+    FitnessUpdate,
+    WeightLogCreate,
+    WeightLogResponse,
+)
 from app.domains.fitness.service import (
     create_fitness_log,
     delete_fitness_log,
@@ -14,6 +29,15 @@ from app.domains.fitness.service import (
     list_fitness_logs,
     update_fitness_log,
 )
+from app.domains.fitness.weight_service import upsert_weight, validate_weight
+from app.domains.foods.models import MealIngredient
+from app.domains.nutrition.models import NutritionLog
+from app.domains.nutrition.schemas import (
+    MealIngredientItem,
+    MealPatchRequest,
+    NutritionLogWithIngredients,
+)
+from app.domains.nutrition.service import update_meal_ingredients
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +89,160 @@ async def update_fitness_log_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fitness log not found")
     updated = await update_fitness_log(db, log, req.model_dump(exclude_unset=True))
     return FitnessResponse.model_validate(updated)
+
+
+async def _serialize_meal(db: AsyncSession, log: NutritionLog) -> NutritionLogWithIngredients:
+    rows = (await db.execute(
+        select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)
+    )).scalars().all()
+    return NutritionLogWithIngredients(
+        id=log.id, date=log.date, meal_type=log.meal_type, meal_name=log.meal_name,
+        description=log.description, consumed_at_time=log.consumed_at_time,
+        total_kcal=log.total_kcal, total_protein_g=log.total_protein_g,
+        total_carbs_g=log.total_carbs_g, total_fat_g=log.total_fat_g,
+        total_fiber_g=log.total_fiber_g, is_cheat_meal=log.is_cheat_meal,
+        notes=log.notes, status=log.status,
+        ingredients=[MealIngredientItem.model_validate(r, from_attributes=True) for r in rows],
+    )
+
+
+@router.patch("/meals/{meal_id}", response_model=NutritionLogWithIngredients)
+async def patch_meal_route(
+    meal_id: str,
+    req: MealPatchRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    log = (await db.execute(
+        select(NutritionLog).where(
+            NutritionLog.id == meal_id, NutritionLog.user_id == current_user.id
+        )
+    )).scalar_one_or_none()
+    if log is None:
+        raise HTTPException(status_code=404, detail="Meal not found")
+
+    data = req.model_dump(exclude_unset=True)
+    if "meal_name" in data:
+        log.meal_name = data["meal_name"]
+    if "is_cheat_meal" in data:
+        log.is_cheat_meal = data["is_cheat_meal"]
+    if "consumed_at_time" in data:
+        log.consumed_at_time = data["consumed_at_time"]
+    if "ingredients" in data and data["ingredients"] is not None:
+        await update_meal_ingredients(db, log, data["ingredients"])
+    await db.flush()
+    await db.refresh(log)
+    return await _serialize_meal(db, log)
+
+
+@router.get("/weight")
+async def weight_chart_route(
+    window: str = Query("30d", pattern="^(30d|90d|1y)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await weight_chart(db, current_user.id, window, date_type.today())
+
+
+@router.get("/kcal")
+async def kcal_chart_route(
+    window: str = Query("7d", pattern="^(7d|30d|90d)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await kcal_chart(db, current_user.id, window, date_type.today())
+
+
+@router.get("/workouts/heatmap")
+async def heatmap_route(
+    weeks: int = Query(12, ge=1, le=26),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await workout_heatmap(db, current_user.id, weeks, date_type.today())
+
+
+@router.get("/milestones")
+async def milestones_route(
+    limit: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return {"milestones": await list_milestones(db, current_user.id, limit)}
+
+
+@router.get("/meals")
+async def meals_route(
+    date: date_type = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.execute(
+        select(NutritionLog).where(
+            NutritionLog.user_id == current_user.id,
+            NutritionLog.date == date,
+            NutritionLog.status == "confirmed",
+        )
+    )).scalars().all()
+    meals = []
+    for log in rows:
+        meals.append(await _serialize_meal(db, log))
+    return {"meals": meals}
+
+
+@router.get("/dashboard")
+async def dashboard_route(
+    date: date_type = Query(..., description="YYYY-MM-DD"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await build_dashboard(db, current_user.id, date)
+
+
+@router.post("/capture", response_model=FitnessCaptureResponse)
+async def capture_route(
+    req: FitnessCaptureRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not req.text.strip():
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "validation_error", "message": "text is required"},
+        )
+    try:
+        out = await capture_text(
+            db, current_user.id, req.text, req.source_type, req.date,
+        )
+    except Exception as exc:
+        logger.exception("capture failed user=%s", current_user.id)
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "extraction_failed", "message": str(exc)},
+        ) from exc
+    return FitnessCaptureResponse(
+        input_source_id=out["input_source"].id,
+        suggestions=[CaptureSuggestion.model_validate(s) for s in out["suggestions"]],
+        resolution_issues=out["resolution_issues"],
+    )
+
+
+@router.post("/weight", response_model=WeightLogResponse)
+async def post_weight_route(
+    req: WeightLogCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    err = validate_weight(req.weight_kg)
+    if err:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "validation_error", "message": err},
+        )
+    log = await upsert_weight(
+        db, current_user.id, req.weight_kg, req.date, notes=req.notes,
+    )
+    return WeightLogResponse.model_validate(log)
 
 
 @router.delete("/logs/{log_id}")

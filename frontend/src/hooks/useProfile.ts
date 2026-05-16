@@ -1,0 +1,21 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getProfile, putProfile } from "../api/profile";
+import type { UserProfile } from "../types/api";
+
+export function useProfile() {
+  const qc = useQueryClient();
+  const query = useQuery({
+    queryKey: ["profile"],
+    queryFn: getProfile,
+    staleTime: 60_000,
+  });
+  const mutation = useMutation({
+    mutationFn: (body: Partial<UserProfile>) => putProfile(body),
+    onSuccess: (data) => qc.setQueryData(["profile"], data),
+  });
+  return {
+    profile: query.data,
+    isLoading: query.isLoading,
+    save: mutation.mutateAsync,
+  };
+}

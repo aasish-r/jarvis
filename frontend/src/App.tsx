@@ -4,6 +4,7 @@ import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
+import { Fitness } from "./pages/Fitness";
 import { Goals } from "./pages/Goals";
 import { Journal } from "./pages/Journal";
 import { Login } from "./pages/Login";
@@ -50,6 +51,7 @@ function App() {
             <Route path="/progress" element={<Progress />} />
             <Route path="/weekly-summary" element={<WeeklySummary />} />
             <Route path="/tasks" element={<Tasks />} />
+            <Route path="/fitness" element={<Fitness />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
         </Routes>

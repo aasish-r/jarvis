@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { getWidgetData } from "../api/widgets";
 import { BodyToday } from "../widgets/BodyToday";
+import { CheatBudget } from "../widgets/CheatBudget";
+import { FitnessMilestones } from "../widgets/FitnessMilestones";
 import { JarvisMemory } from "../widgets/JarvisMemory";
+import { JarvisNotices } from "../widgets/JarvisNotices";
 import { Momentum } from "../widgets/Momentum";
 import { OpenGoals } from "../widgets/OpenGoals";
 import { OpenLoops } from "../widgets/OpenLoops";
@@ -32,20 +35,30 @@ const WIDGET_COMPONENTS: Record<
   task_patterns: TaskPatterns,
 };
 
+// Self-fetching widgets manage their own data via React Query. They don't
+// participate in the registry's getWidgetData pipeline.
+const SELF_FETCHING_WIDGETS: Record<string, React.ComponentType> = {
+  jarvis_notices: JarvisNotices,
+  cheat_budget: CheatBudget,
+  fitness_milestones: FitnessMilestones,
+};
+
 interface Props {
   widgetId: string;
 }
 
 export function RailWidget({ widgetId }: Props) {
   const def = getWidgetDef(widgetId);
+  const SelfFetching = SELF_FETCHING_WIDGETS[widgetId];
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    if (SelfFetching) return;
     getWidgetData(widgetId)
       .then((res) => setData(res))
       .catch(() => setError(true));
-  }, [widgetId]);
+  }, [widgetId, SelfFetching]);
 
   if (!def) return null;
 
@@ -57,9 +70,15 @@ export function RailWidget({ widgetId }: Props) {
         {def.name}
       </p>
       <div>
-        {error && <span className="text-text-dim italic text-xs">—</span>}
-        {!error && !data && <span className="text-text-dim text-xs">…</span>}
-        {!error && data && Component && <Component data={data} />}
+        {SelfFetching ? (
+          <SelfFetching />
+        ) : (
+          <>
+            {error && <span className="text-text-dim italic text-xs">—</span>}
+            {!error && !data && <span className="text-text-dim text-xs">…</span>}
+            {!error && data && Component && <Component data={data} />}
+          </>
+        )}
       </div>
     </div>
   );

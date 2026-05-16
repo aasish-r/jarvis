@@ -19,7 +19,7 @@ class PhysicalFitnessLog(Base):
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     value: Mapped[float | None] = mapped_column(Float, nullable=True)
     unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    is_pr: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_milestone: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     body_weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending_review")

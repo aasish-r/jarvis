@@ -201,7 +201,7 @@ def _materialize_fitness(
         duration_minutes=parsed.get("duration_minutes"),
         value=parsed.get("value"),
         unit=parsed.get("unit"),
-        is_pr=parsed.get("is_pr", False),
+        is_milestone=parsed.get("is_milestone", False),
         body_weight_kg=parsed.get("body_weight_kg"),
         notes=parsed.get("notes"),
         status="confirmed",
@@ -211,6 +211,7 @@ def _materialize_fitness(
 
 
 def _materialize_nutrition(db: AsyncSession, user_id: str, suggestion: Suggestion) -> NutritionLog:
+    """Synchronous fallback (used only by legacy callers without ingredients)."""
     parsed = suggestion.parsed_data
     record = NutritionLog(
         user_id=user_id,
@@ -218,10 +219,50 @@ def _materialize_nutrition(db: AsyncSession, user_id: str, suggestion: Suggestio
         date=date.today(),
         meal_type=parsed.get("meal_type", "meal"),
         description=suggestion.body_text,
-        calories=parsed.get("calories"),
+        total_kcal=parsed.get("total_kcal", parsed.get("calories")),
         water_ml=parsed.get("water_ml"),
         is_cheat_meal=parsed.get("is_cheat_meal", False),
         notes=parsed.get("notes"),
+        status="confirmed",
+    )
+    db.add(record)
+    return record
+
+
+async def _materialize_nutrition_async(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> NutritionLog:
+    from app.domains.nutrition.service import confirm_meal_with_ingredients
+
+    parsed = suggestion.parsed_data or {}
+    return await confirm_meal_with_ingredients(
+        db, user_id, parsed, source_id=suggestion.input_source_id, log_date=date.today(),
+    )
+
+
+async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: Suggestion):
+    from app.domains.fitness.weight_service import upsert_weight
+
+    parsed = suggestion.parsed_data or {}
+    log_date = _parse_date(parsed.get("date")) or date.today()
+    return await upsert_weight(
+        db, user_id, parsed["weight_kg"], log_date,
+        notes=parsed.get("notes"), source_id=suggestion.input_source_id,
+    )
+
+
+def _materialize_fitness_milestone(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> GenericEvent:
+    parsed = suggestion.parsed_data or {}
+    record = GenericEvent(
+        user_id=user_id,
+        source_id=suggestion.input_source_id,
+        date=date.today(),
+        event_type="fitness_milestone",
+        category=parsed.get("category"),
+        title=parsed.get("title") or suggestion.body_text,
+        data={"notes": parsed.get("notes")},
         status="confirmed",
     )
     db.add(record)
@@ -334,23 +375,31 @@ async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
 MATERIALIZE_MAP = {
     "task": ("tasks", _materialize_task),
     "workout": ("fitness", _materialize_fitness),
-    "meal": ("nutrition", _materialize_nutrition),
+    "meal": ("nutrition", "_async_meal"),
+    "weight": ("weight", "_async_weight"),
     "sleep": ("sleep", _materialize_sleep),
     "mood": ("mental", _materialize_mental),
     "mental": ("mental", _materialize_mental),
     "event": ("events", _materialize_event),
+    "fitness_milestone": ("events", _materialize_fitness_milestone),
     "goal_progress": ("goal_progress", _materialize_goal_progress),
     "goal_nudge": ("goals", _materialize_goal_nudge),
 }
 
 
 async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
-    table_name, materialize_fn = MATERIALIZE_MAP.get(suggestion.type, (None, None))
-    if materialize_fn is None:
+    entry = MATERIALIZE_MAP.get(suggestion.type)
+    if entry is None:
         raise ValueError(f"Unknown suggestion type: {suggestion.type}")
-    record = materialize_fn(db, suggestion.user_id, suggestion)
-    if record is None and suggestion.type == "goal_nudge":
-        await _apply_goal_nudge(db, suggestion.user_id, suggestion)
+    table_name, handler = entry
+    if handler == "_async_meal":
+        record = await _materialize_nutrition_async(db, suggestion.user_id, suggestion)
+    elif handler == "_async_weight":
+        record = await _materialize_weight_async(db, suggestion.user_id, suggestion)
+    else:
+        record = handler(db, suggestion.user_id, suggestion)
+        if record is None and suggestion.type == "goal_nudge":
+            await _apply_goal_nudge(db, suggestion.user_id, suggestion)
     suggestion.status = "approved"
     suggestion.resolved_at = datetime.now(UTC)
     logger.info(
