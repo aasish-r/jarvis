@@ -1,9 +1,11 @@
 import logging
 from datetime import UTC, date, datetime, time, timedelta
 
+from sqlalchemy import func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.comments.models import TaskComment
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
 
@@ -11,10 +13,6 @@ logger = logging.getLogger(__name__)
 
 
 def _with_comment_counts(query):
-    from sqlalchemy import func as sa_func
-
-    from app.domains.comments.models import TaskComment
-
     subq = (
         select(TaskComment.task_id, sa_func.count(TaskComment.id).label("cnt"))
         .group_by(TaskComment.task_id)
@@ -53,10 +51,6 @@ async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
     task = result.scalar_one_or_none()
     if task is None:
         return None
-    from sqlalchemy import func as sa_func
-
-    from app.domains.comments.models import TaskComment
-
     cnt_result = await db.execute(
         select(sa_func.count(TaskComment.id)).where(TaskComment.task_id == task.id)
     )

@@ -169,27 +169,17 @@ async def finalize_attachment(
     return a
 
 
-async def create_telegram_attachment(
-    db: AsyncSession,
-    user_id: str,
-    *,
-    gcs_object: str,
-    mime_type: str,
-    size_bytes: int,
+async def get_attachment_for_view(
+    db: AsyncSession, user_id: str, attachment_id: str
 ) -> CommentAttachment:
-    """Used by the Telegram photo ingestor — bot has already streamed bytes to GCS."""
-    a = CommentAttachment(
-        user_id=user_id,
-        comment_id=None,
-        gcs_object=gcs_object,
-        mime_type=mime_type,
-        size_bytes=size_bytes,
-        uploaded=True,
+    """Look up an attachment by id, scoped to user_id. Used by the view-URL endpoint."""
+    result = await db.execute(
+        select(CommentAttachment).where(
+            CommentAttachment.id == attachment_id,
+            CommentAttachment.user_id == user_id,
+        )
     )
-    db.add(a)
-    await db.flush()
+    a = result.scalar_one_or_none()
+    if a is None:
+        raise LookupError(f"Attachment not found: {attachment_id}")
     return a
-
-
-def attachment_view_url(attachment: CommentAttachment, *, expires_seconds: int = 600) -> dict:
-    return storage.sign_view_url(gcs_object=attachment.gcs_object, expires_seconds=expires_seconds)

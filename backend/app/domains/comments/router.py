@@ -132,18 +132,9 @@ async def attachment_view_url(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from sqlalchemy import select
-
-    from app.domains.comments.models import CommentAttachment
-
-    result = await db.execute(
-        select(CommentAttachment).where(
-            CommentAttachment.id == attachment_id,
-            CommentAttachment.user_id == current_user.id,
-        )
-    )
-    a = result.scalar_one_or_none()
-    if a is None:
-        raise HTTPException(status_code=404, detail="Attachment not found")
+    try:
+        a = await service.get_attachment_for_view(db, current_user.id, attachment_id)
+    except LookupError as err:
+        raise HTTPException(status_code=404, detail="Attachment not found") from err
     signed = storage.sign_view_url(gcs_object=a.gcs_object)
     return ViewUrlResponse(url=signed["url"], expires_at=signed["expires_at"])
