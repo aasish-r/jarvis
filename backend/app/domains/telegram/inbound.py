@@ -87,13 +87,21 @@ async def process_message(
         db.add(pseudo_suggestion)
         await db.flush()
 
-        materialize_fn(db, user_id, pseudo_suggestion)
+        materialize_result = materialize_fn(db, user_id, pseudo_suggestion)
+        # Some materializers are async — await if needed.
+        if hasattr(materialize_result, "__await__"):
+            materialize_result = await materialize_result
+        record_id = None
+        if materialize_result is not None and hasattr(materialize_result, "id"):
+            await db.flush()
+            record_id = materialize_result.id
         committed_items.append(
             {
                 "type": item.type,
                 "body_text": item.body_text,
                 "parsed_data": item.parsed_data,
                 "confirmation": _format_confirmation(item),
+                "record_id": record_id,
             }
         )
 
