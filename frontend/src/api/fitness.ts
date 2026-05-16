@@ -1,6 +1,8 @@
 import type {
   CaptureRequest,
   CaptureResponse,
+  DeficitSeries,
+  DeficitWindow,
   FitnessDashboard,
   KcalSeries,
   KcalWindow,
@@ -34,6 +36,11 @@ export async function getWeightSeries(window: WeightWindow): Promise<WeightSerie
 
 export async function getKcalSeries(window: KcalWindow): Promise<KcalSeries> {
   const res = await api.get<KcalSeries>("/fitness/kcal", { params: { window } });
+  return res.data;
+}
+
+export async function getDeficitSeries(window: DeficitWindow): Promise<DeficitSeries> {
+  const res = await api.get<DeficitSeries>("/fitness/deficit", { params: { window } });
   return res.data;
 }
 
