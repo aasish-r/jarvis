@@ -1,3 +1,4 @@
+from datetime import date, time
 from typing import Literal
 
 from pydantic import BaseModel
@@ -165,3 +166,17 @@ class JudgeDecision(BaseModel):
 
 class JudgeResult(BaseModel):
     decisions: list[JudgeDecision] = []
+
+
+class TaskAction(BaseModel):
+    action: Literal["comment", "complete", "skip", "defer", "schedule"]
+    target_task_id: str | None = None
+    target_confidence: float = 0.0
+    candidate_task_ids: list[str] = []
+    body: str | None = None
+    attachment_telegram_file_ids: list[str] = []
+    skip_reason: str | None = None
+    defer_until: date | None = None
+    defer_reason: str | None = None
+    schedule_date: date | None = None
+    schedule_time: time | None = None
