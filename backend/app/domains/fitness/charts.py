@@ -140,3 +140,138 @@ async def workout_heatmap(db: AsyncSession, user_id: str, weeks: int, today: dat
         # ISO 8601 week label, e.g. "2026-W19" — matches frontend HeatmapWeek.iso_week
         weeks_out.append({"iso_week": wstart.strftime("%G-W%V"), "days": days})
     return {"weeks": weeks_out}
+
+
+NEAT_BONUS_KCAL = 100  # Flat bonus on any day with at least one input source.
+
+
+async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date_type) -> dict:
+    """Per-day deficit breakdown.
+
+    For each day in the window, returns:
+      diet_savings = max(0, target - eaten)
+      diet_surplus = max(0, eaten - target)
+      workout_burn = sum(calories_burned for confirmed workouts) + NEAT bonus (if any input)
+      net_deficit  = diet_savings - diet_surplus + workout_burn
+      is_empty_day = no meals AND no workouts for that day
+
+    Plus a window summary:
+      total_kcal     = sum(net_deficit) over non-empty days
+      fat_kg         = total_kcal / 7700, or None when |total_kcal| < 1000
+      from_diet      = sum(diet_savings - diet_surplus)
+      from_workouts  = sum(workout_burn)
+    """
+    days = WINDOW_DAYS[window]
+    start = today - timedelta(days=days)
+    profile = await ensure_profile(db, user_id)
+    goal_weight = None
+    if profile.primary_goal_id:
+        g = (
+            await db.execute(select(Goal).where(Goal.id == profile.primary_goal_id))
+        ).scalar_one_or_none()
+        if g and g.target_value is not None and g.target_unit == "kg":
+            goal_weight = g.target_value
+
+    weights = await list_weights_in_range(db, user_id, start, today)
+    weight_by_date = {w.date: w.weight_kg for w in weights}
+
+    meals = (
+        (
+            await db.execute(
+                select(NutritionLog).where(
+                    NutritionLog.user_id == user_id,
+                    NutritionLog.date >= start,
+                    NutritionLog.date <= today,
+                    NutritionLog.status == "confirmed",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    eaten_by_date: dict[date_type, float] = {}
+    for m in meals:
+        eaten_by_date[m.date] = eaten_by_date.get(m.date, 0) + (m.total_kcal or 0)
+
+    workouts = (
+        (
+            await db.execute(
+                select(PhysicalFitnessLog).where(
+                    PhysicalFitnessLog.user_id == user_id,
+                    PhysicalFitnessLog.date >= start,
+                    PhysicalFitnessLog.date <= today,
+                    PhysicalFitnessLog.status == "confirmed",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    burn_by_date: dict[date_type, float] = {}
+    for w in workouts:
+        if w.calories_burned:
+            burn_by_date[w.date] = burn_by_date.get(w.date, 0) + w.calories_burned
+
+    points: list[dict] = []
+    total_kcal = 0
+    from_diet = 0
+    from_workouts = 0
+    last_weight = None
+    cur = start
+    while cur <= today:
+        if cur in weight_by_date:
+            last_weight = weight_by_date[cur]
+        target = daily_kcal_target(
+            sex=profile.sex_at_birth,
+            height_cm=profile.height_cm,
+            current_weight_kg=last_weight,
+            birth_year=profile.birth_year,
+            today=cur,
+            goal_weight_kg=goal_weight,
+        )
+        eaten = eaten_by_date.get(cur, 0)
+        logged_burn = burn_by_date.get(cur, 0)
+        is_empty_day = (cur not in eaten_by_date) and (cur not in burn_by_date)
+        neat_bonus = 0 if is_empty_day else NEAT_BONUS_KCAL
+        workout_burn = round(logged_burn + neat_bonus)
+
+        if target is None or is_empty_day:
+            diet_savings = 0
+            diet_surplus = 0
+            net = 0
+        else:
+            diet_savings = max(0, round(target - eaten))
+            diet_surplus = max(0, round(eaten - target))
+            net = diet_savings - diet_surplus + workout_burn
+
+        if not is_empty_day:
+            total_kcal += net
+            from_diet += diet_savings - diet_surplus
+            from_workouts += workout_burn
+
+        points.append(
+            {
+                "date": cur.isoformat(),
+                "diet_savings": diet_savings,
+                "diet_surplus": diet_surplus,
+                "workout_burn": workout_burn if not is_empty_day else 0,
+                "net_deficit": net,
+                "is_empty_day": is_empty_day,
+            }
+        )
+        cur += timedelta(days=1)
+
+    fat_kg: float | None = None
+    if abs(total_kcal) >= 1000:
+        fat_kg = round(total_kcal / 7700, 2)
+
+    return {
+        "window": window,
+        "summary": {
+            "total_kcal": total_kcal,
+            "fat_kg": fat_kg,
+            "from_diet": from_diet,
+            "from_workouts": from_workouts,
+        },
+        "points": points,
+    }
