@@ -268,3 +268,29 @@ async def test_deficit_route_smoke(client, auth_headers):
     assert body["window"] == "7d"
     assert "summary" in body and "points" in body
     assert {"total_kcal", "fat_kg", "from_diet", "from_workouts"} <= set(body["summary"])
+
+
+@pytest.mark.asyncio
+async def test_deficit_chart_uses_latest_weight_when_window_has_no_weight(db, sample_user):
+    """A user whose only weight log is "today" should still get diet math for past days."""
+    today = date(2026, 5, 15)
+    # Profile only — no weight log inside _seed_profile for this case
+    db.add(
+        UserProfile(
+            user_id=sample_user.id,
+            sex_at_birth="male",
+            height_cm=178.0,
+            birth_year=1996,
+        )
+    )
+    # Single weight log on `today` itself
+    db.add(WeightLog(user_id=sample_user.id, date=today, weight_kg=75.0, status="confirmed"))
+    # Past meal that's well under the BMR*1.2 target (~2061)
+    await _seed_meal(db, sample_user.id, today - timedelta(days=2), kcal=1200)
+    await db.flush()
+
+    result = await deficit_chart(db, sample_user.id, "7d", today)
+    pt = next(p for p in result["points"] if p["date"] == (today - timedelta(days=2)).isoformat())
+
+    assert pt["diet_savings"] > 0
+    assert pt["is_empty_day"] is False
