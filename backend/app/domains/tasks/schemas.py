@@ -53,6 +53,7 @@ class TaskResponse(BaseModel):
     scheduled_time: time | None
     completed_at: datetime | None
     deferred_count: int
+    comment_count: int = 0
     created_at: datetime
     updated_at: datetime
 

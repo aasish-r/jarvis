@@ -11,7 +11,8 @@ async def _login(client, db):
     db.add(u)
     await db.flush()
     r = await client.post(
-        "/api/auth/login", json={"email": "rt@e.com", "password": "pass123"}  # pragma: allowlist secret
+        "/api/auth/login",
+        json={"email": "rt@e.com", "password": "pass123"},  # pragma: allowlist secret
     )
     token = r.json()["token"]
     return {"Authorization": f"Bearer {token}"}, u

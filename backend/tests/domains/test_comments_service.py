@@ -33,7 +33,11 @@ async def test_create_comment_image_only(db, sample_user, sample_task, fake_gcs)
     from app.domains.comments.service import create_comment, register_attachment_for_upload
 
     a = await register_attachment_for_upload(
-        db, sample_user.id, filename="x.jpg", mime_type="image/jpeg", size_bytes=100,
+        db,
+        sample_user.id,
+        filename="x.jpg",
+        mime_type="image/jpeg",
+        size_bytes=100,
     )
     c = await create_comment(
         db,
@@ -86,7 +90,11 @@ async def test_delete_comment_cascades_and_queues_gcs_deletes(
     )
 
     a = await register_attachment_for_upload(
-        db, sample_user.id, filename="x.jpg", mime_type="image/jpeg", size_bytes=100,
+        db,
+        sample_user.id,
+        filename="x.jpg",
+        mime_type="image/jpeg",
+        size_bytes=100,
     )
     c = await create_comment(
         db,

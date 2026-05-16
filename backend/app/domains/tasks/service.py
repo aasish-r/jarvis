@@ -10,6 +10,29 @@ from app.domains.tasks.models import Task
 logger = logging.getLogger(__name__)
 
 
+def _with_comment_counts(query):
+    from sqlalchemy import func as sa_func
+
+    from app.domains.comments.models import TaskComment
+
+    subq = (
+        select(TaskComment.task_id, sa_func.count(TaskComment.id).label("cnt"))
+        .group_by(TaskComment.task_id)
+        .subquery()
+    )
+    return query.add_columns(sa_func.coalesce(subq.c.cnt, 0).label("comment_count")).outerjoin(
+        subq, subq.c.task_id == Task.id
+    )
+
+
+def _hydrate_rows(rows) -> list[Task]:
+    out: list[Task] = []
+    for task, cnt in rows:
+        task.comment_count = int(cnt)
+        out.append(task)
+    return out
+
+
 async def list_tasks(
     db: AsyncSession, user_id: str, status: str | None = None, priority: int | None = None
 ) -> list[Task]:
@@ -18,15 +41,27 @@ async def list_tasks(
         query = query.where(Task.status == status)
     if priority is not None:
         query = query.where(Task.priority == priority)
+    query = _with_comment_counts(query)
     result = await db.execute(query)
-    tasks = list(result.scalars().all())
+    tasks = _hydrate_rows(result.all())
     logger.debug("Listed tasks user=%s status=%s count=%d", user_id, status, len(tasks))
     return tasks
 
 
 async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
     result = await db.execute(select(Task).where(Task.id == task_id, Task.user_id == user_id))
-    return result.scalar_one_or_none()
+    task = result.scalar_one_or_none()
+    if task is None:
+        return None
+    from sqlalchemy import func as sa_func
+
+    from app.domains.comments.models import TaskComment
+
+    cnt_result = await db.execute(
+        select(sa_func.count(TaskComment.id)).where(TaskComment.task_id == task.id)
+    )
+    task.comment_count = int(cnt_result.scalar_one())
+    return task
 
 
 async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
@@ -139,7 +174,7 @@ async def defer_task(
 
 async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) -> list[Task]:
     week_end = week_start + timedelta(days=7)
-    result = await db.execute(
+    query = (
         select(Task)
         .where(
             Task.user_id == user_id,
@@ -148,14 +183,16 @@ async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) 
         )
         .order_by(Task.scheduled_date, Task.priority)
     )
-    tasks = list(result.scalars().all())
+    query = _with_comment_counts(query)
+    result = await db.execute(query)
+    tasks = _hydrate_rows(result.all())
     logger.debug("Listed week tasks user=%s start=%s count=%d", user_id, week_start, len(tasks))
     return tasks
 
 
 async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
     today = date.today()
-    result = await db.execute(
+    query = (
         select(Task)
         .where(
             Task.user_id == user_id,
@@ -166,7 +203,9 @@ async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
         )
         .order_by(Task.priority, Task.created_at)
     )
-    tasks = list(result.scalars().all())
+    query = _with_comment_counts(query)
+    result = await db.execute(query)
+    tasks = _hydrate_rows(result.all())
     logger.debug("Listed backlog user=%s count=%d", user_id, len(tasks))
     return tasks
 
@@ -178,8 +217,10 @@ async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Tas
     cutoff = datetime.now(UTC) - timedelta(days=BOARD_WINDOW_DAYS)
 
     async def q(*conds):
-        res = await db.execute(select(Task).where(Task.user_id == user_id, *conds))
-        return list(res.scalars().all())
+        query = select(Task).where(Task.user_id == user_id, *conds)
+        query = _with_comment_counts(query)
+        res = await db.execute(query)
+        return _hydrate_rows(res.all())
 
     return {
         "pending_review": await q(Task.status == "pending_review"),

@@ -12,18 +12,14 @@ logger = logging.getLogger(__name__)
 
 
 async def _ensure_task_owned(db: AsyncSession, user_id: str, task_id: str) -> Task:
-    result = await db.execute(
-        select(Task).where(Task.id == task_id, Task.user_id == user_id)
-    )
+    result = await db.execute(select(Task).where(Task.id == task_id, Task.user_id == user_id))
     task = result.scalar_one_or_none()
     if task is None:
         raise LookupError(f"Task not found: {task_id}")
     return task
 
 
-async def list_comments_for_task(
-    db: AsyncSession, user_id: str, task_id: str
-) -> list[TaskComment]:
+async def list_comments_for_task(db: AsyncSession, user_id: str, task_id: str) -> list[TaskComment]:
     await _ensure_task_owned(db, user_id, task_id)
     result = await db.execute(
         select(TaskComment)
@@ -76,19 +72,13 @@ async def create_comment(
         await db.flush()
 
     await db.refresh(c)
-    logger.info(
-        "Comment created id=%s task=%s user=%s source=%s", c.id, task_id, user_id, source
-    )
+    logger.info("Comment created id=%s task=%s user=%s source=%s", c.id, task_id, user_id, source)
     return c
 
 
-async def update_comment(
-    db: AsyncSession, user_id: str, comment_id: str, body: str
-) -> TaskComment:
+async def update_comment(db: AsyncSession, user_id: str, comment_id: str, body: str) -> TaskComment:
     result = await db.execute(
-        select(TaskComment).where(
-            TaskComment.id == comment_id, TaskComment.user_id == user_id
-        )
+        select(TaskComment).where(TaskComment.id == comment_id, TaskComment.user_id == user_id)
     )
     c = result.scalar_one_or_none()
     if c is None:
@@ -101,9 +91,7 @@ async def update_comment(
 
 async def delete_comment(db: AsyncSession, user_id: str, comment_id: str) -> None:
     result = await db.execute(
-        select(TaskComment).where(
-            TaskComment.id == comment_id, TaskComment.user_id == user_id
-        )
+        select(TaskComment).where(TaskComment.id == comment_id, TaskComment.user_id == user_id)
     )
     c = result.scalar_one_or_none()
     if c is None:
@@ -204,6 +192,4 @@ async def create_telegram_attachment(
 
 
 def attachment_view_url(attachment: CommentAttachment, *, expires_seconds: int = 600) -> dict:
-    return storage.sign_view_url(
-        gcs_object=attachment.gcs_object, expires_seconds=expires_seconds
-    )
+    return storage.sign_view_url(gcs_object=attachment.gcs_object, expires_seconds=expires_seconds)
