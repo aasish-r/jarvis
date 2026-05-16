@@ -217,3 +217,65 @@ async def test_create_fitness_log_no_weight_no_calories(client, auth_headers, db
     assert res.status_code == 200
     assert res.json()["calories_burned"] is None
     assert res.json()["calorie_source"] is None
+
+
+async def test_update_recomputes_on_duration_change(
+    client, auth_headers, db, user_id
+):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    res = await client.post(
+        "/api/fitness/logs", headers=auth_headers,
+        json={"date": "2026-05-16", "log_type": "workout",
+              "exercise_name": "running", "duration_minutes": 30},
+    )
+    lid = res.json()["id"]
+    upd = await client.patch(
+        f"/api/fitness/logs/{lid}", headers=auth_headers,
+        json={"duration_minutes": 60},
+    )
+    assert upd.status_code == 200
+    # 9.8 * 70 * 1.0 = 686.0
+    assert upd.json()["calories_burned"] == 686.0
+
+
+async def test_update_recomputes_on_exercise_change(
+    client, auth_headers, db, user_id
+):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    res = await client.post(
+        "/api/fitness/logs", headers=auth_headers,
+        json={"date": "2026-05-16", "log_type": "workout",
+              "exercise_name": "running", "duration_minutes": 30},
+    )
+    lid = res.json()["id"]
+    upd = await client.patch(
+        f"/api/fitness/logs/{lid}", headers=auth_headers,
+        json={"exercise_name": "yoga"},
+    )
+    # 2.5 * 70 * 0.5 = 87.5
+    assert upd.json()["calories_burned"] == 87.5
+    assert upd.json()["met_value"] == 2.5
+
+
+async def test_update_does_not_recompute_on_notes_change(
+    client, auth_headers, db, user_id
+):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    res = await client.post(
+        "/api/fitness/logs", headers=auth_headers,
+        json={"date": "2026-05-16", "log_type": "workout",
+              "exercise_name": "running", "duration_minutes": 30},
+    )
+    lid = res.json()["id"]
+    original_cals = res.json()["calories_burned"]
+    # Change weight in the meantime
+    await upsert_weight(db, user_id, 80.0, date_(2026, 5, 17))
+    upd = await client.patch(
+        f"/api/fitness/logs/{lid}", headers=auth_headers,
+        json={"notes": "felt good"},
+    )
+    # Calories should NOT have changed despite weight change.
+    assert upd.json()["calories_burned"] == original_cals
