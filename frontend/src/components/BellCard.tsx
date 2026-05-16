@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Suggestion } from "../types/api";
 import { InlineEdit } from "./InlineEdit";
+import { CaloriesChip } from "./CaloriesChip";
 
 interface Props {
   suggestion: Suggestion;
@@ -139,7 +140,6 @@ const FIELD_LABELS: Record<string, string> = {
   value: "Value",
   unit: "Unit",
   is_pr: "Personal record",
-  body_weight_kg: "Body weight (kg)",
   notes: "Notes",
   // nutrition
   meal_type: "Meal type",
@@ -225,10 +225,21 @@ function WeightDetails({ parsedData }: { parsedData: Record<string, unknown> }) 
 }
 
 function WorkoutDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
+  const cals = (parsedData.calories_burned as number | null) ?? null;
+  const met = (parsedData.met_value as number | null) ?? null;
+  const dur = (parsedData.duration_minutes as number | null) ?? null;
+  const source =
+    (parsedData.calorie_source as
+      | "table"
+      | "ai_cached"
+      | "ai_fallback"
+      | null) ?? null;
   return (
-    <div className="text-xs text-text-secondary">
-      {(parsedData.exercise_name as string) ?? "Workout"} ·{" "}
-      {(parsedData.duration_minutes as number) ?? "—"} min
+    <div className="text-xs text-text-secondary flex items-center gap-2">
+      <span>
+        {(parsedData.exercise_name as string) ?? "Workout"} · {dur ?? "—"} min
+      </span>
+      <CaloriesChip calories={cals} met={met} durationMinutes={dur} source={source} />
     </div>
   );
 }
