@@ -27,10 +27,19 @@ async def get_fitness_log(db: AsyncSession, user_id: str, log_id: str) -> Physic
 
 
 async def create_fitness_log(db: AsyncSession, user_id: str, data: dict) -> PhysicalFitnessLog:
+    from app.domains.fitness.calories import estimate_calories
+
     fitness_log = PhysicalFitnessLog(user_id=user_id, **data)
+    cals, meta = await estimate_calories(db, user_id, fitness_log)
+    fitness_log.calories_burned = cals
+    fitness_log.met_value = meta.get("met")
+    fitness_log.calorie_source = meta.get("source")
     db.add(fitness_log)
     await db.flush()
-    logger.info("Fitness log created id=%s user=%s", fitness_log.id, user_id)
+    logger.info(
+        "Fitness log created id=%s user=%s calories=%s source=%s",
+        fitness_log.id, user_id, cals, meta.get("source"),
+    )
     await db.refresh(fitness_log)
     return fitness_log
 

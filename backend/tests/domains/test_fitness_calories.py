@@ -11,12 +11,23 @@ from app.domains.fitness.weight_service import get_current_weight_kg, upsert_wei
 
 
 @pytest.fixture
-async def user_id(client):
+async def user_with_token(client):
     res = await client.post(
         "/api/auth/register",
         json={"email": "c@e.com", "password": "p", "name": "C"},
     )
-    return res.json()["user"]["id"]
+    body = res.json()
+    return {"id": body["user"]["id"], "token": body["token"]}
+
+
+@pytest.fixture
+async def user_id(user_with_token):
+    return user_with_token["id"]
+
+
+@pytest.fixture
+async def auth_headers(user_with_token):
+    return {"Authorization": f"Bearer {user_with_token['token']}"}
 
 
 async def test_get_current_weight_returns_none_when_no_logs(db, user_id):
@@ -166,3 +177,43 @@ async def test_estimate_calories_uses_log_type_when_no_exercise_name(db, user_id
     # 2.5 * 70 * 0.5 = 87.5
     assert cals == 87.5
     assert meta["source"] == "table"
+
+
+async def test_create_fitness_log_populates_calories(client, auth_headers, db, user_id):
+    # Seed MET + log a weight first.
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+
+    res = await client.post(
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={
+            "date": "2026-05-16",
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["calories_burned"] == 343.0
+    assert body["met_value"] == 9.8
+    assert body["calorie_source"] == "table"
+
+
+async def test_create_fitness_log_no_weight_no_calories(client, auth_headers, db):
+    # No WeightLog -> calories null
+    await seed_met_values(db)
+    res = await client.post(
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={
+            "date": "2026-05-16",
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["calories_burned"] is None
+    assert res.json()["calorie_source"] is None
