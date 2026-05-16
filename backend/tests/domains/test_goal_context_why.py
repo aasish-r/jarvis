@@ -7,7 +7,11 @@ from app.domains.goals.models import Goal
 async def auth_and_user(client):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "ctx@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
+        json={
+            "email": "ctx@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
 

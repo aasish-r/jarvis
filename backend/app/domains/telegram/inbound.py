@@ -98,11 +98,7 @@ async def process_message(
                 detail = {
                     "action": (item.parsed_data or {}).get("action"),
                     "title": task.title if task else "task",
-                    **{
-                        k: v
-                        for k, v in (item.parsed_data or {}).items()
-                        if v is not None
-                    },
+                    **{k: v for k, v in (item.parsed_data or {}).items() if v is not None},
                 }
                 committed_items.append(
                     {
@@ -124,12 +120,16 @@ async def process_message(
                 titles: dict[str, str] = {}
                 if candidate_ids:
                     rows = (
-                        await db.execute(
-                            select(Task).where(
-                                Task.id.in_(candidate_ids), Task.user_id == user_id
+                        (
+                            await db.execute(
+                                select(Task).where(
+                                    Task.id.in_(candidate_ids), Task.user_id == user_id
+                                )
                             )
                         )
-                    ).scalars().all()
+                        .scalars()
+                        .all()
+                    )
                     titles = {r.id: r.title for r in rows}
                 pending = await stage_pending_action(
                     db,

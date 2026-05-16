@@ -12,8 +12,8 @@ from app.domains.journal.service import append_entry
 from app.domains.settings.models import UserSettings
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.service import approve_suggestion, dismiss_suggestion, get_suggestion
-from app.domains.tasks.service import get_task
 from app.domains.tasks.actions import apply_task_action
+from app.domains.tasks.service import get_task
 from app.domains.telegram import outbound_messages, pending_actions
 from app.domains.telegram.action_messages import format_action_confirmation
 from app.domains.telegram.client import TelegramClient
@@ -310,18 +310,22 @@ async def _handle_callback(update: TelegramUpdate) -> None:
                 from app.domains.comments.models import CommentAttachment
 
                 if pending.staged_attachment_ids:
+                    import contextlib
+
                     rows = (
-                        await db.execute(
-                            _select(CommentAttachment).where(
-                                CommentAttachment.id.in_(pending.staged_attachment_ids)
+                        (
+                            await db.execute(
+                                _select(CommentAttachment).where(
+                                    CommentAttachment.id.in_(pending.staged_attachment_ids)
+                                )
                             )
                         )
-                    ).scalars().all()
+                        .scalars()
+                        .all()
+                    )
                     for a in rows:
-                        try:
+                        with contextlib.suppress(Exception):
                             storage.delete_object(a.gcs_object)
-                        except Exception:
-                            pass
                         await db.delete(a)
                 await pending_actions.delete(db, pending_id)
         await client.answer_callback_query(callback.id, text="Cancelled")

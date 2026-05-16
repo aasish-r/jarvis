@@ -36,7 +36,5 @@ async def stage_pending_action(
     return {
         "pending_id": pending.id,
         "reply_markup": {"inline_keyboard": rows},
-        "prompt": (
-            f"Which task does this go on? — {(payload.get('action') or 'action').title()}"
-        ),
+        "prompt": (f"Which task does this go on? — {(payload.get('action') or 'action').title()}"),
     }
