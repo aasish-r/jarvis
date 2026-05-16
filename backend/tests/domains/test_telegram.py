@@ -269,7 +269,7 @@ async def test_process_message_empty_extraction_appends_journal(db):
     assert "this work is hard" in entry.content
 
 
-async def test_process_message_skips_non_callable_materializer(db, caplog):
+async def test_process_message_skips_non_callable_materializer(db):
     """If MATERIALIZE_MAP holds a string sentinel for a type, inbound should
     skip it gracefully and continue with subsequent items rather than crash."""
     user = await _create_user(db, "inbound3@test.com")
