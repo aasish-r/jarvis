@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.models import Base
 
@@ -20,6 +20,13 @@ class TaskComment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
+    )
+
+    attachments: Mapped[list["CommentAttachment"]] = relationship(
+        "CommentAttachment",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        primaryjoin="TaskComment.id == CommentAttachment.comment_id",
     )
 
 
