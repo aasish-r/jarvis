@@ -43,7 +43,7 @@ db-reset:
 # Targets added incrementally across the deployment plan.
 # See docs/superpowers/specs/2026-05-06-deployment-design.md
 
-.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag caddy-deploy ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt
 
 gcp-bootstrap:
 	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
@@ -76,6 +76,14 @@ deploy:
 deploy-tag:
 	@[ -n "$(TAG)" ] || (echo "Usage: make deploy-tag TAG=<sha>"; exit 1)
 	ALLOW_DIRTY=1 ALLOW_BRANCH=1 TAG=$(TAG) deploy/scripts/deploy.sh
+
+# Push deploy/vm/Caddyfile.tmpl to the live VM and reload Caddy gracefully.
+# cloud-init only runs on first boot, so Caddyfile changes need this target to take effect.
+caddy-deploy:
+	gcloud compute scp deploy/vm/Caddyfile.tmpl \
+	  $$(cd $(TFDIR) && terraform output -raw vm_name):/tmp/Caddyfile.tmpl \
+	  --zone=$$(cd $(TFDIR) && terraform output -raw vm_zone) --tunnel-through-iap
+	deploy/scripts/ssh.sh --command='sudo install -m 0644 /tmp/Caddyfile.tmpl /etc/caddy/Caddyfile && sudo caddy validate --config /etc/caddy/Caddyfile --envfile /etc/jarvis/.env && sudo systemctl reload caddy && sudo systemctl status caddy --no-pager | head -20'
 
 ssh:
 	deploy/scripts/ssh.sh
@@ -125,9 +133,10 @@ secret-rotate-jwt:
 .PHONY: telegram-setup
 
 telegram-setup:
-	@[ -n "$${TELEGRAM_BOT_TOKEN}" ] || (echo "Error: TELEGRAM_BOT_TOKEN not set"; exit 1)
-	@[ -n "$${TELEGRAM_WEBHOOK_SECRET}" ] || (echo "Error: TELEGRAM_WEBHOOK_SECRET not set"; exit 1)
-	@WEBHOOK_URL=$${WEBHOOK_URL:-"https://jarvis-ar.duckdns.org/webhook/telegram"} && \
+	@set -a; [ -f .env ] && . ./.env; set +a; \
+	[ -n "$${TELEGRAM_BOT_TOKEN}" ] || { echo "Error: TELEGRAM_BOT_TOKEN not set (checked shell env and .env)"; exit 1; }; \
+	[ -n "$${TELEGRAM_WEBHOOK_SECRET}" ] || { echo "Error: TELEGRAM_WEBHOOK_SECRET not set"; exit 1; }; \
+	WEBHOOK_URL=$${WEBHOOK_URL:-"https://jarvis-assist.help/webhook/telegram"}; \
 	curl -s -X POST "https://api.telegram.org/bot$${TELEGRAM_BOT_TOKEN}/setWebhook" \
 	  -d "url=$${WEBHOOK_URL}" \
 	  -d "secret_token=$${TELEGRAM_WEBHOOK_SECRET}" \
