@@ -20,6 +20,11 @@ from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
 
+# Confidence threshold above which a free-form task action is auto-applied
+# without disambiguation. Below this, we stage a pending action and prompt
+# the user to pick a candidate task.
+TASK_ACTION_AUTO_APPLY_CONFIDENCE = 0.75
+
 
 async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     result = await db.execute(
@@ -390,7 +395,7 @@ async def materialize_task_action_high_conf(
 ) -> bool:
     """Returns True if dispatched, False if needs disambiguation (caller should stage).
 
-    Threshold: confidence >= 0.75 AND a single resolved target task.
+    Threshold: confidence >= TASK_ACTION_AUTO_APPLY_CONFIDENCE AND a single resolved target task.
     """
     from app.domains.tasks.actions import apply_task_action
 
@@ -403,7 +408,7 @@ async def materialize_task_action_high_conf(
     if action is None:
         return False
 
-    if confidence >= 0.75 and target and len(candidates) <= 1:
+    if confidence >= TASK_ACTION_AUTO_APPLY_CONFIDENCE and target and len(candidates) <= 1:
         await apply_task_action(
             db,
             user_id,
