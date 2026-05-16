@@ -25,7 +25,6 @@ async def test_put_profile_marks_complete(client, auth_headers):
             "sex_at_birth": "male",
             "birth_year": 1992,
             "height_cm": 178.0,
-            "activity_level": "moderate",
         },
     )
     assert r.status_code == 200
@@ -52,7 +51,6 @@ async def test_dashboard_maintenance_when_no_goal(client, auth_headers):
             "sex_at_birth": "male",
             "birth_year": 1992,
             "height_cm": 178.0,
-            "activity_level": "moderate",
         },
     )
     await client.post(
@@ -75,7 +73,6 @@ async def test_profile_with_weight_gain_goal(client, auth_headers, db):
                 "sex_at_birth": "male",
                 "birth_year": 1992,
                 "height_cm": 178.0,
-                "activity_level": "moderate",
             },
         )
     ).json()["user_id"]
