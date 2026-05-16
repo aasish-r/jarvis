@@ -319,6 +319,46 @@ async def test_process_message_skips_non_callable_materializer(db):
     assert types == ["task"]
 
 
+async def test_process_message_commits_weight_to_fitness_not_journal(db):
+    """A telegram weight message should land in WeightLog, not the journal.
+
+    Regression: extraction emitted a `weight` ExtractedItem but the inbound
+    handler treated MATERIALIZE_MAP["weight"] as a non-callable string sentinel
+    and silently dropped it.
+    """
+    from app.domains.fitness.weight_models import WeightLog
+
+    user = await _create_user(db, "weighttg@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "55558"
+    await db.flush()
+
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="weight",
+                body_text="My weight today is 95.1kg",
+                parsed_data={"weight_kg": 95.1, "date": str(date.today())},
+            )
+        ]
+    )
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+        result = await process_message(
+            db, user.id, "My weight today is 95.1kg", message_id=77, chat_id="55558"
+        )
+
+    assert result["committed"] == 1
+    assert result["journal_appended"] is False
+
+    rows = (await db.execute(select(WeightLog).where(WeightLog.user_id == user.id))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].weight_kg == 95.1
+
+
 # --- Outbound Notification Tests ---
 
 

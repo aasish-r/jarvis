@@ -435,9 +435,9 @@ async def materialize_task_action_high_conf(
 MATERIALIZE_MAP = {
     "task": ("tasks", _materialize_task),
     "task_action": ("task_action", "_async_task_action"),
-    "workout": ("fitness", "_async_fitness"),
-    "meal": ("nutrition", "_async_meal"),
-    "weight": ("weight", "_async_weight"),
+    "workout": ("fitness", _materialize_fitness),
+    "meal": ("nutrition", _materialize_nutrition_async),
+    "weight": ("weight", _materialize_weight_async),
     "sleep": ("sleep", _materialize_sleep),
     "mood": ("mental", _materialize_mental),
     "mental": ("mental", _materialize_mental),
@@ -453,21 +453,15 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     if entry is None:
         raise ValueError(f"Unknown suggestion type: {suggestion.type}")
     table_name, handler = entry
-    if handler == "_async_meal":
-        record = await _materialize_nutrition_async(db, suggestion.user_id, suggestion)
-    elif handler == "_async_weight":
-        record = await _materialize_weight_async(db, suggestion.user_id, suggestion)
-    elif handler == "_async_fitness":
-        record = await _materialize_fitness(db, suggestion.user_id, suggestion)
-    elif handler == "_async_task_action":
+    if handler == "_async_task_action":
         dispatched = await materialize_task_action_high_conf(db, suggestion.user_id, suggestion)
-        record = None
         suggestion.status = "approved"
         suggestion.resolved_at = datetime.now(UTC)
         await db.flush()
         return {"table": table_name, "id": None, "dispatched": dispatched}
     else:
-        record = handler(db, suggestion.user_id, suggestion)
+        result = handler(db, suggestion.user_id, suggestion)
+        record = await result if hasattr(result, "__await__") else result
         if record is None and suggestion.type == "goal_nudge":
             await _apply_goal_nudge(db, suggestion.user_id, suggestion)
     suggestion.status = "approved"
