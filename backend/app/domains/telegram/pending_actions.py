@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,7 +50,5 @@ async def get_active(db: AsyncSession, pending_id: str) -> PendingTelegramAction
 
 
 async def delete(db: AsyncSession, pending_id: str) -> None:
-    p = await get(db, pending_id)
-    if p is not None:
-        await db.delete(p)
-        await db.flush()
+    await db.execute(sa_delete(PendingTelegramAction).where(PendingTelegramAction.id == pending_id))
+    await db.flush()

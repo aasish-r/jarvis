@@ -80,6 +80,30 @@ async def test_cross_user_returns_404(db, sample_user, sample_task):
 
 
 @pytest.mark.asyncio
+async def test_create_telegram_attachment_uses_explicit_id(db, sample_user):
+    """Telegram ingest passes a pre-generated id so the GCS path matches the row."""
+    import uuid
+
+    from app.domains.comments.service import create_telegram_attachment
+
+    explicit_id = str(uuid.uuid4())
+    a = await create_telegram_attachment(
+        db,
+        sample_user.id,
+        id=explicit_id,
+        gcs_object=f"users/{sample_user.id}/comments/{explicit_id}/x.jpg",
+        mime_type="image/jpeg",
+        size_bytes=4242,
+    )
+    assert a.id == explicit_id
+    assert a.comment_id is None
+    assert a.uploaded is True
+    assert a.gcs_object.endswith("/x.jpg")
+    assert a.mime_type == "image/jpeg"
+    assert a.size_bytes == 4242
+
+
+@pytest.mark.asyncio
 async def test_delete_comment_cascades_and_queues_gcs_deletes(
     db, sample_user, sample_task, fake_gcs
 ):

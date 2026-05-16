@@ -64,8 +64,30 @@ class TelegramClient:
     async def get_file(self, file_id: str) -> dict | None:
         return await self._post("getFile", {"file_id": file_id})
 
-    async def download_file(self, file_path: str) -> bytes:
+    async def download_file(self, file_path: str, *, max_bytes: int = 10 * 1024 * 1024) -> bytes:
+        """Download a Telegram file, refusing payloads larger than ``max_bytes``.
+
+        Streams the response and aborts as soon as either the advertised
+        ``Content-Length`` or the bytes received exceeds the cap. Raises
+        :class:`ValueError` when oversized so callers can skip just that file.
+        """
         url = f"https://api.telegram.org/file/bot{self._token}/{file_path}"
-        resp = await self._http.get(url)
-        resp.raise_for_status()
-        return resp.content
+        async with self._http.stream("GET", url) as resp:
+            resp.raise_for_status()
+            content_length = resp.headers.get("content-length")
+            if content_length is not None:
+                try:
+                    if int(content_length) > max_bytes:
+                        raise ValueError("photo exceeds size cap")
+                except ValueError as e:
+                    if str(e) == "photo exceeds size cap":
+                        raise
+                    # int() failed — fall through to streaming check.
+            chunks: list[bytes] = []
+            received = 0
+            async for chunk in resp.aiter_bytes():
+                received += len(chunk)
+                if received > max_bytes:
+                    raise ValueError("photo exceeds size cap")
+                chunks.append(chunk)
+            return b"".join(chunks)
