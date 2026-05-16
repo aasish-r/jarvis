@@ -305,3 +305,34 @@ async def test_materialize_fitness_populates_calories(db, user_id):
     assert record.calories_burned == 343.0
     assert record.met_value == 9.8
     assert record.calorie_source == "table"
+
+
+async def test_capture_workout_includes_calorie_preview(
+    client, auth_headers, db, user_id
+):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+
+    fake = AsyncMock()
+    fake.run = AsyncMock(return_value=type("R", (), {
+        "items": [type("I", (), {
+            "type": "workout",
+            "body_text": "ran 30 min",
+            "parsed_data": {
+                "log_type": "workout",
+                "exercise_name": "running",
+                "duration_minutes": 30,
+            },
+            "goal_id": None,
+        })()],
+    })())
+    with patch("app.domains.fitness.capture.ExtractionEngine", return_value=fake):
+        res = await client.post(
+            "/api/fitness/capture", headers=auth_headers,
+            json={"text": "ran 30 min", "source_type": "fitness_page"},
+        )
+    assert res.status_code == 200
+    workout = next(s for s in res.json()["suggestions"] if s["type"] == "workout")
+    assert workout["parsed_data"]["calories_burned"] == 343.0
+    assert workout["parsed_data"]["met_value"] == 9.8
+    assert workout["parsed_data"]["calorie_source"] == "table"
