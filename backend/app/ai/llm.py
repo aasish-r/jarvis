@@ -13,6 +13,8 @@ T = TypeVar("T", bound=BaseModel)
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
 
+DEFAULT_TIMEOUT_SECONDS = 30.0
+
 
 def _strip_json_fences(text: str) -> str:
     m = _FENCE_RE.search(text)
@@ -41,6 +43,7 @@ class LiteLLMClient:
             "model": self.model,
             "messages": messages,
             "api_key": self.api_key if self.api_key else None,
+            "timeout": DEFAULT_TIMEOUT_SECONDS,
         }
         if temperature is not None:
             kwargs["temperature"] = temperature
@@ -79,6 +82,7 @@ class LiteLLMClient:
             messages=messages,
             api_key=self.api_key if self.api_key else None,
             stream=True,
+            timeout=DEFAULT_TIMEOUT_SECONDS,
         )
         async for chunk in response:
             delta = chunk.choices[0].delta.content
