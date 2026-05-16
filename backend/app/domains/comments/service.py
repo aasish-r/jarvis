@@ -169,6 +169,36 @@ async def finalize_attachment(
     return a
 
 
+async def create_telegram_attachment(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    id: str | None = None,
+    gcs_object: str,
+    mime_type: str,
+    size_bytes: int,
+) -> CommentAttachment:
+    """Create a CommentAttachment row for a Telegram-ingested photo.
+
+    Used by the Telegram photo-ingest pipeline. The attachment is created
+    detached (comment_id=None) and marked uploaded — bytes are already in GCS
+    by the time this is called.
+    """
+    kwargs = {} if id is None else {"id": id}
+    a = CommentAttachment(
+        user_id=user_id,
+        comment_id=None,
+        gcs_object=gcs_object,
+        mime_type=mime_type,
+        size_bytes=size_bytes,
+        uploaded=True,
+        **kwargs,
+    )
+    db.add(a)
+    await db.flush()
+    return a
+
+
 async def get_attachment_for_view(
     db: AsyncSession, user_id: str, attachment_id: str
 ) -> CommentAttachment:

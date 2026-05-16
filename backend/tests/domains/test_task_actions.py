@@ -95,8 +95,9 @@ async def test_apply_comment_action(db, sample_user, sample_task):
         auto_applied=True,
         payload={"body": "budget is 10k", "source": "telegram_ai", "attachment_ids": []},
     )
-    from app.domains.comments.models import TaskComment
     from sqlalchemy import select
+
+    from app.domains.comments.models import TaskComment
 
     rows = (
         (await db.execute(select(TaskComment).where(TaskComment.task_id == sample_task.id)))
