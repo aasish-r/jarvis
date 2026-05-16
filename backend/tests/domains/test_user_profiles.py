@@ -22,7 +22,9 @@ async def test_put_profile_marks_complete(client, auth_headers):
         "/api/profile",
         headers=auth_headers,
         json={
-            "sex_at_birth": "male", "birth_year": 1992, "height_cm": 178.0,
+            "sex_at_birth": "male",
+            "birth_year": 1992,
+            "height_cm": 178.0,
             "activity_level": "moderate",
         },
     )
@@ -44,12 +46,18 @@ async def test_dashboard_target_null_when_profile_incomplete(client, auth_header
 
 async def test_dashboard_maintenance_when_no_goal(client, auth_headers):
     await client.put(
-        "/api/profile", headers=auth_headers,
-        json={"sex_at_birth": "male", "birth_year": 1992, "height_cm": 178.0,
-              "activity_level": "moderate"},
+        "/api/profile",
+        headers=auth_headers,
+        json={
+            "sex_at_birth": "male",
+            "birth_year": 1992,
+            "height_cm": 178.0,
+            "activity_level": "moderate",
+        },
     )
     await client.post(
-        "/api/fitness/weight", headers=auth_headers,
+        "/api/fitness/weight",
+        headers=auth_headers,
         json={"weight_kg": 75.0, "date": "2026-05-15"},
     )
     r = await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)
@@ -59,28 +67,42 @@ async def test_dashboard_maintenance_when_no_goal(client, auth_headers):
 
 
 async def test_profile_with_weight_gain_goal(client, auth_headers, db):
-    me = (await client.put(
-        "/api/profile", headers=auth_headers,
-        json={"sex_at_birth": "male", "birth_year": 1992, "height_cm": 178.0,
-              "activity_level": "moderate"},
-    )).json()["user_id"]
+    me = (
+        await client.put(
+            "/api/profile",
+            headers=auth_headers,
+            json={
+                "sex_at_birth": "male",
+                "birth_year": 1992,
+                "height_cm": 178.0,
+                "activity_level": "moderate",
+            },
+        )
+    ).json()["user_id"]
     from sqlalchemy import select
 
     from app.domains.goals.models import Goal
     from app.domains.profiles.models import UserProfile
+
     g = Goal(
-        user_id=me, name="Bulk", description="", why="", category="fitness",
-        target_value=85, target_unit="kg", current_value=75, status="active",
+        user_id=me,
+        name="Bulk",
+        description="",
+        why="",
+        category="fitness",
+        target_value=85,
+        target_unit="kg",
+        current_value=75,
+        status="active",
     )
     db.add(g)
     await db.flush()
-    profile = (await db.execute(
-        select(UserProfile).where(UserProfile.user_id == me)
-    )).scalar_one()
+    profile = (await db.execute(select(UserProfile).where(UserProfile.user_id == me))).scalar_one()
     profile.primary_goal_id = g.id
     await db.flush()
     await client.post(
-        "/api/fitness/weight", headers=auth_headers,
+        "/api/fitness/weight",
+        headers=auth_headers,
         json={"weight_kg": 75.0, "date": "2026-05-15"},
     )
     r = await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)

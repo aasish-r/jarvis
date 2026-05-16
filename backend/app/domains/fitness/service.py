@@ -40,7 +40,10 @@ async def create_fitness_log(db: AsyncSession, user_id: str, data: dict) -> Phys
     await db.flush()
     logger.info(
         "Fitness log created id=%s user=%s calories=%s source=%s",
-        fitness_log.id, user_id, cals, meta.get("source"),
+        fitness_log.id,
+        user_id,
+        cals,
+        meta.get("source"),
     )
     await db.refresh(fitness_log)
     return fitness_log
@@ -63,7 +66,9 @@ async def update_fitness_log(
     await db.refresh(fitness_log)
     logger.info(
         "Fitness log updated id=%s user=%s recomputed=%s",
-        fitness_log.id, fitness_log.user_id, should_recompute,
+        fitness_log.id,
+        fitness_log.user_id,
+        should_recompute,
     )
     return fitness_log
 

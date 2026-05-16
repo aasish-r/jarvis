@@ -1,4 +1,5 @@
 """Final integration smoke test — full fitness API surface."""
+
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -35,7 +36,8 @@ async def test_capture_with_disabled_llm_returns_500(client, auth_headers):
         AsyncMock(side_effect=RuntimeError("no key")),
     ):
         r = await client.post(
-            "/api/fitness/capture", headers=auth_headers,
+            "/api/fitness/capture",
+            headers=auth_headers,
             json={"text": "x", "source_type": "fitness_page"},
         )
     assert r.status_code == 500

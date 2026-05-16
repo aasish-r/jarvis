@@ -4,10 +4,14 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import select
 
+from app.domains.fitness.calories import estimate_calories
 from app.domains.fitness.met_models import ExerciseMetValue
 from app.domains.fitness.met_seed import seed_met_values
 from app.domains.fitness.met_service import lookup_met
+from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import get_current_weight_kg, upsert_weight
+from app.domains.suggestions.models import Suggestion
+from app.domains.suggestions.service import _materialize_fitness
 
 
 @pytest.fixture
@@ -57,27 +61,25 @@ async def test_lookup_met_normalizes_key(db):
 
 async def test_lookup_met_ai_fallback_caches(db, user_id):
     # Empty table — no seed call.
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
-        instance = MockClient.return_value
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+        instance = mock_client.return_value
         instance.complete = AsyncMock(return_value="6.5")
-        met, source = await lookup_met(
-            db, "underwater basket weaving", user_id=user_id
-        )
+        met, source = await lookup_met(db, "underwater basket weaving", user_id=user_id)
     assert met == 6.5
     assert source == "ai_fallback"
-    row = (await db.execute(
-        select(ExerciseMetValue).where(
-            ExerciseMetValue.exercise_key == "underwater basket weaving"
+    row = (
+        await db.execute(
+            select(ExerciseMetValue).where(
+                ExerciseMetValue.exercise_key == "underwater basket weaving"
+            )
         )
-    )).scalar_one()
+    ).scalar_one()
     assert row.source == "ai"
     assert row.met == 6.5
 
 
 async def test_lookup_met_ai_cached_after_first_fallback(db, user_id):
-    db.add(ExerciseMetValue(
-        exercise_key="paddleboarding", met=6.0, source="ai"
-    ))
+    db.add(ExerciseMetValue(exercise_key="paddleboarding", met=6.0, source="ai"))
     await db.flush()
     met, source = await lookup_met(db, "paddleboarding", user_id=user_id)
     assert met == 6.0
@@ -85,37 +87,33 @@ async def test_lookup_met_ai_cached_after_first_fallback(db, user_id):
 
 
 async def test_lookup_met_ai_returns_garbage(db, user_id):
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
-        instance = MockClient.return_value
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+        instance = mock_client.return_value
         instance.complete = AsyncMock(return_value="banana")
         met, source = await lookup_met(db, "wibbling", user_id=user_id)
     assert met is None
     assert source is None
-    row = (await db.execute(
-        select(ExerciseMetValue).where(ExerciseMetValue.exercise_key == "wibbling")
-    )).scalar_one_or_none()
+    row = (
+        await db.execute(
+            select(ExerciseMetValue).where(ExerciseMetValue.exercise_key == "wibbling")
+        )
+    ).scalar_one_or_none()
     assert row is None
 
 
 async def test_lookup_met_ai_returns_out_of_range(db, user_id):
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
-        instance = MockClient.return_value
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+        instance = mock_client.return_value
         instance.complete = AsyncMock(return_value="50")
         met, source = await lookup_met(db, "lava bathing", user_id=user_id)
     assert met is None
     assert source is None
 
 
-from datetime import date as date_
-
-from app.domains.fitness.calories import estimate_calories
-from app.domains.fitness.models import PhysicalFitnessLog
-
-
 def _make_log(**overrides) -> PhysicalFitnessLog:
     defaults = dict(
         user_id="u",
-        date=date_(2026, 5, 16),
+        date=date(2026, 5, 16),
         log_type="workout",
         exercise_name="running",
         duration_minutes=30,
@@ -126,7 +124,7 @@ def _make_log(**overrides) -> PhysicalFitnessLog:
 
 async def test_estimate_calories_happy_path(db, user_id):
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     log = _make_log(user_id=user_id)
 
     cals, meta = await estimate_calories(db, user_id, log)
@@ -160,10 +158,10 @@ async def test_estimate_calories_no_weight(db, user_id):
 
 
 async def test_estimate_calories_no_met(db, user_id):
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     log = _make_log(user_id=user_id, exercise_name="invented sport")
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as MockClient:
-        MockClient.return_value.complete = AsyncMock(return_value="nope")
+    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+        mock_client.return_value.complete = AsyncMock(return_value="nope")
         cals, meta = await estimate_calories(db, user_id, log)
     assert cals is None
     assert meta["reason"] == "no_met"
@@ -171,7 +169,7 @@ async def test_estimate_calories_no_met(db, user_id):
 
 async def test_estimate_calories_uses_log_type_when_no_exercise_name(db, user_id):
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     log = _make_log(user_id=user_id, exercise_name=None, log_type="yoga")
     cals, meta = await estimate_calories(db, user_id, log)
     # 2.5 * 70 * 0.5 = 87.5
@@ -182,7 +180,7 @@ async def test_estimate_calories_uses_log_type_when_no_exercise_name(db, user_id
 async def test_create_fitness_log_populates_calories(client, auth_headers, db, user_id):
     # Seed MET + log a weight first.
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
 
     res = await client.post(
         "/api/fitness/logs",
@@ -219,19 +217,23 @@ async def test_create_fitness_log_no_weight_no_calories(client, auth_headers, db
     assert res.json()["calorie_source"] is None
 
 
-async def test_update_recomputes_on_duration_change(
-    client, auth_headers, db, user_id
-):
+async def test_update_recomputes_on_duration_change(client, auth_headers, db, user_id):
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     res = await client.post(
-        "/api/fitness/logs", headers=auth_headers,
-        json={"date": "2026-05-16", "log_type": "workout",
-              "exercise_name": "running", "duration_minutes": 30},
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={
+            "date": "2026-05-16",
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
     )
     lid = res.json()["id"]
     upd = await client.patch(
-        f"/api/fitness/logs/{lid}", headers=auth_headers,
+        f"/api/fitness/logs/{lid}",
+        headers=auth_headers,
         json={"duration_minutes": 60},
     )
     assert upd.status_code == 200
@@ -239,19 +241,23 @@ async def test_update_recomputes_on_duration_change(
     assert upd.json()["calories_burned"] == 686.0
 
 
-async def test_update_recomputes_on_exercise_change(
-    client, auth_headers, db, user_id
-):
+async def test_update_recomputes_on_exercise_change(client, auth_headers, db, user_id):
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     res = await client.post(
-        "/api/fitness/logs", headers=auth_headers,
-        json={"date": "2026-05-16", "log_type": "workout",
-              "exercise_name": "running", "duration_minutes": 30},
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={
+            "date": "2026-05-16",
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
     )
     lid = res.json()["id"]
     upd = await client.patch(
-        f"/api/fitness/logs/{lid}", headers=auth_headers,
+        f"/api/fitness/logs/{lid}",
+        headers=auth_headers,
         json={"exercise_name": "yoga"},
     )
     # 2.5 * 70 * 0.5 = 87.5
@@ -259,35 +265,35 @@ async def test_update_recomputes_on_exercise_change(
     assert upd.json()["met_value"] == 2.5
 
 
-async def test_update_does_not_recompute_on_notes_change(
-    client, auth_headers, db, user_id
-):
+async def test_update_does_not_recompute_on_notes_change(client, auth_headers, db, user_id):
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     res = await client.post(
-        "/api/fitness/logs", headers=auth_headers,
-        json={"date": "2026-05-16", "log_type": "workout",
-              "exercise_name": "running", "duration_minutes": 30},
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={
+            "date": "2026-05-16",
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
     )
     lid = res.json()["id"]
     original_cals = res.json()["calories_burned"]
     # Change weight in the meantime
-    await upsert_weight(db, user_id, 80.0, date_(2026, 5, 17))
+    await upsert_weight(db, user_id, 80.0, date(2026, 5, 17))
     upd = await client.patch(
-        f"/api/fitness/logs/{lid}", headers=auth_headers,
+        f"/api/fitness/logs/{lid}",
+        headers=auth_headers,
         json={"notes": "felt good"},
     )
     # Calories should NOT have changed despite weight change.
     assert upd.json()["calories_burned"] == original_cals
 
 
-from app.domains.suggestions.models import Suggestion
-from app.domains.suggestions.service import _materialize_fitness
-
-
 async def test_materialize_fitness_populates_calories(db, user_id):
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     s = Suggestion(
         user_id=user_id,
         type="workout",
@@ -307,28 +313,39 @@ async def test_materialize_fitness_populates_calories(db, user_id):
     assert record.calorie_source == "table"
 
 
-async def test_capture_workout_includes_calorie_preview(
-    client, auth_headers, db, user_id
-):
+async def test_capture_workout_includes_calorie_preview(client, auth_headers, db, user_id):
     await seed_met_values(db)
-    await upsert_weight(db, user_id, 70.0, date_(2026, 5, 16))
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
 
     fake = AsyncMock()
-    fake.run = AsyncMock(return_value=type("R", (), {
-        "items": [type("I", (), {
-            "type": "workout",
-            "body_text": "ran 30 min",
-            "parsed_data": {
-                "log_type": "workout",
-                "exercise_name": "running",
-                "duration_minutes": 30,
+    fake.run = AsyncMock(
+        return_value=type(
+            "R",
+            (),
+            {
+                "items": [
+                    type(
+                        "I",
+                        (),
+                        {
+                            "type": "workout",
+                            "body_text": "ran 30 min",
+                            "parsed_data": {
+                                "log_type": "workout",
+                                "exercise_name": "running",
+                                "duration_minutes": 30,
+                            },
+                            "goal_id": None,
+                        },
+                    )()
+                ],
             },
-            "goal_id": None,
-        })()],
-    })())
+        )()
+    )
     with patch("app.domains.fitness.capture.ExtractionEngine", return_value=fake):
         res = await client.post(
-            "/api/fitness/capture", headers=auth_headers,
+            "/api/fitness/capture",
+            headers=auth_headers,
             json={"text": "ran 30 min", "source_type": "fitness_page"},
         )
     assert res.status_code == 200

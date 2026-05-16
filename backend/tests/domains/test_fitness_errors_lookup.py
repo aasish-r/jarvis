@@ -22,6 +22,7 @@ class _LLMMacro(BaseModel):
 @pytest.fixture
 async def sample_user(db):
     from app.core.models import User
+
     u = User(email="el@e.com", password_hash="x", name="EL")
     db.add(u)
     await db.flush()
@@ -73,12 +74,18 @@ async def test_all_fail_unresolved(db, sample_user, httpx_mock: HTTPXMock):
 
 # Scenario: USDA entry with null macros — null fields stay null
 async def test_usda_null_macros_stay_null(db, sample_user, httpx_mock: HTTPXMock):
-    httpx_mock.add_response(url=re.compile(r".*foods/search.*"), json={
-        "foods": [{
-            "fdcId": 1, "description": "Air",
-            "foodNutrients": [{"nutrientNumber": "208", "value": 0}],
-        }]
-    })
+    httpx_mock.add_response(
+        url=re.compile(r".*foods/search.*"),
+        json={
+            "foods": [
+                {
+                    "fdcId": 1,
+                    "description": "Air",
+                    "foodNutrients": [{"nutrientNumber": "208", "value": 0}],
+                }
+            ]
+        },
+    )
     lookup = FoodLookup(db=db, user_id=sample_user.id, llm=None, usda_api_key="k")
     result = await lookup.resolve("air placeholder")
     assert result.food_item is not None
@@ -88,17 +95,25 @@ async def test_usda_null_macros_stay_null(db, sample_user, httpx_mock: HTTPXMock
 # 6.3 — meal approval failures
 async def test_approve_already_approved_returns_409(client, db):
     from app.domains.suggestions.models import Suggestion
-    h = (await client.post(
-        "/api/auth/register", json={"email": "x@e.com", "password": "p", "name": "X"}
-    )).json()
+
+    h = (
+        await client.post(
+            "/api/auth/register", json={"email": "x@e.com", "password": "p", "name": "X"}
+        )
+    ).json()
     auth = {"Authorization": f"Bearer {h['token']}"}
     me_id = (await client.get("/api/profile", headers=auth)).json()["user_id"]
 
     s = Suggestion(
         user_id=me_id,
-        type="meal", body_text="t",
-        parsed_data={"meal_type": "lunch", "meal_name": "x",
-                     "ingredients": [], "is_cheat_meal": False},
+        type="meal",
+        body_text="t",
+        parsed_data={
+            "meal_type": "lunch",
+            "meal_name": "x",
+            "ingredients": [],
+            "is_cheat_meal": False,
+        },
         status="approved",
     )
     db.add(s)

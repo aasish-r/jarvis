@@ -30,7 +30,7 @@ describe("KcalChart", () => {
 
   it("renders empty caption when no points", async () => {
     const { getKcalSeries } = await import("../../api/fitness");
-    (getKcalSeries as unknown as { mockResolvedValueOnce: Function })
+    (getKcalSeries as unknown as { mockResolvedValueOnce: (value: unknown) => void })
       .mockResolvedValueOnce({ window: "7d", points: [] });
     render(wrap(<KcalChart />));
     expect(await screen.findByText(/Calories show up here/i)).toBeInTheDocument();

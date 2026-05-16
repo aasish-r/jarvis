@@ -22,7 +22,8 @@ async def test_triage_failure_returns_500_but_source_persists(client, auth_heade
         AsyncMock(side_effect=RuntimeError("triage timeout")),
     ):
         r = await client.post(
-            "/api/fitness/capture", headers=auth_headers,
+            "/api/fitness/capture",
+            headers=auth_headers,
             json={"text": "had food", "source_type": "fitness_page"},
         )
     assert r.status_code == 500
@@ -30,9 +31,12 @@ async def test_triage_failure_returns_500_but_source_persists(client, auth_heade
     from sqlalchemy import select
 
     from app.core.models import InputSource
-    rows = (await db.execute(
-        select(InputSource).where(InputSource.type == "fitness_page")
-    )).scalars().all()
+
+    rows = (
+        (await db.execute(select(InputSource).where(InputSource.type == "fitness_page")))
+        .scalars()
+        .all()
+    )
     assert any(s.extraction_status == "failed" for s in rows)
 
 
@@ -43,7 +47,8 @@ async def test_extraction_no_items_returns_empty(client, auth_headers):
         AsyncMock(return_value=FullExtractionResult(items=[])),
     ):
         r = await client.post(
-            "/api/fitness/capture", headers=auth_headers,
+            "/api/fitness/capture",
+            headers=auth_headers,
             json={"text": "asdf", "source_type": "fitness_page"},
         )
     assert r.status_code == 200
@@ -54,6 +59,7 @@ async def test_extraction_no_items_returns_empty(client, auth_headers):
 # so the error path is exercised. Locks current contract.
 async def test_malformed_json_first_call_fails(client, auth_headers):
     from app.ai.llm import LiteLLMClient
+
     call_count = {"n": 0}
 
     async def flaky_complete(*a, **kw):
@@ -64,7 +70,8 @@ async def test_malformed_json_first_call_fails(client, auth_headers):
 
     with patch.object(LiteLLMClient, "complete", flaky_complete):
         r = await client.post(
-            "/api/fitness/capture", headers=auth_headers,
+            "/api/fitness/capture",
+            headers=auth_headers,
             json={"text": "x", "source_type": "fitness_page"},
         )
     assert r.status_code in (200, 500)

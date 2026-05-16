@@ -92,16 +92,26 @@ async def update_fitness_log_route(
 
 
 async def _serialize_meal(db: AsyncSession, log: NutritionLog) -> NutritionLogWithIngredients:
-    rows = (await db.execute(
-        select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)
-    )).scalars().all()
+    rows = (
+        (await db.execute(select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)))
+        .scalars()
+        .all()
+    )
     return NutritionLogWithIngredients(
-        id=log.id, date=log.date, meal_type=log.meal_type, meal_name=log.meal_name,
-        description=log.description, consumed_at_time=log.consumed_at_time,
-        total_kcal=log.total_kcal, total_protein_g=log.total_protein_g,
-        total_carbs_g=log.total_carbs_g, total_fat_g=log.total_fat_g,
-        total_fiber_g=log.total_fiber_g, is_cheat_meal=log.is_cheat_meal,
-        notes=log.notes, status=log.status,
+        id=log.id,
+        date=log.date,
+        meal_type=log.meal_type,
+        meal_name=log.meal_name,
+        description=log.description,
+        consumed_at_time=log.consumed_at_time,
+        total_kcal=log.total_kcal,
+        total_protein_g=log.total_protein_g,
+        total_carbs_g=log.total_carbs_g,
+        total_fat_g=log.total_fat_g,
+        total_fiber_g=log.total_fiber_g,
+        is_cheat_meal=log.is_cheat_meal,
+        notes=log.notes,
+        status=log.status,
         ingredients=[MealIngredientItem.model_validate(r, from_attributes=True) for r in rows],
     )
 
@@ -113,11 +123,13 @@ async def patch_meal_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    log = (await db.execute(
-        select(NutritionLog).where(
-            NutritionLog.id == meal_id, NutritionLog.user_id == current_user.id
+    log = (
+        await db.execute(
+            select(NutritionLog).where(
+                NutritionLog.id == meal_id, NutritionLog.user_id == current_user.id
+            )
         )
-    )).scalar_one_or_none()
+    ).scalar_one_or_none()
     if log is None:
         raise HTTPException(status_code=404, detail="Meal not found")
 
@@ -177,13 +189,19 @@ async def meals_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = (await db.execute(
-        select(NutritionLog).where(
-            NutritionLog.user_id == current_user.id,
-            NutritionLog.date == date,
-            NutritionLog.status == "confirmed",
+    rows = (
+        (
+            await db.execute(
+                select(NutritionLog).where(
+                    NutritionLog.user_id == current_user.id,
+                    NutritionLog.date == date,
+                    NutritionLog.status == "confirmed",
+                )
+            )
         )
-    )).scalars().all()
+        .scalars()
+        .all()
+    )
     meals = []
     for log in rows:
         meals.append(await _serialize_meal(db, log))
@@ -212,7 +230,11 @@ async def capture_route(
         )
     try:
         out = await capture_text(
-            db, current_user.id, req.text, req.source_type, req.date,
+            db,
+            current_user.id,
+            req.text,
+            req.source_type,
+            req.date,
         )
     except Exception as exc:
         logger.exception("capture failed user=%s", current_user.id)
@@ -240,7 +262,11 @@ async def post_weight_route(
             detail={"error": "validation_error", "message": err},
         )
     log = await upsert_weight(
-        db, current_user.id, req.weight_kg, req.date, notes=req.notes,
+        db,
+        current_user.id,
+        req.weight_kg,
+        req.date,
+        notes=req.notes,
     )
     return WeightLogResponse.model_validate(log)
 

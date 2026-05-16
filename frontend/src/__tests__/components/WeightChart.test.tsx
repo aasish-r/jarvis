@@ -39,7 +39,7 @@ describe("WeightChart", () => {
 
   it("renders 'Weight shows up here.' when no points", async () => {
     const { getWeightSeries } = await import("../../api/fitness");
-    (getWeightSeries as unknown as { mockResolvedValueOnce: Function })
+    (getWeightSeries as unknown as { mockResolvedValueOnce: (value: unknown) => void })
       .mockResolvedValueOnce({ window: "30d", points: [] });
     render(wrap(<WeightChart />));
     expect(await screen.findByText(/Weight shows up here/i)).toBeInTheDocument();

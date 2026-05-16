@@ -22,8 +22,11 @@ async def test_create_user_profile(db):
     db.add(user)
     await db.flush()
     profile = UserProfile(
-        user_id=user.id, sex_at_birth="male", birth_year=1992,
-        height_cm=178.0, activity_level="moderate",
+        user_id=user.id,
+        sex_at_birth="male",
+        birth_year=1992,
+        height_cm=178.0,
+        activity_level="moderate",
     )
     db.add(profile)
     await db.flush()
@@ -34,9 +37,15 @@ async def test_create_user_profile(db):
 async def test_create_food_item(db):
     food = FoodItem(
         id=str(uuid.uuid4()),
-        name="paneer", name_normalized="paneer", aliases=["cottage cheese"],
-        kcal_per_100g=296, protein_g_per_100g=25, carbs_g_per_100g=3.5,
-        fat_g_per_100g=21, source="seed", confidence="high",
+        name="paneer",
+        name_normalized="paneer",
+        aliases=["cottage cheese"],
+        kcal_per_100g=296,
+        protein_g_per_100g=25,
+        carbs_g_per_100g=3.5,
+        fat_g_per_100g=21,
+        source="seed",
+        confidence="high",
     )
     db.add(food)
     await db.flush()
@@ -45,20 +54,33 @@ async def test_create_food_item(db):
 
 async def test_create_meal_ingredient(db):
     from app.domains.nutrition.models import NutritionLog
+
     user = User(email="m@e.com", password_hash="x", name="M")
     db.add(user)
     await db.flush()
     log = NutritionLog(
-        user_id=user.id, date=date.today(), meal_type="lunch",
-        description="paneer bhurji", status="confirmed",
+        user_id=user.id,
+        date=date.today(),
+        meal_type="lunch",
+        description="paneer bhurji",
+        status="confirmed",
     )
     db.add(log)
     await db.flush()
     ing = MealIngredient(
-        nutrition_log_id=log.id, food_item_id=None, raw_text="200g paneer",
-        name="paneer", qty=200, unit="g", grams_equivalent=200,
-        kcal=592, protein_g=50, carbs_g=7, fat_g=42,
-        confidence="high", source="seed",
+        nutrition_log_id=log.id,
+        food_item_id=None,
+        raw_text="200g paneer",
+        name="paneer",
+        qty=200,
+        unit="g",
+        grams_equivalent=200,
+        kcal=592,
+        protein_g=50,
+        carbs_g=7,
+        fat_g=42,
+        confidence="high",
+        source="seed",
     )
     db.add(ing)
     await db.flush()

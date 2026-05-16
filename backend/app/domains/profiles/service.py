@@ -26,9 +26,7 @@ async def ensure_profile(db: AsyncSession, user_id: str) -> UserProfile:
     return profile
 
 
-async def update_profile(
-    db: AsyncSession, profile: UserProfile, data: dict
-) -> UserProfile:
+async def update_profile(db: AsyncSession, profile: UserProfile, data: dict) -> UserProfile:
     for k, v in data.items():
         setattr(profile, k, v)
     await db.flush()

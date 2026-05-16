@@ -75,9 +75,11 @@ async def preview_calories_from_parsed(
         out["calorie_source"] = None
         return out
 
-    row = (await db.execute(
-        select(ExerciseMetValue).where(ExerciseMetValue.exercise_key == _normalize(name))
-    )).scalar_one_or_none()
+    row = (
+        await db.execute(
+            select(ExerciseMetValue).where(ExerciseMetValue.exercise_key == _normalize(name))
+        )
+    ).scalar_one_or_none()
     if row is None:
         out["calories_burned"] = None
         out["met_value"] = None

@@ -3,10 +3,10 @@ from datetime import date
 import pytest
 
 from app.ai.tdee import (
-    bmr_mifflin_st_jeor,
-    tdee,
-    daily_kcal_target,
     ACTIVITY_MULTIPLIERS,
+    bmr_mifflin_st_jeor,
+    daily_kcal_target,
+    tdee,
 )
 
 
@@ -34,9 +34,13 @@ def test_tdee_moderate():
 def test_daily_target_weight_loss_half_kg_per_week():
     # 0.5 kg/week -> 0.5 * 7700 / 7 ~= 550 daily deficit
     target = daily_kcal_target(
-        sex="male", height_cm=178, current_weight_kg=80,
-        birth_year=1992, today=date(2026, 5, 15),
-        activity_level="moderate", goal_weight_kg=72,
+        sex="male",
+        height_cm=178,
+        current_weight_kg=80,
+        birth_year=1992,
+        today=date(2026, 5, 15),
+        activity_level="moderate",
+        goal_weight_kg=72,
     )
     assumed_tdee = tdee(80, 178, 34, "male", "moderate")
     assert target == pytest.approx(assumed_tdee - 550, abs=2)
@@ -44,22 +48,31 @@ def test_daily_target_weight_loss_half_kg_per_week():
 
 def test_daily_target_maintenance_when_no_goal():
     target = daily_kcal_target(
-        sex="male", height_cm=178, current_weight_kg=75,
-        birth_year=1992, today=date(2026, 5, 15),
-        activity_level="moderate", goal_weight_kg=None,
+        sex="male",
+        height_cm=178,
+        current_weight_kg=75,
+        birth_year=1992,
+        today=date(2026, 5, 15),
+        activity_level="moderate",
+        goal_weight_kg=None,
     )
     assert target == pytest.approx(tdee(75, 178, 34, "male", "moderate"), abs=1)
 
 
 def test_daily_target_returns_none_when_profile_incomplete():
-    assert daily_kcal_target(
-        sex=None, height_cm=178, current_weight_kg=75,
-        birth_year=1992, today=date(2026, 5, 15),
-        activity_level="moderate", goal_weight_kg=None,
-    ) is None
+    assert (
+        daily_kcal_target(
+            sex=None,
+            height_cm=178,
+            current_weight_kg=75,
+            birth_year=1992,
+            today=date(2026, 5, 15),
+            activity_level="moderate",
+            goal_weight_kg=None,
+        )
+        is None
+    )
 
 
 def test_activity_multipliers_complete():
-    assert set(ACTIVITY_MULTIPLIERS) == {
-        "sedentary", "light", "moderate", "active", "very_active"
-    }
+    assert set(ACTIVITY_MULTIPLIERS) == {"sedentary", "light", "moderate", "active", "very_active"}

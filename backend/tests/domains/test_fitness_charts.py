@@ -18,8 +18,9 @@ async def test_weight_chart_empty(client, auth_headers):
 async def test_weight_chart_30d_with_ma7(client, auth_headers):
     for i in range(8):
         await client.post(
-            "/api/fitness/weight", headers=auth_headers,
-            json={"weight_kg": 80.0 - i * 0.1, "date": f"2026-05-{i+1:02d}"},
+            "/api/fitness/weight",
+            headers=auth_headers,
+            json={"weight_kg": 80.0 - i * 0.1, "date": f"2026-05-{i + 1:02d}"},
         )
     r = await client.get("/api/fitness/weight?window=30d", headers=auth_headers)
     pts = r.json()["points"]

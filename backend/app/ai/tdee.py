@@ -1,4 +1,5 @@
 """Mifflin-St Jeor BMR + TDEE + daily kcal target."""
+
 from datetime import date
 
 ACTIVITY_MULTIPLIERS = {
@@ -28,9 +29,10 @@ def bmr_mifflin_st_jeor(weight_kg: float, height_cm: float, age_years: int, sex:
 def tdee(
     weight_kg: float, height_cm: float, age_years: int, sex: str, activity_level: str
 ) -> float:
-    return bmr_mifflin_st_jeor(weight_kg, height_cm, age_years, sex) * ACTIVITY_MULTIPLIERS[
-        activity_level
-    ]
+    return (
+        bmr_mifflin_st_jeor(weight_kg, height_cm, age_years, sex)
+        * ACTIVITY_MULTIPLIERS[activity_level]
+    )
 
 
 def daily_kcal_target(

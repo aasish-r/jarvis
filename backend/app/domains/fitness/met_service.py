@@ -36,9 +36,9 @@ async def lookup_met(
     if not key:
         return None, None
 
-    row = (await db.execute(
-        select(ExerciseMetValue).where(ExerciseMetValue.exercise_key == key)
-    )).scalar_one_or_none()
+    row = (
+        await db.execute(select(ExerciseMetValue).where(ExerciseMetValue.exercise_key == key))
+    ).scalar_one_or_none()
     if row is not None:
         source = "table" if row.source == "seed" else "ai_cached"
         return row.met, source

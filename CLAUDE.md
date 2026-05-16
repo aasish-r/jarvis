@@ -62,6 +62,9 @@
     make db-migrate     # run pending migrations
     make db-reset       # wipe DB and recreate (dev only)
 
+## Pre-commit
+- ALWAYS run `make lint` before every commit. CI runs `ruff check .`, `ruff format --check .`, and `eslint src/` — any failure blocks the deploy. Run `make format` first to auto-fix what's fixable, then `make lint` to confirm all files are clean.
+
 ## Deployment
 - Production URL: `make url`
 - Deploy: push to main (CI will deploy) or `make deploy` locally

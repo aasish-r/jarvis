@@ -2,6 +2,7 @@
 
 Mocked LLM runs by default; live runs gated behind ``-m live_api``.
 """
+
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,34 +14,39 @@ GOLDEN = [
     {
         "text": "had paneer bhurji with 200g paneer, 1 onion, 1 tbsp oil for lunch",
         "expected_meal": {
-            "meal_type": "lunch", "meal_name": "paneer bhurji",
+            "meal_type": "lunch",
+            "meal_name": "paneer bhurji",
             "ingredient_names": ["paneer", "onion", "oil"],
         },
     },
     {
         "text": "breakfast was 2 idlis and sambhar",
         "expected_meal": {
-            "meal_type": "breakfast", "meal_name": "idli sambhar",
+            "meal_type": "breakfast",
+            "meal_name": "idli sambhar",
             "ingredient_names": ["idli", "sambhar"],
         },
     },
     {
         "text": "dinner: 2 rotis and dal, ate at 9:30",
         "expected_meal": {
-            "meal_type": "dinner", "consumed_at_time": "21:30",
+            "meal_type": "dinner",
+            "consumed_at_time": "21:30",
             "ingredient_names": ["roti", "dal"],
         },
     },
     {
         "text": "cheat meal: pizza tonight",
         "expected_meal": {
-            "is_cheat_meal": True, "ingredient_names": ["pizza"],
+            "is_cheat_meal": True,
+            "ingredient_names": ["pizza"],
         },
     },
     {
         "text": "ate a banana and oats for breakfast",
         "expected_meal": {
-            "meal_type": "breakfast", "ingredient_names": ["banana", "oats"],
+            "meal_type": "breakfast",
+            "ingredient_names": ["banana", "oats"],
         },
     },
     {
@@ -60,7 +66,8 @@ GOLDEN = [
     {
         "text": "dinner: bowl of khichdi with ghee",
         "expected_meal": {
-            "meal_type": "dinner", "meal_name": "khichdi",
+            "meal_type": "dinner",
+            "meal_name": "khichdi",
             "ingredient_names": ["khichdi", "ghee"],
         },
     },
@@ -82,7 +89,8 @@ GOLDEN = [
 
 def _stub_llm_for(case: dict):
     item = ExtractedItem(
-        type="meal", body_text=case["text"],
+        type="meal",
+        body_text=case["text"],
         parsed_data={
             "meal_type": case["expected_meal"].get("meal_type", "meal"),
             "meal_name": case["expected_meal"].get("meal_name"),
@@ -119,6 +127,7 @@ async def test_meal_extractor_live(case):
     pytest.importorskip("litellm")
     from app.ai.llm import LiteLLMClient
     from app.config import settings
+
     if not settings.llm_api_key:
         pytest.skip("LLM_API_KEY not set")
     llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
