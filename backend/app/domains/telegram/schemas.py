@@ -13,14 +13,28 @@ class TelegramUser(BaseModel):
     username: str | None = None
 
 
+class TelegramPhotoSize(BaseModel):
+    file_id: str
+    file_unique_id: str
+    width: int
+    height: int
+    file_size: int | None = None
+
+
 class TelegramMessage(BaseModel):
     message_id: int
     chat: TelegramChat
     from_user: TelegramUser | None = Field(default=None, alias="from")
     text: str | None = None
+    caption: str | None = None
+    photo: list[TelegramPhotoSize] | None = None
+    reply_to_message: "TelegramMessage | None" = None
     date: int
 
     model_config = {"populate_by_name": True}
+
+
+TelegramMessage.model_rebuild()
 
 
 class TelegramCallbackQuery(BaseModel):
