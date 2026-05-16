@@ -15,7 +15,6 @@ class FitnessCreate(BaseModel):
     value: float | None = None
     unit: str | None = None
     is_milestone: bool = False
-    body_weight_kg: float | None = None
     notes: str | None = None
     source_id: str | None = None
 
@@ -28,7 +27,6 @@ class FitnessUpdate(BaseModel):
     value: float | None = None
     unit: str | None = None
     is_milestone: bool | None = None
-    body_weight_kg: float | None = None
     notes: str | None = None
     source_id: str | None = None
     status: str | None = None
@@ -44,7 +42,9 @@ class FitnessResponse(BaseModel):
     value: float | None
     unit: str | None
     is_milestone: bool
-    body_weight_kg: float | None
+    calories_burned: float | None
+    met_value: float | None
+    calorie_source: str | None
     notes: str | None
     source_id: str | None
     status: str
