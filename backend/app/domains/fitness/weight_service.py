@@ -85,3 +85,15 @@ def downsample_weekly(rows: list[WeightLog]) -> list[tuple[date_type, float]]:
         monday = r.date - timedelta(days=r.date.weekday())
         buckets.setdefault(monday, []).append(r.weight_kg)
     return sorted([(d, sum(v) / len(v)) for d, v in buckets.items()])
+
+
+async def get_current_weight_kg(db: AsyncSession, user_id: str) -> float | None:
+    """Most recent confirmed WeightLog.weight_kg for the user, or None."""
+    stmt = (
+        select(WeightLog)
+        .where(WeightLog.user_id == user_id, WeightLog.status == "confirmed")
+        .order_by(WeightLog.date.desc(), WeightLog.created_at.desc())
+        .limit(1)
+    )
+    row = (await db.execute(stmt)).scalar_one_or_none()
+    return row.weight_kg if row else None

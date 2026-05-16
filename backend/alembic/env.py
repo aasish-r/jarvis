@@ -5,6 +5,7 @@ from sqlalchemy import engine_from_config, pool
 import app.core.models  # noqa: F401
 import app.domains.audit.models  # noqa: F401
 import app.domains.events.models  # noqa: F401
+import app.domains.fitness.met_models  # noqa: F401
 import app.domains.fitness.models  # noqa: F401
 import app.domains.fitness.weight_models  # noqa: F401
 import app.domains.foods.models  # noqa: F401

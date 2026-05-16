@@ -26,18 +26,14 @@ async def test_create_workout_log(client, auth_headers):
     assert res.json()["exercise_name"] == "Bench press"
 
 
-async def test_create_weight_log(client, auth_headers):
+async def test_post_weight_endpoint(client, auth_headers):
     res = await client.post(
-        "/api/fitness/logs",
+        "/api/fitness/weight",
         headers=auth_headers,
-        json={
-            "date": "2026-04-29",
-            "log_type": "weight",
-            "body_weight_kg": 75.5,
-        },
+        json={"date": "2026-04-29", "weight_kg": 75.5},
     )
     assert res.status_code == 200
-    assert res.json()["body_weight_kg"] == 75.5
+    assert res.json()["weight_kg"] == 75.5
 
 
 async def test_create_pr(client, auth_headers):

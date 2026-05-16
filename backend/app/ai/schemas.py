@@ -21,7 +21,6 @@ class ExtractedFitness(BaseModel):
     value: float | None = None
     unit: str | None = None
     is_pr: bool = False
-    body_weight_kg: float | None = None
     notes: str | None = None
 
 
