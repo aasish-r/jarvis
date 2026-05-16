@@ -385,8 +385,51 @@ async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
         logger.info("Goal nudge activated goal=%s user=%s", goal.id, user_id)
 
 
+async def materialize_task_action_high_conf(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> bool:
+    """Returns True if dispatched, False if needs disambiguation (caller should stage).
+
+    Threshold: confidence >= 0.75 AND a single resolved target task.
+    """
+    from app.domains.tasks.actions import apply_task_action
+
+    parsed = suggestion.parsed_data or {}
+    action = parsed.get("action")
+    target = parsed.get("target_task_id")
+    confidence = parsed.get("target_confidence", 0.0) or 0.0
+    candidates = parsed.get("candidate_task_ids") or []
+
+    if action is None:
+        return False
+
+    if confidence >= 0.75 and target and len(candidates) <= 1:
+        await apply_task_action(
+            db,
+            user_id,
+            action=action,
+            target_task_id=target,
+            confidence=confidence,
+            auto_applied=True,
+            payload={
+                "body": parsed.get("body"),
+                "source": "telegram_ai",
+                "ai_confidence": confidence,
+                "attachment_ids": parsed.get("attachment_ids", []) or [],
+                "skip_reason": parsed.get("skip_reason"),
+                "defer_until": parsed.get("defer_until"),
+                "defer_reason": parsed.get("defer_reason"),
+                "schedule_date": parsed.get("schedule_date"),
+                "schedule_time": parsed.get("schedule_time"),
+            },
+        )
+        return True
+    return False
+
+
 MATERIALIZE_MAP = {
     "task": ("tasks", _materialize_task),
+    "task_action": ("task_action", "_async_task_action"),
     "workout": ("fitness", "_async_fitness"),
     "meal": ("nutrition", "_async_meal"),
     "weight": ("weight", "_async_weight"),
@@ -411,6 +454,15 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
         record = await _materialize_weight_async(db, suggestion.user_id, suggestion)
     elif handler == "_async_fitness":
         record = await _materialize_fitness(db, suggestion.user_id, suggestion)
+    elif handler == "_async_task_action":
+        dispatched = await materialize_task_action_high_conf(
+            db, suggestion.user_id, suggestion
+        )
+        record = None
+        suggestion.status = "approved"
+        suggestion.resolved_at = datetime.now(UTC)
+        await db.flush()
+        return {"table": table_name, "id": None, "dispatched": dispatched}
     else:
         record = handler(db, suggestion.user_id, suggestion)
         if record is None and suggestion.type == "goal_nudge":
