@@ -11,12 +11,12 @@ interface Props {
 export function CommentThread({ taskId }: Props) {
   const [comments, setComments] = useState<Comment[] | null>(null);
 
-  const reload = useCallback(async () => {
-    setComments(await listComments(taskId));
+  const reload = useCallback(() => {
+    listComments(taskId).then(setComments);
   }, [taskId]);
 
   useEffect(() => {
-    void reload();
+    reload();
   }, [reload]);
 
   if (comments === null) {
