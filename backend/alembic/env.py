@@ -4,6 +4,7 @@ from sqlalchemy import engine_from_config, pool
 
 import app.core.models  # noqa: F401
 import app.domains.audit.models  # noqa: F401
+import app.domains.comments.models  # noqa: F401
 import app.domains.events.models  # noqa: F401
 import app.domains.fitness.met_models  # noqa: F401
 import app.domains.fitness.models  # noqa: F401
@@ -19,6 +20,8 @@ import app.domains.suggestions.models  # noqa: F401
 import app.domains.tasks.events_models  # noqa: F401
 import app.domains.tasks.models  # noqa: F401
 import app.domains.telegram.models  # noqa: F401
+import app.domains.telegram.outbound_models  # noqa: F401
+import app.domains.telegram.pending_actions_models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
 from alembic import context
 from app.core.models import Base

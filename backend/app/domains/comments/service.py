@@ -1,0 +1,185 @@
+import logging
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.comments import storage
+from app.domains.comments.models import CommentAttachment, TaskComment
+from app.domains.tasks.models import Task
+
+logger = logging.getLogger(__name__)
+
+
+async def _ensure_task_owned(db: AsyncSession, user_id: str, task_id: str) -> Task:
+    result = await db.execute(select(Task).where(Task.id == task_id, Task.user_id == user_id))
+    task = result.scalar_one_or_none()
+    if task is None:
+        raise LookupError(f"Task not found: {task_id}")
+    return task
+
+
+async def list_comments_for_task(db: AsyncSession, user_id: str, task_id: str) -> list[TaskComment]:
+    await _ensure_task_owned(db, user_id, task_id)
+    result = await db.execute(
+        select(TaskComment)
+        .where(TaskComment.task_id == task_id, TaskComment.user_id == user_id)
+        .order_by(TaskComment.created_at.asc())
+    )
+    return list(result.scalars().all())
+
+
+async def create_comment(
+    db: AsyncSession,
+    user_id: str,
+    task_id: str,
+    *,
+    body: str | None,
+    source: str,
+    attachment_ids: list[str],
+    source_message_id: str | None = None,
+    ai_confidence: float | None = None,
+) -> TaskComment:
+    if not body and not attachment_ids:
+        raise ValueError("Comment must have body or attachments")
+
+    await _ensure_task_owned(db, user_id, task_id)
+
+    c = TaskComment(
+        user_id=user_id,
+        task_id=task_id,
+        body=body,
+        source=source,
+        source_message_id=source_message_id,
+        ai_confidence=ai_confidence,
+    )
+    db.add(c)
+    await db.flush()
+
+    if attachment_ids:
+        result = await db.execute(
+            select(CommentAttachment).where(
+                CommentAttachment.id.in_(attachment_ids),
+                CommentAttachment.user_id == user_id,
+                CommentAttachment.comment_id.is_(None),
+            )
+        )
+        rows = list(result.scalars().all())
+        if len(rows) != len(attachment_ids):
+            raise LookupError("One or more attachments not found or already attached")
+        for a in rows:
+            a.comment_id = c.id
+        await db.flush()
+
+    await db.refresh(c)
+    logger.info("Comment created id=%s task=%s user=%s source=%s", c.id, task_id, user_id, source)
+    return c
+
+
+async def update_comment(db: AsyncSession, user_id: str, comment_id: str, body: str) -> TaskComment:
+    result = await db.execute(
+        select(TaskComment).where(TaskComment.id == comment_id, TaskComment.user_id == user_id)
+    )
+    c = result.scalar_one_or_none()
+    if c is None:
+        raise LookupError(f"Comment not found: {comment_id}")
+    c.body = body
+    await db.flush()
+    await db.refresh(c)
+    return c
+
+
+async def delete_comment(db: AsyncSession, user_id: str, comment_id: str) -> None:
+    result = await db.execute(
+        select(TaskComment).where(TaskComment.id == comment_id, TaskComment.user_id == user_id)
+    )
+    c = result.scalar_one_or_none()
+    if c is None:
+        raise LookupError(f"Comment not found: {comment_id}")
+
+    a_result = await db.execute(
+        select(CommentAttachment).where(CommentAttachment.comment_id == comment_id)
+    )
+    for a in a_result.scalars().all():
+        try:
+            storage.delete_object(a.gcs_object)
+        except Exception:
+            logger.warning("GCS delete failed object=%s", a.gcs_object, exc_info=True)
+        await db.delete(a)
+
+    await db.delete(c)
+    await db.flush()
+
+
+async def register_attachment_for_upload(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    filename: str,
+    mime_type: str,
+    size_bytes: int,
+) -> CommentAttachment:
+    """Reserve an attachment row + its GCS object key. Browser PUTs to the signed URL,
+    then calls finalize. The row is keyed on its own id (no comment yet).
+    """
+    if size_bytes > 25 * 1024 * 1024:  # 25 MB hard cap
+        raise ValueError("Attachment too large")
+
+    a_id = str(uuid.uuid4())
+    ext = (filename.rsplit(".", 1)[-1] or "bin").lower()[:8]
+    gcs_object = f"users/{user_id}/comments/{a_id}/{uuid.uuid4()}.{ext}"
+
+    a = CommentAttachment(
+        id=a_id,
+        user_id=user_id,
+        comment_id=None,
+        gcs_object=gcs_object,
+        mime_type=mime_type,
+        size_bytes=size_bytes,
+        uploaded=False,
+    )
+    db.add(a)
+    await db.flush()
+    return a
+
+
+async def finalize_attachment(
+    db: AsyncSession, user_id: str, attachment_id: str
+) -> CommentAttachment:
+    result = await db.execute(
+        select(CommentAttachment).where(
+            CommentAttachment.id == attachment_id,
+            CommentAttachment.user_id == user_id,
+        )
+    )
+    a = result.scalar_one_or_none()
+    if a is None:
+        raise LookupError(f"Attachment not found: {attachment_id}")
+
+    stat = storage.stat_object(a.gcs_object)
+    if stat is None:
+        raise LookupError("Object not found in GCS — upload likely failed")
+
+    a.size_bytes = stat["size_bytes"]
+    if stat.get("mime_type"):
+        a.mime_type = stat["mime_type"]
+    a.uploaded = True
+    await db.flush()
+    await db.refresh(a)
+    return a
+
+
+async def get_attachment_for_view(
+    db: AsyncSession, user_id: str, attachment_id: str
+) -> CommentAttachment:
+    """Look up an attachment by id, scoped to user_id. Used by the view-URL endpoint."""
+    result = await db.execute(
+        select(CommentAttachment).where(
+            CommentAttachment.id == attachment_id,
+            CommentAttachment.user_id == user_id,
+        )
+    )
+    a = result.scalar_one_or_none()
+    if a is None:
+        raise LookupError(f"Attachment not found: {attachment_id}")
+    return a
