@@ -1,6 +1,7 @@
 import logging
 from datetime import date
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.extraction import ExtractionEngine
@@ -10,7 +11,12 @@ from app.config import settings as app_settings
 from app.core.inputs.service import create_input_source
 from app.domains.goals.service import list_goals
 from app.domains.journal.service import append_entry
-from app.domains.suggestions.service import MATERIALIZE_MAP
+from app.domains.suggestions.models import Suggestion
+from app.domains.suggestions.service import MATERIALIZE_MAP, materialize_task_action_high_conf
+from app.domains.tasks.models import Task
+from app.domains.tasks.service import get_task as _get_task
+from app.domains.telegram.action_messages import format_action_confirmation
+from app.domains.telegram.inbound_disambiguation import stage_pending_action
 
 logger = logging.getLogger(__name__)
 
@@ -68,15 +74,11 @@ async def process_message(
         return {"committed": 0, "journal_appended": True, "items": []}
 
     # Auto-commit each extracted item via materializers
-    from app.domains.suggestions.service import materialize_task_action_high_conf
-
     committed_items = []
     pending_actions_to_send: list[dict] = []
     for item in extraction.items:
         # Special-case: task_action gets dispatched directly or staged for disambiguation.
         if item.type == "task_action":
-            from app.domains.suggestions.models import Suggestion
-
             pseudo = Suggestion(
                 user_id=user_id,
                 input_source_id=input_source.id,
@@ -90,9 +92,6 @@ async def process_message(
 
             dispatched = await materialize_task_action_high_conf(db, user_id, pseudo)
             if dispatched:
-                from app.domains.tasks.service import get_task as _get_task
-                from app.domains.telegram.action_messages import format_action_confirmation
-
                 target_id = (item.parsed_data or {}).get("target_task_id")
                 task = await _get_task(db, user_id, target_id) if target_id else None
                 detail = {
@@ -111,11 +110,6 @@ async def process_message(
                 )
             else:
                 # Need disambiguation — gather candidate titles for the keyboard
-                from sqlalchemy import select
-
-                from app.domains.tasks.models import Task
-                from app.domains.telegram.inbound_disambiguation import stage_pending_action
-
                 candidate_ids = (item.parsed_data or {}).get("candidate_task_ids") or []
                 titles: dict[str, str] = {}
                 if candidate_ids:
@@ -159,8 +153,6 @@ async def process_message(
                 materialize_fn,
             )
             continue
-
-        from app.domains.suggestions.models import Suggestion
 
         pseudo_suggestion = Suggestion(
             user_id=user_id,

@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.telegram import pending_actions
+from app.domains.telegram.pending_actions import PENDING_ACTION_TTL_SECONDS
 
 
 async def stage_pending_action(
@@ -24,7 +25,7 @@ async def stage_pending_action(
         staged_attachment_ids=staged_attachment_ids,
         chat_id=chat_id,
         telegram_message_id=telegram_message_id,
-        ttl_seconds=3600,
+        ttl_seconds=PENDING_ACTION_TTL_SECONDS,
     )
 
     rows = []
