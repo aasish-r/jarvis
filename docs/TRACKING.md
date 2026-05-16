@@ -82,6 +82,11 @@ Self-hosted family edition. Multiple family members each get their own account w
 | Widgets | 10 widgets (streak, momentum, open goals, etc.) | `widgets/` |
 | Audit | read-only AI action log | `domains/audit` |
 | Logging | request ID middleware, structured per-layer logging | `core/logging` |
+| Comments | list, create (text+image), update, delete; sign-upload + finalize attachments | `domains/comments` (GCS-backed) |
+| Task Actions | `apply_task_action` dispatcher (comment / complete / skip / defer / schedule), audit-logged | `domains/tasks/actions.py` |
+| Telegram Reply | reply-to-task fast path: keyword + LLM classifier dispatches against the original task | `domains/telegram/inbound_reply.py` |
+| Telegram Free-form Action | AI extracts `task_action` from free-form text against active-task context; auto-applies when confident, otherwise stages inline-keyboard buttons | `domains/telegram/inbound_disambiguation.py`, `ai/active_tasks_context.py` |
+| Telegram Photo Ingest | streams Telegram photos → GCS → detached `comment_attachments` | `domains/telegram/photo_ingest.py` |
 
 ### What's Built (Frontend)
 | Page/Component | Route/Location | Description |
@@ -98,6 +103,7 @@ Self-hosted family edition. Multiple family members each get their own account w
 | DateStrip | component | Horizontal date navigation for journal history |
 | Design System | tokens | Tailwind v4, Fraunces + Inter, warm palette |
 | Mobile/A11y | responsive | Hamburger nav, stacked rail, keyboard focus trapping |
+| Comments | `TaskDetailModal` | Inline thread with text + image comments; paste/drop image, signed-URL upload with progress; lightbox (ARIA dialog, focus trap, body scroll lock); count chip on `TaskCard` |
 
 ---
 
