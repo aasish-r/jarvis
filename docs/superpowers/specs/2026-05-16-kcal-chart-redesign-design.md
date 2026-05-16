@@ -59,7 +59,7 @@ The deficit chart visualizes this per day:
 
 ### 4.4 · Migration impact
 
-Existing users will see their target drop overnight by 200–550 kcal (`activity_multiplier` was 1.375–1.9, dropping to 1.2). This is *intentional* — their old target was overestimated by the activity bonus that's now an explicit chart line. Communicate via a one-time banner on the Fitness page (§6.4).
+No production users on this feature yet, so no migration banner and no legacy-target snapshotting. The new model lands cold.
 
 ## 5 · Layout
 
@@ -89,6 +89,8 @@ Top-down per the artboard:
 5. **Chart SVG** — bars vs target line. No workout overlay.
 6. **(No legend.)** The chart is simple enough that legend lives in the title's "vs target" phrase; the dashed line has an inline label `target · 1,800` next to it.
 
+(No migration banner — see §4.4.)
+
 ### 6.2 · Chart SVG specifics
 
 - Y-axis ticks at `0`, `target × 0.33`, `target × 0.67`, `target`, `target × 1.34` so the highest tick has headroom for surplus days. Faint horizontal gridlines at each tick (`border-subtle`).
@@ -100,14 +102,6 @@ Top-down per the artboard:
 ### 6.3 · Empty state
 
 When zero confirmed meals exist anywhere in the window: render the header (eyebrow + window toggle + title) followed by italic Fraunces caption *"Calories show up here once you log a meal."* — same register as today's empty caption.
-
-### 6.4 · One-time migration banner
-
-Above the diet chart, render a dismissible banner once for every existing user whose `activity_level` was set:
-
-> **Your daily target moved.** We now calculate a leaner target based on your resting metabolism, and credit your workouts separately in the Deficit chart below. Old target was 2,400. New target is 1,800.
-
-Implementation: persist `kcal_model_acknowledged: bool = false` on `users` (or use `user_preferences` if such a table exists; check at implementation). Set true on dismiss. Old/new target numbers come from a one-shot calculation: `(BMR × old_activity_multiplier)` vs `(BMR × 1.2)`.
 
 ## 7 · Deficit chart
 
@@ -198,11 +192,7 @@ Then add a sibling endpoint `deficit_chart(window)` that returns:
 }
 ```
 
-### 8.3 · Banner state
-
-Add column `kcal_model_acknowledged: bool = false` to `users` table via Alembic migration. Set true via new endpoint `POST /users/me/dismiss-kcal-banner`. Scope creep risk acknowledged — but this banner is a one-time event and dropping it would surprise users.
-
-### 8.4 · `activity_level` removal
+### 8.3 · `activity_level` removal
 
 The column is no longer used in any calculation. Remove it everywhere in this task:
 
@@ -215,7 +205,7 @@ The column is no longer used in any calculation. Remove it everywhere in this ta
 | `backend/app/domains/fitness/charts.py:86` | Stop passing it into `daily_kcal_target`. |
 | `backend/app/domains/fitness/dashboard.py:74` | Same. |
 | `backend/app/ai/tdee.py` | Drop `ACTIVITY_MULTIPLIERS` constant, `activity_level` parameter from `tdee()` and `daily_kcal_target()`, and the `tdee()` function itself if no remaining caller. |
-| `backend/alembic/versions/<new>.py` | New migration that **drops** the column. SQLite doesn't support `ALTER TABLE DROP COLUMN` cleanly pre-3.35; use the `batch_alter_table` pattern alembic ships, which already exists in earlier Jarvis migrations. |
+| `backend/alembic/versions/<new>.py` | New alembic revision that drops the `activity_level` column via `op.batch_alter_table` (the pattern already used in earlier Jarvis migrations for SQLite-safe column drops). |
 | `backend/tests/ai/test_tdee.py:42,56,70` | Drop `activity_level=...` kwargs. |
 | `backend/tests/domains/test_user_profiles.py:28,55,78` | Drop the field from request/response fixtures. |
 | `backend/tests/domains/test_fitness_dashboard.py:41` | Same. |
@@ -226,9 +216,7 @@ The column is no longer used in any calculation. Remove it everywhere in this ta
 | `frontend/src/__tests__/lib/jarvisNotices.test.ts:35` | Same. |
 | Profile UI / settings | Search the frontend for the activity-level form input (likely in a profile setup page) and remove the field. Verify with `grep -rn "activity_level" frontend/src/` after the type change — the type system will surface remaining usage. |
 
-**Verification step**: after the change, `grep -rn "activity_level" backend/ frontend/src/` should return zero results except the now-historical alembic migration that originally added it.
-
-The migration banner from §6.4 still needs to compute the **old** target for the user. Resolve this by computing the old number **inside the same migration** that drops the column, before the drop: read each user's current `activity_level`, compute `BMR × ACTIVITY_MULTIPLIERS[activity_level] − pace_delta`, store it in a new `users.kcal_target_legacy: int | null` column. The banner reads from that column. Once the user dismisses, the column is no longer read but stays as historical reference (it's a few bytes per user). Drop in a future cleanup.
+**Verification step**: after the change, `grep -rn "activity_level" backend/ frontend/src/` should return zero results except the now-historical alembic migrations that originally added it and now drop it.
 
 ## 9 · Frontend changes
 
@@ -238,8 +226,6 @@ The migration banner from §6.4 still needs to compute the **old** target for th
 
 New: `frontend/src/components/DeficitChart.tsx` per §7.
 
-New: `frontend/src/components/KcalModelMigrationBanner.tsx` per §6.4.
-
 ### 9.2 · API/types
 
 `frontend/src/api/fitness.ts` adds `getDeficitSeries(window)`.
@@ -248,7 +234,7 @@ New: `frontend/src/components/KcalModelMigrationBanner.tsx` per §6.4.
 
 ### 9.3 · `Fitness.tsx`
 
-Replace the single `<KcalChart />` line with `<DietChart />` and `<DeficitChart />` (banner above both, conditional on `!profile.kcal_model_acknowledged`).
+Replace the single `<KcalChart />` line with `<DietChart />` and `<DeficitChart />`.
 
 ## 10 · Tests
 
@@ -281,14 +267,9 @@ New `DeficitChart.test.tsx`:
 - Source breakdown chips show `from_diet` and `from_workouts`.
 - Empty state caption text when summary has no signal.
 
-New `KcalModelMigrationBanner.test.tsx`:
-- Renders when `profile.kcal_model_acknowledged === false`.
-- Dismiss button calls the endpoint and hides on success.
-
 ## 11 · Acceptance criteria
 
 A user opening `/fitness` for the first time after this ships sees:
-- A migration banner explaining the new target (once, dismissible).
 - A **Diet** chart that answers "did I eat under my target?" without referencing workouts at all.
 - A **Deficit** chart whose hero number answers "how much fat-loss progress did I bank this week?" and whose source breakdown answers "how much came from food vs movement?"
 - A surplus day shows clearly as a red bar below the zero baseline in the deficit chart.
@@ -305,6 +286,5 @@ A user opening `/fitness` for the first time after this ships sees:
 
 - **Placeholders:** none.
 - **Internal consistency:** the per-day formula in §4.3 matches the segment definitions in §7.2 (above-zero gold = `max(0, workout_burn − diet_surplus)`; below-zero red = `max(0, diet_surplus − workout_burn)`). Verified by enumerating four cases — eaten under + workout, eaten under + no workout, eaten over + workout fully covers, eaten over + workout partially covers.
-- **Scope:** larger than the original (added energy-model change + `activity_level` cleanup + new chart + migration banner). Single PR is feasible but big — implementation plan should sequence as: (1) energy-model switch + `activity_level` removal + tests + migration that snapshots the legacy target, (2) deficit endpoint + tests, (3) frontend components + frontend `activity_level` removal, (4) migration banner. Each is its own commit on the same branch.
-- **Ambiguity:** NEAT bonus magnitude (100 kcal) and trigger ("any input source on the day") are explicit. Banner trigger (`kcal_model_acknowledged`) is explicit. Window-toggle independence between the two charts is explicit.
-- **Risk:** the banner's old/new target line requires recomputing the user's old target — needs the historical `activity_level` value, which we still have in the column. If the user's `activity_level` is null, omit the comparison and just say "Your daily target now uses your resting metabolism plus everyday activity. Workouts are credited separately in the Deficit chart below."
+- **Scope:** larger than the original (added energy-model change + `activity_level` cleanup + new chart). Single PR is feasible but big — implementation plan should sequence as: (1) energy-model switch + `activity_level` removal + alembic drop + tests, (2) deficit endpoint + tests, (3) frontend components + frontend `activity_level` removal. Each is its own commit on the same branch.
+- **Ambiguity:** NEAT bonus magnitude (100 kcal) and trigger ("any input source on the day") are explicit. Window-toggle independence between the two charts is explicit.
