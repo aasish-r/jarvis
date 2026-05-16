@@ -168,6 +168,7 @@ export function CommentComposer({ taskId, onPosted }: Props) {
         />
         <button
           type="button"
+          aria-label="Attach file"
           onClick={() => fileRef.current?.click()}
           className="text-xs"
         >

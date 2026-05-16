@@ -107,7 +107,10 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
             </span>
           )}
           {task.comment_count > 0 && (
-            <span className="text-xs text-gray-500 ml-1">
+            <span
+              className="text-xs text-gray-600 ml-1"
+              aria-label={`${task.comment_count} comments`}
+            >
               💬 {task.comment_count}
             </span>
           )}
