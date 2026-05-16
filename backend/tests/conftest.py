@@ -73,3 +73,6 @@ async def client(db):
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+
+
+from tests.conftest_storage import fake_gcs  # noqa: E402,F401
