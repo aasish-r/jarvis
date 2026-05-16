@@ -25,6 +25,8 @@ export function AttachmentThumb({ attachment, onClick }: Props) {
   }
   return (
     <button
+      type="button"
+      aria-label="Open attachment"
       onClick={onClick}
       className="w-20 h-20 rounded overflow-hidden border border-gray-200 hover:border-gray-400"
     >
