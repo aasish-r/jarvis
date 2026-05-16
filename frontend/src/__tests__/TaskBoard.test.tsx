@@ -29,6 +29,7 @@ function makeTask(overrides: Partial<Task>): Task {
     scheduled_time: null,
     completed_at: null,
     deferred_count: 0,
+    comment_count: 0,
     created_at: "2026-05-01T00:00:00Z",
     updated_at: "2026-05-01T00:00:00Z",
     ...overrides,
