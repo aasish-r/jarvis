@@ -33,6 +33,7 @@ class ExtractionEngine:
         triage: TriageResult,
         goals: list[dict] | None = None,
         today: date | None = None,
+        active_tasks: list[dict] | None = None,
     ) -> FullExtractionResult:
         """Backward-compatible single-call extraction (uses combined prompt).
 
@@ -44,7 +45,13 @@ class ExtractionEngine:
             logger.info("Triage found no domains, skipping extraction")
             return FullExtractionResult(items=[])
         resolved_today = today or date.today()
-        system, user = extraction_prompt(text, triaged_domains, goals or [], today=resolved_today)
+        system, user = extraction_prompt(
+            text,
+            triaged_domains,
+            goals or [],
+            today=resolved_today,
+            active_tasks=active_tasks or [],
+        )
         result = await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
         )
@@ -56,6 +63,9 @@ class ExtractionEngine:
         text: str,
         goals: list[dict] | None = None,
         today: date | None = None,
+        *,
+        db=None,
+        user_id: str | None = None,
     ) -> FullExtractionResult:
         logger.info("Extraction pipeline starting text_len=%d", len(text))
         triage = await self.triage(text)
@@ -64,11 +74,25 @@ class ExtractionEngine:
             logger.info("Triage found no domains, skipping extraction")
             return FullExtractionResult(items=[])
 
+        active_tasks: list[dict] = []
+        if triage.has_task_action and db is not None and user_id:
+            from app.ai.active_tasks_context import get_active_tasks_context
+
+            try:
+                active_tasks = await get_active_tasks_context(db, user_id)
+            except Exception:
+                logger.exception("Failed to load active tasks context user=%s", user_id)
+                active_tasks = []
+
         tasks: list = []
         if triage.has_nutrition:
             tasks.append(self.meal_extractor.extract(text, today))
         if any(v for k, v in triage_dict.items() if k != "has_nutrition"):
-            tasks.append(self.generic_extractor.extract(text, triage, goals, today))
+            tasks.append(
+                self.generic_extractor.extract(
+                    text, triage, goals, today, active_tasks=active_tasks
+                )
+            )
 
         results = await asyncio.gather(*tasks, return_exceptions=False)
         items = [item for r in results for item in r.items]

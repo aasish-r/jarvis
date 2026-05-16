@@ -20,6 +20,7 @@ class GenericExtractor:
         triage: TriageResult,
         goals: list[dict] | None = None,
         today: date | None = None,
+        active_tasks: list[dict] | None = None,
     ) -> FullExtractionResult:
         # Drop nutrition from triage so the prompt skips meal schema
         triage_dict = triage.model_dump()
@@ -27,7 +28,13 @@ class GenericExtractor:
         if not any(triage_dict.values()):
             return FullExtractionResult(items=[])
         resolved_today = today or date.today()
-        system, user = extraction_prompt(text, triage_dict, goals or [], today=resolved_today)
+        system, user = extraction_prompt(
+            text,
+            triage_dict,
+            goals or [],
+            today=resolved_today,
+            active_tasks=active_tasks or [],
+        )
         return await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
         )

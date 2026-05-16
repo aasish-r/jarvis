@@ -12,8 +12,9 @@ from app.domains.journal.service import append_entry
 from app.domains.settings.models import UserSettings
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.service import approve_suggestion, dismiss_suggestion, get_suggestion
+from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.service import get_task
-from app.domains.telegram import outbound_messages
+from app.domains.telegram import outbound_messages, pending_actions
 from app.domains.telegram.action_messages import format_action_confirmation
 from app.domains.telegram.client import TelegramClient
 from app.domains.telegram.inbound import process_message
@@ -163,8 +164,8 @@ async def _handle_message(update: TelegramUpdate) -> None:
 
     if result.get("journal_appended"):
         await client.send_message(chat_id=chat_id, text="Noted ✓")
-    elif result.get("items"):
-        for item in result["items"]:
+    elif result.get("items") or result.get("pending_actions"):
+        for item in result.get("items", []):
             sent = await client.send_message(chat_id=chat_id, text=item["confirmation"])
             if (
                 item.get("type") == "task"
@@ -180,6 +181,12 @@ async def _handle_message(update: TelegramUpdate) -> None:
                         message_id=sent["message_id"],
                         task_id=item["record_id"],
                     )
+        for pending in result.get("pending_actions", []):
+            await client.send_message(
+                chat_id=chat_id,
+                text=pending["prompt"],
+                reply_markup=pending["reply_markup"],
+            )
     else:
         await client.send_message(chat_id=chat_id, text="Noted ✓")
 
@@ -245,6 +252,128 @@ async def _handle_callback(update: TelegramUpdate) -> None:
 
     if not data or ":" not in data:
         await client.answer_callback_query(callback.id, text="Invalid action")
+        return
+
+    # Disambiguation: pick a candidate task for a pending task_action.
+    if data.startswith("act:"):
+        try:
+            _, pending_id, task_id = data.split(":", 2)
+        except ValueError:
+            await client.answer_callback_query(callback.id, text="Invalid action")
+            return
+        async with get_async_session() as db:
+            # Pre-flight authorization: verify the click came from the chat
+            # that staged the pending action BEFORE we consume the row.
+            # Otherwise a malicious chat could repeatedly burn pending rows
+            # belonging to other users.
+            preflight = await pending_actions.get_active(db, pending_id)
+            if preflight is None:
+                await client.answer_callback_query(callback.id, text="Expired")
+                return
+            if chat_id != preflight.chat_id:
+                logger.warning(
+                    "Telegram act: callback chat_id mismatch pending_id=%s "
+                    "callback_chat=%s pending_chat=%s",
+                    pending_id,
+                    chat_id,
+                    preflight.chat_id,
+                )
+                await client.answer_callback_query(callback.id, text="Cannot apply")
+                return
+            # Atomically consume: only one concurrent caller can win the row.
+            pending = await pending_actions.consume(db, pending_id=pending_id)
+            if pending is None:
+                # Lost the race to another concurrent delivery.
+                await client.answer_callback_query(callback.id, text="Expired")
+                return
+            payload = dict(pending.payload or {})
+            action_name = payload.get("action")
+            attach_ids = pending.staged_attachment_ids or []
+            try:
+                detail = await apply_task_action(
+                    db,
+                    pending.user_id,
+                    action=action_name,
+                    target_task_id=task_id,
+                    confidence=payload.get("target_confidence") or 0.0,
+                    auto_applied=False,
+                    payload={
+                        **payload,
+                        "source": "telegram_ai",
+                        "attachment_ids": attach_ids,
+                    },
+                )
+            except Exception:
+                logger.exception(
+                    "apply_task_action failed after consume pending_id=%s user=%s",
+                    pending_id,
+                    pending.user_id,
+                )
+                await client.send_message(
+                    chat_id=str(callback.message.chat.id),
+                    text="Couldn't apply that action — please try again.",
+                )
+                await client.answer_callback_query(callback.id)
+                return
+            task = await get_task(db, pending.user_id, task_id)
+            detail.setdefault("title", task.title if task else "task")
+            await client.send_message(
+                chat_id=str(callback.message.chat.id),
+                text=format_action_confirmation(detail),
+            )
+        await client.answer_callback_query(callback.id)
+        return
+
+    if data.startswith("actcancel:"):
+        try:
+            _, pending_id = data.split(":", 1)
+        except ValueError:
+            await client.answer_callback_query(callback.id, text="Invalid action")
+            return
+        async with get_async_session() as db:
+            preflight = await pending_actions.get(db, pending_id)
+            if preflight is not None and chat_id != preflight.chat_id:
+                logger.warning(
+                    "Telegram actcancel: callback chat_id mismatch pending_id=%s "
+                    "callback_chat=%s pending_chat=%s",
+                    pending_id,
+                    chat_id,
+                    preflight.chat_id,
+                )
+                await client.answer_callback_query(callback.id, text="Cannot apply")
+                return
+            # Atomically consume so cancellation only happens once.
+            pending = await pending_actions.consume(db, pending_id=pending_id)
+            if pending is not None:
+                # Best-effort: delete any staged GCS attachments
+                from sqlalchemy import select as _select
+
+                from app.domains.comments import storage
+                from app.domains.comments.models import CommentAttachment
+
+                if pending.staged_attachment_ids:
+                    rows = (
+                        (
+                            await db.execute(
+                                _select(CommentAttachment).where(
+                                    CommentAttachment.id.in_(pending.staged_attachment_ids)
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    for a in rows:
+                        try:
+                            storage.delete_object(a.gcs_object)
+                        except Exception:
+                            logger.warning(
+                                "Failed to delete staged GCS object %s",
+                                a.gcs_object,
+                                exc_info=True,
+                            )
+                        await db.delete(a)
+        await client.answer_callback_query(callback.id, text="Cancelled")
         return
 
     action, suggestion_id = data.split(":", 1)
