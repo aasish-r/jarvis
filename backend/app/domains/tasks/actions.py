@@ -23,6 +23,18 @@ from app.domains.tasks.service import (
 logger = logging.getLogger(__name__)
 
 
+def _jsonable(value):
+    """Coerce common non-JSON-serializable types (date/time) into strings so the
+    payload can be stored in the audit log's JSON column."""
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, date | time):
+        return value.isoformat()
+    return value
+
+
 async def _load_task(db: AsyncSession, user_id: str, task_id: str):
     task = await get_task(db, user_id, task_id)
     if task is None:
@@ -59,6 +71,8 @@ async def _handle_defer(db, user_id, task_id, payload):
 async def _handle_schedule(db, user_id, task_id, payload):
     task = await _load_task(db, user_id, task_id)
     sd = payload.get("schedule_date")
+    if sd is None:
+        raise ValueError("schedule_date required for schedule action")
     st = payload.get("schedule_time")
     if isinstance(sd, str):
         sd = date.fromisoformat(sd)
@@ -146,15 +160,3 @@ async def apply_task_action(
         auto_applied,
     )
     return {"action": action, **detail}
-
-
-def _jsonable(value):
-    """Coerce common non-JSON-serializable types (date/time) into strings so the
-    payload can be stored in the audit log's JSON column."""
-    if isinstance(value, dict):
-        return {k: _jsonable(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_jsonable(v) for v in value]
-    if isinstance(value, date | time):
-        return value.isoformat()
-    return value
