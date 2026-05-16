@@ -30,7 +30,11 @@ async def test_webhook_reply_to_task_marks_done(client, db, fake_gcs, monkeypatc
     db.add(t)
     await db.flush()
     await outbound_messages.record(
-        db, user_id=u.id, chat_id="123", message_id=99, task_id=t.id,
+        db,
+        user_id=u.id,
+        chat_id="123",
+        message_id=99,
+        task_id=t.id,
     )
     await db.flush()
 

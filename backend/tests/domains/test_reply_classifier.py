@@ -1,15 +1,18 @@
 import pytest
 
 
-@pytest.mark.parametrize("text,expected", [
-    ("done", "complete"),
-    ("✅", "complete"),
-    ("complete", "complete"),
-    ("mark done", "complete"),
-    ("skip", "skip"),
-    ("skipped", "skip"),
-    ("not today", "skip"),
-])
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("done", "complete"),
+        ("✅", "complete"),
+        ("complete", "complete"),
+        ("mark done", "complete"),
+        ("skip", "skip"),
+        ("skipped", "skip"),
+        ("not today", "skip"),
+    ],
+)
 def test_classify_keyword(text, expected):
     from app.domains.telegram.reply_classifier import classify_keyword
 

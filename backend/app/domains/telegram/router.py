@@ -99,9 +99,7 @@ async def _handle_message(update: TelegramUpdate) -> None:
 
                 task = await get_task(db, settings.user_id, ob.task_id)
                 if task is None:
-                    await client.send_message(
-                        chat_id=chat_id, text="That task was deleted."
-                    )
+                    await client.send_message(chat_id=chat_id, text="That task was deleted.")
                     return
 
                 attachment_ids: list[str] = []
@@ -135,9 +133,7 @@ async def _handle_message(update: TelegramUpdate) -> None:
                 await db.refresh(task)
                 for act in actions:
                     act.setdefault("title", task.title)
-                    await client.send_message(
-                        chat_id=chat_id, text=format_action_confirmation(act)
-                    )
+                    await client.send_message(chat_id=chat_id, text=format_action_confirmation(act))
                 return
 
         # --- Free-form path (existing logic) ---
