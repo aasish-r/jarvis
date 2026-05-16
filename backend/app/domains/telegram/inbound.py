@@ -1,6 +1,7 @@
 import logging
 from datetime import date
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.extraction import ExtractionEngine
@@ -10,7 +11,12 @@ from app.config import settings as app_settings
 from app.core.inputs.service import create_input_source
 from app.domains.goals.service import list_goals
 from app.domains.journal.service import append_entry
-from app.domains.suggestions.service import MATERIALIZE_MAP
+from app.domains.suggestions.models import Suggestion
+from app.domains.suggestions.service import MATERIALIZE_MAP, materialize_task_action_high_conf
+from app.domains.tasks.models import Task
+from app.domains.tasks.service import get_task as _get_task
+from app.domains.telegram.action_messages import format_action_confirmation
+from app.domains.telegram.inbound_disambiguation import stage_pending_action
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +61,9 @@ async def process_message(
     ]
 
     try:
-        extraction = await engine.run(text, goals=goals_context, today=today)
+        extraction = await engine.run(
+            text, goals=goals_context, today=today, db=db, user_id=user_id
+        )
     except Exception:
         logger.error("Extraction failed for telegram message user=%s", user_id, exc_info=True)
         await append_entry(db, user_id, today, text)
@@ -67,7 +75,68 @@ async def process_message(
 
     # Auto-commit each extracted item via materializers
     committed_items = []
+    pending_actions_to_send: list[dict] = []
     for item in extraction.items:
+        # Special-case: task_action gets dispatched directly or staged for disambiguation.
+        if item.type == "task_action":
+            pseudo = Suggestion(
+                user_id=user_id,
+                input_source_id=input_source.id,
+                type="task_action",
+                body_text=item.body_text,
+                parsed_data=item.parsed_data or {},
+                status="approved",
+            )
+            db.add(pseudo)
+            await db.flush()
+
+            dispatched = await materialize_task_action_high_conf(db, user_id, pseudo)
+            if dispatched:
+                target_id = (item.parsed_data or {}).get("target_task_id")
+                task = await _get_task(db, user_id, target_id) if target_id else None
+                detail = {
+                    "action": (item.parsed_data or {}).get("action"),
+                    "title": task.title if task else "task",
+                    **{k: v for k, v in (item.parsed_data or {}).items() if v is not None},
+                }
+                committed_items.append(
+                    {
+                        "type": "task_action",
+                        "body_text": item.body_text,
+                        "parsed_data": item.parsed_data,
+                        "confirmation": format_action_confirmation(detail),
+                        "record_id": target_id,
+                    }
+                )
+            else:
+                # Need disambiguation — gather candidate titles for the keyboard
+                candidate_ids = (item.parsed_data or {}).get("candidate_task_ids") or []
+                titles: dict[str, str] = {}
+                if candidate_ids:
+                    rows = (
+                        (
+                            await db.execute(
+                                select(Task).where(
+                                    Task.id.in_(candidate_ids), Task.user_id == user_id
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    titles = {r.id: r.title for r in rows}
+                pending = await stage_pending_action(
+                    db,
+                    user_id=user_id,
+                    suggestion=pseudo,
+                    chat_id=chat_id,
+                    telegram_message_id=message_id,
+                    candidate_titles=titles,
+                    staged_attachment_ids=[],
+                )
+                pending_actions_to_send.append(pending)
+            continue
+
         table_name, materialize_fn = MATERIALIZE_MAP.get(item.type, (None, None))
         if materialize_fn is None:
             logger.warning("Unknown extraction type=%s, skipping", item.type)
@@ -84,8 +153,6 @@ async def process_message(
                 materialize_fn,
             )
             continue
-
-        from app.domains.suggestions.models import Suggestion
 
         pseudo_suggestion = Suggestion(
             user_id=user_id,
@@ -119,13 +186,15 @@ async def process_message(
 
     await db.flush()
     logger.info(
-        "Telegram inbound processed user=%s committed=%d",
+        "Telegram inbound processed user=%s committed=%d pending_actions=%d",
         user_id,
         len(committed_items),
+        len(pending_actions_to_send),
     )
 
     return {
         "committed": len(committed_items),
         "journal_appended": False,
         "items": committed_items,
+        "pending_actions": pending_actions_to_send,
     }

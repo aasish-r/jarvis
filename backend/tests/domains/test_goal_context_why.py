@@ -7,7 +7,11 @@ from app.domains.goals.models import Goal
 async def auth_and_user(client):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "ctx@example.com", "password": "secret123", "name": "Test"},
+        json={
+            "email": "ctx@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
 
@@ -24,7 +28,7 @@ async def test_journal_extraction_builds_context_with_why(db, auth_and_user, mon
         def __init__(self, llm):
             pass
 
-        async def run(self, text, goals, today=None):
+        async def run(self, text, goals=None, today=None, *, db=None, user_id=None):
             captured["goals"] = goals
             captured["today"] = today
 

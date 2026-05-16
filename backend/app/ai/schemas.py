@@ -99,6 +99,7 @@ class TriageResult(BaseModel):
     has_mental: bool = False
     has_events: bool = False
     has_goal_progress: bool = False
+    has_task_action: bool = False
 
 
 class ExtractedItem(BaseModel):
