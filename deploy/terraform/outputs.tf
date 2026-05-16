@@ -11,7 +11,7 @@ output "vm_public_ip" {
 }
 
 output "url" {
-  value = "https://${var.duckdns_subdomain}.duckdns.org"
+  value = "https://jarvis-assist.help"
 }
 
 output "artifact_registry_url" {
