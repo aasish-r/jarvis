@@ -43,7 +43,7 @@ db-reset:
 # Targets added incrementally across the deployment plan.
 # See docs/superpowers/specs/2026-05-06-deployment-design.md
 
-.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag caddy-deploy ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag caddy-deploy unit-deploy ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt
 
 gcp-bootstrap:
 	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
@@ -84,6 +84,14 @@ caddy-deploy:
 	  $$(cd $(TFDIR) && terraform output -raw vm_name):/tmp/Caddyfile.tmpl \
 	  --zone=$$(cd $(TFDIR) && terraform output -raw vm_zone) --tunnel-through-iap
 	deploy/scripts/ssh.sh --command='sudo install -m 0644 /tmp/Caddyfile.tmpl /etc/caddy/Caddyfile && sudo caddy validate --config /etc/caddy/Caddyfile --envfile /etc/jarvis/.env && sudo systemctl reload caddy && sudo systemctl status caddy --no-pager | head -20'
+
+# Push deploy/vm/jarvis.service to the live VM and daemon-reload.
+# cloud-init only runs on first boot, so unit-file changes need this target to take effect.
+unit-deploy:
+	gcloud compute scp deploy/vm/jarvis.service \
+	  $$(cd $(TFDIR) && terraform output -raw vm_name):/tmp/jarvis.service \
+	  --zone=$$(cd $(TFDIR) && terraform output -raw vm_zone) --tunnel-through-iap
+	deploy/scripts/ssh.sh --command='sudo install -m 0644 /tmp/jarvis.service /etc/systemd/system/jarvis.service && sudo systemctl daemon-reload && sudo systemctl show jarvis.service -p TimeoutStartUSec -p ExecStartPre -p ExecStart'
 
 ssh:
 	deploy/scripts/ssh.sh

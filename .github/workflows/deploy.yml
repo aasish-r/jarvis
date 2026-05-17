@@ -51,6 +51,17 @@ jobs:
           cache-from: type=registry,ref=${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis:buildcache
           cache-to: type=registry,ref=${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis:buildcache,mode=max
 
+      # Pre-pull the new image on the VM BEFORE touching the running container.
+      # If a slow/stalled pull happens, this step fails loudly and the old
+      # container keeps serving traffic — instead of being torn down with no
+      # replacement coming up. See docs/superpowers/specs/2026-05-17-deploy-hygiene.md
+      - name: Pre-pull image on VM
+        run: |
+          gcloud compute ssh ${{ vars.GCP_VM_NAME }} \
+            --zone=${{ vars.GCP_VM_ZONE }} \
+            --tunnel-through-iap \
+            --command='sudo bash -c "set -a; . /etc/jarvis/image.env; set +a; cd /opt/jarvis && timeout 600 docker compose -f docker-compose.prod.yml pull"'
+
       - name: Restart VM service
         run: |
           gcloud compute ssh ${{ vars.GCP_VM_NAME }} \

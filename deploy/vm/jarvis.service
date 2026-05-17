@@ -10,10 +10,12 @@ RemainAfterExit=yes
 WorkingDirectory=/opt/jarvis
 EnvironmentFile=/etc/jarvis/image.env
 ExecStartPre=/opt/jarvis/load-env.sh
-ExecStartPre=/usr/bin/docker compose -f docker-compose.prod.yml pull
+# Image pulls happen in the deploy pipeline (CI step or `make deploy`) before restart,
+# so a slow/stalled pull no longer tears down the running container. `up -d` here
+# uses whatever image is already local.
 ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml up -d
 ExecStop=/usr/bin/docker compose -f docker-compose.prod.yml down
-TimeoutStartSec=300
+TimeoutStartSec=900
 
 [Install]
 WantedBy=multi-user.target
