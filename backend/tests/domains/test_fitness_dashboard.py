@@ -112,3 +112,51 @@ async def test_meals_listing_returns_with_ingredients(client, auth_headers):
     r = await client.get("/api/fitness/meals?date=2026-05-15", headers=auth_headers)
     assert r.status_code == 200
     assert "meals" in r.json()
+
+
+async def test_dashboard_kcal_includes_all_macros(client, auth_headers, db):
+    from datetime import date
+
+    from app.domains.nutrition.models import NutritionLog
+
+    me = (await client.get("/api/profile", headers=auth_headers)).json()["user_id"]
+    db.add(
+        NutritionLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            meal_type="lunch",
+            description="chicken rice",
+            is_cheat_meal=False,
+            total_kcal=600.0,
+            total_protein_g=40.0,
+            total_carbs_g=70.0,
+            total_fat_g=15.0,
+            total_fiber_g=5.0,
+            status="confirmed",
+        )
+    )
+    db.add(
+        NutritionLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            meal_type="dinner",
+            description="salmon salad",
+            is_cheat_meal=False,
+            total_kcal=500.0,
+            total_protein_g=35.0,
+            total_carbs_g=20.0,
+            total_fat_g=25.0,
+            total_fiber_g=None,  # missing fiber must not crash sum
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    body = (
+        await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)
+    ).json()
+    kcal = body["kcal"]
+    assert kcal["protein_g"] == 75.0
+    assert kcal["carbs_g"] == 90.0
+    assert kcal["fat_g"] == 40.0
+    assert kcal["fiber_g"] == 5.0  # None coerced to 0 in sum
