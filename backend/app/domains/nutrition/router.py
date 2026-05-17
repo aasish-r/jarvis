@@ -6,9 +6,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.nutrition.schemas import NutritionCreate, NutritionResponse, NutritionUpdate
+from app.domains.nutrition.schemas import (
+    NutritionCreate,
+    NutritionResponse,
+    NutritionSkipCreate,
+    NutritionUpdate,
+)
 from app.domains.nutrition.service import (
     create_nutrition_log,
+    create_skip,
     delete_nutrition_log,
     get_nutrition_log,
     list_nutrition_logs,
@@ -36,6 +42,21 @@ async def create_nutrition_log_route(
     db: AsyncSession = Depends(get_db),
 ):
     log = await create_nutrition_log(db, current_user.id, req.model_dump(exclude_unset=True))
+    return NutritionResponse.model_validate(log)
+
+
+@router.post("/skips", response_model=NutritionResponse, status_code=status.HTTP_201_CREATED)
+async def create_skip_route(
+    req: NutritionSkipCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        log = await create_skip(db, current_user.id, req.date, req.meal_type)
+    except ValueError as e:
+        msg = str(e)
+        code = status.HTTP_409_CONFLICT if "already logged" in msg else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=msg) from e
     return NutritionResponse.model_validate(log)
 
 

@@ -200,3 +200,58 @@ async def test_create_skip_rejects_when_meal_already_logged(db, sample_user):
     await db.flush()
     with pytest.raises(ValueError, match="already logged"):
         await create_skip(db, sample_user.id, date_type(2026, 5, 1), "dinner")
+
+
+async def test_post_skip_creates_log(client, auth_headers):
+    res = await client.post(
+        "/api/nutrition/skips",
+        headers=auth_headers,
+        json={"date": "2026-05-01", "meal_type": "breakfast"},
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["is_skipped"] is True
+    assert body["meal_type"] == "breakfast"
+    assert body["total_kcal"] == 0
+    assert body["status"] == "confirmed"
+
+
+async def test_post_skip_rejects_snack(client, auth_headers):
+    res = await client.post(
+        "/api/nutrition/skips",
+        headers=auth_headers,
+        json={"date": "2026-05-01", "meal_type": "snack"},
+    )
+    assert res.status_code == 400
+    assert "meal_type" in res.json()["detail"]
+
+
+async def test_post_skip_idempotent(client, auth_headers):
+    a = await client.post(
+        "/api/nutrition/skips",
+        headers=auth_headers,
+        json={"date": "2026-05-01", "meal_type": "lunch"},
+    )
+    b = await client.post(
+        "/api/nutrition/skips",
+        headers=auth_headers,
+        json={"date": "2026-05-01", "meal_type": "lunch"},
+    )
+    assert a.status_code == 201
+    assert b.status_code == 201
+    assert a.json()["id"] == b.json()["id"]
+
+
+async def test_post_skip_conflicts_with_logged_meal(client, auth_headers):
+    await client.post(
+        "/api/nutrition/logs",
+        headers=auth_headers,
+        json={"date": "2026-05-01", "meal_type": "dinner", "description": "pizza"},
+    )
+    res = await client.post(
+        "/api/nutrition/skips",
+        headers=auth_headers,
+        json={"date": "2026-05-01", "meal_type": "dinner"},
+    )
+    assert res.status_code == 409
+    assert "already logged" in res.json()["detail"]
