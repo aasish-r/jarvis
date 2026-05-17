@@ -80,3 +80,14 @@ jobs:
             sleep 10
           done
           exit 1
+
+      # Reclaim disk by deleting all images not in use by a running container.
+      # Only runs on smoke-test success — failed deploys leave images alone for forensics.
+      # See docs/superpowers/specs/2026-05-17-deploy-hygiene.md
+      - name: Post-deploy prune
+        if: success()
+        run: |
+          gcloud compute ssh ${{ vars.GCP_VM_NAME }} \
+            --zone=${{ vars.GCP_VM_ZONE }} \
+            --tunnel-through-iap \
+            --command='sudo docker image prune -af && sudo docker system df'

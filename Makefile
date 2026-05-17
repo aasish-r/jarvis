@@ -43,7 +43,7 @@ db-reset:
 # Targets added incrementally across the deployment plan.
 # See docs/superpowers/specs/2026-05-06-deployment-design.md
 
-.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag caddy-deploy unit-deploy ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag caddy-deploy unit-deploy ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt prune-dry prune
 
 gcp-bootstrap:
 	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
@@ -122,6 +122,16 @@ db-restore:
 
 db-pull:
 	deploy/scripts/db-pull.sh
+
+# Show what's on the VM disk: docker usage summary + image list.
+# See docs/superpowers/specs/2026-05-17-deploy-hygiene.md
+prune-dry:
+	deploy/scripts/ssh.sh --command='df -h / && echo --- && sudo docker system df && echo --- && sudo docker image ls --format "table {{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}"'
+
+# Reclaim disk by deleting all images not in use by a running container.
+# Safe: docker refuses to prune an image that's currently in use.
+prune:
+	deploy/scripts/ssh.sh --command='sudo docker image prune -af && sudo docker system df && df -h /'
 
 secret-set:
 	@[ -n "$(KEY)" ] && [ -n "$(VALUE)" ] || (echo "Usage: make secret-set KEY=LLM_API_KEY VALUE=sk-..."; exit 1)

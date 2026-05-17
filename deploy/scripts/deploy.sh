@@ -44,14 +44,25 @@ gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
 # ── smoke test (Caddy may take ~30s to provision TLS on first-ever deploy) ──
 URL="$(cd $TFDIR && terraform output -raw url)"
 echo "==> Smoke test: ${URL}/api/health"
+HEALTHY=0
 for i in $(seq 1 12); do
   if curl -fsS "${URL}/api/health" > /dev/null; then
     echo "    healthy."
-    exit 0
+    HEALTHY=1
+    break
   fi
   echo "    attempt $i/12 failed; retrying in 5s"
   sleep 5
 done
 
-echo "Smoke test failed after 12 attempts (60s)." >&2
-exit 1
+if [[ "$HEALTHY" -ne 1 ]]; then
+  echo "Smoke test failed after 12 attempts (60s)." >&2
+  exit 1
+fi
+
+# ── post-deploy prune ──
+# Reclaim disk by deleting all images not in use by a running container.
+# Only runs on smoke-test success — failed deploys leave images alone for forensics.
+echo "==> Pruning unused images on ${VM_NAME}"
+gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+  --command='sudo docker image prune -af && sudo docker system df'
