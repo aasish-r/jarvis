@@ -263,6 +263,7 @@ export interface FitnessMealSummary {
   consumed_at_time: string | null;
   ingredient_count: number;
   is_cheat_meal: boolean;
+  is_skipped: boolean;
 }
 
 export interface FitnessWorkoutItem {
@@ -403,6 +404,7 @@ export interface NutritionLogWithIngredients {
   total_fat_g: number | null;
   total_fiber_g: number | null;
   is_cheat_meal: boolean;
+  is_skipped: boolean;
   ingredients: MealIngredient[];
 }
 
@@ -415,6 +417,11 @@ export interface PatchMealRequest {
   is_cheat_meal?: boolean;
   consumed_at_time?: string | null;
   ingredients?: Array<{ id?: string; name: string; qty: number; unit: string }>;
+}
+
+export interface NutritionSkipCreate {
+  date: string;
+  meal_type: "breakfast" | "lunch" | "dinner";
 }
 
 export type MilestoneKind = "workout" | "event";
