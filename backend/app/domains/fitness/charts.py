@@ -16,11 +16,10 @@ from app.domains.fitness.weight_service import (
 )
 from app.domains.goals.models import Goal
 from app.domains.nutrition.models import NutritionLog
+from app.domains.nutrition.service import MAIN_MEAL_TYPES
 from app.domains.profiles.service import ensure_profile
 
 WINDOW_DAYS = {"7d": 7, "30d": 30, "90d": 90, "1y": 365}
-
-MAIN_MEAL_TYPES = frozenset({"breakfast", "lunch", "dinner"})
 
 
 async def weight_chart(db: AsyncSession, user_id: str, window: str, today: date_type) -> dict:

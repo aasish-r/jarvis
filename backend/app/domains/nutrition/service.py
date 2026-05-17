@@ -10,7 +10,7 @@ from app.domains.nutrition.models import NutritionLog
 
 logger = logging.getLogger(__name__)
 
-MAIN_MEAL_TYPES = ("breakfast", "lunch", "dinner")
+MAIN_MEAL_TYPES = frozenset({"breakfast", "lunch", "dinner"})
 
 
 async def list_nutrition_logs(db: AsyncSession, user_id: str) -> list[NutritionLog]:
@@ -150,7 +150,9 @@ async def create_skip(
     exists for that day.
     """
     if meal_type not in MAIN_MEAL_TYPES:
-        raise ValueError(f"meal_type must be one of {MAIN_MEAL_TYPES}, got {meal_type!r}")
+        raise ValueError(
+            f"meal_type must be one of {tuple(sorted(MAIN_MEAL_TYPES))}, got {meal_type!r}"
+        )
     existing = (
         (
             await db.execute(

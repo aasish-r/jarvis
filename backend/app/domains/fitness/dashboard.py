@@ -9,11 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.tdee import daily_kcal_target
-from app.domains.fitness.charts import MAIN_MEAL_TYPES
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import compute_ma7, list_weights_in_range
 from app.domains.goals.models import Goal
 from app.domains.nutrition.models import NutritionLog
+from app.domains.nutrition.service import MAIN_MEAL_TYPES
 from app.domains.profiles.service import ensure_profile
 
 logger = logging.getLogger(__name__)

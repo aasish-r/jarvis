@@ -12,6 +12,7 @@ from app.config import settings as app_settings
 from app.core.inputs.service import create_input_source, find_telegram_input_source
 from app.domains.goals.service import list_goals
 from app.domains.journal.service import append_entry
+from app.domains.nutrition.service import MAIN_MEAL_TYPES
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.service import (
     MATERIALIZE_MAP,
@@ -227,7 +228,7 @@ async def process_message(
         # so we don't poison the surrounding transaction.
         if item.type == "meal_skip":
             mt = (item.parsed_data or {}).get("meal_type")
-            if mt not in ("breakfast", "lunch", "dinner"):
+            if mt not in MAIN_MEAL_TYPES:
                 logger.warning(
                     "Dropping malformed meal_skip user=%s meal_type=%r body=%r",
                     user_id,

@@ -262,12 +262,12 @@ async def _materialize_nutrition_skip(
     Belt-and-braces: extraction quality gate in inbound.py drops malformed
     skips before they reach here, but we still validate meal_type defensively.
     """
-    from app.domains.nutrition.service import create_skip
+    from app.domains.nutrition.service import MAIN_MEAL_TYPES, create_skip
 
     parsed = suggestion.parsed_data or {}
     log_date = _parse_date(parsed.get("date")) or date.today()
     meal_type = (parsed.get("meal_type") or "").strip()
-    if meal_type not in ("breakfast", "lunch", "dinner"):
+    if meal_type not in MAIN_MEAL_TYPES:
         raise ValueError(f"Invalid meal_type for skip: {meal_type!r}")
     return await create_skip(db, user_id, log_date, meal_type, source_id=suggestion.input_source_id)
 
