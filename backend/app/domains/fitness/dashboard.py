@@ -56,6 +56,9 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
     )
     consumed = sum((m.total_kcal or 0) for m in today_meals)
     protein_today = sum((m.total_protein_g or 0) for m in today_meals)
+    carbs_today = sum((m.total_carbs_g or 0) for m in today_meals)
+    fat_today = sum((m.total_fat_g or 0) for m in today_meals)
+    fiber_today = sum((m.total_fiber_g or 0) for m in today_meals)
 
     goal_weight: float | None = None
     if profile.primary_goal_id:
@@ -136,6 +139,9 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
                 round(deficit_week_needed, 1) if deficit_week_needed is not None else None
             ),
             "protein_g": round(protein_today, 1),
+            "carbs_g": round(carbs_today, 1),
+            "fat_g": round(fat_today, 1),
+            "fiber_g": round(fiber_today, 1),
         },
         "workout": workout_block,
         "cheat_budget": {
