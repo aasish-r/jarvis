@@ -172,6 +172,8 @@ async def test_deficit_chart_savings_day_with_workout(db, sample_user):
     await _seed_profile(db, sample_user.id)
     yesterday = today - timedelta(days=1)
     await _seed_meal(db, sample_user.id, yesterday, kcal=1300)
+    await _seed_skip(db, sample_user.id, yesterday, "breakfast")
+    await _seed_skip(db, sample_user.id, yesterday, "dinner")
     await _seed_workout(db, sample_user.id, yesterday, calories_burned=200)
     await db.flush()
 
@@ -191,6 +193,8 @@ async def test_deficit_chart_pure_surplus_day_no_workout(db, sample_user):
     await _seed_profile(db, sample_user.id)
     yesterday = today - timedelta(days=1)
     await _seed_meal(db, sample_user.id, yesterday, kcal=10_000)
+    await _seed_skip(db, sample_user.id, yesterday, "breakfast")
+    await _seed_skip(db, sample_user.id, yesterday, "dinner")
     await db.flush()
 
     result = await deficit_chart(db, sample_user.id, "7d", today)
@@ -209,6 +213,8 @@ async def test_deficit_chart_surplus_day_workout_partially_offsets(db, sample_us
     await _seed_profile(db, sample_user.id)
     yesterday = today - timedelta(days=1)
     await _seed_meal(db, sample_user.id, yesterday, kcal=10_000)
+    await _seed_skip(db, sample_user.id, yesterday, "breakfast")
+    await _seed_skip(db, sample_user.id, yesterday, "dinner")
     await _seed_workout(db, sample_user.id, yesterday, calories_burned=200)
     await db.flush()
 
@@ -226,6 +232,8 @@ async def test_deficit_chart_surplus_day_workout_fully_offsets(db, sample_user):
     await _seed_profile(db, sample_user.id)
     yesterday = today - timedelta(days=1)
     await _seed_meal(db, sample_user.id, yesterday, kcal=2_000)
+    await _seed_skip(db, sample_user.id, yesterday, "breakfast")
+    await _seed_skip(db, sample_user.id, yesterday, "dinner")
     await _seed_workout(db, sample_user.id, yesterday, calories_burned=5_000)
     await db.flush()
 
@@ -261,6 +269,8 @@ async def test_deficit_chart_neat_bonus_only_on_active_days(db, sample_user):
     active_day = today - timedelta(days=2)
     empty_day = today - timedelta(days=1)
     await _seed_meal(db, sample_user.id, active_day, kcal=1500)
+    await _seed_skip(db, sample_user.id, active_day, "breakfast")
+    await _seed_skip(db, sample_user.id, active_day, "dinner")
     await db.flush()
 
     result = await deficit_chart(db, sample_user.id, "7d", today)
@@ -278,6 +288,8 @@ async def test_deficit_chart_summary_breakdown(db, sample_user):
     for offset, kcal, burn in [(1, 1500, 0), (2, 1900, 200), (3, 2200, 0)]:
         d = today - timedelta(days=offset)
         await _seed_meal(db, sample_user.id, d, kcal=kcal)
+        await _seed_skip(db, sample_user.id, d, "breakfast")
+        await _seed_skip(db, sample_user.id, d, "dinner")
         if burn > 0:
             await _seed_workout(db, sample_user.id, d, calories_burned=burn)
     await db.flush()
@@ -310,3 +322,106 @@ async def test_deficit_route_smoke(client, auth_headers):
     assert body["window"] == "7d"
     assert "summary" in body and "points" in body
     assert {"total_kcal", "fat_kg", "from_diet", "from_workouts"} <= set(body["summary"])
+
+
+async def _seed_skip(db, user_id, day, meal_type):
+    log = NutritionLog(
+        user_id=user_id,
+        date=day,
+        meal_type=meal_type,
+        description="Skipped",
+        total_kcal=0,
+        is_skipped=True,
+        status="confirmed",
+    )
+    db.add(log)
+    await db.flush()
+    return log
+
+
+@pytest.mark.asyncio
+async def test_deficit_chart_excludes_partial_main_meals(db, sample_user):
+    today = date(2026, 5, 10)
+    await _seed_profile(db, sample_user.id)
+    await _seed_meal(db, sample_user.id, today, kcal=300)  # only lunch
+    await db.flush()
+    res = await deficit_chart(db, sample_user.id, "7d", today)
+    pt = next(p for p in res["points"] if p["date"] == today.isoformat())
+    assert pt["is_empty_day"] is True
+    assert pt["net_deficit"] == 0
+
+
+@pytest.mark.asyncio
+async def test_deficit_chart_includes_all_main_meals_logged(db, sample_user):
+    today = date(2026, 5, 10)
+    await _seed_profile(db, sample_user.id)
+    db.add(
+        NutritionLog(
+            user_id=sample_user.id,
+            date=today,
+            meal_type="breakfast",
+            description="x",
+            total_kcal=300,
+            status="confirmed",
+        )
+    )
+    db.add(
+        NutritionLog(
+            user_id=sample_user.id,
+            date=today,
+            meal_type="lunch",
+            description="x",
+            total_kcal=500,
+            status="confirmed",
+        )
+    )
+    db.add(
+        NutritionLog(
+            user_id=sample_user.id,
+            date=today,
+            meal_type="dinner",
+            description="x",
+            total_kcal=400,
+            status="confirmed",
+        )
+    )
+    await db.flush()
+    res = await deficit_chart(db, sample_user.id, "7d", today)
+    pt = next(p for p in res["points"] if p["date"] == today.isoformat())
+    assert pt["is_empty_day"] is False
+
+
+@pytest.mark.asyncio
+async def test_deficit_chart_includes_main_meals_with_skips(db, sample_user):
+    today = date(2026, 5, 10)
+    await _seed_profile(db, sample_user.id)
+    await _seed_skip(db, sample_user.id, today, "breakfast")
+    await _seed_skip(db, sample_user.id, today, "lunch")
+    db.add(
+        NutritionLog(
+            user_id=sample_user.id,
+            date=today,
+            meal_type="dinner",
+            description="x",
+            total_kcal=600,
+            status="confirmed",
+        )
+    )
+    await db.flush()
+    res = await deficit_chart(db, sample_user.id, "7d", today)
+    pt = next(p for p in res["points"] if p["date"] == today.isoformat())
+    assert pt["is_empty_day"] is False
+    # Eaten = 600; if target > 600, savings > 0
+    assert pt["diet_savings"] + pt["diet_surplus"] > 0
+
+
+@pytest.mark.asyncio
+async def test_deficit_chart_excludes_workout_only_day(db, sample_user):
+    today = date(2026, 5, 10)
+    await _seed_profile(db, sample_user.id)
+    await _seed_workout(db, sample_user.id, today, calories_burned=300)
+    await db.flush()
+    res = await deficit_chart(db, sample_user.id, "7d", today)
+    pt = next(p for p in res["points"] if p["date"] == today.isoformat())
+    assert pt["is_empty_day"] is True
+    assert pt["workout_burn"] == 0
