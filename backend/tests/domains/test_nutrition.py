@@ -130,3 +130,73 @@ async def test_nutrition_user_scoped(client):
     )
     assert len((await client.get("/api/nutrition/logs", headers=h1)).json()) == 1
     assert len((await client.get("/api/nutrition/logs", headers=h2)).json()) == 1
+
+
+async def test_create_skip_happy_path(db, sample_user):
+    from datetime import date as date_type
+
+    from app.domains.nutrition.service import create_skip
+
+    skip = await create_skip(db, sample_user.id, date_type(2026, 5, 1), "breakfast")
+    assert skip.is_skipped is True
+    assert skip.total_kcal == 0
+    assert skip.meal_type == "breakfast"
+    assert skip.status == "confirmed"
+    assert skip.description == "Skipped"
+
+
+async def test_create_skip_rejects_non_main_meal(db, sample_user):
+    from datetime import date as date_type
+
+    from app.domains.nutrition.service import create_skip
+
+    with pytest.raises(ValueError, match="meal_type must be one of"):
+        await create_skip(db, sample_user.id, date_type(2026, 5, 1), "snack")
+
+
+async def test_create_skip_idempotent(db, sample_user):
+    from datetime import date as date_type
+
+    from sqlalchemy import select
+
+    from app.domains.nutrition.models import NutritionLog
+    from app.domains.nutrition.service import create_skip
+
+    a = await create_skip(db, sample_user.id, date_type(2026, 5, 1), "lunch")
+    b = await create_skip(db, sample_user.id, date_type(2026, 5, 1), "lunch")
+    assert a.id == b.id
+    rows = (
+        (
+            await db.execute(
+                select(NutritionLog).where(
+                    NutritionLog.user_id == sample_user.id,
+                    NutritionLog.date == date_type(2026, 5, 1),
+                    NutritionLog.meal_type == "lunch",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+
+
+async def test_create_skip_rejects_when_meal_already_logged(db, sample_user):
+    from datetime import date as date_type
+
+    from app.domains.nutrition.models import NutritionLog
+    from app.domains.nutrition.service import create_skip
+
+    db.add(
+        NutritionLog(
+            user_id=sample_user.id,
+            date=date_type(2026, 5, 1),
+            meal_type="dinner",
+            description="pizza",
+            total_kcal=900,
+            status="confirmed",
+        )
+    )
+    await db.flush()
+    with pytest.raises(ValueError, match="already logged"):
+        await create_skip(db, sample_user.id, date_type(2026, 5, 1), "dinner")
