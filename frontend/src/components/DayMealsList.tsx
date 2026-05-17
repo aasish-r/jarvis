@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  useCreateNutritionSkip,
   useDeleteNutritionLog,
   usePatchNutritionLog,
 } from "../hooks/useFitnessMutations";
@@ -13,6 +14,16 @@ interface Props {
   today?: string;
   /** Optional control rendered next to the heading (e.g. a date picker). */
   headerControl?: ReactNode;
+}
+
+const MAIN_MEALS: Array<"breakfast" | "lunch" | "dinner"> = [
+  "breakfast",
+  "lunch",
+  "dinner",
+];
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function todayIso(): string {
@@ -57,6 +68,10 @@ export function DayMealsList({
   const heading = formatRelativeOrShort(selected, todayResolved);
   const emptyLabel = formatEmptyDate(selected, todayResolved);
 
+  const tracked = new Set(meals.map((m) => m.meal_type));
+  const missingSlots = MAIN_MEALS.filter((mt) => !tracked.has(mt));
+  const hasContent = meals.length > 0 || missingSlots.length > 0;
+
   return (
     <section>
       <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
@@ -65,7 +80,7 @@ export function DayMealsList({
         </h2>
         {headerControl}
       </div>
-      {meals.length === 0 ? (
+      {!hasContent ? (
         <p className="italic text-sm text-text-dim py-4">
           {selected === todayResolved
             ? "Meals show up here."
@@ -74,6 +89,19 @@ export function DayMealsList({
       ) : (
         <ul className="space-y-1">
           {meals.map((m) => {
+            if (m.is_skipped) {
+              return (
+                <li
+                  key={m.id}
+                  className="border border-border-subtle rounded-md px-3 py-2 flex justify-between items-baseline text-sm"
+                >
+                  <span className="text-text-dim italic">
+                    {capitalize(m.meal_type)} — skipped
+                  </span>
+                  <UndoSkipButton mealId={m.id} />
+                </li>
+              );
+            }
             const isOpen = openId === m.id;
             const isEditing = editingId === m.id;
             return (
@@ -130,9 +158,54 @@ export function DayMealsList({
               </li>
             );
           })}
+          {missingSlots.map((mt) => (
+            <MissingMealSlot key={mt} mealType={mt} date={selected} />
+          ))}
         </ul>
       )}
     </section>
+  );
+}
+
+function MissingMealSlot({
+  mealType,
+  date,
+}: {
+  mealType: "breakfast" | "lunch" | "dinner";
+  date: string;
+}) {
+  const skip = useCreateNutritionSkip();
+  return (
+    <li className="border border-dashed border-border-subtle rounded-md px-3 py-2 flex justify-between items-baseline text-sm">
+      <span className="text-text-dim italic">
+        {capitalize(mealType)} — not tracked
+      </span>
+      <span className="flex gap-3 text-xs">
+        <button
+          type="button"
+          onClick={() => skip.mutate({ date, meal_type: mealType })}
+          disabled={skip.isPending}
+          className="text-text-muted hover:text-text-primary disabled:opacity-50"
+        >
+          {skip.isPending ? "Skipping…" : "Skip"}
+        </button>
+      </span>
+    </li>
+  );
+}
+
+function UndoSkipButton({ mealId }: { mealId: string }) {
+  const del = useDeleteNutritionLog();
+  return (
+    <button
+      type="button"
+      onClick={() => del.mutate(mealId)}
+      disabled={del.isPending}
+      className="text-text-muted hover:text-accent-red text-xs disabled:opacity-50"
+      aria-label="Undo skip"
+    >
+      ×
+    </button>
   );
 }
 

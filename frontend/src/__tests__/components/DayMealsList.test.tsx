@@ -1,9 +1,17 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { DayMealsList } from "../../components/DayMealsList";
 import type { NutritionLogWithIngredients } from "../../types/api";
+
+vi.mock("../../api/fitness", () => ({
+  postNutritionSkip: vi.fn().mockResolvedValue({}),
+  deleteNutritionLog: vi.fn().mockResolvedValue(undefined),
+  patchNutritionLog: vi.fn().mockResolvedValue(undefined),
+  patchFitnessLog: vi.fn().mockResolvedValue(undefined),
+  deleteFitnessLog: vi.fn().mockResolvedValue(undefined),
+}));
 
 function withQueryClient(ui: ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -22,6 +30,7 @@ const meal: NutritionLogWithIngredients = {
   total_fat_g: 18,
   total_fiber_g: 4,
   is_cheat_meal: false,
+  is_skipped: false,
   ingredients: [
     {
       food_item_id: "f1",
@@ -41,11 +50,33 @@ const meal: NutritionLogWithIngredients = {
   ],
 };
 
+function makeMeal(
+  overrides: Partial<NutritionLogWithIngredients>,
+): NutritionLogWithIngredients {
+  return {
+    id: "id-" + (overrides.meal_type ?? "x"),
+    date: "2026-05-17",
+    meal_type: overrides.meal_type ?? "lunch",
+    meal_name: null,
+    consumed_at_time: null,
+    total_kcal: 500,
+    total_protein_g: null,
+    total_carbs_g: null,
+    total_fat_g: null,
+    total_fiber_g: null,
+    is_cheat_meal: false,
+    is_skipped: false,
+    ingredients: [],
+    ...overrides,
+  };
+}
+
 describe("DayMealsList", () => {
-  it("renders today's heading and empty caption when no meals (defaults)", () => {
+  it("renders today's heading and missing slots when no meals (defaults)", () => {
     render(withQueryClient(<DayMealsList meals={[]} />));
     expect(screen.getByText(/Today's meals/i)).toBeInTheDocument();
-    expect(screen.getByText(/Meals show up here/i)).toBeInTheDocument();
+    // With no meals tracked for today, all three main meals show as missing.
+    expect(screen.getByText(/Breakfast — not tracked/i)).toBeInTheDocument();
   });
   it("expands ingredients on click", () => {
     render(withQueryClient(<DayMealsList meals={[meal]} />));
@@ -57,18 +88,37 @@ describe("DayMealsList", () => {
     render(
       withQueryClient(
         <DayMealsList
-          meals={[]}
+          meals={[
+            makeMeal({ meal_type: "breakfast", id: "b" }),
+            makeMeal({ meal_type: "lunch", id: "l" }),
+            makeMeal({ meal_type: "dinner", id: "d" }),
+          ]}
           today="2026-05-17"
           selectedDate="2026-05-16"
         />,
       ),
     );
     expect(screen.getByText(/Meals · Yesterday/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/No meals logged on yesterday/i),
-    ).toBeInTheDocument();
   });
-  it("labels older dates with weekday and month", () => {
+  it("shows empty caption only when no meals and no missing slots", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({ meal_type: "breakfast", id: "b" }),
+            makeMeal({ meal_type: "lunch", id: "l" }),
+            makeMeal({ meal_type: "dinner", id: "d" }),
+            makeMeal({ meal_type: "snack", id: "s" }),
+          ]}
+          today="2026-05-17"
+          selectedDate="2026-05-13"
+        />,
+      ),
+    );
+    expect(screen.getByText(/Meals · /i)).toBeInTheDocument();
+    expect(screen.queryByText(/No meals logged on/i)).not.toBeInTheDocument();
+  });
+  it("labels older dates with weekday and month and shows missing slots", () => {
     render(
       withQueryClient(
         <DayMealsList
@@ -80,6 +130,82 @@ describe("DayMealsList", () => {
     );
     // "Wed, May 13" — locale-dependent but stable in en-US.
     expect(screen.getByText(/Meals · /i)).toBeInTheDocument();
-    expect(screen.getByText(/No meals logged on/i)).toBeInTheDocument();
+    // With no meals, missing slots are shown rather than empty caption.
+    expect(screen.getByText(/Breakfast — not tracked/i)).toBeInTheDocument();
+  });
+});
+
+describe("DayMealsList — skip slots", () => {
+  it("renders missing-meal slots for any of breakfast/lunch/dinner not present", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[makeMeal({ meal_type: "lunch" })]}
+          selectedDate="2026-05-17"
+          today="2026-05-17"
+        />,
+      ),
+    );
+    expect(screen.getByText(/Breakfast — not tracked/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dinner — not tracked/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Lunch — not tracked/i)).not.toBeInTheDocument();
+  });
+
+  it("renders a skipped meal as 'Breakfast — skipped'", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({
+              meal_type: "breakfast",
+              is_skipped: true,
+              total_kcal: 0,
+              meal_name: null,
+            }),
+          ]}
+          selectedDate="2026-05-17"
+          today="2026-05-17"
+        />,
+      ),
+    );
+    expect(screen.getByText(/Breakfast — skipped/i)).toBeInTheDocument();
+  });
+
+  it("clicking Skip calls postNutritionSkip with the right meal_type", async () => {
+    const { postNutritionSkip } = await import("../../api/fitness");
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[]}
+          selectedDate="2026-05-17"
+          today="2026-05-17"
+        />,
+      ),
+    );
+    const skipButtons = screen.getAllByRole("button", { name: /^Skip$/i });
+    fireEvent.click(skipButtons[0]); // breakfast — first slot in MAIN order
+    await waitFor(() =>
+      expect(postNutritionSkip).toHaveBeenCalledWith({
+        date: "2026-05-17",
+        meal_type: "breakfast",
+      }),
+    );
+  });
+
+  it("does not render missing slots if all three main meals are tracked", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({ meal_type: "breakfast", id: "b" }),
+            makeMeal({ meal_type: "lunch", id: "l" }),
+            makeMeal({ meal_type: "dinner", id: "d" }),
+          ]}
+          selectedDate="2026-05-17"
+          today="2026-05-17"
+        />,
+      ),
+    );
+    expect(screen.queryByText(/not tracked/i)).not.toBeInTheDocument();
   });
 });
