@@ -411,7 +411,10 @@ export function DeficitChart() {
                   )}
                 </div>
                 {active.is_empty_day ? (
-                  <div className="text-text-dim">No data logged</div>
+                  <div className="text-text-dim">
+                    Incomplete tracking — log or skip breakfast, lunch, and
+                    dinner so this day counts toward your deficit.
+                  </div>
                 ) : (
                   <>
                     <div className="text-text-secondary">
