@@ -234,6 +234,19 @@ async def test_dashboard_deficit_today_is_net_of_workout_burn(client, auth_heade
             status="confirmed",
         )
     )
+    # Pad remaining main meals with skips so deficit gating doesn't suppress the result.
+    for mt in ("breakfast", "dinner"):
+        db.add(
+            NutritionLog(
+                user_id=me,
+                date=date(2026, 5, 15),
+                meal_type=mt,
+                description="Skipped",
+                total_kcal=0,
+                is_skipped=True,
+                status="confirmed",
+            )
+        )
     # Confirmed workout: 300 kcal burned
     db.add(
         PhysicalFitnessLog(
@@ -253,3 +266,142 @@ async def test_dashboard_deficit_today_is_net_of_workout_burn(client, auth_heade
     deficit = body["kcal"]["deficit_today"]
     # deficit_today == (target + 300) - 1500
     assert deficit == round(target + 300 - 1500, 1)
+
+
+async def test_dashboard_deficit_today_none_when_main_meal_missing(client, auth_headers, db):
+    from datetime import date
+
+    from app.domains.nutrition.models import NutritionLog
+
+    # Profile + weight so target would otherwise be non-None
+    await client.put(
+        "/api/profile",
+        headers=auth_headers,
+        json={"sex_at_birth": "male", "birth_year": 1992, "height_cm": 178.0},
+    )
+    await client.post(
+        "/api/fitness/weight",
+        headers=auth_headers,
+        json={"weight_kg": 80.0, "date": "2026-05-15"},
+    )
+
+    me = (await client.get("/api/profile", headers=auth_headers)).json()["user_id"]
+
+    # Only breakfast logged; lunch + dinner missing → deficit_today must be None.
+    db.add(
+        NutritionLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            meal_type="breakfast",
+            description="oats",
+            total_kcal=300.0,
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    body = (await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)).json()
+    assert body["kcal"]["target"] is not None
+    assert body["kcal"]["deficit_today"] is None
+
+
+async def test_dashboard_deficit_today_set_with_skips_and_meals_expose_is_skipped(
+    client, auth_headers, db
+):
+    from datetime import date
+
+    from app.domains.nutrition.models import NutritionLog
+
+    await client.put(
+        "/api/profile",
+        headers=auth_headers,
+        json={"sex_at_birth": "male", "birth_year": 1992, "height_cm": 178.0},
+    )
+    await client.post(
+        "/api/fitness/weight",
+        headers=auth_headers,
+        json={"weight_kg": 80.0, "date": "2026-05-15"},
+    )
+
+    me = (await client.get("/api/profile", headers=auth_headers)).json()["user_id"]
+
+    # Two skipped main meals + one logged main meal → fully tracked day.
+    for mt in ("breakfast", "lunch"):
+        db.add(
+            NutritionLog(
+                user_id=me,
+                date=date(2026, 5, 15),
+                meal_type=mt,
+                description="Skipped",
+                total_kcal=0,
+                is_skipped=True,
+                status="confirmed",
+            )
+        )
+    db.add(
+        NutritionLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            meal_type="dinner",
+            description="salmon",
+            total_kcal=600.0,
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    body = (await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)).json()
+    assert body["kcal"]["deficit_today"] is not None
+    skip_rows = [m for m in body["meals"] if m["is_skipped"]]
+    assert len(skip_rows) == 2
+    assert {m["meal_type"] for m in skip_rows} == {"breakfast", "lunch"}
+
+
+async def test_dashboard_deficit_week_cum_excludes_incomplete_days(client, auth_headers, db):
+    from datetime import date
+
+    from app.domains.nutrition.models import NutritionLog
+
+    await client.put(
+        "/api/profile",
+        headers=auth_headers,
+        json={"sex_at_birth": "male", "birth_year": 1992, "height_cm": 178.0},
+    )
+    await client.post(
+        "/api/fitness/weight",
+        headers=auth_headers,
+        json={"weight_kg": 80.0, "date": "2026-05-15"},
+    )
+    me = (await client.get("/api/profile", headers=auth_headers)).json()["user_id"]
+
+    # Week of 2026-05-11 (Mon) ... 2026-05-17 (Sun). Use day=2026-05-15 (Fri).
+    # Day A = 2026-05-12: only breakfast logged (incomplete) — must NOT contribute.
+    db.add(
+        NutritionLog(
+            user_id=me,
+            date=date(2026, 5, 12),
+            meal_type="breakfast",
+            description="x",
+            total_kcal=400.0,
+            status="confirmed",
+        )
+    )
+    # Day B = 2026-05-15 (today): all 3 main meals tracked (logged) — contributes.
+    for mt, kcal in (("breakfast", 400.0), ("lunch", 600.0), ("dinner", 500.0)):
+        db.add(
+            NutritionLog(
+                user_id=me,
+                date=date(2026, 5, 15),
+                meal_type=mt,
+                description=mt,
+                total_kcal=kcal,
+                status="confirmed",
+            )
+        )
+    await db.flush()
+
+    body = (await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)).json()
+    target = body["kcal"]["target"]
+    assert target is not None
+    # Only Day B (1500 eaten) contributes → deficit_week_cum == target - 1500.
+    assert body["kcal"]["deficit_week_cum"] == round(target - 1500, 1)

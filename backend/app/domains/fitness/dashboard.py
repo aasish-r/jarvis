@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.tdee import daily_kcal_target
+from app.domains.fitness.charts import MAIN_MEAL_TYPES
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import compute_ma7, list_weights_in_range
 from app.domains.goals.models import Goal
@@ -99,7 +100,13 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
         today=day,
         goal_weight_kg=goal_weight,
     )
-    deficit_today = (target + workout_burn - consumed) if target is not None else None
+    main_meals_today = {m.meal_type for m in today_meals if m.meal_type in MAIN_MEAL_TYPES}
+    has_all_main_meals_today = MAIN_MEAL_TYPES.issubset(main_meals_today)
+    deficit_today = (
+        (target + workout_burn - consumed)
+        if (target is not None and has_all_main_meals_today)
+        else None
+    )
 
     week_meals = (
         (
@@ -115,9 +122,22 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
         .scalars()
         .all()
     )
-    deficit_week_cum = (
-        sum((target - (m.total_kcal or 0)) for m in week_meals) if target is not None else 0
-    )
+    if target is not None:
+        # Only days where all 3 main meals are tracked (logged or skipped) contribute.
+        main_meals_by_date: dict[date_type, set[str]] = {}
+        for m in week_meals:
+            if m.meal_type in MAIN_MEAL_TYPES:
+                main_meals_by_date.setdefault(m.date, set()).add(m.meal_type)
+        eaten_by_date: dict[date_type, float] = {}
+        for m in week_meals:
+            eaten_by_date[m.date] = eaten_by_date.get(m.date, 0) + (m.total_kcal or 0)
+        deficit_week_cum = sum(
+            target - eaten_by_date.get(d, 0)
+            for d, types in main_meals_by_date.items()
+            if MAIN_MEAL_TYPES.issubset(types)
+        )
+    else:
+        deficit_week_cum = 0
     weekly_deficit_needed = (
         (goal_weight - today_weight.weight_kg) if goal_weight and today_weight else 0
     )
@@ -164,6 +184,7 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
                 ),
                 "ingredient_count": len(m.ingredients),
                 "is_cheat_meal": m.is_cheat_meal,
+                "is_skipped": m.is_skipped,
             }
             for m in today_meals
         ],
