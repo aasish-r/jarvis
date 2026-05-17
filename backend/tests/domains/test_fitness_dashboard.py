@@ -16,6 +16,11 @@ async def test_dashboard_empty_state(client, auth_headers):
     assert body["weight"] is None
     assert body["kcal"]["consumed"] == 0
     assert body["kcal"]["target"] is None  # profile incomplete
+    assert body["kcal"]["protein_g"] == 0
+    assert body["kcal"]["carbs_g"] == 0
+    assert body["kcal"]["fat_g"] == 0
+    assert body["kcal"]["fiber_g"] == 0
+    assert body["workout"] is None
     assert body["meals"] == []
 
 
