@@ -68,6 +68,29 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
         if g and g.target_value is not None and g.target_unit == "kg":
             goal_weight = g.target_value
 
+    # workout
+    today_workouts = (
+        (
+            await db.execute(
+                select(PhysicalFitnessLog).where(
+                    PhysicalFitnessLog.user_id == user_id,
+                    PhysicalFitnessLog.date == day,
+                    PhysicalFitnessLog.status == "confirmed",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    workout_block = None
+    workout_burn = sum((w.calories_burned or 0) for w in today_workouts)
+    if today_workouts:
+        workout_block = {
+            "minutes_today": sum((w.duration_minutes or 0) for w in today_workouts),
+            "calories_burned": round(workout_burn, 1),
+            "exercise_names": [w.exercise_name for w in today_workouts if w.exercise_name],
+        }
+
     target = daily_kcal_target(
         sex=profile.sex_at_birth,
         height_cm=profile.height_cm,
@@ -76,7 +99,7 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
         today=day,
         goal_weight_kg=goal_weight,
     )
-    deficit_today = (target - consumed) if target is not None else None
+    deficit_today = (target + workout_burn - consumed) if target is not None else None
 
     week_meals = (
         (
@@ -101,29 +124,6 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
     deficit_week_needed = (
         abs(weekly_deficit_needed) * 7700 / 1 if goal_weight and today_weight else None
     )
-
-    # workout
-    today_workouts = (
-        (
-            await db.execute(
-                select(PhysicalFitnessLog).where(
-                    PhysicalFitnessLog.user_id == user_id,
-                    PhysicalFitnessLog.date == day,
-                    PhysicalFitnessLog.status == "confirmed",
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    workout_block = None
-    workout_burn = sum((w.calories_burned or 0) for w in today_workouts)
-    if today_workouts:
-        workout_block = {
-            "minutes_today": sum((w.duration_minutes or 0) for w in today_workouts),
-            "calories_burned": round(workout_burn, 1),
-            "exercise_names": [w.exercise_name for w in today_workouts if w.exercise_name],
-        }
 
     # cheat budget — count this week's confirmed cheat meals
     cheat_meals_used = sum(1 for m in week_meals if m.is_cheat_meal)

@@ -152,9 +152,7 @@ async def test_dashboard_kcal_includes_all_macros(client, auth_headers, db):
     )
     await db.flush()
 
-    body = (
-        await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)
-    ).json()
+    body = (await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)).json()
     kcal = body["kcal"]
     assert kcal["protein_g"] == 75.0
     assert kcal["carbs_g"] == 90.0
@@ -162,9 +160,7 @@ async def test_dashboard_kcal_includes_all_macros(client, auth_headers, db):
     assert kcal["fiber_g"] == 5.0  # None coerced to 0 in sum
 
 
-async def test_dashboard_workout_block_includes_calories_burned(
-    client, auth_headers, db
-):
+async def test_dashboard_workout_block_includes_calories_burned(client, auth_headers, db):
     from datetime import date
 
     from app.domains.fitness.models import PhysicalFitnessLog
@@ -194,11 +190,61 @@ async def test_dashboard_workout_block_includes_calories_burned(
     )
     await db.flush()
 
-    body = (
-        await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)
-    ).json()
+    body = (await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)).json()
     w = body["workout"]
     assert w is not None
     assert w["minutes_today"] == 45
     assert w["calories_burned"] == 250.0  # None treated as 0
     assert "run" in w["exercise_names"]
+
+
+async def test_dashboard_deficit_today_is_net_of_workout_burn(client, auth_headers, db):
+    from datetime import date
+
+    from app.domains.fitness.models import PhysicalFitnessLog
+    from app.domains.nutrition.models import NutritionLog
+
+    # Profile + weight so target is non-None
+    await client.put(
+        "/api/profile",
+        headers=auth_headers,
+        json={"sex_at_birth": "male", "birth_year": 1992, "height_cm": 178.0},
+    )
+    await client.post(
+        "/api/fitness/weight",
+        headers=auth_headers,
+        json={"weight_kg": 80.0, "date": "2026-05-15"},
+    )
+
+    me = (await client.get("/api/profile", headers=auth_headers)).json()["user_id"]
+
+    # Confirmed meal: 1500 kcal consumed
+    db.add(
+        NutritionLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            meal_type="lunch",
+            description="big lunch",
+            total_kcal=1500.0,
+            status="confirmed",
+        )
+    )
+    # Confirmed workout: 300 kcal burned
+    db.add(
+        PhysicalFitnessLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            log_type="cardio",
+            exercise_name="run",
+            duration_minutes=30,
+            calories_burned=300.0,
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    body = (await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)).json()
+    target = body["kcal"]["target"]
+    deficit = body["kcal"]["deficit_today"]
+    # deficit_today == (target + 300) - 1500
+    assert deficit == round(target + 300 - 1500, 1)
