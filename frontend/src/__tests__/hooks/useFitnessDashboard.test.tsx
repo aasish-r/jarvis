@@ -37,7 +37,9 @@ function wrapper(qc: QueryClient) {
 
 describe("useFitnessDashboard", () => {
   it("fetches the dashboard for the given date", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const { result } = renderHook(() => useFitnessDashboard("2026-05-11"), {
       wrapper: wrapper(qc),
     });

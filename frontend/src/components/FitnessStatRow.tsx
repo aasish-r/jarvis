@@ -28,7 +28,9 @@ export function FitnessStatRow({ dashboard }: Props) {
           {kcal.consumed} / {dash(kcal.target, (t) => String(t))}
         </span>
         <span className="text-xs text-text-muted">
-          {dash(kcal.deficit_today, (d) => (d >= 0 ? `${d} under` : `${-d} over`))}
+          {dash(kcal.deficit_today, (d) =>
+            d >= 0 ? `${d} under` : `${-d} over`,
+          )}
         </span>
       </Card>
       <Card label="Protein">
@@ -48,10 +50,18 @@ export function FitnessStatRow({ dashboard }: Props) {
   );
 }
 
-function Card({ label, children }: { label: string; children: React.ReactNode }) {
+function Card({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="border border-border-subtle rounded-md p-3 bg-bg-card flex flex-col gap-1">
-      <span className="text-[10px] uppercase tracking-wide text-text-dim">{label}</span>
+      <span className="text-[10px] uppercase tracking-wide text-text-dim">
+        {label}
+      </span>
       {children}
     </div>
   );

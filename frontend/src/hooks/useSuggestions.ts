@@ -29,7 +29,9 @@ export function useSuggestions() {
   const onError = (action: string) => (err: unknown) => {
     const detail =
       (err as { response?: { data?: { detail?: string } } })?.response?.data
-        ?.detail ?? (err as Error)?.message ?? "Unknown error";
+        ?.detail ??
+      (err as Error)?.message ??
+      "Unknown error";
     alert(`Couldn't ${action} suggestion: ${detail}`);
   };
 

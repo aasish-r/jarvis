@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const searchMock = vi.fn(async () => ({ items: [] }));
-vi.mock("../../api/foods", () => ({ searchFoods: (...a: unknown[]) => searchMock(...(a as [])) }));
+vi.mock("../../api/foods", () => ({
+  searchFoods: (...a: unknown[]) => searchMock(...(a as [])),
+}));
 
 import { useFoodsSearch } from "../../hooks/useFoodsSearch";
 
@@ -22,7 +24,9 @@ describe("useFoodsSearch", () => {
   afterEach(() => vi.useRealTimers());
 
   it("debounces consecutive query changes", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const { rerender } = renderHook(({ q }) => useFoodsSearch(q), {
       wrapper: wrap(qc),
       initialProps: { q: "p" },
@@ -38,7 +42,9 @@ describe("useFoodsSearch", () => {
   });
 
   it("does not fire for empty query", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     renderHook(() => useFoodsSearch(""), { wrapper: wrap(qc) });
     act(() => vi.advanceTimersByTime(500));
     expect(searchMock).not.toHaveBeenCalled();

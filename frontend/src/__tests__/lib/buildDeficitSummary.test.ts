@@ -3,7 +3,13 @@ import { buildDeficitSummary } from "../../lib/buildDeficitSummary";
 import type { DeficitSummary } from "../../types/api";
 
 function summary(over: Partial<DeficitSummary> = {}): DeficitSummary {
-  return { total_kcal: 0, fat_kg: null, from_diet: 0, from_workouts: 0, ...over };
+  return {
+    total_kcal: 0,
+    fat_kg: null,
+    from_diet: 0,
+    from_workouts: 0,
+    ...over,
+  };
 }
 
 describe("buildDeficitSummary", () => {

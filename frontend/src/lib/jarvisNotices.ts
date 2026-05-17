@@ -29,7 +29,8 @@ export function pickNotice(
 
   // No active weight goal → maintenance.
   if (!profile.primary_goal_id || kcal.deficit_week_needed === null) {
-    if (kcal.target === null) return "Set up your profile to see your daily kcal target →";
+    if (kcal.target === null)
+      return "Set up your profile to see your daily kcal target →";
     if ((kcal.deficit_today ?? 0) >= 0) {
       return `Maintenance at ${kcal.target} kcal — ${kcal.deficit_today} under today.`;
     }

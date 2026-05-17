@@ -23,7 +23,9 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
   };
 
   const updateRow = (i: number, patch: Partial<MealIngredient>) => {
-    const next = current.map((row, idx) => (idx === i ? { ...row, ...patch } : row));
+    const next = current.map((row, idx) =>
+      idx === i ? { ...row, ...patch } : row,
+    );
     emit(next);
   };
 
@@ -79,7 +81,9 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
               setNameQuery(row.name);
             }}
             onChange={(e) => setNameQuery(e.target.value)}
-            onBlur={(e) => updateRow(i, { name: e.target.value, user_edited: true })}
+            onBlur={(e) =>
+              updateRow(i, { name: e.target.value, user_edited: true })
+            }
             aria-label="Food name"
           />
           {activeNameRow === i && nameQuery.length > 0 && (
@@ -100,7 +104,11 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
                 <li
                   className="px-2 py-1 italic text-text-muted cursor-pointer"
                   onMouseDown={() => {
-                    updateRow(i, { name: nameQuery, source: "user", food_item_id: null });
+                    updateRow(i, {
+                      name: nameQuery,
+                      source: "user",
+                      food_item_id: null,
+                    });
                     setActiveNameRow(null);
                   }}
                 >
@@ -127,7 +135,9 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
             Remove
           </button>
           {errors[i] && (
-            <p className="col-span-12 text-xs italic text-text-muted">{errors[i]}</p>
+            <p className="col-span-12 text-xs italic text-text-muted">
+              {errors[i]}
+            </p>
           )}
         </div>
       ))}

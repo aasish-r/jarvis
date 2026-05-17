@@ -18,7 +18,10 @@ export function useApproveSuggestion(date: string) {
       if (prev && optimisticKcalDelta) {
         qc.setQueryData<FitnessDashboard>(key, {
           ...prev,
-          kcal: { ...prev.kcal, consumed: prev.kcal.consumed + optimisticKcalDelta },
+          kcal: {
+            ...prev.kcal,
+            consumed: prev.kcal.consumed + optimisticKcalDelta,
+          },
         });
       }
       return { prev };

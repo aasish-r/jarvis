@@ -26,13 +26,21 @@ describe("WorkoutHeatmap", () => {
   it("renders 84 cells (12 × 7)", async () => {
     render(wrap(<WorkoutHeatmap />));
     await screen.findByTestId("heatmap");
-    expect(document.querySelectorAll('[data-testid="heatmap"] rect').length).toBe(84);
+    expect(
+      document.querySelectorAll('[data-testid="heatmap"] rect').length,
+    ).toBe(84);
   });
   it("shows empty caption when no data at all", async () => {
     // Override mock for this test
     const { getHeatmap } = await import("../../api/fitness");
-    (getHeatmap as unknown as { mockResolvedValueOnce: (value: unknown) => void }).mockResolvedValueOnce({ weeks: [] });
+    (
+      getHeatmap as unknown as {
+        mockResolvedValueOnce: (value: unknown) => void;
+      }
+    ).mockResolvedValueOnce({ weeks: [] });
     render(wrap(<WorkoutHeatmap />));
-    expect(await screen.findByText(/Movement shows up here/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Movement shows up here/i),
+    ).toBeInTheDocument();
   });
 });

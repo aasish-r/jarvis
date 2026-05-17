@@ -48,22 +48,16 @@ describe("DayMealsList", () => {
   });
   it("labels yesterday explicitly in heading", () => {
     render(
-      <DayMealsList
-        meals={[]}
-        today="2026-05-17"
-        selectedDate="2026-05-16"
-      />,
+      <DayMealsList meals={[]} today="2026-05-17" selectedDate="2026-05-16" />,
     );
     expect(screen.getByText(/Meals · Yesterday/i)).toBeInTheDocument();
-    expect(screen.getByText(/No meals logged on yesterday/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/No meals logged on yesterday/i),
+    ).toBeInTheDocument();
   });
   it("labels older dates with weekday and month", () => {
     render(
-      <DayMealsList
-        meals={[]}
-        today="2026-05-17"
-        selectedDate="2026-05-13"
-      />,
+      <DayMealsList meals={[]} today="2026-05-17" selectedDate="2026-05-13" />,
     );
     // "Wed, May 13" — locale-dependent but stable in en-US.
     expect(screen.getByText(/Meals · /i)).toBeInTheDocument();

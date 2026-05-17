@@ -24,13 +24,16 @@ export function BoardColumn({
 
   const suffix = overdueCount > 0 ? ` (${overdueCount} overdue)` : "";
 
-  const fromColumn = (active?.data?.current?.fromColumn ?? null) as BoardStatus | null;
+  const fromColumn = (active?.data?.current?.fromColumn ??
+    null) as BoardStatus | null;
   const isDragging = fromColumn !== null;
   // Pending review is illegal as a manual drop target.
   const illegal = status === "pending_review" && isDragging;
   // Pending review source restricts targets to backlog or skipped.
   const restrictedSource =
-    fromColumn === "pending_review" && status !== "confirmed" && status !== "skipped";
+    fromColumn === "pending_review" &&
+    status !== "confirmed" &&
+    status !== "skipped";
 
   let dropClass = "border-border-subtle";
   if (isDragging && !illegal && !restrictedSource) {
@@ -57,7 +60,10 @@ export function BoardColumn({
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto min-h-[40px]" style={{ scrollbarGutter: "stable" }}>
+      <div
+        className="flex-1 overflow-y-auto min-h-[40px]"
+        style={{ scrollbarGutter: "stable" }}
+      >
         {count === 0 ? (
           <p className="text-[11px] text-text-dim italic px-1 py-2">No tasks</p>
         ) : (

@@ -9,7 +9,7 @@ describe("CaloriesChip", () => {
         met={7.0}
         durationMinutes={30}
         source="table"
-      />
+      />,
     );
     expect(screen.getByText(/~210 kcal/)).toBeInTheDocument();
   });
@@ -21,7 +21,7 @@ describe("CaloriesChip", () => {
         met={null}
         durationMinutes={30}
         source={null}
-      />
+      />,
     );
     expect(container).toBeEmptyDOMElement();
   });
@@ -33,12 +33,12 @@ describe("CaloriesChip", () => {
         met={7.0}
         durationMinutes={30}
         source="ai_fallback"
-      />
+      />,
     );
     const chip = screen.getByText(/~210 kcal/).closest("span");
     expect(chip).toHaveAttribute(
       "title",
-      "~210 kcal · 7 MET × 30 min (ai_fallback)"
+      "~210 kcal · 7 MET × 30 min (ai_fallback)",
     );
   });
 });

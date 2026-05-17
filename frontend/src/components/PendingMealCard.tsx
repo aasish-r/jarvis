@@ -22,7 +22,12 @@ function recompute(ings: MealIngredient[]): number {
   return Math.round(ings.reduce((sum, ing) => sum + (ing.kcal ?? 0), 0));
 }
 
-export function PendingMealCard({ suggestion, onApprove, onDismiss, onEdit }: Props) {
+export function PendingMealCard({
+  suggestion,
+  onApprove,
+  onDismiss,
+  onEdit,
+}: Props) {
   const parsed = suggestion.parsed_data as unknown as ParsedMeal;
   const [editing, setEditing] = useState(false);
   const [ings, setIngs] = useState<MealIngredient[]>(parsed.ingredients ?? []);
@@ -47,9 +52,12 @@ export function PendingMealCard({ suggestion, onApprove, onDismiss, onEdit }: Pr
             <li key={idx} className="flex justify-between">
               <span>
                 {i.qty}
-                {i.unit === "g" || i.unit === "ml" ? i.unit : ` ${i.unit}`} {i.name}
+                {i.unit === "g" || i.unit === "ml" ? i.unit : ` ${i.unit}`}{" "}
+                {i.name}
                 {i.source === "unresolved" && (
-                  <span className="ml-1 text-text-dim" title="Lookup failed">?</span>
+                  <span className="ml-1 text-text-dim" title="Lookup failed">
+                    ?
+                  </span>
                 )}
               </span>
               <span className="text-text-muted">{i.kcal} cal</span>
@@ -61,7 +69,11 @@ export function PendingMealCard({ suggestion, onApprove, onDismiss, onEdit }: Pr
           ingredients={ings}
           onChange={(next) => {
             setIngs(next);
-            onEdit(suggestion.id, { ...parsed, ingredients: next, total_kcal: recompute(next) });
+            onEdit(suggestion.id, {
+              ...parsed,
+              ingredients: next,
+              total_kcal: recompute(next),
+            });
           }}
         />
       )}

@@ -109,9 +109,7 @@ describe("BellCard", () => {
     expect(screen.getByText("high · deep")).toBeInTheDocument();
     expect(screen.getByText("2026-05-15")).toBeInTheDocument();
     expect(screen.getByText("2026-05-12 14:00")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Blocked by two other tasks/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Blocked by two other tasks/)).toBeInTheDocument();
   });
 
   it("renders em-dashes for missing task fields", () => {

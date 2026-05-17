@@ -5,7 +5,12 @@ interface CaloriesChipProps {
   source: "table" | "ai_cached" | "ai_fallback" | null;
 }
 
-export function CaloriesChip({ calories, met, durationMinutes, source }: CaloriesChipProps) {
+export function CaloriesChip({
+  calories,
+  met,
+  durationMinutes,
+  source,
+}: CaloriesChipProps) {
   if (calories === null) return null;
   const tooltip =
     met !== null && durationMinutes !== null && source !== null

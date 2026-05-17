@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { IngredientEditor } from "../../components/IngredientEditor";
 import type { MealIngredient } from "../../types/api";
 
-vi.mock("../../api/foods", () => ({ searchFoods: vi.fn(async () => ({ items: [] })) }));
+vi.mock("../../api/foods", () => ({
+  searchFoods: vi.fn(async () => ({ items: [] })),
+}));
 
 function ing(over: Partial<MealIngredient> = {}): MealIngredient {
   return {
@@ -39,7 +41,9 @@ describe("IngredientEditor", () => {
 
   it("emits onChange when amount edited and parses", () => {
     const onChange = vi.fn();
-    render(wrap(<IngredientEditor ingredients={[ing()]} onChange={onChange} />));
+    render(
+      wrap(<IngredientEditor ingredients={[ing()]} onChange={onChange} />),
+    );
     const amount = screen.getByDisplayValue("200g");
     fireEvent.change(amount, { target: { value: "150g" } });
     fireEvent.blur(amount);
@@ -70,7 +74,9 @@ describe("IngredientEditor", () => {
 
   it("shows '+ Add as new food' when search returns no results", async () => {
     const onChange = vi.fn();
-    render(wrap(<IngredientEditor ingredients={[ing()]} onChange={onChange} />));
+    render(
+      wrap(<IngredientEditor ingredients={[ing()]} onChange={onChange} />),
+    );
     const nameInput = screen.getByDisplayValue("paneer");
     fireEvent.focus(nameInput);
     fireEvent.change(nameInput, { target: { value: "obscure-food-xyz" } });
@@ -82,7 +88,9 @@ describe("IngredientEditor", () => {
 
   it("adds and removes rows", () => {
     const onChange = vi.fn();
-    render(wrap(<IngredientEditor ingredients={[ing()]} onChange={onChange} />));
+    render(
+      wrap(<IngredientEditor ingredients={[ing()]} onChange={onChange} />),
+    );
     fireEvent.click(screen.getByRole("button", { name: /add ingredient/i }));
     expect(onChange.mock.calls.at(-1)![0]).toHaveLength(2);
     fireEvent.click(screen.getAllByRole("button", { name: /remove/i })[0]);

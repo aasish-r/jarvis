@@ -17,7 +17,9 @@ import type {
 } from "../types/api";
 import api from "./client";
 
-export async function postCapture(req: CaptureRequest): Promise<CaptureResponse> {
+export async function postCapture(
+  req: CaptureRequest,
+): Promise<CaptureResponse> {
   const res = await api.post<CaptureResponse>("/fitness/capture", req);
   return res.data;
 }
@@ -29,30 +31,45 @@ export async function getDashboard(date: string): Promise<FitnessDashboard> {
   return res.data;
 }
 
-export async function getWeightSeries(window: WeightWindow): Promise<WeightSeries> {
-  const res = await api.get<WeightSeries>("/fitness/weight", { params: { window } });
-  return res.data;
-}
-
-export async function getKcalSeries(window: KcalWindow): Promise<KcalSeries> {
-  const res = await api.get<KcalSeries>("/fitness/kcal", { params: { window } });
-  return res.data;
-}
-
-export async function getDeficitSeries(window: DeficitWindow): Promise<DeficitSeries> {
-  const res = await api.get<DeficitSeries>("/fitness/deficit", { params: { window } });
-  return res.data;
-}
-
-export async function getHeatmap(weeks = 12): Promise<WorkoutHeatmapResponse> {
-  const res = await api.get<WorkoutHeatmapResponse>("/fitness/workouts/heatmap", {
-    params: { weeks },
+export async function getWeightSeries(
+  window: WeightWindow,
+): Promise<WeightSeries> {
+  const res = await api.get<WeightSeries>("/fitness/weight", {
+    params: { window },
   });
   return res.data;
 }
 
+export async function getKcalSeries(window: KcalWindow): Promise<KcalSeries> {
+  const res = await api.get<KcalSeries>("/fitness/kcal", {
+    params: { window },
+  });
+  return res.data;
+}
+
+export async function getDeficitSeries(
+  window: DeficitWindow,
+): Promise<DeficitSeries> {
+  const res = await api.get<DeficitSeries>("/fitness/deficit", {
+    params: { window },
+  });
+  return res.data;
+}
+
+export async function getHeatmap(weeks = 12): Promise<WorkoutHeatmapResponse> {
+  const res = await api.get<WorkoutHeatmapResponse>(
+    "/fitness/workouts/heatmap",
+    {
+      params: { weeks },
+    },
+  );
+  return res.data;
+}
+
 export async function getMeals(date: string): Promise<MealsResponse> {
-  const res = await api.get<MealsResponse>("/fitness/meals", { params: { date } });
+  const res = await api.get<MealsResponse>("/fitness/meals", {
+    params: { date },
+  });
   return res.data;
 }
 

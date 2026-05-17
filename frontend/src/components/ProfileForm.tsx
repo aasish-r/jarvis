@@ -42,16 +42,22 @@ export function ProfileForm() {
 function ProfileFormInner({ profile }: { profile: UserProfile }) {
   const { save } = useProfile();
   const [form, setForm] = useState<FormState>(() => fromProfile(profile));
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">(
+    "idle",
+  );
 
   const currentYear = new Date().getFullYear();
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const birthYearNum = form.birth_year === "" ? null : Number(form.birth_year);
+    const birthYearNum =
+      form.birth_year === "" ? null : Number(form.birth_year);
     const heightNum = form.height_cm === "" ? null : Number(form.height_cm);
 
-    if (birthYearNum !== null && (birthYearNum < 1900 || birthYearNum > currentYear)) {
+    if (
+      birthYearNum !== null &&
+      (birthYearNum < 1900 || birthYearNum > currentYear)
+    ) {
       setStatus("error");
       return;
     }
@@ -123,7 +129,9 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
             max={currentYear}
             placeholder="e.g. 1992"
             value={form.birth_year}
-            onChange={(e) => setForm((f) => ({ ...f, birth_year: e.target.value }))}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, birth_year: e.target.value }))
+            }
             className={inputCls}
           />
         </div>
@@ -141,7 +149,9 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
             max={300}
             placeholder="e.g. 178"
             value={form.height_cm}
-            onChange={(e) => setForm((f) => ({ ...f, height_cm: e.target.value }))}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, height_cm: e.target.value }))
+            }
             className={inputCls}
           />
         </div>

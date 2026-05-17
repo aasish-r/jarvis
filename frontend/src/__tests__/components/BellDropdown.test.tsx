@@ -9,7 +9,11 @@ function make(over: Partial<Suggestion>): Suggestion {
     id: "s1",
     type: "meal",
     body_text: "paneer bhurji",
-    parsed_data: { meal_name: "paneer bhurji", total_kcal: 480, ingredients: [{ name: "paneer", qty: 200, unit: "g", kcal: 216 }] },
+    parsed_data: {
+      meal_name: "paneer bhurji",
+      total_kcal: 480,
+      ingredients: [{ name: "paneer", qty: 200, unit: "g", kcal: 216 }],
+    },
     goal_id: null,
     goal_name: null,
     input_source_id: "src-1",
@@ -45,7 +49,10 @@ describe("BellCard new suggestion types", () => {
     render(
       wrap(
         <BellCard
-          suggestion={make({ type: "weight", parsed_data: { weight_kg: 72.4, date: "2026-05-11" } })}
+          suggestion={make({
+            type: "weight",
+            parsed_data: { weight_kg: 72.4, date: "2026-05-11" },
+          })}
           expanded={true}
           onToggleExpand={vi.fn()}
           onApprove={vi.fn()}
@@ -61,7 +68,10 @@ describe("BellCard new suggestion types", () => {
     render(
       wrap(
         <BellCard
-          suggestion={make({ type: "workout", parsed_data: { exercise_name: "run", duration_minutes: 30 } })}
+          suggestion={make({
+            type: "workout",
+            parsed_data: { exercise_name: "run", duration_minutes: 30 },
+          })}
           expanded={true}
           onToggleExpand={vi.fn()}
           onApprove={vi.fn()}
@@ -78,7 +88,10 @@ describe("BellCard new suggestion types", () => {
     render(
       wrap(
         <BellCard
-          suggestion={make({ type: "fitness_milestone", parsed_data: { title: "First pull-up", category: "strength" } })}
+          suggestion={make({
+            type: "fitness_milestone",
+            parsed_data: { title: "First pull-up", category: "strength" },
+          })}
           expanded={true}
           onToggleExpand={vi.fn()}
           onApprove={vi.fn()}

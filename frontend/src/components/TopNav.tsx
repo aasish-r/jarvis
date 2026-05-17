@@ -38,7 +38,13 @@ const VERBS = [
   },
 ];
 
-export function TopNav({ userName, onLogout, bellSlot, railCollapsed, onToggleRail }: Props) {
+export function TopNav({
+  userName,
+  onLogout,
+  bellSlot,
+  railCollapsed,
+  onToggleRail,
+}: Props) {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -96,7 +102,15 @@ export function TopNav({ userName, onLogout, bellSlot, railCollapsed, onToggleRa
           className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] text-text-muted hover:text-text-primary hover:bg-bg-chip transition-colors"
           title="Settings"
         >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            className="w-3.5 h-3.5"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             <path d="M6.5 1.5h3l.5 2 1.5.7 1.8-1 2.1 2.1-1 1.8.7 1.5 2 .5v3l-2 .5-0.7 1.5 1 1.8-2.1 2.1-1.8-1-1.5.7-.5 2h-3l-.5-2-1.5-.7-1.8 1-2.1-2.1 1-1.8-.7-1.5-2-.5v-3l2-.5.7-1.5-1-1.8 2.1-2.1 1.8 1 1.5-.7.5-2z" />
             <circle cx="8" cy="8" r="2.5" />
           </svg>
@@ -111,7 +125,14 @@ export function TopNav({ userName, onLogout, bellSlot, railCollapsed, onToggleRa
             }`}
             title={railCollapsed ? "Show Jarvis panel" : "Hide Jarvis panel"}
           >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <svg
+              className="w-3.5 h-3.5"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
               <rect x="1" y="2" width="14" height="12" rx="2" />
               <line x1="10" y1="2" x2="10" y2="14" />
             </svg>

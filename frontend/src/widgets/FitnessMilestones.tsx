@@ -15,7 +15,9 @@ export function FitnessMilestones() {
   if (!data) return <p className="italic text-xs text-text-dim">…</p>;
   const last3 = data.milestones.slice(0, 3);
   if (last3.length === 0) {
-    return <p className="italic text-xs text-text-dim">Milestones show up here.</p>;
+    return (
+      <p className="italic text-xs text-text-dim">Milestones show up here.</p>
+    );
   }
   return (
     <ul className="space-y-1 text-xs">

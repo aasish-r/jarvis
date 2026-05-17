@@ -75,7 +75,9 @@ export function RailWidget({ widgetId }: Props) {
         ) : (
           <>
             {error && <span className="text-text-dim italic text-xs">—</span>}
-            {!error && !data && <span className="text-text-dim text-xs">…</span>}
+            {!error && !data && (
+              <span className="text-text-dim text-xs">…</span>
+            )}
             {!error && data && Component && <Component data={data} />}
           </>
         )}

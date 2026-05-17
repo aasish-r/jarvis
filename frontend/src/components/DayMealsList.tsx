@@ -40,7 +40,12 @@ function formatEmptyDate(selected: string, today: string): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-export function DayMealsList({ meals, selectedDate, today, headerControl }: Props) {
+export function DayMealsList({
+  meals,
+  selectedDate,
+  today,
+  headerControl,
+}: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const todayResolved = today ?? todayIso();
   const selected = selectedDate ?? todayResolved;
@@ -50,7 +55,9 @@ export function DayMealsList({ meals, selectedDate, today, headerControl }: Prop
   return (
     <section>
       <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
-        <h2 className="text-xs uppercase tracking-wide text-text-dim">{heading}</h2>
+        <h2 className="text-xs uppercase tracking-wide text-text-dim">
+          {heading}
+        </h2>
         {headerControl}
       </div>
       {meals.length === 0 ? (
@@ -73,7 +80,9 @@ export function DayMealsList({ meals, selectedDate, today, headerControl }: Prop
                     {m.meal_name ?? m.meal_type}
                     {m.consumed_at_time ? ` · ${m.consumed_at_time}` : ""}
                   </span>
-                  <span className="text-text-muted">{m.total_kcal ?? "—"} kcal</span>
+                  <span className="text-text-muted">
+                    {m.total_kcal ?? "—"} kcal
+                  </span>
                 </button>
                 {isOpen && (
                   <ul className="px-3 pb-2 text-xs text-text-secondary">
@@ -81,7 +90,9 @@ export function DayMealsList({ meals, selectedDate, today, headerControl }: Prop
                       <li key={i} className="flex justify-between">
                         <span>
                           {ing.qty}
-                          {ing.unit === "g" || ing.unit === "ml" ? ing.unit : ` ${ing.unit}`}{" "}
+                          {ing.unit === "g" || ing.unit === "ml"
+                            ? ing.unit
+                            : ` ${ing.unit}`}{" "}
                           <span>{ing.name}</span>
                         </span>
                         <span className="text-text-muted">{ing.kcal} kcal</span>
