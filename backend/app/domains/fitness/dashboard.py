@@ -159,4 +159,16 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
             }
             for m in today_meals
         ],
+        "workouts": [
+            {
+                "id": w.id,
+                "log_type": w.log_type,
+                "exercise_name": w.exercise_name,
+                "duration_minutes": w.duration_minutes,
+                "calories_burned": w.calories_burned,
+                "calorie_source": w.calorie_source,
+                "notes": w.notes,
+            }
+            for w in today_workouts
+        ],
     }

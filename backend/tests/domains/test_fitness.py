@@ -85,6 +85,54 @@ async def test_update_confirm(client, auth_headers):
     assert res.json()["status"] == "confirmed"
 
 
+async def test_user_calories_override_persists_and_skips_recompute(client, auth_headers):
+    c = await client.post(
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={
+            "date": "2026-04-29",
+            "log_type": "workout",
+            "exercise_name": "Run",
+            "duration_minutes": 30,
+        },
+    )
+    lid = c.json()["id"]
+    # User supplies an explicit calories number — source flips to "user".
+    res = await client.patch(
+        f"/api/fitness/logs/{lid}",
+        headers=auth_headers,
+        json={"calories_burned": 555.0},
+    )
+    assert res.status_code == 200
+    assert res.json()["calories_burned"] == 555.0
+    assert res.json()["calorie_source"] == "user"
+
+    # A subsequent edit that would normally trigger recompute (duration change)
+    # must NOT clobber a user-authored override unless the user resends it.
+    res2 = await client.patch(
+        f"/api/fitness/logs/{lid}",
+        headers=auth_headers,
+        json={"duration_minutes": 45, "calories_burned": 555.0},
+    )
+    assert res2.status_code == 200
+    assert res2.json()["calories_burned"] == 555.0
+    assert res2.json()["calorie_source"] == "user"
+
+
+async def test_delete_fitness_log(client, auth_headers):
+    c = await client.post(
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={"date": "2026-04-29", "log_type": "workout"},
+    )
+    lid = c.json()["id"]
+    res = await client.delete(f"/api/fitness/logs/{lid}", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json() == {"ok": True}
+    listing = await client.get("/api/fitness/logs", headers=auth_headers)
+    assert listing.json() == []
+
+
 async def test_fitness_user_scoped(client):
     r1 = await client.post(
         "/api/auth/register", json={"email": "u1@e.com", "password": "p", "name": "U1"}

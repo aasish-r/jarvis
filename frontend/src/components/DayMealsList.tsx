@@ -1,4 +1,8 @@
 import { useState, type ReactNode } from "react";
+import {
+  useDeleteNutritionLog,
+  usePatchNutritionLog,
+} from "../hooks/useFitnessMutations";
 import type { NutritionLogWithIngredients } from "../types/api";
 
 interface Props {
@@ -47,6 +51,7 @@ export function DayMealsList({
   headerControl,
 }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const todayResolved = today ?? todayIso();
   const selected = selectedDate ?? todayResolved;
   const heading = formatRelativeOrShort(selected, todayResolved);
@@ -70,6 +75,7 @@ export function DayMealsList({
         <ul className="space-y-1">
           {meals.map((m) => {
             const isOpen = openId === m.id;
+            const isEditing = editingId === m.id;
             return (
               <li key={m.id} className="border border-border-subtle rounded-md">
                 <button
@@ -85,20 +91,41 @@ export function DayMealsList({
                   </span>
                 </button>
                 {isOpen && (
-                  <ul className="px-3 pb-2 text-xs text-text-secondary">
-                    {m.ingredients.map((ing, i) => (
-                      <li key={i} className="flex justify-between">
-                        <span>
-                          {ing.qty}
-                          {ing.unit === "g" || ing.unit === "ml"
-                            ? ing.unit
-                            : ` ${ing.unit}`}{" "}
-                          <span>{ing.name}</span>
-                        </span>
-                        <span className="text-text-muted">{ing.kcal} kcal</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="px-3 pb-2">
+                    <ul className="text-xs text-text-secondary">
+                      {m.ingredients.map((ing, i) => (
+                        <li key={i} className="flex justify-between">
+                          <span>
+                            {ing.qty}
+                            {ing.unit === "g" || ing.unit === "ml"
+                              ? ing.unit
+                              : ` ${ing.unit}`}{" "}
+                            <span>{ing.name}</span>
+                          </span>
+                          <span className="text-text-muted">
+                            {ing.kcal} kcal
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {isEditing ? (
+                      <MealEditForm
+                        meal={m}
+                        onClose={() => setEditingId(null)}
+                      />
+                    ) : (
+                      <div className="flex gap-3 mt-2 pt-2 border-t border-border-subtle text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(m.id)}
+                          className="text-text-muted hover:text-text-primary"
+                        >
+                          Edit
+                        </button>
+                        <DeleteMealButton mealId={m.id} />
+                      </div>
+                    )}
+                  </div>
                 )}
               </li>
             );
@@ -106,5 +133,135 @@ export function DayMealsList({
         </ul>
       )}
     </section>
+  );
+}
+
+function MealEditForm({
+  meal,
+  onClose,
+}: {
+  meal: NutritionLogWithIngredients;
+  onClose: () => void;
+}) {
+  const patch = usePatchNutritionLog();
+  const [name, setName] = useState(meal.meal_name ?? "");
+  const [kcal, setKcal] = useState(
+    meal.total_kcal === null ? "" : String(meal.total_kcal),
+  );
+  const [time, setTime] = useState(meal.consumed_at_time ?? "");
+  const [cheat, setCheat] = useState(meal.is_cheat_meal);
+
+  const submit = async () => {
+    const trimmedKcal = kcal.trim();
+    const parsedKcal =
+      trimmedKcal === "" ? null : Number.parseFloat(trimmedKcal);
+    if (parsedKcal !== null && Number.isNaN(parsedKcal)) return;
+    await patch.mutateAsync({
+      id: meal.id,
+      body: {
+        meal_name: name.trim() === "" ? null : name.trim(),
+        total_kcal: parsedKcal,
+        consumed_at_time: time.trim() === "" ? null : time,
+        is_cheat_meal: cheat,
+      },
+    });
+    onClose();
+  };
+
+  return (
+    <div className="mt-2 pt-2 border-t border-border-subtle space-y-2 text-xs">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-text-dim">Name</span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="px-2 py-1 border border-border-subtle rounded text-sm"
+            aria-label="Meal name"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-text-dim">Calories</span>
+          <input
+            value={kcal}
+            onChange={(e) => setKcal(e.target.value)}
+            inputMode="decimal"
+            className="px-2 py-1 border border-border-subtle rounded text-sm"
+            aria-label="Calories"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-text-dim">Time</span>
+          <input
+            type="time"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            className="px-2 py-1 border border-border-subtle rounded text-sm"
+            aria-label="Consumed at time"
+          />
+        </label>
+        <label className="flex items-end gap-2">
+          <input
+            type="checkbox"
+            checked={cheat}
+            onChange={(e) => setCheat(e.target.checked)}
+          />
+          <span className="text-text-dim">Cheat meal</span>
+        </label>
+      </div>
+      <div className="flex gap-2 justify-end">
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-text-dim hover:text-text-primary"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={submit}
+          disabled={patch.isPending}
+          className="text-text-primary hover:text-accent-gold disabled:opacity-50"
+        >
+          {patch.isPending ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DeleteMealButton({ mealId }: { mealId: string }) {
+  const del = useDeleteNutritionLog();
+  const [confirming, setConfirming] = useState(false);
+  if (confirming) {
+    return (
+      <span className="flex gap-2 items-center">
+        <span className="text-text-muted">Delete this meal?</span>
+        <button
+          type="button"
+          onClick={() => del.mutate(mealId)}
+          disabled={del.isPending}
+          className="text-accent-red hover:underline disabled:opacity-50"
+        >
+          {del.isPending ? "Deleting…" : "Yes"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setConfirming(false)}
+          className="text-text-dim hover:text-text-primary"
+        >
+          Cancel
+        </button>
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setConfirming(true)}
+      className="text-text-muted hover:text-accent-red ml-auto"
+    >
+      Delete
+    </button>
   );
 }

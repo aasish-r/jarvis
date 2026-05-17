@@ -24,6 +24,7 @@ vi.mock("../../api/fitness", () => ({
       week_start: "2026-05-11",
     },
     meals: [],
+    workouts: [],
   })),
   getWeightSeries: vi.fn(async () => ({ window: "30d", points: [] })),
   getKcalSeries: vi.fn(async () => ({ window: "7d", points: [] })),
