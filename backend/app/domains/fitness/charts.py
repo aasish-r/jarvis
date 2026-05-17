@@ -20,6 +20,8 @@ from app.domains.profiles.service import ensure_profile
 
 WINDOW_DAYS = {"7d": 7, "30d": 30, "90d": 90, "1y": 365}
 
+MAIN_MEAL_TYPES = frozenset({"breakfast", "lunch", "dinner"})
+
 
 async def weight_chart(db: AsyncSession, user_id: str, window: str, today: date_type) -> dict:
     days = WINDOW_DAYS[window]
@@ -162,7 +164,9 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
       diet_surplus = max(0, eaten - target)
       workout_burn = sum(calories_burned for confirmed workouts) + NEAT bonus (if any input)
       net_deficit  = diet_savings - diet_surplus + workout_burn
-      is_empty_day = no meals AND no workouts for that day
+      is_empty_day = at least one of breakfast/lunch/dinner is neither
+                     logged nor explicitly skipped for that day. Workouts
+                     alone do not make a day "tracked".
 
     Plus a window summary:
       total_kcal     = sum(net_deficit) over non-empty days
@@ -202,6 +206,11 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
     for m in meals:
         eaten_by_date[m.date] = eaten_by_date.get(m.date, 0) + (m.total_kcal or 0)
 
+    main_meals_by_date: dict[date_type, set[str]] = {}
+    for m in meals:
+        if m.meal_type in MAIN_MEAL_TYPES:
+            main_meals_by_date.setdefault(m.date, set()).add(m.meal_type)
+
     workouts = (
         (
             await db.execute(
@@ -240,7 +249,8 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
         )
         eaten = eaten_by_date.get(cur, 0)
         logged_burn = burn_by_date.get(cur, 0)
-        is_empty_day = (cur not in eaten_by_date) and (cur not in burn_by_date)
+        has_all_main_meals = MAIN_MEAL_TYPES.issubset(main_meals_by_date.get(cur, set()))
+        is_empty_day = not has_all_main_meals
         neat_bonus = 0 if is_empty_day else NEAT_BONUS_KCAL
         workout_burn = round(logged_burn + neat_bonus)
 
