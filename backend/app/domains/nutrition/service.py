@@ -132,6 +132,69 @@ async def confirm_meal_with_ingredients(
     return log
 
 
+MAIN_MEAL_TYPES = ("breakfast", "lunch", "dinner")
+
+
+async def create_skip(
+    db: AsyncSession,
+    user_id: str,
+    log_date: date_type,
+    meal_type: str,
+    source_id: str | None = None,
+) -> NutritionLog:
+    """Record that the user explicitly skipped one of the three main meals.
+
+    A skip is a confirmed NutritionLog row with is_skipped=True and total_kcal=0.
+    Idempotent: returns the existing skip if one already exists for
+    (user_id, date, meal_type). Raises ValueError if meal_type is not one of
+    breakfast/lunch/dinner, or if a non-skipped meal of that type already
+    exists for that day.
+    """
+    if meal_type not in MAIN_MEAL_TYPES:
+        raise ValueError(f"meal_type must be one of {MAIN_MEAL_TYPES}, got {meal_type!r}")
+    existing = (
+        (
+            await db.execute(
+                select(NutritionLog).where(
+                    NutritionLog.user_id == user_id,
+                    NutritionLog.date == log_date,
+                    NutritionLog.meal_type == meal_type,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in existing:
+        if row.is_skipped:
+            return row
+        raise ValueError(
+            f"{meal_type} already logged for {log_date.isoformat()}; "
+            "delete the meal before recording a skip"
+        )
+    log = NutritionLog(
+        user_id=user_id,
+        source_id=source_id,
+        date=log_date,
+        meal_type=meal_type,
+        description="Skipped",
+        total_kcal=0,
+        is_skipped=True,
+        status="confirmed",
+    )
+    db.add(log)
+    await db.flush()
+    await db.refresh(log)
+    logger.info(
+        "Nutrition skip created id=%s user=%s meal=%s date=%s",
+        log.id,
+        user_id,
+        meal_type,
+        log_date,
+    )
+    return log
+
+
 async def update_meal_ingredients(
     db: AsyncSession,
     log: NutritionLog,
