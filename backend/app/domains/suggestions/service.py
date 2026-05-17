@@ -227,7 +227,7 @@ def _materialize_nutrition(db: AsyncSession, user_id: str, suggestion: Suggestio
         user_id=user_id,
         source_id=suggestion.input_source_id,
         date=date.today(),
-        meal_type=parsed.get("meal_type", "meal"),
+        meal_type=(parsed.get("meal_type") or "meal"),
         description=suggestion.body_text,
         total_kcal=parsed.get("total_kcal", parsed.get("calories")),
         water_ml=parsed.get("water_ml"),

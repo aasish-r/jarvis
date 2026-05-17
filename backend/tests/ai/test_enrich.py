@@ -1,8 +1,48 @@
 import pytest
 
-from app.ai.enrich import enrich_meal_extractions
+from app.ai.enrich import enrich_meal_extractions, is_low_quality_meal_extraction
 from app.ai.schemas import ExtractedItem
 from app.domains.foods.models import FoodItem
+
+
+def test_is_low_quality_meal_missing_meal_type():
+    assert is_low_quality_meal_extraction({"meal_type": None, "ingredients": []}) is True
+    assert is_low_quality_meal_extraction({"meal_type": "", "ingredients": [{"x": 1}]}) is True
+
+
+def test_is_low_quality_meal_empty_ingredients():
+    assert is_low_quality_meal_extraction({"meal_type": "lunch", "ingredients": []}) is True
+
+
+def test_is_low_quality_meal_zero_kcal_after_enrichment():
+    pd = {
+        "meal_type": "snack",
+        "ingredients": [{"name": "xyz", "qty": 1, "unit": "piece"}],
+        "total_kcal": 0,
+    }
+    assert is_low_quality_meal_extraction(pd) is True
+    pd["total_kcal"] = None
+    assert is_low_quality_meal_extraction(pd) is True
+
+
+def test_is_low_quality_meal_full_passes_gate():
+    pd = {
+        "meal_type": "lunch",
+        "ingredients": [{"name": "paneer", "qty": 200, "unit": "g"}],
+        "total_kcal": 592.0,
+    }
+    assert is_low_quality_meal_extraction(pd) is False
+
+
+def test_is_low_quality_meal_pre_enrichment_with_ingredients_passes():
+    """Before enrichment, total_kcal is absent — that alone shouldn't trigger
+    the gate (a fully-enriched downstream caller might still compute calories
+    later)."""
+    pd = {
+        "meal_type": "lunch",
+        "ingredients": [{"name": "paneer", "qty": 200, "unit": "g"}],
+    }
+    assert is_low_quality_meal_extraction(pd) is False
 
 
 async def test_enrich_fills_macros_and_totals(db, sample_user):

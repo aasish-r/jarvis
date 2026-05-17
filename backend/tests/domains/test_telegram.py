@@ -359,6 +359,181 @@ async def test_process_message_commits_weight_to_fitness_not_journal(db):
     assert rows[0].weight_kg == 95.1
 
 
+# --- Meal extraction quality gate (regression for prod data corruption) ---
+
+
+async def test_process_message_low_quality_meal_gates_to_suggestion(db):
+    """A meal extraction with meal_type=None and ingredients=[] (the prod
+    'mango' case) must NOT be auto-committed. It should land as a pending
+    Suggestion in the bell so the user can review/edit it.
+    """
+    from app.domains.nutrition.models import NutritionLog
+    from app.domains.suggestions.models import Suggestion as SuggestionModel
+
+    user = await _create_user(db, "mealgate@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "60001"
+    await db.flush()
+
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal",
+                body_text="I had a mango",
+                # Mirrors the exact shape we saw in prod logs (2026-05-17).
+                parsed_data={"meal_type": None, "description": "mango", "ingredients": []},
+            )
+        ]
+    )
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+        result = await process_message(
+            db, user.id, "I had a mango", message_id=900, chat_id="60001"
+        )
+
+    # Must NOT auto-commit — would have been an IntegrityError + NULL macros.
+    assert result["committed"] == 0
+    assert result["journal_appended"] is False
+
+    nutrition_rows = (
+        (await db.execute(select(NutritionLog).where(NutritionLog.user_id == user.id)))
+        .scalars()
+        .all()
+    )
+    assert nutrition_rows == [], "Low-quality meal must not write a NutritionLog"
+
+    sugg_rows = (
+        (
+            await db.execute(
+                select(SuggestionModel).where(
+                    SuggestionModel.user_id == user.id, SuggestionModel.type == "meal"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(sugg_rows) == 1
+    assert sugg_rows[0].status == "pending"
+    assert sugg_rows[0].body_text == "I had a mango"
+
+    # Caller is given a nudge to send back to the user via Telegram.
+    pending_summary = result.get("pending_suggestions") or []
+    assert len(pending_summary) == 1
+    assert pending_summary[0]["nudge_text"]
+
+
+async def test_process_message_full_meal_auto_commits(db):
+    """A meal extraction with meal_type set, ingredients present, and total_kcal
+    computed should still auto-commit straight to NutritionLog (preserves the
+    pre-existing happy path).
+    """
+    from app.domains.nutrition.models import NutritionLog
+
+    user = await _create_user(db, "mealok@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "60002"
+    await db.flush()
+
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal",
+                body_text="lunch: 200g paneer",
+                parsed_data={
+                    "meal_type": "lunch",
+                    "description": "paneer",
+                    "ingredients": [
+                        {
+                            "raw_text": "200g paneer",
+                            "name": "paneer",
+                            "qty": 200.0,
+                            "unit": "g",
+                        }
+                    ],
+                    # Pretend enrichment already produced a kcal — gate looks at this.
+                    "total_kcal": 520.0,
+                },
+            )
+        ]
+    )
+
+    # Bypass real enrichment (USDA lookup) so the test stays hermetic.
+    async def _noop_enrich(db, user_id, items, llm, usda_api_key):
+        return items
+
+    with (
+        patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls,
+        patch("app.domains.telegram.inbound.enrich_meal_extractions", new=_noop_enrich),
+    ):
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+        result = await process_message(
+            db, user.id, "lunch: 200g paneer", message_id=901, chat_id="60002"
+        )
+
+    assert result["committed"] == 1
+    assert result["items"][0]["type"] == "meal"
+
+    nutrition_rows = (
+        (await db.execute(select(NutritionLog).where(NutritionLog.user_id == user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(nutrition_rows) == 1
+    assert nutrition_rows[0].meal_type == "lunch"
+
+
+async def test_process_message_duplicate_webhook_is_no_op(db):
+    """Telegram retries webhooks (every few seconds) when a delivery 5xx's.
+    The second delivery must NOT create a duplicate Suggestion or NutritionLog.
+    """
+    from app.domains.suggestions.models import Suggestion as SuggestionModel
+
+    user = await _create_user(db, "mealdup@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "60003"
+    await db.flush()
+
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal",
+                body_text="I had a mango",
+                parsed_data={"meal_type": None, "description": "mango", "ingredients": []},
+            )
+        ]
+    )
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+
+        # First delivery: gates to suggestion.
+        first = await process_message(db, user.id, "I had a mango", message_id=902, chat_id="60003")
+        # Second delivery: same telegram_message_id → no-op.
+        second = await process_message(
+            db, user.id, "I had a mango", message_id=902, chat_id="60003"
+        )
+
+    assert first.get("pending_suggestions") and len(first["pending_suggestions"]) == 1
+    assert second.get("duplicate") is True
+    assert second["committed"] == 0
+
+    # Exactly ONE suggestion exists for this user.
+    sugg_rows = (
+        (await db.execute(select(SuggestionModel).where(SuggestionModel.user_id == user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(sugg_rows) == 1
+
+
 # --- Outbound Notification Tests ---
 
 

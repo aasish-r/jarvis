@@ -101,11 +101,14 @@ async def confirm_meal_with_ingredients(
     source_id: str | None,
     log_date: date_type,
 ) -> NutritionLog:
+    # Belt-and-braces: nutrition_logs.meal_type is NOT NULL. `dict.get(k, default)`
+    # returns the explicit None when the key exists with value None — so we use
+    # `or "meal"` instead of the default arg.
     log = NutritionLog(
         user_id=user_id,
         source_id=source_id,
         date=log_date,
-        meal_type=parsed.get("meal_type", "meal"),
+        meal_type=(parsed.get("meal_type") or "meal"),
         meal_name=parsed.get("meal_name"),
         description=parsed.get("description") or parsed.get("meal_name") or "meal",
         consumed_at_time=_parse_time_str(parsed.get("consumed_at_time")),

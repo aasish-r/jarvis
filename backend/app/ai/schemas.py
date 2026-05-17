@@ -34,9 +34,14 @@ class IngredientExtraction(BaseModel):
 
 
 class ExtractedNutrition(BaseModel):
-    meal_type: str
+    # meal_type is permissive at the schema layer because LLM output is
+    # unpredictable — a None here historically slipped straight through to
+    # `nutrition_logs.meal_type` (NOT NULL) and produced a 500. The gating
+    # logic in `app.ai.enrich.is_low_quality_meal_extraction` decides whether
+    # to auto-commit or stage for review.
+    meal_type: str | None = None
     meal_name: str | None = None
-    description: str
+    description: str | None = None
     consumed_at_time: str | None = None  # "HH:MM"
     ingredients: list[IngredientExtraction] = []
     is_cheat_meal: bool = False
