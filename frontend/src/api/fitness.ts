@@ -11,6 +11,7 @@ import type {
   MilestonesResponse,
   NutritionLogUpdate,
   NutritionLogWithIngredients,
+  NutritionSkipCreate,
   PatchMealRequest,
   WeightLog,
   WeightSeries,
@@ -122,4 +123,14 @@ export async function patchNutritionLog(
 
 export async function deleteNutritionLog(id: string): Promise<void> {
   await api.delete(`/nutrition/logs/${id}`);
+}
+
+export async function postNutritionSkip(
+  body: NutritionSkipCreate,
+): Promise<NutritionLogWithIngredients> {
+  const res = await api.post<NutritionLogWithIngredients>(
+    "/nutrition/skips",
+    body,
+  );
+  return res.data;
 }

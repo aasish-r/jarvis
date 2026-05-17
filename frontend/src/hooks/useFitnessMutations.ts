@@ -4,8 +4,13 @@ import {
   deleteNutritionLog,
   patchFitnessLog,
   patchNutritionLog,
+  postNutritionSkip,
 } from "../api/fitness";
-import type { FitnessLogUpdate, NutritionLogUpdate } from "../types/api";
+import type {
+  FitnessLogUpdate,
+  NutritionLogUpdate,
+  NutritionSkipCreate,
+} from "../types/api";
 
 function useInvalidateFitness() {
   const qc = useQueryClient();
@@ -44,6 +49,14 @@ export function useDeleteNutritionLog() {
   const invalidate = useInvalidateFitness();
   return useMutation({
     mutationFn: (id: string) => deleteNutritionLog(id),
+    onSettled: invalidate,
+  });
+}
+
+export function useCreateNutritionSkip() {
+  const invalidate = useInvalidateFitness();
+  return useMutation({
+    mutationFn: (body: NutritionSkipCreate) => postNutritionSkip(body),
     onSettled: invalidate,
   });
 }
