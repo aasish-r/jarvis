@@ -29,6 +29,9 @@ class NutritionLog(Base):
     total_fiber_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     water_ml: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_cheat_meal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_skipped: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending_review")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

@@ -9,6 +9,17 @@ async def auth_headers(client):
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
 
+async def test_nutrition_log_is_skipped_default(client, auth_headers):
+    res = await client.post(
+        "/api/nutrition/logs",
+        headers=auth_headers,
+        json={"date": "2026-04-29", "meal_type": "breakfast", "description": "egg"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["is_skipped"] is False
+
+
 async def test_create_meal_log(client, auth_headers):
     res = await client.post(
         "/api/nutrition/logs",

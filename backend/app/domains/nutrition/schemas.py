@@ -85,6 +85,7 @@ class NutritionLogWithIngredients(BaseModel):
     total_fat_g: float | None
     total_fiber_g: float | None
     is_cheat_meal: bool
+    is_skipped: bool = False
     notes: str | None
     status: str
     ingredients: list[MealIngredientItem] = []
@@ -107,6 +108,7 @@ class NutritionResponse(BaseModel):
     total_fiber_g: float | None = None
     water_ml: int | None
     is_cheat_meal: bool
+    is_skipped: bool = False
     notes: str | None
     source_id: str | None
     status: str
