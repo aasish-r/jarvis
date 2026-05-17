@@ -29,6 +29,13 @@ echo "==> Building ${IMAGE}"
 gcloud --quiet auth configure-docker "${AR_URL%%/*}" >/dev/null 2>&1 || true
 docker buildx build --platform linux/amd64 -t "$IMAGE" -t "${AR_URL}/jarvis:latest" --push .
 
+# ── pre-pull on VM ──
+# Pull the new image BEFORE touching the running container. If pull stalls,
+# the old container keeps serving traffic and this step fails loudly.
+echo "==> Pre-pulling image on ${VM_NAME}"
+gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+  --command='sudo bash -c "set -a; . /etc/jarvis/image.env; set +a; cd /opt/jarvis && timeout 600 docker compose -f docker-compose.prod.yml pull"'
+
 # ── restart on VM ──
 echo "==> Restarting jarvis on ${VM_NAME}"
 gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
