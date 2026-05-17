@@ -10,6 +10,9 @@ const baseKcal: FitnessDashboard["kcal"] = {
   deficit_week_cum: 1100,
   deficit_week_needed: 3500,
   protein_g: 90,
+  carbs_g: 110,
+  fat_g: 38,
+  fiber_g: 12,
 };
 const baseBudget: FitnessDashboard["cheat_budget"] = {
   meals_used: 0,
@@ -20,14 +23,18 @@ const baseBudget: FitnessDashboard["cheat_budget"] = {
 };
 
 describe("FitnessStatRow", () => {
-  it("renders weight, kcal, protein, workout values", () => {
+  it("renders weight, calories (net), all macros, and workout kcal", () => {
     render(
       <FitnessStatRow
         dashboard={{
           date: "2026-05-11",
           weight: { weight_kg: 72.4, change_7d: -0.3, ma7_kg: 72.6 },
           kcal: baseKcal,
-          workout: { minutes_today: 45, exercise_names: ["row"] },
+          workout: {
+            minutes_today: 45,
+            calories_burned: 312,
+            exercise_names: ["row"],
+          },
           cheat_budget: baseBudget,
           meals: [],
           workouts: [],
@@ -37,8 +44,13 @@ describe("FitnessStatRow", () => {
     expect(screen.getByText("72.4 kg")).toBeInTheDocument();
     expect(screen.getByText(/1840/)).toBeInTheDocument();
     expect(screen.getByText(/2100/)).toBeInTheDocument();
-    expect(screen.getByText("90 g")).toBeInTheDocument();
-    expect(screen.getByText("45 min")).toBeInTheDocument();
+    expect(screen.getByText(/260 under \(net\)/)).toBeInTheDocument();
+    expect(screen.getByText("Protein 90g")).toBeInTheDocument();
+    expect(screen.getByText("Carbs 110g")).toBeInTheDocument();
+    expect(screen.getByText("Fat 38g")).toBeInTheDocument();
+    expect(screen.getByText("Fiber 12g")).toBeInTheDocument();
+    expect(screen.getByText("312 kcal")).toBeInTheDocument();
+    expect(screen.getByText(/45 min · row/)).toBeInTheDocument();
   });
 
   it("renders em-dashes for null fields", () => {
@@ -55,6 +67,7 @@ describe("FitnessStatRow", () => {
         }}
       />,
     );
+    // Weight, calories total (target part), workout primary
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(3);
   });
 });

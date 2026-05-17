@@ -30,6 +30,9 @@ function makeQc() {
       deficit_week_cum: 0,
       deficit_week_needed: 3500,
       protein_g: 50,
+      carbs_g: 0,
+      fat_g: 0,
+      fiber_g: 0,
     },
     workout: null,
     cheat_budget: {

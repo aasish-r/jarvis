@@ -236,10 +236,14 @@ export interface FitnessKcalStat {
   deficit_week_cum: number;
   deficit_week_needed: number | null;
   protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
 }
 
 export interface FitnessWorkoutStat {
   minutes_today: number;
+  calories_burned: number;
   exercise_names: string[];
 }
 
