@@ -10,11 +10,22 @@ from app.domains.profiles.models import UserProfile
 
 
 @pytest.fixture
-async def auth_headers(client):
+async def auth_user(client):
     res = await client.post(
         "/api/auth/register", json={"email": "ch@e.com", "password": "p", "name": "C"}
     )
-    return {"Authorization": f"Bearer {res.json()['token']}"}
+    body = res.json()
+    return {"id": body["user"]["id"], "token": body["token"]}
+
+
+@pytest.fixture
+async def auth_headers(auth_user):
+    return {"Authorization": f"Bearer {auth_user['token']}"}
+
+
+@pytest.fixture
+async def user_id_for_auth(auth_user):
+    return auth_user["id"]
 
 
 async def test_weight_chart_empty(client, auth_headers):
@@ -53,6 +64,37 @@ async def test_heatmap_returns_12_weeks(client, auth_headers):
     r = await client.get("/api/fitness/workouts/heatmap?weeks=12", headers=auth_headers)
     assert r.status_code == 200
     assert len(r.json()["weeks"]) == 12
+
+
+async def test_heatmap_derives_minutes_from_steps(client, auth_headers, db, user_id_for_auth):
+    """A steps-only walk has no duration_minutes; the heatmap derives one from
+    value+unit (1500 steps @ 100 spm → 15 min) so the day lights up bucket 1."""
+    today = date.today()
+    db.add(
+        PhysicalFitnessLog(
+            user_id=user_id_for_auth,
+            date=today,
+            log_type="steps",
+            exercise_name="walking",
+            duration_minutes=None,
+            value=1500.0,
+            unit="steps",
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    r = await client.get("/api/fitness/workouts/heatmap?weeks=1", headers=auth_headers)
+    assert r.status_code == 200
+    weeks = r.json()["weeks"]
+    today_iso = today.isoformat()
+    found = next(
+        (d for w in weeks for d in w["days"] if d["date"] == today_iso),
+        None,
+    )
+    assert found is not None
+    assert found["duration_minutes"] == 15
+    assert "walking" in found["exercise_names"]
 
 
 async def test_heatmap_iso_week_is_yyyy_www_string(client, auth_headers):
