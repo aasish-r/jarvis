@@ -15,6 +15,30 @@ from app.domains.fitness.weight_service import get_current_weight_kg
 
 logger = logging.getLogger(__name__)
 
+# Tudor-Locke 100 spm threshold for moderate-intensity walking.
+WALKING_STEPS_PER_MINUTE = 100
+
+_STEP_UNITS = {"steps", "step"}
+
+
+def _derived_duration_from_steps(
+    duration_minutes: int | None,
+    value: float | None,
+    unit: str | None,
+) -> int | None:
+    """Derive duration when the user logged steps but not minutes.
+
+    Returns None unless duration_minutes is missing AND unit is a step
+    unit AND value is positive.
+    """
+    if duration_minutes and duration_minutes > 0:
+        return None
+    if not value or value <= 0:
+        return None
+    if not unit or unit.strip().lower() not in _STEP_UNITS:
+        return None
+    return max(1, round(value / WALKING_STEPS_PER_MINUTE))
+
 
 async def estimate_calories(
     db: AsyncSession,
@@ -26,7 +50,14 @@ async def estimate_calories(
     metadata always has "met" and "source"; when calories is None,
     "reason" is one of: "no_duration", "no_weight", "no_met".
     """
-    if not log.duration_minutes or log.duration_minutes <= 0:
+    duration_minutes = log.duration_minutes
+    derived = _derived_duration_from_steps(duration_minutes, log.value, log.unit)
+    duration_source = None
+    if derived is not None:
+        duration_minutes = derived
+        duration_source = "steps_derived"
+
+    if not duration_minutes or duration_minutes <= 0:
         return None, {"met": None, "source": None, "reason": "no_duration"}
 
     weight_kg = await get_current_weight_kg(db, user_id)
@@ -38,8 +69,9 @@ async def estimate_calories(
     if met is None:
         return None, {"met": None, "source": None, "reason": "no_met"}
 
-    cals = round(met * weight_kg * (log.duration_minutes / 60.0), 1)
-    return cals, {"met": met, "source": met_source}
+    cals = round(met * weight_kg * (duration_minutes / 60.0), 1)
+    source = duration_source or met_source
+    return cals, {"met": met, "source": source}
 
 
 async def preview_calories_from_parsed(
@@ -62,6 +94,13 @@ async def preview_calories_from_parsed(
     out = dict(parsed_data)
     duration = parsed_data.get("duration_minutes")
     name = parsed_data.get("exercise_name") or parsed_data.get("log_type") or ""
+    derived = _derived_duration_from_steps(
+        duration, parsed_data.get("value"), parsed_data.get("unit")
+    )
+    duration_source = None
+    if derived is not None:
+        duration = derived
+        duration_source = "steps_derived"
     if not duration or duration <= 0 or not name:
         out["calories_burned"] = None
         out["met_value"] = None
@@ -86,8 +125,8 @@ async def preview_calories_from_parsed(
         out["calorie_source"] = None
         return out
 
-    source = "table" if row.source == "seed" else "ai_cached"
+    met_source = "table" if row.source == "seed" else "ai_cached"
     out["calories_burned"] = round(row.met * weight_kg * (duration / 60.0), 1)
     out["met_value"] = row.met
-    out["calorie_source"] = source
+    out["calorie_source"] = duration_source or met_source
     return out

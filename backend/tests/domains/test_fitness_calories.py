@@ -167,6 +167,59 @@ async def test_estimate_calories_no_met(db, user_id):
     assert meta["reason"] == "no_met"
 
 
+async def test_estimate_calories_derives_duration_from_steps(db, user_id):
+    """Steps-only walks (no duration_minutes) get a derived duration so
+    calories and the heatmap aren't silently zero. 1500 steps at 100 spm =
+    15 min × 3.5 MET × 70 kg × 0.25h = 61.25 kcal, source=steps_derived."""
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
+    log = _make_log(
+        user_id=user_id,
+        exercise_name="walking",
+        duration_minutes=None,
+        value=1500.0,
+        unit="steps",
+    )
+    cals, meta = await estimate_calories(db, user_id, log)
+    # 3.5 * 70 * (15/60) = 61.25, rounded with banker's rounding → 61.2
+    assert cals == 61.2
+    assert meta["met"] == 3.5
+    assert meta["source"] == "steps_derived"
+
+
+async def test_estimate_calories_explicit_duration_beats_steps(db, user_id):
+    """If both duration_minutes and step value are set, explicit duration wins
+    and source falls back to the MET source — not 'steps_derived'."""
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
+    log = _make_log(
+        user_id=user_id,
+        exercise_name="walking",
+        duration_minutes=30,
+        value=1500.0,
+        unit="steps",
+    )
+    cals, meta = await estimate_calories(db, user_id, log)
+    # 3.5 * 70 * 0.5 = 122.5
+    assert cals == 122.5
+    assert meta["source"] == "table"
+
+
+async def test_estimate_calories_zero_steps_no_calories(db, user_id):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
+    log = _make_log(
+        user_id=user_id,
+        exercise_name="walking",
+        duration_minutes=None,
+        value=0,
+        unit="steps",
+    )
+    cals, meta = await estimate_calories(db, user_id, log)
+    assert cals is None
+    assert meta["reason"] == "no_duration"
+
+
 async def test_estimate_calories_uses_log_type_when_no_exercise_name(db, user_id):
     await seed_met_values(db)
     await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))

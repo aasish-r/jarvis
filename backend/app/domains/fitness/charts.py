@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.tdee import daily_kcal_target
+from app.domains.fitness.calories import _derived_duration_from_steps
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import (
     compute_ma7,
@@ -123,6 +124,14 @@ async def workout_heatmap(db: AsyncSession, user_id: str, weeks: int, today: dat
     for r in rows:
         by_date.setdefault(r.date, []).append(r)
 
+    def _effective_minutes(r: PhysicalFitnessLog) -> int:
+        # Steps-only walks have no duration_minutes; derive from value+unit so
+        # the heatmap reflects movement instead of reading as a rest day.
+        if r.duration_minutes and r.duration_minutes > 0:
+            return r.duration_minutes
+        derived = _derived_duration_from_steps(r.duration_minutes, r.value, r.unit)
+        return derived or 0
+
     weeks_out = []
     for w in range(weeks):
         wstart = start_monday + timedelta(days=7 * w)
@@ -133,7 +142,7 @@ async def workout_heatmap(db: AsyncSession, user_id: str, weeks: int, today: dat
             days.append(
                 {
                     "date": d.isoformat(),
-                    "duration_minutes": sum((r.duration_minutes or 0) for r in day_rows),
+                    "duration_minutes": sum(_effective_minutes(r) for r in day_rows),
                     "exercise_names": [r.exercise_name for r in day_rows if r.exercise_name],
                 }
             )
