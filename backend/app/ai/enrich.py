@@ -12,6 +12,36 @@ from app.ai.unit_conversion import to_grams
 logger = logging.getLogger(__name__)
 
 
+def is_low_quality_meal_extraction(parsed: dict | None) -> bool:
+    """Decide if an extracted meal is too thin to auto-commit.
+
+    A meal is "low quality" when any of the following holds:
+      - meal_type is missing/empty (NOT NULL column in nutrition_logs)
+      - ingredients list is empty (no way to compute macros)
+      - ingredients are present but enrichment yielded total_kcal=None or 0
+        (everything was unresolved — would store a row with NULL macros)
+
+    Such extractions must be staged as a pending suggestion in the bell so the
+    user can correct them, rather than written straight to nutrition_logs and
+    producing the "0 kcal mango" data-corruption seen in prod (2026-05-17).
+    """
+    pd = parsed or {}
+    meal_type = (pd.get("meal_type") or "").strip()
+    if not meal_type:
+        return True
+    ingredients = pd.get("ingredients") or []
+    if not ingredients:
+        return True
+    # If enrichment has already run, total_kcal will be a number (or None when
+    # nothing resolved). Pre-enrichment, total_kcal is absent — don't gate on
+    # absence; only gate on a present-but-zero/None signal.
+    if "total_kcal" in pd:
+        kcal = pd.get("total_kcal")
+        if not kcal:  # 0, 0.0, or None
+            return True
+    return False
+
+
 async def enrich_meal_extractions(
     db: AsyncSession,
     user_id: str,

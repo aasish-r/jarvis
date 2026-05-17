@@ -162,9 +162,14 @@ async def _handle_message(update: TelegramUpdate) -> None:
             db, settings.user_id, text, message_id=message.message_id, chat_id=chat_id
         )
 
+    if result.get("duplicate"):
+        # A previous webhook delivery for this telegram_message_id already
+        # ran. Don't double-notify the user; the original confirmation/nudge
+        # was sent on the first attempt.
+        return
     if result.get("journal_appended"):
         await client.send_message(chat_id=chat_id, text="Noted ✓")
-    elif result.get("items") or result.get("pending_actions"):
+    elif result.get("items") or result.get("pending_actions") or result.get("pending_suggestions"):
         for item in result.get("items", []):
             sent = await client.send_message(chat_id=chat_id, text=item["confirmation"])
             if (
@@ -187,6 +192,10 @@ async def _handle_message(update: TelegramUpdate) -> None:
                 text=pending["prompt"],
                 reply_markup=pending["reply_markup"],
             )
+        for pending_sugg in result.get("pending_suggestions", []) or []:
+            nudge = pending_sugg.get("nudge_text")
+            if nudge:
+                await client.send_message(chat_id=chat_id, text=nudge)
     else:
         await client.send_message(chat_id=chat_id, text="Noted ✓")
 

@@ -39,3 +39,31 @@ async def create_input_source(db: AsyncSession, user_id: str, data: dict) -> Inp
         "InputSource created id=%s type=%s user=%s", input_source.id, input_source.type, user_id
     )
     return input_source
+
+
+async def find_telegram_input_source(
+    db: AsyncSession, user_id: str, chat_id: str, telegram_message_id: int
+) -> InputSource | None:
+    """Look up an existing telegram-typed InputSource by chat_id + message_id.
+
+    Telegram retries webhooks aggressively (every few seconds) when the first
+    attempt 5xx's. Without idempotency, a partially-committed first attempt
+    plus a successful retry would write duplicate Suggestions / NutritionLogs.
+
+    SQLite JSON is opaque to the SQL layer here, so we filter in Python after a
+    cheap chat_id/type prefilter on `metadata_->>'$.chat_id'`-equivalent rows.
+    """
+    result = await db.execute(
+        select(InputSource).where(
+            InputSource.user_id == user_id,
+            InputSource.type == "telegram",
+        )
+    )
+    for row in result.scalars():
+        meta = row.metadata_ or {}
+        if (
+            str(meta.get("chat_id")) == str(chat_id)
+            and meta.get("telegram_message_id") == telegram_message_id
+        ):
+            return row
+    return None
