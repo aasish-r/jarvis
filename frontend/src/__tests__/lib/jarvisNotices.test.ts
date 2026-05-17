@@ -33,6 +33,7 @@ function makeDash(over: Partial<FitnessDashboard> = {}): FitnessDashboard {
         is_cheat_meal: false,
       },
     ],
+    workouts: [],
     ...over,
   };
 }

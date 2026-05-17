@@ -30,6 +30,7 @@ describe("FitnessStatRow", () => {
           workout: { minutes_today: 45, exercise_names: ["row"] },
           cheat_budget: baseBudget,
           meals: [],
+          workouts: [],
         }}
       />,
     );
@@ -50,6 +51,7 @@ describe("FitnessStatRow", () => {
           workout: null,
           cheat_budget: baseBudget,
           meals: [],
+          workouts: [],
         }}
       />,
     );
