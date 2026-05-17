@@ -10,6 +10,8 @@ from app.domains.nutrition.models import NutritionLog
 
 logger = logging.getLogger(__name__)
 
+MAIN_MEAL_TYPES = ("breakfast", "lunch", "dinner")
+
 
 async def list_nutrition_logs(db: AsyncSession, user_id: str) -> list[NutritionLog]:
     result = await db.execute(select(NutritionLog).where(NutritionLog.user_id == user_id))
@@ -132,9 +134,6 @@ async def confirm_meal_with_ingredients(
     return log
 
 
-MAIN_MEAL_TYPES = ("breakfast", "lunch", "dinner")
-
-
 async def create_skip(
     db: AsyncSession,
     user_id: str,
@@ -168,6 +167,7 @@ async def create_skip(
     for row in existing:
         if row.is_skipped:
             return row
+    if existing:
         raise ValueError(
             f"{meal_type} already logged for {log_date.isoformat()}; "
             "delete the meal before recording a skip"
