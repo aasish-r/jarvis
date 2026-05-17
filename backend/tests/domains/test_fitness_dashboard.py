@@ -160,3 +160,45 @@ async def test_dashboard_kcal_includes_all_macros(client, auth_headers, db):
     assert kcal["carbs_g"] == 90.0
     assert kcal["fat_g"] == 40.0
     assert kcal["fiber_g"] == 5.0  # None coerced to 0 in sum
+
+
+async def test_dashboard_workout_block_includes_calories_burned(
+    client, auth_headers, db
+):
+    from datetime import date
+
+    from app.domains.fitness.models import PhysicalFitnessLog
+
+    me = (await client.get("/api/profile", headers=auth_headers)).json()["user_id"]
+    db.add(
+        PhysicalFitnessLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            log_type="cardio",
+            exercise_name="run",
+            duration_minutes=30,
+            calories_burned=250.0,
+            status="confirmed",
+        )
+    )
+    db.add(
+        PhysicalFitnessLog(
+            user_id=me,
+            date=date(2026, 5, 15),
+            log_type="strength",
+            exercise_name="push-ups",
+            duration_minutes=15,
+            calories_burned=None,  # missing burn must not crash sum
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    body = (
+        await client.get("/api/fitness/dashboard?date=2026-05-15", headers=auth_headers)
+    ).json()
+    w = body["workout"]
+    assert w is not None
+    assert w["minutes_today"] == 45
+    assert w["calories_burned"] == 250.0  # None treated as 0
+    assert "run" in w["exercise_names"]

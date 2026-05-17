@@ -117,9 +117,11 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
         .all()
     )
     workout_block = None
+    workout_burn = sum((w.calories_burned or 0) for w in today_workouts)
     if today_workouts:
         workout_block = {
             "minutes_today": sum((w.duration_minutes or 0) for w in today_workouts),
+            "calories_burned": round(workout_burn, 1),
             "exercise_names": [w.exercise_name for w in today_workouts if w.exercise_name],
         }
 
