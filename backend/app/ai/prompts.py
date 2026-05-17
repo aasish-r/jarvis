@@ -108,8 +108,8 @@ def extraction_prompt(
         f"Today's date: {today_str}\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
-        '- type: one of "task", "task_action", "workout", "weight", "meal", "sleep", "mood", '
-        '"mental", "event", "goal_progress", "fitness_milestone"\n'
+        '- type: one of "task", "task_action", "workout", "weight", "meal", "meal_skip", '
+        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         f"{_TASK_PARSED_DATA_SPEC}"
@@ -129,6 +129,15 @@ def extraction_prompt(
         "    - food_hint helps unit conversion: tbsp of oil is 14g; tbsp of sugar is 12g. "
         "Set food_hint when the unit is ambiguous without context.\n"
         "    - Never fabricate ingredients the user did not mention.\n"
+        "  - meal_skip: {meal_type, date (YYYY-MM-DD, default today)}\n"
+        "    Use ONLY when the user explicitly says they skipped, missed, or "
+        "didn't have one of breakfast/lunch/dinner — e.g. 'skipped breakfast', "
+        "'no lunch today', 'didn't eat dinner', 'fasting until evening'. "
+        "If the user says 'fasting until dinner' or similar, emit ONE meal_skip "
+        "per skipped main meal (e.g. breakfast AND lunch).\n"
+        "    Do NOT use for 'small breakfast', 'light lunch', 'just coffee for "
+        "breakfast' — those are normal meals (use type=meal).\n"
+        "    meal_type MUST be exactly one of breakfast, lunch, dinner.\n"
         "  - fitness_milestone: {title, category, notes}\n"
         "    Only extract when the text contains first-time framing ('first time', "
         "'never before', 'finally did'), landmark framing ('hit', 'reached', "

@@ -488,6 +488,91 @@ async def test_process_message_full_meal_auto_commits(db):
     assert nutrition_rows[0].meal_type == "lunch"
 
 
+async def test_process_message_meal_skip_creates_skip_log(db):
+    """A `meal_skip` extraction (e.g. 'skipped breakfast') must create a
+    confirmed NutritionLog row with is_skipped=True and total_kcal=0."""
+    from app.domains.nutrition.models import NutritionLog
+
+    user = await _create_user(db, "mealskip@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "60004"
+    await db.flush()
+
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal_skip",
+                body_text="skipped breakfast",
+                parsed_data={"meal_type": "breakfast"},
+            )
+        ]
+    )
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+        result = await process_message(
+            db, user.id, "skipped breakfast", message_id=903, chat_id="60004"
+        )
+
+    assert result["committed"] == 1
+    assert result["items"][0]["type"] == "meal_skip"
+
+    rows = (
+        (
+            await db.execute(
+                select(NutritionLog).where(
+                    NutritionLog.user_id == user.id,
+                    NutritionLog.meal_type == "breakfast",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    assert rows[0].is_skipped is True
+    assert rows[0].total_kcal == 0
+    assert rows[0].status == "confirmed"
+
+
+async def test_process_message_meal_skip_invalid_meal_type_dropped(db):
+    """A malformed meal_skip (e.g. meal_type='snack') must NOT create a row."""
+    from app.domains.nutrition.models import NutritionLog
+
+    user = await _create_user(db, "mealskipbad@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "60005"
+    await db.flush()
+
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal_skip",
+                body_text="skipped a snack",
+                parsed_data={"meal_type": "snack"},
+            )
+        ]
+    )
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+        result = await process_message(
+            db, user.id, "skipped a snack", message_id=904, chat_id="60005"
+        )
+
+    assert result["committed"] == 0
+    rows = (
+        (await db.execute(select(NutritionLog).where(NutritionLog.user_id == user.id)))
+        .scalars()
+        .all()
+    )
+    assert rows == []
+
+
 async def test_process_message_duplicate_webhook_is_no_op(db):
     """Telegram retries webhooks (every few seconds) when a delivery 5xx's.
     The second delivery must NOT create a duplicate Suggestion or NutritionLog.

@@ -254,6 +254,24 @@ async def _materialize_nutrition_async(
     )
 
 
+async def _materialize_nutrition_skip(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> NutritionLog:
+    """Materialize a `meal_skip` extraction into a confirmed skipped NutritionLog.
+
+    Belt-and-braces: extraction quality gate in inbound.py drops malformed
+    skips before they reach here, but we still validate meal_type defensively.
+    """
+    from app.domains.nutrition.service import create_skip
+
+    parsed = suggestion.parsed_data or {}
+    log_date = _parse_date(parsed.get("date")) or date.today()
+    meal_type = (parsed.get("meal_type") or "").strip()
+    if meal_type not in ("breakfast", "lunch", "dinner"):
+        raise ValueError(f"Invalid meal_type for skip: {meal_type!r}")
+    return await create_skip(db, user_id, log_date, meal_type, source_id=suggestion.input_source_id)
+
+
 async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: Suggestion):
     from app.domains.fitness.weight_service import upsert_weight
 
@@ -437,6 +455,7 @@ MATERIALIZE_MAP = {
     "task_action": ("task_action", "_async_task_action"),
     "workout": ("fitness", _materialize_fitness),
     "meal": ("nutrition", _materialize_nutrition_async),
+    "meal_skip": ("nutrition", _materialize_nutrition_skip),
     "weight": ("weight", _materialize_weight_async),
     "sleep": ("sleep", _materialize_sleep),
     "mood": ("mental", _materialize_mental),

@@ -221,6 +221,21 @@ async def process_message(
             )
             continue
 
+        # Belt-and-braces: drop malformed meal_skip items (LLM is instructed to
+        # only emit breakfast/lunch/dinner, but we don't trust it). The
+        # materializer raises ValueError on bad meal_type — short-circuit here
+        # so we don't poison the surrounding transaction.
+        if item.type == "meal_skip":
+            mt = (item.parsed_data or {}).get("meal_type")
+            if mt not in ("breakfast", "lunch", "dinner"):
+                logger.warning(
+                    "Dropping malformed meal_skip user=%s meal_type=%r body=%r",
+                    user_id,
+                    mt,
+                    (item.body_text or "")[:80],
+                )
+                continue
+
         table_name, materialize_fn = MATERIALIZE_MAP.get(item.type, (None, None))
         if materialize_fn is None:
             logger.warning("Unknown extraction type=%s, skipping", item.type)
