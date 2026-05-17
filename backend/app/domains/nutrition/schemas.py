@@ -22,6 +22,14 @@ class NutritionCreate(BaseModel):
     source_id: str | None = None
 
 
+class NutritionSkipCreate(BaseModel):
+    date: Date
+    # meal_type validated by service layer; allows ValueError → 400 mapping in
+    # the route. Using Literal here would surface a 422 before the service
+    # validation could run.
+    meal_type: str
+
+
 class NutritionUpdate(BaseModel):
     date: Date | None = None
     meal_type: str | None = None
