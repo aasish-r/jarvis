@@ -27,6 +27,7 @@ class FitnessUpdate(BaseModel):
     value: float | None = None
     unit: str | None = None
     is_milestone: bool | None = None
+    calories_burned: float | None = None
     notes: str | None = None
     source_id: str | None = None
     status: str | None = None

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DayMealsList } from "../components/DayMealsList";
+import { DayWorkoutsList } from "../components/DayWorkoutsList";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
 import { FitnessHeader, type FitnessTab } from "../components/FitnessHeader";
 import { FitnessStatRow } from "../components/FitnessStatRow";
@@ -129,6 +130,7 @@ export function Fitness() {
       ))}
 
       {dashboard && <FitnessStatRow dashboard={dashboard} />}
+      {dashboard && <DayWorkoutsList workouts={dashboard.workouts} />}
       <WeightChart />
       <DietChart />
       <DeficitChart />

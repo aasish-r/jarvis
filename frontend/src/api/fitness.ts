@@ -4,10 +4,12 @@ import type {
   DeficitSeries,
   DeficitWindow,
   FitnessDashboard,
+  FitnessLogUpdate,
   KcalSeries,
   KcalWindow,
   MealsResponse,
   MilestonesResponse,
+  NutritionLogUpdate,
   NutritionLogWithIngredients,
   PatchMealRequest,
   WeightLog,
@@ -98,4 +100,26 @@ export async function postWeight(body: {
 }): Promise<WeightLog> {
   const res = await api.post<WeightLog>("/fitness/weight", body);
   return res.data;
+}
+
+export async function patchFitnessLog(
+  id: string,
+  body: FitnessLogUpdate,
+): Promise<void> {
+  await api.patch(`/fitness/logs/${id}`, body);
+}
+
+export async function deleteFitnessLog(id: string): Promise<void> {
+  await api.delete(`/fitness/logs/${id}`);
+}
+
+export async function patchNutritionLog(
+  id: string,
+  body: NutritionLogUpdate,
+): Promise<void> {
+  await api.patch(`/nutrition/logs/${id}`, body);
+}
+
+export async function deleteNutritionLog(id: string): Promise<void> {
+  await api.delete(`/nutrition/logs/${id}`);
 }

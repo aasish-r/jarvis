@@ -261,6 +261,16 @@ export interface FitnessMealSummary {
   is_cheat_meal: boolean;
 }
 
+export interface FitnessWorkoutItem {
+  id: string;
+  log_type: string;
+  exercise_name: string | null;
+  duration_minutes: number | null;
+  calories_burned: number | null;
+  calorie_source: string | null;
+  notes: string | null;
+}
+
 export interface FitnessDashboard {
   date: string;
   weight: FitnessWeightStat | null;
@@ -268,6 +278,34 @@ export interface FitnessDashboard {
   workout: FitnessWorkoutStat | null;
   cheat_budget: FitnessCheatBudget;
   meals: FitnessMealSummary[];
+  workouts: FitnessWorkoutItem[];
+}
+
+export interface FitnessLogUpdate {
+  date?: string;
+  log_type?: string;
+  exercise_name?: string | null;
+  duration_minutes?: number | null;
+  value?: number | null;
+  unit?: string | null;
+  is_milestone?: boolean;
+  calories_burned?: number | null;
+  notes?: string | null;
+}
+
+export interface NutritionLogUpdate {
+  date?: string;
+  meal_type?: string;
+  description?: string;
+  meal_name?: string | null;
+  consumed_at_time?: string | null;
+  total_kcal?: number | null;
+  total_protein_g?: number | null;
+  total_carbs_g?: number | null;
+  total_fat_g?: number | null;
+  total_fiber_g?: number | null;
+  is_cheat_meal?: boolean;
+  notes?: string | null;
 }
 
 export type WeightWindow = "30d" | "90d" | "1y";

@@ -54,10 +54,15 @@ async def update_fitness_log(
 ) -> PhysicalFitnessLog:
     from app.domains.fitness.calories import estimate_calories
 
-    should_recompute = bool(RECOMPUTE_TRIGGERS & data.keys())
+    user_set_calories = "calories_burned" in data
+    should_recompute = bool(RECOMPUTE_TRIGGERS & data.keys()) and not user_set_calories
     for key, value in data.items():
         setattr(fitness_log, key, value)
-    if should_recompute:
+    if user_set_calories:
+        # User-authored override wins; mark the source so future recomputes
+        # don't silently clobber it.
+        fitness_log.calorie_source = "user"
+    elif should_recompute:
         cals, meta = await estimate_calories(db, fitness_log.user_id, fitness_log)
         fitness_log.calories_burned = cals
         fitness_log.met_value = meta.get("met")
