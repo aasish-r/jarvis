@@ -6,6 +6,7 @@ import { FitnessHeader, type FitnessTab } from "../components/FitnessHeader";
 import { FitnessStatRow } from "../components/FitnessStatRow";
 import { DeficitChart } from "../components/DeficitChart";
 import { DietChart } from "../components/DietChart";
+import { MealDatePicker } from "../components/MealDatePicker";
 import { PendingMealCard } from "../components/PendingMealCard";
 import { ProfileSetupBanner } from "../components/ProfileSetupBanner";
 import { WeightChart } from "../components/WeightChart";
@@ -22,13 +23,47 @@ function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function isValidIsoDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
 export function Fitness() {
   const today = todayIso();
   const [params, setParams] = useSearchParams();
   const tab = (params.get("tab") as FitnessTab) ?? "physical";
-  const onTabChange = (next: FitnessTab) => setParams({ tab: next });
 
+  const rawDateParam = params.get("date");
+  // Defensive: clamp invalid or future dates back to today.
+  const mealDate =
+    rawDateParam && isValidIsoDate(rawDateParam) && rawDateParam <= today
+      ? rawDateParam
+      : today;
+
+  function setMealDate(next: string) {
+    const nextParams = new URLSearchParams(params);
+    if (next === today) {
+      nextParams.delete("date");
+    } else {
+      nextParams.set("date", next);
+    }
+    setParams(nextParams, { replace: false });
+  }
+
+  function onTabChange(next: FitnessTab) {
+    const nextParams = new URLSearchParams(params);
+    nextParams.set("tab", next);
+    setParams(nextParams);
+  }
+
+  // Primary dashboard query — always today. Drives stat row and is the read-write
+  // target for newly approved meals so the optimistic kcal cache lookup keeps working.
   const { data: dashboard } = useFitnessDashboard(today);
+
+  // Secondary dashboard query — follows the date picker. Only its meals list is
+  // rendered; charts and stat row stay anchored to today.
+  const { data: mealDayDashboard, isLoading: mealDayLoading } =
+    useFitnessDashboard(mealDate);
+
   const { profile } = useProfile();
   const capture = useCapture();
   const approve = useApproveSuggestion(today);
@@ -47,6 +82,11 @@ export function Fitness() {
   }
 
   const showProfileBanner = profile && !profile.is_complete;
+  const showingToday = mealDate === today;
+  // While the secondary fetch is in flight on first switch, optimistically reuse
+  // today's meals if we're showing today, otherwise an empty list (the picker
+  // is always in sync with `mealDate`, so the list re-renders when data lands).
+  const mealsSource = showingToday ? dashboard : mealDayDashboard;
 
   return (
     <div className="px-6 py-8 max-w-3xl">
@@ -90,24 +130,37 @@ export function Fitness() {
       <DietChart />
       <DeficitChart />
       <WorkoutHeatmap />
-      {dashboard && (
+      {mealsSource ? (
         <DayMealsList
-          meals={dashboard.meals.map((m) => ({
-            id: m.id,
-            date: dashboard.date,
-            meal_type: m.meal_type,
-            meal_name: m.meal_name,
-            consumed_at_time: m.consumed_at_time,
-            total_kcal: m.total_kcal,
-            total_protein_g: null,
-            total_carbs_g: null,
-            total_fat_g: null,
-            total_fiber_g: null,
-            is_cheat_meal: m.is_cheat_meal,
-            ingredients: [],
-          }))}
+          selectedDate={mealDate}
+          today={today}
+          headerControl={
+            <MealDatePicker
+              selectedDate={mealDate}
+              today={today}
+              onSelect={setMealDate}
+            />
+          }
+          meals={
+            mealDayLoading && !showingToday
+              ? []
+              : mealsSource.meals.map((m) => ({
+                  id: m.id,
+                  date: mealsSource.date,
+                  meal_type: m.meal_type,
+                  meal_name: m.meal_name,
+                  consumed_at_time: m.consumed_at_time,
+                  total_kcal: m.total_kcal,
+                  total_protein_g: null,
+                  total_carbs_g: null,
+                  total_fat_g: null,
+                  total_fiber_g: null,
+                  is_cheat_meal: m.is_cheat_meal,
+                  ingredients: [],
+                }))
+          }
         />
-      )}
+      ) : null}
     </div>
   );
 }
