@@ -13,6 +13,9 @@ function makeDash(over: Partial<FitnessDashboard> = {}): FitnessDashboard {
       deficit_week_cum: 1100,
       deficit_week_needed: 3500,
       protein_g: 90,
+      carbs_g: 0,
+      fat_g: 0,
+      fiber_g: 0,
     },
     workout: null,
     cheat_budget: {
@@ -67,6 +70,9 @@ describe("pickNotice — §5.7 decision table", () => {
         deficit_week_cum: 0,
         deficit_week_needed: null,
         protein_g: 90,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
       },
     });
     const out = pickNotice(dash, { ...completeProfile, primary_goal_id: null });
@@ -82,6 +88,9 @@ describe("pickNotice — §5.7 decision table", () => {
         deficit_week_cum: 0,
         deficit_week_needed: null,
         protein_g: 90,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
       },
     });
     const out = pickNotice(dash, { ...completeProfile, primary_goal_id: null });
@@ -105,6 +114,9 @@ describe("pickNotice — §5.7 decision table", () => {
         deficit_week_cum: 1100,
         deficit_week_needed: 3500,
         protein_g: 90,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
       },
     });
     const out = pickNotice(dash, completeProfile);
@@ -122,6 +134,9 @@ describe("pickNotice — §5.7 decision table", () => {
         deficit_week_cum: 3500,
         deficit_week_needed: 3500,
         protein_g: 90,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
       },
     });
     const out = pickNotice(dash, completeProfile);
@@ -137,6 +152,9 @@ describe("pickNotice — §5.7 decision table", () => {
         deficit_week_cum: -1400,
         deficit_week_needed: -1400,
         protein_g: 120,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
       },
     });
     const out = pickNotice(dash, {
@@ -155,6 +173,9 @@ describe("pickNotice — §5.7 decision table", () => {
         deficit_week_cum: -1400,
         deficit_week_needed: -1400,
         protein_g: 120,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
       },
     });
     const out = pickNotice(dash, {
@@ -173,6 +194,9 @@ describe("pickNotice — §5.7 decision table", () => {
         deficit_week_cum: 1100,
         deficit_week_needed: 3500,
         protein_g: 0,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
       },
       meals: [],
     });

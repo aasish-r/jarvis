@@ -14,8 +14,11 @@ vi.mock("../../api/fitness", () => ({
       deficit_week_cum: 1100,
       deficit_week_needed: 3500,
       protein_g: 90,
+      carbs_g: 0,
+      fat_g: 0,
+      fiber_g: 0,
     },
-    workout: { minutes_today: 0, exercise_names: [] },
+    workout: { minutes_today: 0, calories_burned: 0, exercise_names: [] },
     cheat_budget: {
       meals_used: 0,
       meals_limit: 2,

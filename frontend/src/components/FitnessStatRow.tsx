@@ -29,20 +29,27 @@ export function FitnessStatRow({ dashboard }: Props) {
         </span>
         <span className="text-xs text-text-muted">
           {dash(kcal.deficit_today, (d) =>
-            d >= 0 ? `${d} under` : `${-d} over`,
+            d >= 0 ? `${d} under (net)` : `${-d} over (net)`,
           )}
         </span>
       </Card>
-      <Card label="Protein">
-        <span className="text-lg text-text-primary">{kcal.protein_g} g</span>
+      <Card label="Macros">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm text-text-primary">
+          <span>Protein {kcal.protein_g}g</span>
+          <span>Carbs {kcal.carbs_g}g</span>
+          <span>Fat {kcal.fat_g}g</span>
+          <span>Fiber {kcal.fiber_g}g</span>
+        </div>
       </Card>
       <Card label="Workout">
         <span className="text-lg text-text-primary">
-          {dash(workout, (w) => `${w.minutes_today} min`)}
+          {dash(workout, (w) => `${w.calories_burned} kcal`)}
         </span>
-        {workout && workout.exercise_names.length > 0 && (
+        {workout && workout.minutes_today > 0 && (
           <span className="text-xs text-text-muted">
-            {workout.exercise_names.join(", ")}
+            {workout.minutes_today} min
+            {workout.exercise_names.length > 0 &&
+              ` · ${workout.exercise_names.slice(0, 2).join(", ")}`}
           </span>
         )}
       </Card>
