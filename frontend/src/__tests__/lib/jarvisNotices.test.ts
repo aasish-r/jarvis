@@ -76,7 +76,7 @@ describe("pickNotice — §5.7 decision table", () => {
       },
     });
     const out = pickNotice(dash, { ...completeProfile, primary_goal_id: null });
-    expect(out).toBe("Maintenance at 2100 kcal — 260 under today.");
+    expect(out).toBe("Maintenance at 2100 kcal — 260 under today (net).");
   });
 
   it("profile complete, no weight-loss goal — over target", () => {
@@ -94,14 +94,14 @@ describe("pickNotice — §5.7 decision table", () => {
       },
     });
     const out = pickNotice(dash, { ...completeProfile, primary_goal_id: null });
-    expect(out).toBe("Maintenance at 2100 kcal — 300 over today.");
+    expect(out).toBe("Maintenance at 2100 kcal — 300 over today (net).");
   });
 
   it("weight-loss goal, under target today, on track", () => {
     const out = pickNotice(makeDash(), completeProfile);
     // remaining = 3500-1100=2400 → kg_off = round((2400/7700)*10)/10 = 0.3
     expect(out).toBe(
-      "You're 260 kcal under today. 2400 more this week will put you at 0.3 kg off.",
+      "You're 260 kcal under today (net). 2400 more this week will put you at 0.3 kg off.",
     );
   });
 
@@ -121,7 +121,7 @@ describe("pickNotice — §5.7 decision table", () => {
     });
     const out = pickNotice(dash, completeProfile);
     expect(out).toBe(
-      "You're 300 kcal over today. Tomorrow resets — the week still has room.",
+      "You're 300 kcal over today (net). Tomorrow resets — the week still has room.",
     );
   });
 
@@ -161,7 +161,7 @@ describe("pickNotice — §5.7 decision table", () => {
       ...completeProfile,
       primary_goal_id: "gain-1",
     });
-    expect(out).toBe("Surplus of 200 today — moving toward your goal.");
+    expect(out).toBe("Surplus of 200 today (net) — moving toward your goal.");
   });
 
   it("weight-gain goal, below target", () => {
@@ -182,7 +182,7 @@ describe("pickNotice — §5.7 decision table", () => {
       ...completeProfile,
       primary_goal_id: "gain-1",
     });
-    expect(out).toBe("You're 300 kcal short of your surplus today.");
+    expect(out).toBe("You're 300 kcal short of your surplus today (net).");
   });
 
   it("empty day (no meals logged yet)", () => {

@@ -32,17 +32,17 @@ export function pickNotice(
     if (kcal.target === null)
       return "Set up your profile to see your daily kcal target →";
     if ((kcal.deficit_today ?? 0) >= 0) {
-      return `Maintenance at ${kcal.target} kcal — ${kcal.deficit_today} under today.`;
+      return `Maintenance at ${kcal.target} kcal — ${kcal.deficit_today} under today (net).`;
     }
-    return `Maintenance at ${kcal.target} kcal — ${Math.abs(kcal.deficit_today ?? 0)} over today.`;
+    return `Maintenance at ${kcal.target} kcal — ${Math.abs(kcal.deficit_today ?? 0)} over today (net).`;
   }
 
   if (isGain) {
     if ((kcal.deficit_today ?? 0) <= 0) {
       const surplus = Math.abs(kcal.deficit_today ?? 0);
-      return `Surplus of ${surplus} today — moving toward your goal.`;
+      return `Surplus of ${surplus} today (net) — moving toward your goal.`;
     }
-    return `You're ${kcal.deficit_today} kcal short of your surplus today.`;
+    return `You're ${kcal.deficit_today} kcal short of your surplus today (net).`;
   }
 
   // Weight-loss goal
@@ -52,9 +52,9 @@ export function pickNotice(
 
   if ((kcal.deficit_today ?? 0) < 0) {
     const over = Math.abs(kcal.deficit_today ?? 0);
-    return `You're ${over} kcal over today. Tomorrow resets — the week still has room.`;
+    return `You're ${over} kcal over today (net). Tomorrow resets — the week still has room.`;
   }
 
   const remaining = (kcal.deficit_week_needed ?? 0) - kcal.deficit_week_cum;
-  return `You're ${kcal.deficit_today} kcal under today. ${remaining} more this week will put you at ${kgOff(remaining)} kg off.`;
+  return `You're ${kcal.deficit_today} kcal under today (net). ${remaining} more this week will put you at ${kgOff(remaining)} kg off.`;
 }
