@@ -9,7 +9,8 @@ export interface DeficitDisplay {
 }
 
 export function buildDeficitSummary(s: DeficitSummary): DeficitDisplay {
-  const empty = s.total_kcal === 0 && s.from_diet === 0 && s.from_workouts === 0;
+  const empty =
+    s.total_kcal === 0 && s.from_diet === 0 && s.from_workouts === 0;
   const magnitude = Math.abs(Math.round(s.total_kcal));
   const direction = s.total_kcal >= 0 ? "saved" : "over";
 

@@ -59,7 +59,8 @@ function SelectPill<T extends string>({
   useEffect(() => {
     if (!open) return;
     function close(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node))
+        setOpen(false);
     }
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
@@ -85,7 +86,9 @@ function SelectPill<T extends string>({
                 setOpen(false);
               }}
               className={`block w-full text-left px-3 py-1.5 text-[11px] hover:bg-bg-chip ${
-                opt === value ? "text-text-primary font-medium" : "text-text-muted"
+                opt === value
+                  ? "text-text-primary font-medium"
+                  : "text-text-muted"
               }`}
             >
               {format(opt)}
@@ -290,7 +293,9 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
                   onChange={setEffortLevel}
                 />
                 <SelectPill
-                  value={effortCategory as (typeof EFFORT_CATEGORIES)[number] | null}
+                  value={
+                    effortCategory as (typeof EFFORT_CATEGORIES)[number] | null
+                  }
                   options={EFFORT_CATEGORIES}
                   format={formatCategory}
                   onChange={setEffortCategory}

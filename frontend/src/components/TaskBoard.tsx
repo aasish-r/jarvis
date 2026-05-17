@@ -54,26 +54,33 @@ function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
         (a.scheduled_date ?? "").localeCompare(b.scheduled_date ?? ""),
       );
       upcoming.sort((a, b) => {
-        const byDate = (a.scheduled_date ?? "").localeCompare(b.scheduled_date ?? "");
+        const byDate = (a.scheduled_date ?? "").localeCompare(
+          b.scheduled_date ?? "",
+        );
         if (byDate !== 0) return byDate;
         return (a.scheduled_time ?? "").localeCompare(b.scheduled_time ?? "");
       });
       return [...overdue, ...upcoming];
     }
     case "in_progress":
-      return [...tasks].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      return [...tasks].sort((a, b) =>
+        b.updated_at.localeCompare(a.updated_at),
+      );
     case "done":
       return [...tasks].sort((a, b) =>
         (b.completed_at ?? "").localeCompare(a.completed_at ?? ""),
       );
     case "skipped":
-      return [...tasks].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      return [...tasks].sort((a, b) =>
+        b.updated_at.localeCompare(a.updated_at),
+      );
   }
 }
 
 function overdueCountFor(tasks: Task[]): number {
   const today = todayIso();
-  return tasks.filter((t) => t.scheduled_date && t.scheduled_date < today).length;
+  return tasks.filter((t) => t.scheduled_date && t.scheduled_date < today)
+    .length;
 }
 
 function isAllowedTransition(from: BoardStatus, to: BoardStatus): boolean {
@@ -108,7 +115,13 @@ function moveLocally(
   return next;
 }
 
-export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: Props) {
+export function TaskBoard({
+  board,
+  setBoard,
+  loading,
+  refresh,
+  onOpenDetail,
+}: Props) {
   const [rejectedId, setRejectedId] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<{
     task: Task;
@@ -128,7 +141,10 @@ export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: P
 
   const flashRejected = useCallback((taskId: string) => {
     setRejectedId(taskId);
-    window.setTimeout(() => setRejectedId((id) => (id === taskId ? null : id)), 600);
+    window.setTimeout(
+      () => setRejectedId((id) => (id === taskId ? null : id)),
+      600,
+    );
   }, []);
 
   const renderColumn = useCallback(
@@ -151,7 +167,9 @@ export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: P
               <div
                 key={task.id}
                 className={
-                  rejectedId === task.id ? "animate-pulse ring-1 ring-accent-red rounded-lg" : ""
+                  rejectedId === task.id
+                    ? "animate-pulse ring-1 ring-accent-red rounded-lg"
+                    : ""
                 }
               >
                 {showDivider && (
@@ -176,7 +194,9 @@ export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: P
     if (!over) return;
 
     const task = active.data.current?.task as Task | undefined;
-    const fromColumn = active.data.current?.fromColumn as BoardStatus | undefined;
+    const fromColumn = active.data.current?.fromColumn as
+      | BoardStatus
+      | undefined;
     const toColumn = over.data.current?.columnStatus as BoardStatus | undefined;
     if (!task || !fromColumn || !toColumn) return;
     if (fromColumn === toColumn) return;
@@ -188,7 +208,10 @@ export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: P
 
     if (toColumn === "scheduled") {
       const rect = (event.active.rect.current.translated ??
-        event.active.rect.current.initial) as { left: number; top: number } | null;
+        event.active.rect.current.initial) as {
+        left: number;
+        top: number;
+      } | null;
       setDatePicker({
         task,
         fromColumn,
@@ -200,7 +223,10 @@ export function TaskBoard({ board, setBoard, loading, refresh, onOpenDetail }: P
 
     if (toColumn === "skipped") {
       const rect = (event.active.rect.current.translated ??
-        event.active.rect.current.initial) as { left: number; top: number } | null;
+        event.active.rect.current.initial) as {
+        left: number;
+        top: number;
+      } | null;
       setSkipPopover({
         task,
         fromColumn,

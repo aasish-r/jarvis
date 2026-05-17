@@ -6,7 +6,9 @@ export async function getProfile(): Promise<UserProfile> {
   return res.data;
 }
 
-export async function putProfile(body: Partial<UserProfile>): Promise<UserProfile> {
+export async function putProfile(
+  body: Partial<UserProfile>,
+): Promise<UserProfile> {
   const res = await api.put<UserProfile>("/profile", body);
   return res.data;
 }

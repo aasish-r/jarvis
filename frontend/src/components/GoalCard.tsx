@@ -6,13 +6,21 @@ interface Props {
   isExpanded: boolean;
   onExpand: () => void;
   onCollapse: () => void;
-  onSave: (patch: { name: string; description: string; why: string }) => Promise<void>;
+  onSave: (patch: {
+    name: string;
+    description: string;
+    why: string;
+  }) => Promise<void>;
 }
 
 interface EditFormProps {
   goal: Goal;
   onCollapse: () => void;
-  onSave: (patch: { name: string; description: string; why: string }) => Promise<void>;
+  onSave: (patch: {
+    name: string;
+    description: string;
+    why: string;
+  }) => Promise<void>;
 }
 
 function GoalEditForm({ goal, onCollapse, onSave }: EditFormProps) {
@@ -67,7 +75,13 @@ function GoalEditForm({ goal, onCollapse, onSave }: EditFormProps) {
   );
 }
 
-export function GoalCard({ goal, isExpanded, onExpand, onCollapse, onSave }: Props) {
+export function GoalCard({
+  goal,
+  isExpanded,
+  onExpand,
+  onCollapse,
+  onSave,
+}: Props) {
   const started = new Date(goal.created_at).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",

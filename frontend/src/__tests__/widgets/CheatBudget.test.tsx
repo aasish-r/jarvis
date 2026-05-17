@@ -6,9 +6,22 @@ vi.mock("../../api/fitness", () => ({
   getDashboard: vi.fn(async () => ({
     date: "2026-05-11",
     weight: null,
-    kcal: { consumed: 0, target: 2100, deficit_today: 2100, deficit_week_cum: 0, deficit_week_needed: 3500, protein_g: 0 },
+    kcal: {
+      consumed: 0,
+      target: 2100,
+      deficit_today: 2100,
+      deficit_week_cum: 0,
+      deficit_week_needed: 3500,
+      protein_g: 0,
+    },
     workout: null,
-    cheat_budget: { meals_used: 1, meals_limit: 2, workouts_skipped_used: 0, workouts_skipped_limit: 1, week_start: "2026-05-11" },
+    cheat_budget: {
+      meals_used: 1,
+      meals_limit: 2,
+      workouts_skipped_used: 0,
+      workouts_skipped_limit: 1,
+      week_start: "2026-05-11",
+    },
     meals: [],
   })),
 }));

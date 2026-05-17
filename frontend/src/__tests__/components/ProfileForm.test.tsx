@@ -83,9 +83,9 @@ describe("ProfileForm", () => {
         (screen.getByLabelText(/birth year/i) as HTMLInputElement).value,
       ).toBe("1990"),
     );
-    expect((screen.getByLabelText(/height \(cm\)/i) as HTMLInputElement).value).toBe(
-      "165",
-    );
+    expect(
+      (screen.getByLabelText(/height \(cm\)/i) as HTMLInputElement).value,
+    ).toBe("165");
     expect(
       (screen.getByLabelText(/sex at birth/i) as HTMLSelectElement).value,
     ).toBe("female");

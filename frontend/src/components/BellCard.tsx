@@ -61,10 +61,7 @@ export function BellCard({
           <span className="text-[9px] text-text-dim">· from journal</span>
         )}
         <span className="text-[9px] text-text-dim">· {timeAgo}</span>
-        <span
-          aria-hidden="true"
-          className="ml-auto text-[10px] text-text-dim"
-        >
+        <span aria-hidden="true" className="ml-auto text-[10px] text-text-dim">
           {expanded ? "▾" : "▸"}
         </span>
       </button>
@@ -183,13 +180,12 @@ function SuggestionDetails({ suggestion }: DetailsProps) {
 
 function MealDetails({ suggestion }: { suggestion: Suggestion }) {
   const parsed = suggestion.parsed_data;
-  const ingredients =
-    (parsed.ingredients ?? []) as Array<{
-      name: string;
-      qty: number;
-      unit: string;
-      kcal: number;
-    }>;
+  const ingredients = (parsed.ingredients ?? []) as Array<{
+    name: string;
+    qty: number;
+    unit: string;
+    kcal: number;
+  }>;
   return (
     <div className="text-xs text-text-secondary space-y-1">
       <div className="font-medium">
@@ -200,7 +196,9 @@ function MealDetails({ suggestion }: { suggestion: Suggestion }) {
         {ingredients.map((ing, idx) => (
           <li key={idx}>
             {ing.qty}
-            {ing.unit === "g" || ing.unit === "ml" ? ing.unit : ` ${ing.unit}`}{" "}
+            {ing.unit === "g" || ing.unit === "ml"
+              ? ing.unit
+              : ` ${ing.unit}`}{" "}
             {ing.name} — {ing.kcal} kcal
           </li>
         ))}
@@ -215,7 +213,11 @@ function MealDetails({ suggestion }: { suggestion: Suggestion }) {
   );
 }
 
-function WeightDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
+function WeightDetails({
+  parsedData,
+}: {
+  parsedData: Record<string, unknown>;
+}) {
   return (
     <div className="text-xs text-text-secondary">
       {(parsedData.weight_kg as number) ?? "—"} kg ·{" "}
@@ -224,7 +226,11 @@ function WeightDetails({ parsedData }: { parsedData: Record<string, unknown> }) 
   );
 }
 
-function WorkoutDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
+function WorkoutDetails({
+  parsedData,
+}: {
+  parsedData: Record<string, unknown>;
+}) {
   const cals = (parsedData.calories_burned as number | null) ?? null;
   const met = (parsedData.met_value as number | null) ?? null;
   const dur = (parsedData.duration_minutes as number | null) ?? null;
@@ -239,7 +245,12 @@ function WorkoutDetails({ parsedData }: { parsedData: Record<string, unknown> })
       <span>
         {(parsedData.exercise_name as string) ?? "Workout"} · {dur ?? "—"} min
       </span>
-      <CaloriesChip calories={cals} met={met} durationMinutes={dur} source={source} />
+      <CaloriesChip
+        calories={cals}
+        met={met}
+        durationMinutes={dur}
+        source={source}
+      />
     </div>
   );
 }
@@ -272,10 +283,8 @@ function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
 
   const effortDisplay =
     level && category ? `${String(level)} · ${String(category)}` : "—";
-  const estimateDisplay =
-    typeof estimate === "number" ? `~${estimate}m` : "—";
-  const priorityDisplay =
-    typeof priority === "number" ? `P${priority}` : "—";
+  const estimateDisplay = typeof estimate === "number" ? `~${estimate}m` : "—";
+  const priorityDisplay = typeof priority === "number" ? `P${priority}` : "—";
   const scheduledDisplay = scheduledDate
     ? scheduledTime
       ? `${String(scheduledDate)} ${String(scheduledTime)}`

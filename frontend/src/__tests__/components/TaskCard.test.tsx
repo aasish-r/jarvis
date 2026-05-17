@@ -32,17 +32,13 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 describe("TaskCard comment count chip", () => {
   it("shows chip when comment_count > 0", () => {
     const task = makeTask({ comment_count: 3 });
-    render(
-      <TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />,
-    );
+    render(<TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />);
     expect(screen.getByText(/💬 3/)).toBeInTheDocument();
   });
 
   it("hides chip when comment_count is 0", () => {
     const task = makeTask({ comment_count: 0 });
-    render(
-      <TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />,
-    );
+    render(<TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />);
     expect(screen.queryByText(/💬/)).not.toBeInTheDocument();
   });
 });

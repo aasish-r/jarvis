@@ -7,9 +7,22 @@ vi.mock("../../api/fitness", () => ({
   getDashboard: vi.fn(async () => ({
     date: "2026-05-11",
     weight: { weight_kg: 72.4, change_7d: -0.3, ma7_kg: 72.6 },
-    kcal: { consumed: 1840, target: 2100, deficit_today: 260, deficit_week_cum: 1100, deficit_week_needed: 3500, protein_g: 90 },
+    kcal: {
+      consumed: 1840,
+      target: 2100,
+      deficit_today: 260,
+      deficit_week_cum: 1100,
+      deficit_week_needed: 3500,
+      protein_g: 90,
+    },
     workout: { minutes_today: 0, exercise_names: [] },
-    cheat_budget: { meals_used: 0, meals_limit: 2, workouts_skipped_used: 0, workouts_skipped_limit: 1, week_start: "2026-05-11" },
+    cheat_budget: {
+      meals_used: 0,
+      meals_limit: 2,
+      workouts_skipped_used: 0,
+      workouts_skipped_limit: 1,
+      week_start: "2026-05-11",
+    },
     meals: [],
   })),
   getWeightSeries: vi.fn(async () => ({ window: "30d", points: [] })),
@@ -25,9 +38,14 @@ vi.mock("../../api/fitness", () => ({
 }));
 vi.mock("../../api/profile", () => ({
   getProfile: vi.fn(async () => ({
-    user_id: "u1", sex_at_birth: "male", birth_year: 1990, height_cm: 178,
+    user_id: "u1",
+    sex_at_birth: "male",
+    birth_year: 1990,
+    height_cm: 178,
     primary_goal_id: null,
-    weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
+    weekly_cheat_meals_limit: 2,
+    weekly_cheat_workouts_limit: 1,
+    is_complete: true,
   })),
   putProfile: vi.fn(),
 }));
@@ -57,8 +75,6 @@ describe("Fitness page", () => {
 
   it("renders the Mental placeholder when ?tab=mental", async () => {
     render(wrap("/fitness?tab=mental"));
-    expect(
-      await screen.findByText(/Coming soon/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Coming soon/i)).toBeInTheDocument();
   });
 });

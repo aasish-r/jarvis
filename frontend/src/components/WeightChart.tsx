@@ -10,7 +10,20 @@ const PB = 32;
 const PL = 40;
 const PR = 8;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
 function parseLocalISODate(iso: string): Date {
   const [y, m, d] = iso.split("-").map(Number);
@@ -39,7 +52,8 @@ function tickValuesAround(
   const lo = Math.floor(min / step) * step;
   const hi = Math.ceil(max / step) * step;
   const ticks: number[] = [];
-  for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Number(v.toFixed(2)));
+  for (let v = lo; v <= hi + step / 2; v += step)
+    ticks.push(Number(v.toFixed(2)));
   return { ticks, lo, hi };
 }
 
@@ -72,8 +86,7 @@ export function WeightChart() {
     4,
   );
   const yRange = hi - lo || 1;
-  const yFor = (w: number) =>
-    PT + (HEIGHT - PT - PB) * (1 - (w - lo) / yRange);
+  const yFor = (w: number) => PT + (HEIGHT - PT - PB) * (1 - (w - lo) / yRange);
 
   const linePath = points
     .map((p, i) => `${i === 0 ? "M" : "L"} ${xs[i]} ${yFor(p.weight_kg)}`)
@@ -121,7 +134,9 @@ export function WeightChart() {
   return (
     <section className="mb-6">
       <header className="flex justify-between items-baseline mb-2">
-        <h2 className="text-xs uppercase tracking-wide text-text-dim">Weight</h2>
+        <h2 className="text-xs uppercase tracking-wide text-text-dim">
+          Weight
+        </h2>
         <div className="flex gap-1 text-xs">
           {WINDOWS.map((w) => (
             <button
@@ -140,7 +155,9 @@ export function WeightChart() {
       </header>
 
       {empty ? (
-        <p className="italic text-sm text-text-dim py-6">Weight shows up here.</p>
+        <p className="italic text-sm text-text-dim py-6">
+          Weight shows up here.
+        </p>
       ) : hasPoints ? (
         <div ref={wrapRef} className="relative">
           <svg
@@ -234,7 +251,8 @@ export function WeightChart() {
             {/* X-axis labels */}
             <g data-testid="weight-x-axis">
               {points.map((p, i) => {
-                if (i % xLabelStep !== 0 && i !== points.length - 1) return null;
+                if (i % xLabelStep !== 0 && i !== points.length - 1)
+                  return null;
                 return (
                   <text
                     key={p.date}

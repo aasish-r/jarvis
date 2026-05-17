@@ -34,14 +34,21 @@ describe("WeightChart", () => {
     render(wrap(<WeightChart />));
     await screen.findByTestId("weight-line");
     fireEvent.click(screen.getByRole("button", { name: /90d/i }));
-    expect(await screen.findByText(/Weight shows up here/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Weight shows up here/i),
+    ).toBeInTheDocument();
   });
 
   it("renders 'Weight shows up here.' when no points", async () => {
     const { getWeightSeries } = await import("../../api/fitness");
-    (getWeightSeries as unknown as { mockResolvedValueOnce: (value: unknown) => void })
-      .mockResolvedValueOnce({ window: "30d", points: [] });
+    (
+      getWeightSeries as unknown as {
+        mockResolvedValueOnce: (value: unknown) => void;
+      }
+    ).mockResolvedValueOnce({ window: "30d", points: [] });
     render(wrap(<WeightChart />));
-    expect(await screen.findByText(/Weight shows up here/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Weight shows up here/i),
+    ).toBeInTheDocument();
   });
 });

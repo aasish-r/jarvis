@@ -23,7 +23,8 @@ function getMonday(d: Date): Date {
 
 export default function Tasks() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const view: TasksView = searchParams.get("view") === "board" ? "board" : "week";
+  const view: TasksView =
+    searchParams.get("view") === "board" ? "board" : "week";
   const isBoard = view === "board";
 
   const monday = useMemo(() => getMonday(new Date()), []);
@@ -121,7 +122,11 @@ export default function Tasks() {
     <div className={isBoard ? "flex flex-col h-[calc(100vh-100px)]" : ""}>
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-baseline gap-4">
-          <div className="hidden md:flex items-baseline gap-1" role="tablist" aria-label="Tasks view">
+          <div
+            className="hidden md:flex items-baseline gap-1"
+            role="tablist"
+            aria-label="Tasks view"
+          >
             {(["week", "board"] as const).map((v) => (
               <button
                 key={v}

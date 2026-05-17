@@ -203,7 +203,7 @@ export function DietChart() {
                     />
                     {/* Wide invisible hit-target so taps/hovers register reliably even on thin bars. */}
                     <rect
-                      x={cx - (plotW / Math.max(points.length, 1)) / 2}
+                      x={cx - plotW / Math.max(points.length, 1) / 2}
                       y={PT}
                       width={plotW / Math.max(points.length, 1)}
                       height={H - PT - PB}
@@ -247,7 +247,8 @@ export function DietChart() {
             {/* X-axis labels */}
             <g data-testid="kcal-x-axis">
               {points.map((p, i) => {
-                if (i % xLabelStep !== 0 && i !== points.length - 1) return null;
+                if (i % xLabelStep !== 0 && i !== points.length - 1)
+                  return null;
                 return (
                   <text
                     key={p.date}

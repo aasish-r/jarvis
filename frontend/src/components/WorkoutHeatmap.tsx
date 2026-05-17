@@ -223,9 +223,7 @@ export function WorkoutHeatmap() {
                   onMouseEnter={() =>
                     setHover({ day, x: cx + CELL / 2, y: cy })
                   }
-                  onFocus={() =>
-                    setHover({ day, x: cx + CELL / 2, y: cy })
-                  }
+                  onFocus={() => setHover({ day, x: cx + CELL / 2, y: cy })}
                   onBlur={() => setHover(null)}
                   tabIndex={0}
                   style={{ cursor: "pointer", outline: "none" }}

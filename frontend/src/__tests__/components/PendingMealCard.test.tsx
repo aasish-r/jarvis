@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { PendingMealCard } from "../../components/PendingMealCard";
 import type { Suggestion } from "../../types/api";
 
-vi.mock("../../api/foods", () => ({ searchFoods: vi.fn(async () => ({ items: [] })) }));
+vi.mock("../../api/foods", () => ({
+  searchFoods: vi.fn(async () => ({ items: [] })),
+}));
 
 function makeMealSuggestion(): Suggestion {
   return {

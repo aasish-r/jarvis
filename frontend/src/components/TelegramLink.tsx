@@ -35,7 +35,9 @@ export function TelegramLink() {
       window.open(data.deep_link, "_blank");
     },
     onError: () => {
-      alert("Telegram not configured on the server. Set TELEGRAM_BOT_TOKEN in .env");
+      alert(
+        "Telegram not configured on the server. Set TELEGRAM_BOT_TOKEN in .env",
+      );
     },
   });
 
@@ -62,9 +64,7 @@ export function TelegramLink() {
 
       {linked ? (
         <div className="flex items-center gap-3">
-          <span className="text-xs text-green-600 font-medium">
-            Connected
-          </span>
+          <span className="text-xs text-green-600 font-medium">Connected</span>
           <button
             onClick={() => unlinkMut.mutate()}
             disabled={unlinkMut.isPending}

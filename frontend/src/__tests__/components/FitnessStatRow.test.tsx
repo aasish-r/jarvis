@@ -4,12 +4,19 @@ import { FitnessStatRow } from "../../components/FitnessStatRow";
 import type { FitnessDashboard } from "../../types/api";
 
 const baseKcal: FitnessDashboard["kcal"] = {
-  consumed: 1840, target: 2100, deficit_today: 260,
-  deficit_week_cum: 1100, deficit_week_needed: 3500, protein_g: 90,
+  consumed: 1840,
+  target: 2100,
+  deficit_today: 260,
+  deficit_week_cum: 1100,
+  deficit_week_needed: 3500,
+  protein_g: 90,
 };
 const baseBudget: FitnessDashboard["cheat_budget"] = {
-  meals_used: 0, meals_limit: 2, workouts_skipped_used: 0,
-  workouts_skipped_limit: 1, week_start: "2026-05-11",
+  meals_used: 0,
+  meals_limit: 2,
+  workouts_skipped_used: 0,
+  workouts_skipped_limit: 1,
+  week_start: "2026-05-11",
 };
 
 describe("FitnessStatRow", () => {

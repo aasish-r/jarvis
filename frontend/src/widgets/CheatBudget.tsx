@@ -34,7 +34,10 @@ export function CheatBudget() {
       <div className="flex items-center justify-between">
         <span className="text-text-muted">Skipped workouts</span>
         <span className="flex items-center gap-2 text-text-secondary">
-          <Dots used={b.workouts_skipped_used} limit={b.workouts_skipped_limit} />
+          <Dots
+            used={b.workouts_skipped_used}
+            limit={b.workouts_skipped_limit}
+          />
           {b.workouts_skipped_used} of {b.workouts_skipped_limit}
         </span>
       </div>

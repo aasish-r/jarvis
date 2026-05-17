@@ -5,10 +5,38 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../../api/fitness", () => ({
   getMilestones: vi.fn(async () => ({
     milestones: [
-      { id: "m1", kind: "event", date: "2026-05-10", title: "Fit into old jeans", detail: null, source: null },
-      { id: "m2", kind: "workout", date: "2026-05-04", title: "First pull-up", detail: null, source: null },
-      { id: "m3", kind: "event", date: "2026-04-12", title: "Crossed under 75kg", detail: null, source: null },
-      { id: "m4", kind: "workout", date: "2026-03-30", title: "5km run", detail: null, source: null },
+      {
+        id: "m1",
+        kind: "event",
+        date: "2026-05-10",
+        title: "Fit into old jeans",
+        detail: null,
+        source: null,
+      },
+      {
+        id: "m2",
+        kind: "workout",
+        date: "2026-05-04",
+        title: "First pull-up",
+        detail: null,
+        source: null,
+      },
+      {
+        id: "m3",
+        kind: "event",
+        date: "2026-04-12",
+        title: "Crossed under 75kg",
+        detail: null,
+        source: null,
+      },
+      {
+        id: "m4",
+        kind: "workout",
+        date: "2026-03-30",
+        title: "5km run",
+        detail: null,
+        source: null,
+      },
     ],
   })),
 }));

@@ -15,13 +15,12 @@ describe("parseAmount", () => {
     expect(parseAmount(input)).toEqual(expected);
   });
 
-  it.each([
-    ["a handful"],
-    [""],
-    ["   "],
-  ])("returns null for invalid input %s", (input) => {
-    expect(parseAmount(input)).toBeNull();
-  });
+  it.each([["a handful"], [""], ["   "]])(
+    "returns null for invalid input %s",
+    (input) => {
+      expect(parseAmount(input)).toBeNull();
+    },
+  );
 
   it("aliases tablespoon to tbsp", () => {
     expect(parseAmount("2 tablespoon")).toEqual({ qty: 2, unit: "tbsp" });

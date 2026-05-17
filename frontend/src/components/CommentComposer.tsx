@@ -143,10 +143,7 @@ export function CommentComposer({ taskId, onPosted }: Props) {
                 )}
                 {u.status === "done" && <span>✓</span>}
                 {u.status === "error" && (
-                  <button
-                    onClick={() => uploadOne(u)}
-                    className="text-red-600"
-                  >
+                  <button onClick={() => uploadOne(u)} className="text-red-600">
                     retry
                   </button>
                 )}

@@ -5,7 +5,9 @@ import { FitnessHeader } from "../../components/FitnessHeader";
 describe("FitnessHeader", () => {
   it("renders Physical and Mental tabs", () => {
     render(<FitnessHeader tab="physical" onTabChange={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /physical/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /physical/i }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /mental/i })).toBeInTheDocument();
   });
 

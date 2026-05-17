@@ -138,7 +138,9 @@ export function DeficitChart() {
   return (
     <section className="mb-6">
       <header className="flex justify-between items-baseline mb-2">
-        <h2 className="text-xs uppercase tracking-wide text-text-dim">Deficit</h2>
+        <h2 className="text-xs uppercase tracking-wide text-text-dim">
+          Deficit
+        </h2>
         <div className="flex gap-1 text-xs">
           {WINDOWS.map((w) => (
             <button
@@ -263,7 +265,10 @@ export function DeficitChart() {
               <g data-testid="deficit-workout-bars">
                 {points.map((p, i) => {
                   if (p.is_empty_day) return null;
-                  const effective = Math.max(0, p.workout_burn - p.diet_surplus);
+                  const effective = Math.max(
+                    0,
+                    p.workout_burn - p.diet_surplus,
+                  );
                   if (effective <= 0) return null;
                   const baseTop = zeroY - (zeroY - yForAbove(p.diet_savings));
                   const h =
@@ -290,7 +295,10 @@ export function DeficitChart() {
               <g data-testid="deficit-surplus-bars">
                 {points.map((p, i) => {
                   if (p.is_empty_day) return null;
-                  const surplusOver = Math.max(0, p.diet_surplus - p.workout_burn);
+                  const surplusOver = Math.max(
+                    0,
+                    p.diet_surplus - p.workout_burn,
+                  );
                   if (surplusOver <= 0) return null;
                   const h = yForBelow(surplusOver) - zeroY;
                   return (
@@ -364,7 +372,8 @@ export function DeficitChart() {
               {/* X-axis labels */}
               <g data-testid="deficit-x-axis">
                 {points.map((p, i) => {
-                  if (i % xLabelStep !== 0 && i !== points.length - 1) return null;
+                  if (i % xLabelStep !== 0 && i !== points.length - 1)
+                    return null;
                   return (
                     <text
                       key={p.date}
@@ -392,11 +401,14 @@ export function DeficitChart() {
                 }}
               >
                 <div className="font-medium text-text-primary">
-                  {parseLocalISODate(active.date).toLocaleDateString(undefined, {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                  })}
+                  {parseLocalISODate(active.date).toLocaleDateString(
+                    undefined,
+                    {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                    },
+                  )}
                 </div>
                 {active.is_empty_day ? (
                   <div className="text-text-dim">No data logged</div>
@@ -407,10 +419,14 @@ export function DeficitChart() {
                     </div>
                     <div className="text-text-dim">
                       Diet: {tooltipBody(active).diet >= 0 ? "+" : "−"}
-                      {Math.abs(Math.round(tooltipBody(active).diet)).toLocaleString()}
+                      {Math.abs(
+                        Math.round(tooltipBody(active).diet),
+                      ).toLocaleString()}
                       {" · "}
                       Workouts: +
-                      {Math.round(tooltipBody(active).workouts).toLocaleString()}
+                      {Math.round(
+                        tooltipBody(active).workouts,
+                      ).toLocaleString()}
                     </div>
                   </>
                 )}

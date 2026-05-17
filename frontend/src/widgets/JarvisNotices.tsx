@@ -15,6 +15,8 @@ export function JarvisNotices() {
   }
   const line = pickNotice(dashboard, profile);
   return (
-    <p className="font-serif italic text-sm text-text-secondary leading-snug">{line}</p>
+    <p className="font-serif italic text-sm text-text-secondary leading-snug">
+      {line}
+    </p>
   );
 }
