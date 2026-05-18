@@ -22,11 +22,11 @@ interface Props {
   headerControl?: ReactNode;
 }
 
-const MANDATORY_SECTIONS: ReadonlyArray<"breakfast" | "lunch" | "dinner"> = [
-  "breakfast",
-  "lunch",
-  "dinner",
-];
+type MandatoryMealType = "breakfast" | "lunch" | "dinner";
+
+function isMandatorySection(key: SectionKey): key is MandatoryMealType {
+  return key === "breakfast" || key === "lunch" || key === "dinner";
+}
 
 const SECTION_LABELS: Record<SectionKey, string> = {
   breakfast: "Breakfast",
@@ -83,9 +83,7 @@ export function DayMealsList({
       <div className="space-y-4">
         {SECTION_ORDER.map((key) => {
           const items = buckets[key];
-          const isMandatory = (MANDATORY_SECTIONS as ReadonlyArray<string>).includes(key);
           const hasSkipped = items.some((m) => m.is_skipped);
-          const showMissingSlot = isMandatory && items.length === 0;
           const showSnackEmptyCaption = key === "snack" && items.length === 0;
           return (
             <MealSection
@@ -94,8 +92,8 @@ export function DayMealsList({
               label={SECTION_LABELS[key]}
               items={items}
               missingSlot={
-                showMissingSlot
-                  ? { mealType: key as "breakfast" | "lunch" | "dinner", date: selected }
+                isMandatorySection(key) && items.length === 0
+                  ? { mealType: key, date: selected }
                   : undefined
               }
               emptyCaption={showSnackEmptyCaption ? "No snacks logged" : undefined}
@@ -116,7 +114,7 @@ interface MealSectionProps {
   sectionKey: SectionKey;
   label: string;
   items: NutritionLogWithIngredients[];
-  missingSlot?: { mealType: "breakfast" | "lunch" | "dinner"; date: string };
+  missingSlot?: { mealType: MandatoryMealType; date: string };
   emptyCaption?: string;
   hideSubtotal: boolean;
   openId: string | null;
@@ -266,7 +264,7 @@ function MissingMealSlot({
   mealType,
   date,
 }: {
-  mealType: "breakfast" | "lunch" | "dinner";
+  mealType: MandatoryMealType;
   date: string;
 }) {
   const skip = useCreateNutritionSkip();
