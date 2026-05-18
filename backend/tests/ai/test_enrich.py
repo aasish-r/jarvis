@@ -96,3 +96,54 @@ async def test_enrich_flags_unresolved(db, sample_user):
     pd = enriched[0].parsed_data
     assert pd["resolution_issues"]
     assert pd["ingredients"][0]["source"] == "unresolved"
+
+
+async def test_enrich_user_declared_kcal_with_food_match_back_scales_macros(db, sample_user):
+    """When user declares kcal and food resolves, macros scale from per-100g ratio."""
+    food = FoodItem(
+        name="chips",
+        name_normalized="chips",
+        aliases=[],
+        kcal_per_100g=540,
+        protein_g_per_100g=7,
+        carbs_g_per_100g=50,
+        fat_g_per_100g=35,
+        fiber_g_per_100g=4,
+        source="seed",
+        confidence="high",
+    )
+    db.add(food)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="Had 300 cal chips",
+        parsed_data={
+            "meal_type": "snack",
+            "meal_name": "chips",
+            "ingredients": [
+                {
+                    "raw_text": "300 cal chips",
+                    "name": "chips",
+                    "qty": 1,
+                    "unit": "serving",
+                    "kcal_user_declared": 300,
+                }
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+
+    # User-declared kcal is authoritative
+    assert ing["kcal"] == pytest.approx(300, abs=0.5)
+    # Macros scaled from per-100g: ratio = 300/540 ≈ 0.5556
+    # protein: 7 * 0.5556 ≈ 3.9; carbs: 50 * 0.5556 ≈ 27.8; fat: 35 * 0.5556 ≈ 19.4
+    assert ing["protein_g"] == pytest.approx(3.9, abs=0.2)
+    assert ing["carbs_g"] == pytest.approx(27.8, abs=0.5)
+    assert ing["fat_g"] == pytest.approx(19.4, abs=0.5)
+    assert ing["kcal_source"] == "user_declared"
+    assert pd["total_kcal"] == pytest.approx(300, abs=0.5)
