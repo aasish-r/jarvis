@@ -72,9 +72,7 @@ async def test_user_correction_inserts_new_food(client, auth_headers, db):
         "fat_g_per_100g": 1.0,
         "fiber_g_per_100g": 0,
     }
-    r = await client.post(
-        "/api/fitness/foods/user-correction", json=payload, headers=auth_headers
-    )
+    r = await client.post("/api/fitness/foods/user-correction", json=payload, headers=auth_headers)
     assert r.status_code == 200
     body = r.json()
     assert body["name"] == "cow milk"
@@ -103,11 +101,10 @@ async def test_user_correction_updates_existing_user_food(client, auth_headers, 
     assert second.json()["created_by"] == me
 
 
-async def test_user_correction_does_not_overwrite_other_users_food(
-    client, auth_headers, db
-):
+async def test_user_correction_does_not_overwrite_other_users_food(client, auth_headers, db):
     # Seed a user-scoped food owned by a different user
     from app.core.models import User
+
     other = User(email="other@e.com", password_hash="x", name="Other")
     db.add(other)
     await db.flush()
