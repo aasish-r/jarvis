@@ -212,10 +212,18 @@ async def _materialize_fitness(
         notes=parsed.get("notes"),
         status="confirmed",
     )
-    cals, meta = await estimate_calories(db, user_id, record)
-    record.calories_burned = cals
-    record.met_value = meta.get("met")
-    record.calorie_source = meta.get("source")
+
+    user_kcal = parsed.get("calories_burned_user_declared")
+    if user_kcal is not None:
+        record.calories_burned = float(user_kcal)
+        record.met_value = None
+        record.calorie_source = "user_declared"
+    else:
+        cals, meta = await estimate_calories(db, user_id, record)
+        record.calories_burned = cals
+        record.met_value = meta.get("met")
+        record.calorie_source = meta.get("source")
+
     db.add(record)
     return record
 
