@@ -453,6 +453,14 @@ export interface FoodItem {
 export interface FoodsSearchResponse {
   items: FoodItem[];
 }
+export interface UserCorrectionRequest {
+  name: string;
+  kcal_per_100g: number;
+  protein_g_per_100g?: number | null;
+  carbs_g_per_100g?: number | null;
+  fat_g_per_100g?: number | null;
+  fiber_g_per_100g?: number | null;
+}
 
 export interface WeightLog {
   id: string;

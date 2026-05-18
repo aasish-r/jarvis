@@ -1,4 +1,4 @@
-import type { FoodsSearchResponse } from "../types/api";
+import type { FoodItem, FoodsSearchResponse, UserCorrectionRequest } from "../types/api";
 import api from "./client";
 
 export async function searchFoods(
@@ -8,5 +8,12 @@ export async function searchFoods(
   const res = await api.get<FoodsSearchResponse>("/fitness/foods/search", {
     params: { q, limit },
   });
+  return res.data;
+}
+
+export async function saveUserFoodCorrection(
+  payload: UserCorrectionRequest,
+): Promise<FoodItem> {
+  const res = await api.post<FoodItem>("/fitness/foods/user-correction", payload);
   return res.data;
 }
