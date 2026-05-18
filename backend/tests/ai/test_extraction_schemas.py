@@ -35,3 +35,23 @@ def test_extracted_fitness_milestone():
 def test_extracted_nutrition_has_no_calories_field():
     # legacy `calories` field must be gone
     assert "calories" not in ExtractedNutrition.model_fields
+
+
+def test_ingredient_extraction_supports_user_declared_kcal():
+    from app.ai.schemas import IngredientExtraction
+
+    ing = IngredientExtraction(
+        raw_text="300 cal chips",
+        name="chips",
+        qty=1,
+        unit="serving",
+        kcal_user_declared=300,
+    )
+    assert ing.kcal_user_declared == 300
+
+
+def test_ingredient_extraction_kcal_user_declared_optional():
+    from app.ai.schemas import IngredientExtraction
+
+    ing = IngredientExtraction(raw_text="200g paneer", name="paneer", qty=200, unit="g")
+    assert ing.kcal_user_declared is None
