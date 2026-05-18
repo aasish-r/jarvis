@@ -102,3 +102,71 @@ async def test_capture_extraction_failure_returns_500(client, auth_headers):
         )
     assert r.status_code == 500
     assert r.json()["error"] == "extraction_failed"
+
+
+async def test_capture_user_declared_meal_kcal_flows_to_suggestion(client, auth_headers):
+    """End-to-end: 'Had 300 cal chips' → suggestion.parsed_data has kcal=300."""
+    fake = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal",
+                body_text="Had 300 cal chips",
+                parsed_data={
+                    "meal_type": "snack",
+                    "meal_name": "chips",
+                    "ingredients": [
+                        {
+                            "raw_text": "300 cal chips",
+                            "name": "chips_xyz_unmatched",
+                            "qty": 1,
+                            "unit": "serving",
+                            "kcal_user_declared": 300,
+                        }
+                    ],
+                    "is_cheat_meal": False,
+                },
+            ),
+        ]
+    )
+    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+        r = await client.post(
+            "/api/fitness/capture",
+            headers=auth_headers,
+            json={"text": "Had 300 cal chips", "source_type": "fitness_page"},
+        )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    sug = body["suggestions"][0]
+    pd = sug["parsed_data"]
+    assert pd["total_kcal"] == pytest.approx(300, abs=0.5)
+    assert pd["ingredients"][0]["kcal_source"] == "user_declared"
+
+
+async def test_capture_user_declared_workout_kcal_flows_to_suggestion(client, auth_headers):
+    """End-to-end: 'Burnt 250 cal in yoga' → suggestion.parsed_data has calories_burned=250."""
+    fake = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="workout",
+                body_text="Burnt 250 cal in yoga",
+                parsed_data={
+                    "log_type": "workout",
+                    "exercise_name": "yoga",
+                    "calories_burned_user_declared": 250,
+                },
+            ),
+        ]
+    )
+    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+        r = await client.post(
+            "/api/fitness/capture",
+            headers=auth_headers,
+            json={"text": "Burnt 250 cal in yoga", "source_type": "fitness_page"},
+        )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    sug = body["suggestions"][0]
+    pd = sug["parsed_data"]
+    assert pd["calories_burned"] == 250
+    assert pd["calorie_source"] == "user_declared"
+    assert pd["met_value"] is None

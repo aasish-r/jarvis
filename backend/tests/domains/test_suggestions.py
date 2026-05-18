@@ -565,3 +565,76 @@ async def test_approve_fitness_milestone_creates_event(client, fitness_auth_head
         .all()
     )
     assert len(rows) == 1
+
+
+async def test_approve_workout_with_user_declared_kcal_skips_met(client, fitness_auth_headers, db):
+    """Burnt 250 cal in yoga → log has kcal=250, met=None, source='user_declared'."""
+    me = (await client.get("/api/profile", headers=fitness_auth_headers)).json()["user_id"]
+    sug = Suggestion(
+        user_id=me,
+        type="workout",
+        body_text="Burnt 250 cal in yoga",
+        parsed_data={
+            "log_type": "workout",
+            "exercise_name": "yoga",
+            "calories_burned_user_declared": 250,
+        },
+        status="pending",
+    )
+    db.add(sug)
+    await db.flush()
+
+    r = await client.post(f"/api/suggestions/{sug.id}/approve", headers=fitness_auth_headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["created_record"]["table"] == "fitness"
+
+    from sqlalchemy import select
+
+    from app.domains.fitness.models import PhysicalFitnessLog
+
+    rows = (
+        (await db.execute(select(PhysicalFitnessLog).where(PhysicalFitnessLog.user_id == me)))
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    log = rows[0]
+    assert log.calories_burned == 250
+    assert log.met_value is None
+    assert log.calorie_source == "user_declared"
+    assert log.exercise_name == "yoga"
+    assert log.duration_minutes is None
+
+
+async def test_approve_workout_falls_back_to_met_when_no_user_kcal(
+    client, fitness_auth_headers, db
+):
+    """Regression guard: existing MET path still works when no user-declared kcal."""
+    me = (await client.get("/api/profile", headers=fitness_auth_headers)).json()["user_id"]
+    sug = Suggestion(
+        user_id=me,
+        type="workout",
+        body_text="30 min running",
+        parsed_data={
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
+        status="pending",
+    )
+    db.add(sug)
+    await db.flush()
+
+    r = await client.post(f"/api/suggestions/{sug.id}/approve", headers=fitness_auth_headers)
+    assert r.status_code == 200, r.text
+
+    from sqlalchemy import select
+
+    from app.domains.fitness.models import PhysicalFitnessLog
+
+    log = (
+        await db.execute(select(PhysicalFitnessLog).where(PhysicalFitnessLog.user_id == me))
+    ).scalar_one()
+    # Without weight set, calories_burned will be None (no_weight reason).
+    # Key assertion: calorie_source is NOT 'user_declared' — i.e., we took the MET branch.
+    assert log.calorie_source != "user_declared"

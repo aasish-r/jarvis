@@ -60,34 +60,61 @@ async def enrich_meal_extractions(
         for ing in ingredients:
             result = await lookup.resolve(ing["name"])
             food = result.food_item
-            grams = to_grams(
-                ing["qty"],
-                ing["unit"],
-                ing.get("food_hint"),
-                fallback_serving_g=food.serving_weight_g if food else None,
-            )
-            if grams is None:
-                grams = 0
-                issues.append(f"{ing['name']}: unit '{ing['unit']}' unresolvable")
-            factor = grams / 100 if grams else 0
-            kcal = (food.kcal_per_100g if food else 0) * factor
-            protein = (
-                (food.protein_g_per_100g if food else 0) * factor
-                if food and food.protein_g_per_100g
-                else 0
-            )
-            carbs = (
-                (food.carbs_g_per_100g if food else 0) * factor
-                if food and food.carbs_g_per_100g
-                else 0
-            )
-            fat = (
-                (food.fat_g_per_100g if food else 0) * factor if food and food.fat_g_per_100g else 0
-            )
-            fiber = food.fiber_g_per_100g if food else None
-            fiber_value = fiber * factor if fiber else None
-            if result.issue:
-                issues.append(result.issue)
+            user_kcal = ing.get("kcal_user_declared")
+
+            if user_kcal is not None:
+                kcal = float(user_kcal)
+                if food and food.kcal_per_100g and food.kcal_per_100g > 0:
+                    ratio = kcal / food.kcal_per_100g
+                    protein = (food.protein_g_per_100g or 0) * ratio
+                    carbs = (food.carbs_g_per_100g or 0) * ratio
+                    fat = (food.fat_g_per_100g or 0) * ratio
+                    fiber = food.fiber_g_per_100g
+                    fiber_value = fiber * ratio if fiber else None
+                    grams = round(ratio * 100, 1)
+                else:
+                    protein = 0
+                    carbs = 0
+                    fat = 0
+                    fiber_value = None
+                    grams = 0
+                kcal_source = "user_declared"
+                if result.issue:
+                    issues.append(result.issue)
+                issues.append(f"{ing['name']}: using user-declared {kcal:.0f} kcal")
+            else:
+                grams = to_grams(
+                    ing["qty"],
+                    ing["unit"],
+                    ing.get("food_hint"),
+                    fallback_serving_g=food.serving_weight_g if food else None,
+                )
+                if grams is None:
+                    grams = 0
+                    issues.append(f"{ing['name']}: unit '{ing['unit']}' unresolvable")
+                factor = grams / 100 if grams else 0
+                kcal = (food.kcal_per_100g if food else 0) * factor
+                protein = (
+                    (food.protein_g_per_100g if food else 0) * factor
+                    if food and food.protein_g_per_100g
+                    else 0
+                )
+                carbs = (
+                    (food.carbs_g_per_100g if food else 0) * factor
+                    if food and food.carbs_g_per_100g
+                    else 0
+                )
+                fat = (
+                    (food.fat_g_per_100g if food else 0) * factor
+                    if food and food.fat_g_per_100g
+                    else 0
+                )
+                fiber = food.fiber_g_per_100g if food else None
+                fiber_value = fiber * factor if fiber else None
+                kcal_source = "computed"
+                if result.issue:
+                    issues.append(result.issue)
+
             enriched.append(
                 {
                     **ing,
@@ -100,6 +127,7 @@ async def enrich_meal_extractions(
                     "confidence": result.confidence,
                     "source": result.source,
                     "food_item_id": food.id if food else None,
+                    "kcal_source": kcal_source,
                 }
             )
         countable = [e for e in enriched if not (e["source"] == "unresolved" and e["kcal"] == 0)]
