@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FoodItemResponse(BaseModel):
@@ -20,3 +20,12 @@ class FoodItemResponse(BaseModel):
 
 class FoodSearchResponse(BaseModel):
     items: list[FoodItemResponse]
+
+
+class UserCorrectionRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    kcal_per_100g: float = Field(ge=0)
+    protein_g_per_100g: float | None = Field(default=None, ge=0)
+    carbs_g_per_100g: float | None = Field(default=None, ge=0)
+    fat_g_per_100g: float | None = Field(default=None, ge=0)
+    fiber_g_per_100g: float | None = Field(default=None, ge=0)
