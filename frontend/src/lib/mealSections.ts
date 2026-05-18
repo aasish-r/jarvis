@@ -3,12 +3,7 @@ import type { NutritionLogWithIngredients } from "../types/api";
 export const SECTION_ORDER = ["breakfast", "lunch", "dinner", "snack"] as const;
 export type SectionKey = (typeof SECTION_ORDER)[number];
 
-export interface MealBuckets {
-  breakfast: NutritionLogWithIngredients[];
-  lunch: NutritionLogWithIngredients[];
-  dinner: NutritionLogWithIngredients[];
-  snack: NutritionLogWithIngredients[];
-}
+export type MealBuckets = Record<SectionKey, NutritionLogWithIngredients[]>;
 
 export function bucketMealsBySection(
   meals: NutritionLogWithIngredients[],
