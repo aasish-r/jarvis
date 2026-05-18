@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { AxiosError } from "axios";
 import {
   createComment,
   finalizeAttachment,
@@ -20,10 +21,25 @@ interface UploadItem {
   error?: string;
 }
 
+function uploadErrorMessage(e: unknown): string {
+  // Backend returns {detail: "..."} on HTTPException; the GCS PUT path raises
+  // generic Errors. Surface whichever string is most informative so a user
+  // who sees "Image upload failed" doesn't have to open devtools to learn why.
+  if (e instanceof AxiosError) {
+    const detail = (e.response?.data as { detail?: unknown } | undefined)
+      ?.detail;
+    if (typeof detail === "string" && detail) return detail;
+    if (e.response?.status) return `Upload failed (${e.response.status})`;
+  }
+  if (e instanceof Error && e.message) return e.message;
+  return "Upload failed";
+}
+
 export function CommentComposer({ taskId, onPosted }: Props) {
   const [body, setBody] = useState("");
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [posting, setPosting] = useState(false);
+  const [topError, setTopError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const inFlight = uploads.some((u) => u.status === "uploading");
@@ -40,6 +56,7 @@ export function CommentComposer({ taskId, onPosted }: Props) {
       progress: 0,
       status: "uploading",
     }));
+    setTopError(null);
     setUploads((prev) => [...prev, ...items]);
     items.forEach((it) => uploadOne(it));
   }
@@ -72,13 +89,13 @@ export function CommentComposer({ taskId, onPosted }: Props) {
         ),
       );
     } catch (e) {
+      const msg = uploadErrorMessage(e);
       setUploads((prev) =>
         prev.map((u) =>
-          u.localId === item.localId
-            ? { ...u, status: "error", error: (e as Error).message }
-            : u,
+          u.localId === item.localId ? { ...u, status: "error", error: msg } : u,
         ),
       );
+      setTopError(msg);
     }
   }
 
@@ -130,6 +147,14 @@ export function CommentComposer({ taskId, onPosted }: Props) {
         className="w-full text-sm border rounded p-2 resize-none"
         rows={2}
       />
+      {topError && (
+        <div
+          role="alert"
+          className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1"
+        >
+          Image upload failed: {topError}
+        </div>
+      )}
       {uploads.length > 0 && (
         <div className="flex gap-2 flex-wrap">
           {uploads.map((u) => (
@@ -149,6 +174,14 @@ export function CommentComposer({ taskId, onPosted }: Props) {
                 )}
               </div>
               <span className="truncate w-20">{u.file.name}</span>
+              {u.status === "error" && u.error && (
+                <span
+                  className="truncate w-20 text-red-600"
+                  title={u.error}
+                >
+                  {u.error}
+                </span>
+              )}
             </div>
           ))}
         </div>
