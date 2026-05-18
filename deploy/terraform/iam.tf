@@ -12,6 +12,16 @@ resource "google_project_iam_member" "vm_log_writer" {
   member  = "serviceAccount:${google_service_account.jarvis_vm.email}"
 }
 
+# v4 signed URLs need a private key. The VM uses metadata-server credentials
+# (no private key locally) so google-cloud-storage falls back to the IAM signBlob
+# API — which requires the calling identity to have tokenCreator on the target SA.
+# Self-binding: the VM SA signs blobs as itself.
+resource "google_service_account_iam_member" "vm_self_token_creator" {
+  service_account_id = google_service_account.jarvis_vm.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.jarvis_vm.email}"
+}
+
 # ─────────────── GitHub Actions service account ──────────────────
 resource "google_service_account" "github_actions" {
   account_id   = "${local.name_prefix}-gha"

@@ -5,6 +5,8 @@ def test_storage_signs_upload_url(monkeypatch):
 
     fake = FakeBucket()
     monkeypatch.setattr(storage, "_get_bucket", lambda: fake)
+    # Skip ADC discovery — irrelevant to URL-shape test and would fail in CI.
+    monkeypatch.setattr(storage, "_signing_kwargs", dict)
 
     result = storage.sign_upload_url(
         gcs_object="users/u1/comments/a1/x.jpg", mime_type="image/jpeg", expires_seconds=600
@@ -18,6 +20,7 @@ def test_storage_signs_view_url(monkeypatch):
 
     fake = FakeBucket()
     monkeypatch.setattr(storage, "_get_bucket", lambda: fake)
+    monkeypatch.setattr(storage, "_signing_kwargs", dict)
 
     result = storage.sign_view_url(gcs_object="users/u1/comments/a1/x.jpg", expires_seconds=600)
     assert result["url"].startswith("https://signed.example/")

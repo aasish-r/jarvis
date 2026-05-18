@@ -16,6 +16,7 @@ SECRETS=(
   "TELEGRAM_BOT_TOKEN:jarvis-telegram-bot-token"
   "TELEGRAM_BOT_USERNAME:jarvis-telegram-bot-username"
   "TELEGRAM_WEBHOOK_SECRET:jarvis-telegram-webhook-secret"
+  "GCS_COMMENTS_BUCKET:jarvis-gcs-comments-bucket"
 )
 
 mkdir -p "$(dirname "$ENV_FILE")"
