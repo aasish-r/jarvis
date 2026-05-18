@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, within, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
@@ -100,24 +100,6 @@ describe("DayMealsList", () => {
     );
     expect(screen.getByText(/Meals · Yesterday/i)).toBeInTheDocument();
   });
-  it("shows empty caption only when no meals and no missing slots", () => {
-    render(
-      withQueryClient(
-        <DayMealsList
-          meals={[
-            makeMeal({ meal_type: "breakfast", id: "b" }),
-            makeMeal({ meal_type: "lunch", id: "l" }),
-            makeMeal({ meal_type: "dinner", id: "d" }),
-            makeMeal({ meal_type: "snack", id: "s" }),
-          ]}
-          today="2026-05-17"
-          selectedDate="2026-05-13"
-        />,
-      ),
-    );
-    expect(screen.getByText(/Meals · /i)).toBeInTheDocument();
-    expect(screen.queryByText(/No meals logged on/i)).not.toBeInTheDocument();
-  });
   it("labels older dates with weekday and month and shows missing slots", () => {
     render(
       withQueryClient(
@@ -132,6 +114,128 @@ describe("DayMealsList", () => {
     expect(screen.getByText(/Meals · /i)).toBeInTheDocument();
     // With no meals, missing slots are shown rather than empty caption.
     expect(screen.getByText(/Breakfast — not tracked/i)).toBeInTheDocument();
+  });
+
+  it("renders all four section headers in fixed order, even when buckets are empty", () => {
+    render(withQueryClient(<DayMealsList meals={[]} />));
+    const headers = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent ?? "");
+    expect(headers).toEqual(["Breakfast", "Lunch", "Dinner", "Snack"]);
+  });
+
+  it("places a logged breakfast inside the Breakfast section", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({
+              meal_type: "breakfast",
+              id: "b",
+              meal_name: "oatmeal",
+              total_kcal: 320,
+            }),
+          ]}
+          today="2026-05-18"
+          selectedDate="2026-05-18"
+        />,
+      ),
+    );
+    const breakfastSection = screen.getByRole("region", { name: /breakfast/i });
+    expect(
+      within(breakfastSection).getByRole("button", { name: /oatmeal/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("places snacks and unknown meal_types in the Snack section", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({
+              meal_type: "snack",
+              id: "s1",
+              meal_name: "almonds",
+              total_kcal: 150,
+            }),
+            makeMeal({
+              meal_type: "meal",
+              id: "s2",
+              meal_name: "milk",
+              total_kcal: 120,
+            }),
+          ]}
+          today="2026-05-18"
+          selectedDate="2026-05-18"
+        />,
+      ),
+    );
+    const snackSection = screen.getByRole("region", { name: /snack/i });
+    expect(
+      within(snackSection).getByRole("button", { name: /almonds/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(snackSection).getByRole("button", { name: /milk/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows 'No snacks logged' caption when the Snack bucket is empty", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({ meal_type: "breakfast", id: "b" }),
+            makeMeal({ meal_type: "lunch", id: "l" }),
+            makeMeal({ meal_type: "dinner", id: "d" }),
+          ]}
+          today="2026-05-18"
+          selectedDate="2026-05-18"
+        />,
+      ),
+    );
+    const snackSection = screen.getByRole("region", { name: /snack/i });
+    expect(within(snackSection).getByText(/No snacks logged/i)).toBeInTheDocument();
+  });
+
+  it("renders kcal subtotal in section header for non-skipped items", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({ meal_type: "breakfast", id: "b1", total_kcal: 200 }),
+            makeMeal({ meal_type: "breakfast", id: "b2", total_kcal: 150 }),
+          ]}
+          today="2026-05-18"
+          selectedDate="2026-05-18"
+        />,
+      ),
+    );
+    const breakfastSection = screen.getByRole("region", { name: /breakfast/i });
+    expect(within(breakfastSection).getByText(/350 kcal/)).toBeInTheDocument();
+  });
+
+  it("does not render a subtotal when the only item in a section is skipped", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            makeMeal({
+              meal_type: "breakfast",
+              id: "b",
+              is_skipped: true,
+              total_kcal: 0,
+              meal_name: null,
+            }),
+          ]}
+          today="2026-05-18"
+          selectedDate="2026-05-18"
+        />,
+      ),
+    );
+    const breakfastSection = screen.getByRole("region", { name: /breakfast/i });
+    expect(within(breakfastSection).getByText(/Breakfast — skipped/i)).toBeInTheDocument();
+    const header = within(breakfastSection).getByRole("heading", { level: 3 });
+    expect(header.textContent).toBe("Breakfast");
   });
 });
 
@@ -207,5 +311,7 @@ describe("DayMealsList — skip slots", () => {
       ),
     );
     expect(screen.queryByText(/not tracked/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /snack/i })).toBeInTheDocument();
+    expect(screen.getByText(/No snacks logged/i)).toBeInTheDocument();
   });
 });
