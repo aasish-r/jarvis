@@ -406,3 +406,34 @@ async def test_capture_workout_includes_calorie_preview(client, auth_headers, db
     assert workout["parsed_data"]["calories_burned"] == 343.0
     assert workout["parsed_data"]["met_value"] == 9.8
     assert workout["parsed_data"]["calorie_source"] == "table"
+
+
+async def test_preview_calories_short_circuits_on_user_declared(db, user_id):
+    """When parsed_data has calories_burned_user_declared, preview returns it directly
+    without consulting MET tables or weight."""
+    from app.domains.fitness.calories import preview_calories_from_parsed
+
+    parsed = {
+        "log_type": "workout",
+        "exercise_name": "yoga",
+        "calories_burned_user_declared": 250,
+        # No duration_minutes, no weight set — would normally yield None.
+    }
+    out = await preview_calories_from_parsed(db, user_id, parsed)
+    assert out["calories_burned"] == 250
+    assert out["met_value"] is None
+    assert out["calorie_source"] == "user_declared"
+
+
+async def test_preview_calories_uses_met_when_no_user_declared(db, user_id):
+    """Regression: existing MET path still runs when no user-declared kcal."""
+    from app.domains.fitness.calories import preview_calories_from_parsed
+
+    parsed = {
+        "log_type": "workout",
+        "exercise_name": "yoga",
+        "duration_minutes": 30,
+    }
+    out = await preview_calories_from_parsed(db, user_id, parsed)
+    # Without weight set, calories_burned will be None — but calorie_source must not be user_declared.
+    assert out.get("calorie_source") != "user_declared"
