@@ -25,7 +25,7 @@ test-frontend:
 
 lint:
 	cd backend && . venv/bin/activate && ruff check . && ruff format --check .
-	cd frontend && npm run lint
+	cd frontend && npm run lint && npm run typecheck
 
 format:
 	cd backend && . venv/bin/activate && ruff check --fix . && ruff format .
