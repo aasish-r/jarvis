@@ -31,6 +31,7 @@ class IngredientExtraction(BaseModel):
     qty: float
     unit: str  # g | ml | piece | tbsp | tsp | cup | bowl | slice
     food_hint: str | None = None  # "rice_cooked", "oil", "onion"
+    kcal_user_declared: float | None = None  # explicit kcal stated by user ("300 cal chips")
 
 
 class ExtractedNutrition(BaseModel):

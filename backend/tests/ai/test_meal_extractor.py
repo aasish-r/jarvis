@@ -84,21 +84,45 @@ GOLDEN = [
             "ingredient_names": ["dosa", "chutney"],
         },
     },
+    {
+        "text": "Had 300 cal chips",
+        "expected_meal": {
+            "ingredient_names": ["chips"],
+            "ingredient_kcal_user_declared": [300],
+        },
+    },
+    {
+        "text": "ate 200 cal almonds and 150 cal yogurt",
+        "expected_meal": {
+            "ingredient_names": ["almond", "yogurt"],
+            "ingredient_kcal_user_declared": [200, 150],
+        },
+    },
 ]
 
 
 def _stub_llm_for(case: dict):
+    expected = case["expected_meal"]
+    kcal_list = expected.get("ingredient_kcal_user_declared") or [None] * len(
+        expected["ingredient_names"]
+    )
     item = ExtractedItem(
         type="meal",
         body_text=case["text"],
         parsed_data={
-            "meal_type": case["expected_meal"].get("meal_type", "meal"),
-            "meal_name": case["expected_meal"].get("meal_name"),
-            "consumed_at_time": case["expected_meal"].get("consumed_at_time"),
-            "is_cheat_meal": case["expected_meal"].get("is_cheat_meal", False),
+            "meal_type": expected.get("meal_type", "meal"),
+            "meal_name": expected.get("meal_name"),
+            "consumed_at_time": expected.get("consumed_at_time"),
+            "is_cheat_meal": expected.get("is_cheat_meal", False),
             "ingredients": [
-                {"raw_text": n, "name": n, "qty": 1, "unit": "piece"}
-                for n in case["expected_meal"]["ingredient_names"]
+                {
+                    "raw_text": n,
+                    "name": n,
+                    "qty": 1,
+                    "unit": "serving" if k is not None else "piece",
+                    **({"kcal_user_declared": k} if k is not None else {}),
+                }
+                for n, k in zip(expected["ingredient_names"], kcal_list, strict=False)
             ],
         },
     )
@@ -118,6 +142,9 @@ async def test_meal_extractor_mocked(case):
         assert any(expected in n for n in names), f"missing {expected} in {names}"
     if "is_cheat_meal" in case["expected_meal"]:
         assert item.parsed_data["is_cheat_meal"] == case["expected_meal"]["is_cheat_meal"]
+    if "ingredient_kcal_user_declared" in case["expected_meal"]:
+        actual_kcals = [i.get("kcal_user_declared") for i in item.parsed_data["ingredients"]]
+        assert actual_kcals == case["expected_meal"]["ingredient_kcal_user_declared"]
 
 
 @pytest.mark.live_api
