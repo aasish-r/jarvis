@@ -85,6 +85,14 @@ async def preview_calories_from_parsed(
     materialization time. Returns the parsed_data dict augmented with
     calories_burned / met_value / calorie_source (all may be None).
     """
+    user_kcal = parsed_data.get("calories_burned_user_declared")
+    if user_kcal is not None:
+        out = dict(parsed_data)
+        out["calories_burned"] = float(user_kcal)
+        out["met_value"] = None
+        out["calorie_source"] = "user_declared"
+        return out
+
     from sqlalchemy import select
 
     from app.domains.fitness.met_models import ExerciseMetValue
