@@ -181,3 +181,38 @@ async def test_enrich_user_declared_kcal_with_no_food_match_uses_kcal_only(db, s
     assert ing["kcal_source"] == "user_declared"
     # total_kcal must include user-declared even when source is unresolved
     assert pd["total_kcal"] == pytest.approx(300, abs=0.5)
+
+
+async def test_enrich_compound_user_declared_kcal_sums_total(db, sample_user):
+    """'Had 300 cal chips and 200 cal soda' → total_kcal=500."""
+    item = ExtractedItem(
+        type="meal",
+        body_text="Had 300 cal chips and 200 cal soda",
+        parsed_data={
+            "meal_type": "snack",
+            "meal_name": "chips and soda",
+            "ingredients": [
+                {
+                    "raw_text": "300 cal chips",
+                    "name": "chips_xyz",
+                    "qty": 1,
+                    "unit": "serving",
+                    "kcal_user_declared": 300,
+                },
+                {
+                    "raw_text": "200 cal soda",
+                    "name": "soda_xyz",
+                    "qty": 1,
+                    "unit": "serving",
+                    "kcal_user_declared": 200,
+                },
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+
+    assert pd["total_kcal"] == pytest.approx(500, abs=0.5)
+    assert len(pd["ingredients"]) == 2
+    assert all(i["kcal_source"] == "user_declared" for i in pd["ingredients"])
