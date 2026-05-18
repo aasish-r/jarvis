@@ -4,6 +4,12 @@ import {
   useDeleteNutritionLog,
   usePatchNutritionLog,
 } from "../hooks/useFitnessMutations";
+import {
+  SECTION_ORDER,
+  bucketMealsBySection,
+  sectionSubtotalKcal,
+  type SectionKey,
+} from "../lib/mealSections";
 import type { NutritionLogWithIngredients } from "../types/api";
 
 interface Props {
@@ -16,11 +22,18 @@ interface Props {
   headerControl?: ReactNode;
 }
 
-const MAIN_MEALS: Array<"breakfast" | "lunch" | "dinner"> = [
+const MANDATORY_SECTIONS: ReadonlyArray<"breakfast" | "lunch" | "dinner"> = [
   "breakfast",
   "lunch",
   "dinner",
 ];
+
+const SECTION_LABELS: Record<SectionKey, string> = {
+  breakfast: "Breakfast",
+  lunch: "Lunch",
+  dinner: "Dinner",
+  snack: "Snack",
+};
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -45,16 +58,6 @@ function formatRelativeOrShort(selected: string, today: string): string {
   return `Meals · ${label}`;
 }
 
-function formatEmptyDate(selected: string, today: string): string {
-  if (selected === today) return "today";
-  const yesterday = new Date(today + "T12:00:00");
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayIso = yesterday.toISOString().slice(0, 10);
-  if (selected === yesterdayIso) return "yesterday";
-  const d = new Date(selected + "T12:00:00");
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
 export function DayMealsList({
   meals,
   selectedDate,
@@ -66,11 +69,8 @@ export function DayMealsList({
   const todayResolved = today ?? todayIso();
   const selected = selectedDate ?? todayResolved;
   const heading = formatRelativeOrShort(selected, todayResolved);
-  const emptyLabel = formatEmptyDate(selected, todayResolved);
 
-  const tracked = new Set(meals.map((m) => m.meal_type));
-  const missingSlots = MAIN_MEALS.filter((mt) => !tracked.has(mt));
-  const hasContent = meals.length > 0 || missingSlots.length > 0;
+  const buckets = bucketMealsBySection(meals);
 
   return (
     <section>
@@ -80,90 +80,185 @@ export function DayMealsList({
         </h2>
         {headerControl}
       </div>
-      {!hasContent ? (
-        <p className="italic text-sm text-text-dim py-4">
-          {selected === todayResolved
-            ? "Meals show up here."
-            : `No meals logged on ${emptyLabel}.`}
-        </p>
-      ) : (
-        <ul className="space-y-1">
-          {meals.map((m) => {
-            if (m.is_skipped) {
-              return (
-                <li
-                  key={m.id}
-                  className="border border-border-subtle rounded-md px-3 py-2 flex justify-between items-baseline text-sm"
-                >
-                  <span className="text-text-dim italic">
-                    {capitalize(m.meal_type)} — skipped
-                  </span>
-                  <UndoSkipButton mealId={m.id} />
-                </li>
-              );
-            }
-            const isOpen = openId === m.id;
-            const isEditing = editingId === m.id;
-            return (
-              <li key={m.id} className="border border-border-subtle rounded-md">
-                <button
-                  onClick={() => setOpenId(isOpen ? null : m.id)}
-                  className="w-full flex justify-between items-baseline px-3 py-2 text-sm hover:bg-bg-chip"
-                >
-                  <span className="text-text-primary">
-                    {m.meal_name ?? m.meal_type}
-                    {m.consumed_at_time ? ` · ${m.consumed_at_time}` : ""}
-                  </span>
-                  <span className="text-text-muted">
-                    {m.total_kcal ?? "—"} kcal
-                  </span>
-                </button>
-                {isOpen && (
-                  <div className="px-3 pb-2">
-                    <ul className="text-xs text-text-secondary">
-                      {m.ingredients.map((ing, i) => (
-                        <li key={i} className="flex justify-between">
-                          <span>
-                            {ing.qty}
-                            {ing.unit === "g" || ing.unit === "ml"
-                              ? ing.unit
-                              : ` ${ing.unit}`}{" "}
-                            <span>{ing.name}</span>
-                          </span>
-                          <span className="text-text-muted">
-                            {ing.kcal} kcal
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    {isEditing ? (
-                      <MealEditForm
-                        meal={m}
-                        onClose={() => setEditingId(null)}
-                      />
-                    ) : (
-                      <div className="flex gap-3 mt-2 pt-2 border-t border-border-subtle text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(m.id)}
-                          className="text-text-muted hover:text-text-primary"
-                        >
-                          Edit
-                        </button>
-                        <DeleteMealButton mealId={m.id} />
-                      </div>
-                    )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-          {missingSlots.map((mt) => (
-            <MissingMealSlot key={mt} mealType={mt} date={selected} />
-          ))}
-        </ul>
-      )}
+      <div className="space-y-4">
+        {SECTION_ORDER.map((key) => {
+          const items = buckets[key];
+          const isMandatory = (MANDATORY_SECTIONS as ReadonlyArray<string>).includes(key);
+          const hasSkipped = items.some((m) => m.is_skipped);
+          const showMissingSlot = isMandatory && items.length === 0;
+          const showSnackEmptyCaption = key === "snack" && items.length === 0;
+          return (
+            <MealSection
+              key={key}
+              sectionKey={key}
+              label={SECTION_LABELS[key]}
+              items={items}
+              missingSlot={
+                showMissingSlot
+                  ? { mealType: key as "breakfast" | "lunch" | "dinner", date: selected }
+                  : undefined
+              }
+              emptyCaption={showSnackEmptyCaption ? "No snacks logged" : undefined}
+              hideSubtotal={hasSkipped && items.length === 1}
+              openId={openId}
+              setOpenId={setOpenId}
+              editingId={editingId}
+              setEditingId={setEditingId}
+            />
+          );
+        })}
+      </div>
     </section>
+  );
+}
+
+interface MealSectionProps {
+  sectionKey: SectionKey;
+  label: string;
+  items: NutritionLogWithIngredients[];
+  missingSlot?: { mealType: "breakfast" | "lunch" | "dinner"; date: string };
+  emptyCaption?: string;
+  hideSubtotal: boolean;
+  openId: string | null;
+  setOpenId: (id: string | null) => void;
+  editingId: string | null;
+  setEditingId: (id: string | null) => void;
+}
+
+function MealSection({
+  sectionKey,
+  label,
+  items,
+  missingSlot,
+  emptyCaption,
+  hideSubtotal,
+  openId,
+  setOpenId,
+  editingId,
+  setEditingId,
+}: MealSectionProps) {
+  const subtotal = hideSubtotal ? null : sectionSubtotalKcal(items);
+  return (
+    <section
+      role="region"
+      aria-label={label}
+      data-section={sectionKey}
+    >
+      <div className="flex items-baseline justify-between mb-1">
+        <h3 className="text-xs uppercase tracking-wide text-text-dim">
+          {label}
+        </h3>
+        {subtotal !== null && (
+          <span className="text-xs text-text-muted">{subtotal} kcal</span>
+        )}
+      </div>
+      <ul className="space-y-1">
+        {items.map((m) =>
+          m.is_skipped ? (
+            <SkippedRow key={m.id} meal={m} />
+          ) : (
+            <MealRow
+              key={m.id}
+              meal={m}
+              isOpen={openId === m.id}
+              isEditing={editingId === m.id}
+              onToggle={() => setOpenId(openId === m.id ? null : m.id)}
+              onStartEdit={() => setEditingId(m.id)}
+              onCloseEdit={() => setEditingId(null)}
+            />
+          ),
+        )}
+        {missingSlot && (
+          <MissingMealSlot
+            mealType={missingSlot.mealType}
+            date={missingSlot.date}
+          />
+        )}
+        {emptyCaption && items.length === 0 && (
+          <li className="text-sm italic text-text-dim px-3 py-2">
+            {emptyCaption}
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function SkippedRow({ meal }: { meal: NutritionLogWithIngredients }) {
+  return (
+    <li className="border border-border-subtle rounded-md px-3 py-2 flex justify-between items-baseline text-sm">
+      <span className="text-text-dim italic">
+        {capitalize(meal.meal_type)} — skipped
+      </span>
+      <UndoSkipButton mealId={meal.id} />
+    </li>
+  );
+}
+
+interface MealRowProps {
+  meal: NutritionLogWithIngredients;
+  isOpen: boolean;
+  isEditing: boolean;
+  onToggle: () => void;
+  onStartEdit: () => void;
+  onCloseEdit: () => void;
+}
+
+function MealRow({
+  meal,
+  isOpen,
+  isEditing,
+  onToggle,
+  onStartEdit,
+  onCloseEdit,
+}: MealRowProps) {
+  return (
+    <li className="border border-border-subtle rounded-md">
+      <button
+        onClick={onToggle}
+        className="w-full flex justify-between items-baseline px-3 py-2 text-sm hover:bg-bg-chip"
+      >
+        <span className="text-text-primary">
+          {meal.meal_name ?? meal.meal_type}
+          {meal.consumed_at_time ? ` · ${meal.consumed_at_time}` : ""}
+        </span>
+        <span className="text-text-muted">
+          {meal.total_kcal ?? "—"} kcal
+        </span>
+      </button>
+      {isOpen && (
+        <div className="px-3 pb-2">
+          <ul className="text-xs text-text-secondary">
+            {meal.ingredients.map((ing, i) => (
+              <li key={i} className="flex justify-between">
+                <span>
+                  {ing.qty}
+                  {ing.unit === "g" || ing.unit === "ml"
+                    ? ing.unit
+                    : ` ${ing.unit}`}{" "}
+                  <span>{ing.name}</span>
+                </span>
+                <span className="text-text-muted">{ing.kcal} kcal</span>
+              </li>
+            ))}
+          </ul>
+          {isEditing ? (
+            <MealEditForm meal={meal} onClose={onCloseEdit} />
+          ) : (
+            <div className="flex gap-3 mt-2 pt-2 border-t border-border-subtle text-xs">
+              <button
+                type="button"
+                onClick={onStartEdit}
+                className="text-text-muted hover:text-text-primary"
+              >
+                Edit
+              </button>
+              <DeleteMealButton mealId={meal.id} />
+            </div>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
