@@ -34,6 +34,7 @@ function makeDash(over: Partial<FitnessDashboard> = {}): FitnessDashboard {
         consumed_at_time: "13:00",
         ingredient_count: 1,
         is_cheat_meal: false,
+        is_skipped: false,
       },
     ],
     workouts: [],
