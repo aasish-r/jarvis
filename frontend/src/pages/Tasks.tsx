@@ -59,6 +59,7 @@ export default function Tasks() {
     const map: Record<string, Task[]> = {};
     for (const d of days) map[d] = [];
     for (const t of tasks) {
+      if (t.status === "skipped") continue;
       if (t.scheduled_date && map[t.scheduled_date]) {
         map[t.scheduled_date].push(t);
       }

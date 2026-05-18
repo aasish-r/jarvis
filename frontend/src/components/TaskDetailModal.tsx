@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   completeTask,
   deferTask,
+  deleteTask,
   getTaskEvents,
   scheduleTask,
   skipTask,
@@ -51,6 +52,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     await fn();
     onUpdate();
     onClose();
+  }
+
+  async function handleDelete() {
+    const confirmed = window.confirm(
+      `Delete "${task.title}"? This can't be undone.`,
+    );
+    if (!confirmed) return;
+    await runAndClose(() => deleteTask(task.id));
   }
 
   function renderPrimaryButton() {
@@ -367,6 +376,15 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
               </div>
             </div>
           )}
+
+          <div className="border-t border-border-subtle pt-3 mt-3 flex justify-end">
+            <button
+              onClick={handleDelete}
+              className="text-[11px] text-accent-red hover:underline"
+            >
+              Delete task
+            </button>
+          </div>
         </div>
       </div>
     </div>

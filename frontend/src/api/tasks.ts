@@ -115,3 +115,7 @@ export async function listBoardTasks(): Promise<BoardTasks> {
   const res = await api.get<BoardTasks>("/tasks/board");
   return res.data;
 }
+
+export async function deleteTask(id: string): Promise<void> {
+  await api.delete(`/tasks/${id}`);
+}
