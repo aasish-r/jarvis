@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.food_lookup import FoodLookup
 from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ExtractedItem
-from app.ai.unit_conversion import to_grams
+from app.ai.unit_conversion import to_grams_async
 
 logger = logging.getLogger(__name__)
 
@@ -83,10 +83,13 @@ async def enrich_meal_extractions(
                     issues.append(result.issue)
                 issues.append(f"{ing['name']}: using user-declared {kcal:.0f} kcal")
             else:
-                grams = to_grams(
-                    ing["qty"],
-                    ing["unit"],
-                    ing.get("food_hint"),
+                grams, unit_from_user = await to_grams_async(
+                    qty=ing["qty"],
+                    unit=ing["unit"],
+                    food_name=ing["name"],
+                    db=db,
+                    user_id=user_id,
+                    food_hint=ing.get("food_hint"),
                     fallback_serving_g=food.serving_weight_g if food else None,
                 )
                 if grams is None:
@@ -114,6 +117,9 @@ async def enrich_meal_extractions(
                 kcal_source = "computed"
                 if result.issue:
                     issues.append(result.issue)
+                # Upgrade confidence when unit conversion came from user's saved data
+                if unit_from_user and result.confidence != "high":
+                    result.confidence = "high"
 
             enriched.append(
                 {
