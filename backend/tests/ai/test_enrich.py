@@ -2,7 +2,7 @@ import pytest
 
 from app.ai.enrich import enrich_meal_extractions, is_low_quality_meal_extraction
 from app.ai.schemas import ExtractedItem
-from app.domains.foods.models import FoodItem
+from app.domains.foods.models import FoodItem, UnitConversion
 
 
 def test_is_low_quality_meal_missing_meal_type():
@@ -216,3 +216,128 @@ async def test_enrich_compound_user_declared_kcal_sums_total(db, sample_user):
     assert pd["total_kcal"] == pytest.approx(500, abs=0.5)
     assert len(pd["ingredients"]) == 2
     assert all(i["kcal_source"] == "user_declared" for i in pd["ingredients"])
+
+
+async def test_enrich_user_unit_conversion_gives_high_confidence(db, sample_user):
+    """When user has a saved UnitConversion, enrichment uses it and sets confidence='high'."""
+    # Create a food item for calorie computation
+    food = FoodItem(
+        name="cooking oil spray",
+        name_normalized="cooking oil spray",
+        aliases=[],
+        kcal_per_100g=884,
+        protein_g_per_100g=0,
+        carbs_g_per_100g=0,
+        fat_g_per_100g=100,
+        source="seed",
+        confidence="high",
+    )
+    db.add(food)
+    # Create user's saved unit conversion: 1 spray = 0.5g
+    conv = UnitConversion(
+        user_id=sample_user.id,
+        food_name="cooking oil spray",
+        food_name_normalized="cooking oil spray",
+        unit="spray",
+        grams_per_unit=0.5,
+    )
+    db.add(conv)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="2 sprays cooking oil spray",
+        parsed_data={
+            "meal_type": "snack",
+            "meal_name": "cooking oil",
+            "ingredients": [
+                {
+                    "raw_text": "2 sprays cooking oil spray",
+                    "name": "cooking oil spray",
+                    "qty": 2,
+                    "unit": "spray",
+                }
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+
+    # 2 sprays * 0.5g/spray = 1.0g
+    assert ing["grams_equivalent"] == pytest.approx(1.0)
+    # User-saved conversion should yield high confidence
+    assert ing["confidence"] == "high"
+
+
+async def test_enrich_user_food_item_gives_high_confidence(db, sample_user):
+    """When food resolves from user-created FoodItem, confidence is 'high'."""
+    food = FoodItem(
+        name="custom butter",
+        name_normalized="custom butter",
+        aliases=[],
+        kcal_per_100g=717,
+        protein_g_per_100g=0.9,
+        carbs_g_per_100g=0.1,
+        fat_g_per_100g=81,
+        source="user",
+        confidence="high",
+        created_by=sample_user.id,
+    )
+    db.add(food)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="200g custom butter",
+        parsed_data={
+            "meal_type": "snack",
+            "meal_name": "custom butter",
+            "ingredients": [
+                {
+                    "raw_text": "200g custom butter",
+                    "name": "custom butter",
+                    "qty": 200,
+                    "unit": "g",
+                }
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+
+    assert ing["confidence"] == "high"
+    assert ing["source"] == "user"
+
+
+async def test_enrich_unresolved_food_gives_low_confidence(db, sample_user):
+    """When food is completely unresolved, confidence is 'low'."""
+    item = ExtractedItem(
+        type="meal",
+        body_text="1 serving unknown_xyz",
+        parsed_data={
+            "meal_type": "snack",
+            "meal_name": "unknown",
+            "ingredients": [
+                {
+                    "raw_text": "1 serving unknown_xyz",
+                    "name": "unknown_xyz_food",
+                    "qty": 1,
+                    "unit": "serving",
+                }
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+
+    assert ing["confidence"] == "low"
+    assert ing["source"] == "unresolved"

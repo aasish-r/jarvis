@@ -105,3 +105,49 @@ async def test_unresolved_when_all_fail(db, sample_user, httpx_mock: HTTPXMock):
     result = await lookup.resolve("xyz_unknown_food")
     assert result.source == "unresolved"
     assert result.food_item is None
+
+
+async def test_user_created_food_item_returns_high_confidence(db, sample_user):
+    """User-created FoodItem (source='user', confidence='high') returns confidence='high' from resolve()."""
+    user_food = FoodItem(
+        name="my special dal",
+        name_normalized="my special dal",
+        aliases=[],
+        kcal_per_100g=150,
+        protein_g_per_100g=9,
+        carbs_g_per_100g=20,
+        fat_g_per_100g=2,
+        source="user",
+        confidence="high",
+        created_by=sample_user.id,
+    )
+    db.add(user_food)
+    await db.flush()
+
+    lookup = FoodLookup(db=db, user_id=sample_user.id, llm=None, usda_api_key="")
+    result = await lookup.resolve("my special dal")
+    assert result.confidence == "high"
+    assert result.source == "user"
+    assert result.food_item.created_by == sample_user.id
+
+
+async def test_seed_food_item_returns_high_confidence(db, sample_user):
+    """Non-user FoodItem (source='seed', confidence='high') returns confidence='high' from resolve()."""
+    seed_food = FoodItem(
+        name="brown rice",
+        name_normalized="brown rice",
+        aliases=[],
+        kcal_per_100g=111,
+        protein_g_per_100g=2.6,
+        carbs_g_per_100g=23,
+        fat_g_per_100g=0.9,
+        source="seed",
+        confidence="high",
+    )
+    db.add(seed_food)
+    await db.flush()
+
+    lookup = FoodLookup(db=db, user_id=sample_user.id, llm=None, usda_api_key="")
+    result = await lookup.resolve("brown rice")
+    assert result.confidence == "high"
+    assert result.source == "seed"
