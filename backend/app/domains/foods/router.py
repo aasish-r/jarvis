@@ -7,9 +7,16 @@ from app.core.models import User
 from app.domains.foods.schemas import (
     FoodItemResponse,
     FoodSearchResponse,
+    UnitConversionCreate,
+    UnitConversionResponse,
     UserCorrectionRequest,
 )
-from app.domains.foods.service import search_foods, upsert_user_correction
+from app.domains.foods.service import (
+    list_unit_conversions,
+    search_foods,
+    upsert_unit_conversion,
+    upsert_user_correction,
+)
 
 router = APIRouter(prefix="/api/fitness/foods", tags=["foods"])
 
@@ -42,3 +49,30 @@ async def upsert_user_correction_route(
         payload.fiber_g_per_100g,
     )
     return FoodItemResponse.model_validate(food)
+
+
+@router.post("/unit-conversions", response_model=UnitConversionResponse)
+async def create_unit_conversion_route(
+    payload: UnitConversionCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conv = await upsert_unit_conversion(
+        db,
+        current_user.id,
+        payload.food_name,
+        payload.unit,
+        payload.qty,
+        payload.grams_total,
+    )
+    return UnitConversionResponse.model_validate(conv)
+
+
+@router.get("/unit-conversions")
+async def list_unit_conversions_route(
+    food_name: str = Query(..., min_length=1),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conversions = await list_unit_conversions(db, current_user.id, food_name)
+    return {"conversions": [UnitConversionResponse.model_validate(c) for c in conversions]}
