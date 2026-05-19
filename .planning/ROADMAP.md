@@ -27,8 +27,8 @@
 **Plans:** 2 plans
 
 Plans:
-- [ ] 01-01-PLAN.md — Extend frontend API types and create usePatchMeal mutation hook
-- [ ] 01-02-PLAN.md — Replace MealEditForm with IngredientEditor in DayMealsList
+- [x] 01-01-PLAN.md — Extend frontend API types and create usePatchMeal mutation hook
+- [x] 01-02-PLAN.md — Replace MealEditForm with IngredientEditor in DayMealsList
 
 ---
 
@@ -68,4 +68,4 @@ Phase 1 and Phase 2 can run in parallel. Phase 3 depends on Phase 2.
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-19 after Phase 1 planning*
+*Last updated: 2026-05-19 after Phase 1 execution complete*
