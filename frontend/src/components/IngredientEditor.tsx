@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useFoodsSearch } from "../hooks/useFoodsSearch";
 import { formatAmount, parseAmount } from "../lib/amount";
-import { saveUserFoodCorrection } from "../api/foods";
+import { saveUnitConversion, saveUserFoodCorrection } from "../api/foods";
 import type { MealIngredient } from "../types/api";
 import {
   IngredientDetailsPanel,
@@ -57,17 +57,22 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
 
   const handlePanelSave = async (i: number, args: DetailsPanelSaveArgs) => {
     const row = current[i];
+    const effectiveGrams =
+      args.rowPatch.grams_equivalent != null
+        ? args.rowPatch.grams_equivalent
+        : row.grams_equivalent;
     const patched: MealIngredient = {
       ...row,
       ...args.rowPatch,
+      grams_equivalent: effectiveGrams,
       user_edited: true,
     };
     let next = current.map((r, idx) => (idx === i ? patched : r));
     emit(next);
     setExpandedRow(null);
 
-    if (args.saveAsMyFood && row.grams_equivalent && row.grams_equivalent > 0) {
-      const factor = 100 / row.grams_equivalent;
+    if (args.saveAsMyFood && effectiveGrams && effectiveGrams > 0) {
+      const factor = 100 / effectiveGrams;
       const scale = (v: number | null): number | null =>
         v == null ? null : v * factor;
       try {
@@ -86,9 +91,21 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
         );
         emit(next);
       } catch {
-        // Row edits already applied locally; surface a soft notice via console
-        // until a toast system is wired up here.
         console.warn("save-as-my-food failed");
+      }
+
+      // Persist unit->gram conversion for non-trivial units
+      if (row.unit !== "g" && row.unit !== "ml") {
+        try {
+          await saveUnitConversion({
+            food_name: row.name,
+            unit: row.unit,
+            qty: row.qty,
+            grams_total: effectiveGrams,
+          });
+        } catch {
+          console.warn("save-unit-conversion failed");
+        }
       }
     }
   };
