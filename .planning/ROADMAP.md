@@ -58,6 +58,10 @@ Plans:
 3. Ingredient confidence is "high" when using user-saved values vs "low" for LLM guesses
 
 **Requirements:** AIEX-01, AIEX-02
+**Plans:** 1 plan
+
+Plans:
+- [ ] 03-01-PLAN.md — Wire user unit conversions and food library into AI extraction pipeline
 
 ---
 
