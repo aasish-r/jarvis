@@ -1,6 +1,5 @@
 import pytest
 
-from app.domains.foods.models import UnitConversion
 from app.domains.foods.service import list_unit_conversions, normalize, upsert_unit_conversion
 
 
@@ -56,9 +55,7 @@ async def test_list_unit_conversions_filters_by_user_and_food(db, sample_user):
     await upsert_unit_conversion(
         db, sample_user.id, "cooking oil spray", "tbsp", qty=1, grams_total=14
     )
-    await upsert_unit_conversion(
-        db, sample_user.id, "olive oil", "tbsp", qty=1, grams_total=14
-    )
+    await upsert_unit_conversion(db, sample_user.id, "olive oil", "tbsp", qty=1, grams_total=14)
     results = await list_unit_conversions(db, sample_user.id, "cooking oil spray")
     assert len(results) == 2
     assert all(r.food_name_normalized == normalize("cooking oil spray") for r in results)
@@ -66,9 +63,7 @@ async def test_list_unit_conversions_filters_by_user_and_food(db, sample_user):
 
 async def test_unit_conversion_model_columns(db, sample_user):
     """Test 5: UnitConversion model has all expected columns."""
-    result = await upsert_unit_conversion(
-        db, sample_user.id, "honey", "tsp", qty=1, grams_total=7
-    )
+    result = await upsert_unit_conversion(db, sample_user.id, "honey", "tsp", qty=1, grams_total=7)
     assert hasattr(result, "id")
     assert hasattr(result, "user_id")
     assert hasattr(result, "food_name")
