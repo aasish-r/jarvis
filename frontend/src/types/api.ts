@@ -416,7 +416,8 @@ export interface PatchMealRequest {
   meal_name?: string | null;
   is_cheat_meal?: boolean;
   consumed_at_time?: string | null;
-  ingredients?: Array<{ id?: string; name: string; qty: number; unit: string }>;
+  total_kcal?: number | null;
+  ingredients?: MealIngredient[];
 }
 
 export interface NutritionSkipCreate {
