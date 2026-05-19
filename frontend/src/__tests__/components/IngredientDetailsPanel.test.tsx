@@ -83,6 +83,7 @@ describe("IngredientDetailsPanel", () => {
         carbs_g: 5.0,
         fat_g: 1.0,
         fiber_g: 0,
+        grams_equivalent: 100,
       },
       saveAsMyFood: false,
     });
