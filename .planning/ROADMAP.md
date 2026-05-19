@@ -24,6 +24,11 @@
 5. Food name autocomplete dropdown works when typing ingredient names
 
 **Requirements:** EDIT-01, EDIT-02, EDIT-03, EDIT-04, EDIT-05, EDIT-06, EDIT-07, EDIT-08
+**Plans:** 2 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Extend frontend API types and create usePatchMeal mutation hook
+- [ ] 01-02-PLAN.md — Replace MealEditForm with IngredientEditor in DayMealsList
 
 ---
 
@@ -63,4 +68,4 @@ Phase 1 and Phase 2 can run in parallel. Phase 3 depends on Phase 2.
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-19 after initial creation*
+*Last updated: 2026-05-19 after Phase 1 planning*
