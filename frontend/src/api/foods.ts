@@ -1,4 +1,10 @@
-import type { FoodItem, FoodsSearchResponse, UserCorrectionRequest } from "../types/api";
+import type {
+  FoodItem,
+  FoodsSearchResponse,
+  UnitConversionCreate,
+  UnitConversionResponse,
+  UserCorrectionRequest,
+} from "../types/api";
 import api from "./client";
 
 export async function searchFoods(
@@ -15,5 +21,15 @@ export async function saveUserFoodCorrection(
   payload: UserCorrectionRequest,
 ): Promise<FoodItem> {
   const res = await api.post<FoodItem>("/fitness/foods/user-correction", payload);
+  return res.data;
+}
+
+export async function saveUnitConversion(
+  payload: UnitConversionCreate,
+): Promise<UnitConversionResponse> {
+  const res = await api.post<UnitConversionResponse>(
+    "/fitness/foods/unit-conversions",
+    payload,
+  );
   return res.data;
 }
