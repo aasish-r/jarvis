@@ -1,0 +1,66 @@
+# Roadmap: Transparent Calorie Computation Editor
+
+**Created:** 2026-05-19
+**Phases:** 3
+**Granularity:** Coarse
+
+## Phase Overview
+
+| # | Phase | Goal | Requirements |
+|---|-------|------|--------------|
+| 1 | Ingredient Editor UI | Replace flat MealEditForm with ingredient-level editor showing all editable fields | EDIT-01..08 |
+| 2 | Unit Conversions & Food Library | Add unit_conversions table, wire "save for future" to persist both kcal/100g and unit→gram mappings | FOOD-01..04 |
+| 3 | AI Extraction Integration | Extraction engine consults user's saved conversions and food library before LLM guess | AIEX-01..02 |
+
+---
+
+### Phase 1: Ingredient Editor UI
+**Goal:** When a user taps Edit on a confirmed meal, they see all ingredients with editable qty/unit/grams/kcal/macros fields, and total kcal recomputes from the sum.
+**Success Criteria:**
+1. Clicking Edit on a confirmed meal shows IngredientEditor with all existing ingredients
+2. User can edit qty, unit, grams_equivalent, kcal, protein_g, carbs_g, fat_g, fiber_g per ingredient
+3. Editing ingredient kcal values causes total_kcal to recompute as sum of ingredient kcals
+4. User can add new ingredients and remove existing ones
+5. Food name autocomplete dropdown works when typing ingredient names
+
+**Requirements:** EDIT-01, EDIT-02, EDIT-03, EDIT-04, EDIT-05, EDIT-06, EDIT-07, EDIT-08
+
+---
+
+### Phase 2: Unit Conversions & Food Library
+**Goal:** When user checks "Save for future", both calorie density (kcal/100g) and unit-to-gram conversions (e.g., 1 spray = 0.5g) are persisted to their food library and applied to subsequent meal edits.
+**Success Criteria:**
+1. New `unit_conversions` table stores user-defined unit→gram mappings per food
+2. "Save for future" checkbox persists kcal/100g + macros to FoodItem (existing behavior extended)
+3. "Save for future" also persists unit→gram conversion when user edits grams_equivalent
+4. System extrapolates per-unit values from bulk edit (10 sprays = 5g → 1 spray = 0.5g)
+5. Backend API supports CRUD for unit conversions
+
+**Requirements:** FOOD-01, FOOD-02, FOOD-03, FOOD-04
+
+---
+
+### Phase 3: AI Extraction Integration
+**Goal:** When the AI extraction engine encounters an ingredient, it looks up the user's saved unit conversions and food library values before falling back to LLM estimation.
+**Success Criteria:**
+1. Extraction engine queries unit_conversions table for matching food+unit before LLM guess
+2. Extraction engine uses user's FoodItem kcal_per_100g when a match exists
+3. Ingredient confidence is "high" when using user-saved values vs "low" for LLM guesses
+
+**Requirements:** AIEX-01, AIEX-02
+
+---
+
+## Dependencies
+
+```
+Phase 1 (UI) ──────────────────────► standalone
+Phase 2 (Persistence) ─────────────► standalone (backend)
+Phase 3 (AI Integration) ──────────► depends on Phase 2 (needs unit_conversions table)
+```
+
+Phase 1 and Phase 2 can run in parallel. Phase 3 depends on Phase 2.
+
+---
+*Roadmap created: 2026-05-19*
+*Last updated: 2026-05-19 after initial creation*
