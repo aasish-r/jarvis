@@ -61,7 +61,7 @@ Plans:
 **Plans:** 1 plan
 
 Plans:
-- [ ] 03-01-PLAN.md — Wire user unit conversions and food library into AI extraction pipeline
+- [x] 03-01-PLAN.md — Wire user unit conversions and food library into AI extraction pipeline
 
 ---
 
