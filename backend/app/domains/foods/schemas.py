@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -29,3 +31,21 @@ class UserCorrectionRequest(BaseModel):
     carbs_g_per_100g: float | None = Field(default=None, ge=0)
     fat_g_per_100g: float | None = Field(default=None, ge=0)
     fiber_g_per_100g: float | None = Field(default=None, ge=0)
+
+
+class UnitConversionCreate(BaseModel):
+    food_name: str = Field(min_length=1, max_length=200)
+    unit: str = Field(min_length=1, max_length=50)
+    qty: float = Field(gt=0)
+    grams_total: float = Field(gt=0)
+
+
+class UnitConversionResponse(BaseModel):
+    id: str
+    food_name: str
+    unit: str
+    grams_per_unit: float
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
