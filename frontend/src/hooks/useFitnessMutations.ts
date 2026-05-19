@@ -3,6 +3,7 @@ import {
   deleteFitnessLog,
   deleteNutritionLog,
   patchFitnessLog,
+  patchMeal,
   patchNutritionLog,
   postNutritionSkip,
 } from "../api/fitness";
@@ -10,6 +11,7 @@ import type {
   FitnessLogUpdate,
   NutritionLogUpdate,
   NutritionSkipCreate,
+  PatchMealRequest,
 } from "../types/api";
 
 function useInvalidateFitness() {
@@ -57,6 +59,15 @@ export function useCreateNutritionSkip() {
   const invalidate = useInvalidateFitness();
   return useMutation({
     mutationFn: (body: NutritionSkipCreate) => postNutritionSkip(body),
+    onSettled: invalidate,
+  });
+}
+
+export function usePatchMeal() {
+  const invalidate = useInvalidateFitness();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: PatchMealRequest }) =>
+      patchMeal(id, body),
     onSettled: invalidate,
   });
 }
