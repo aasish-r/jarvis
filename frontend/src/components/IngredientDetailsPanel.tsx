@@ -7,6 +7,7 @@ export interface DetailsPanelSaveArgs {
     carbs_g: number | null;
     fat_g: number | null;
     fiber_g: number | null;
+    grams_equivalent: number | null;
   };
   saveAsMyFood: boolean;
 }
@@ -32,10 +33,11 @@ export function IngredientDetailsPanel({ row, onSave, onCancel }: Props) {
   const [carbs, setCarbs] = useState(fmt(row.carbs_g));
   const [fat, setFat] = useState(fmt(row.fat_g));
   const [fiber, setFiber] = useState(fmt(row.fiber_g));
+  const [gramsEq, setGramsEq] = useState(fmt(row.grams_equivalent));
   const [saveAsMyFood, setSaveAsMyFood] = useState(false);
 
   const canSaveAsMyFood =
-    row.grams_equivalent != null && row.grams_equivalent > 0;
+    (toNullableNumber(gramsEq) ?? row.grams_equivalent ?? 0) > 0;
 
   const handleSave = () => {
     onSave({
@@ -44,6 +46,7 @@ export function IngredientDetailsPanel({ row, onSave, onCancel }: Props) {
         carbs_g: toNullableNumber(carbs),
         fat_g: toNullableNumber(fat),
         fiber_g: toNullableNumber(fiber),
+        grams_equivalent: toNullableNumber(gramsEq),
       },
       saveAsMyFood: saveAsMyFood && canSaveAsMyFood,
     });
@@ -94,6 +97,21 @@ export function IngredientDetailsPanel({ row, onSave, onCancel }: Props) {
             value={fiber}
             onChange={(e) => setFiber(e.target.value)}
             aria-label="Fiber g"
+          />
+        </label>
+      </div>
+
+      <div className="mb-3">
+        <label className="flex flex-col text-xs text-text-muted w-32">
+          Grams equivalent
+          <input
+            type="number"
+            step="0.1"
+            min="0"
+            className="mt-1 px-2 py-1 text-sm border border-border-subtle rounded"
+            value={gramsEq}
+            onChange={(e) => setGramsEq(e.target.value)}
+            aria-label="Grams equivalent"
           />
         </label>
       </div>
