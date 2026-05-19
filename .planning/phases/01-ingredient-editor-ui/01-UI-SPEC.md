@@ -50,7 +50,7 @@ Exceptions: none. The existing IngredientEditor uses `gap-2` (8px) between grid 
 | body.sans | Inter | 13px | 400 | 150% (1.5) | General UI text, ingredient row labels |
 | label.small | Inter | 11px | 400 | 14px | Column headers, helper text, source badges |
 | label.micro | Inter | 10px | 500 | 12px | Uppercase section labels (e.g. "INGREDIENTS") |
-| button | Inter | 12px | 500 | 16px | Save, Cancel, Add ingredient, Remove |
+| button | Inter | 12px | 500 | 16px | Save, Discard changes, Add ingredient, Remove ingredient |
 | numeric | JetBrains Mono | 13px | 400 | 150% | kcal values, macro values, qty/grams fields |
 
 Notes:
@@ -70,7 +70,7 @@ Notes:
 
 Accent reserved for:
 - Focus ring on active input (`border-focus` token)
-- "Save" button text on hover state
+- "Save changes" button text on hover state
 - Recomputed total kcal flash (momentary highlight when sum changes)
 - "my food" star indicator
 
@@ -84,6 +84,18 @@ Additional semantic colors used:
 | text.secondary | #4A453D | Body text within panels |
 | text.muted | #6B655C | Labels, source indicators |
 | text.dim | #8A8379 | Placeholders, column headers, timestamps |
+
+---
+
+## Visual Hierarchy
+
+The editor screen declares the following focal points for executor prioritization:
+
+1. **Primary scan target:** The ingredient name column (leftmost, largest text area in each row). Users scan vertically down ingredient names to orient themselves within a meal.
+2. **Secondary anchor:** The total kcal value in the MealRow header. This is the "answer" users are verifying or correcting -- it updates reactively as ingredients change, drawing the eye with the accent.gold flash on recomputation.
+3. **Tertiary:** Per-row kcal values in the ingredient grid (right-aligned numeric column). Users cross-reference these against the total.
+
+Action buttons ("Save changes", "Discard changes", "+ Add ingredient") are visually subordinate to the data grid itself -- they support the editing flow but are not the primary focus.
 
 ---
 
@@ -120,14 +132,14 @@ No new components are introduced. The phase wires existing components into a new
 | State | Visual Treatment |
 |-------|-----------------|
 | Editing active | Container appears below ingredient list with `border-t border-border-subtle`, `mt-2 pt-2` |
-| Save pending | "Save" button shows "Saving..." with `disabled:opacity-50` |
+| Save pending | "Save changes" button shows "Saving..." with `disabled:opacity-50` |
 | Saved successfully | Editor closes, React Query invalidation refreshes meal list |
 
 ### Remove Ingredient
 
 | State | Visual Treatment |
 |-------|-----------------|
-| Default | `text-text-dim` "Remove" text link |
+| Default | `text-text-dim` "Remove ingredient" text link |
 | Hover | `text-accent-red` color transition |
 | Action | Immediate removal (no confirmation for single ingredient) |
 
@@ -136,7 +148,7 @@ No new components are introduced. The phase wires existing components into a new
 | State | Visual Treatment |
 |-------|-----------------|
 | Default | "Delete" text link in `text-text-muted` |
-| Confirming | Inline "Delete this meal?" with "Yes" in `text-accent-red` and "Cancel" in `text-text-dim` |
+| Confirming | Inline "Delete this meal?" with "Yes" in `text-accent-red` and "Keep meal" in `text-text-dim` |
 
 ---
 
@@ -146,13 +158,13 @@ No new components are introduced. The phase wires existing components into a new
 |---------|------|
 | Primary CTA | "Save changes" (saves all ingredient edits to backend) |
 | Secondary action | "+ Add ingredient" (appends empty row) |
-| Cancel action | "Cancel" (discards local edits, closes editor) |
+| Dismiss editing | "Discard changes" (discards local edits, closes editor) |
 | Empty state heading | (no heading -- just the add affordance) |
 | Empty state body | "+ Add ingredient" appears as sole content when meal has no ingredient breakdown |
 | Error state (invalid amount) | "Try '200g' or '1 tbsp'" |
 | Error state (save failed) | "Could not save changes. Check your connection and try again." |
-| Remove ingredient | "Remove" (no confirmation -- single row removal) |
-| Delete meal confirmation | "Delete this meal?" with "Yes" / "Cancel" |
+| Remove ingredient | "Remove ingredient" (no confirmation -- single row removal) |
+| Delete meal confirmation | "Delete this meal?" with "Yes" / "Keep meal" |
 | Autocomplete no results | "+ Add as new food" (creates new food entry from typed name) |
 | Save-as-my-food checkbox | Save these values as my "{name}" -- used for future logs |
 | Save-as-my-food disabled tooltip | "Need a gram equivalent to save" |
@@ -173,13 +185,13 @@ The existing `IngredientEditor` uses a 12-column grid per row:
 | 2 / 12 | Kcal (numeric input, right-aligned) | 16.7% |
 | 2 / 12 | Source badge ("my food" / "ai" / "usda") | 16.7% |
 | 1 / 12 | Edit button (expand details) | 8.3% |
-| 2 / 12 | Remove button | 16.7% |
+| 2 / 12 | Remove ingredient button | 16.7% |
 
 This layout is preserved as-is. The executor should not modify grid proportions.
 
 ### Details Panel (expanded)
 
-4-column grid for macro fields (protein, carbs, fat, fiber), each with label above input. "Save as my food" checkbox below. Action buttons (Cancel / Save) right-aligned.
+4-column grid for macro fields (protein, carbs, fat, fiber), each with label above input. "Save as my food" checkbox below. Action buttons (Discard changes / Save changes) right-aligned.
 
 ### Editor Position in MealRow
 
@@ -187,7 +199,7 @@ The IngredientEditor replaces `MealEditForm` in the same DOM position: inside `<
 
 When editing is active:
 1. The read-only ingredient list is hidden (replaced by the editable IngredientEditor)
-2. The IngredientEditor shows with Save/Cancel buttons at the bottom
+2. The IngredientEditor shows with Save changes / Discard changes buttons at the bottom
 3. Total kcal in the MealRow header updates reactively as ingredients change
 
 ---
@@ -207,7 +219,7 @@ Minimum comfortable width: 360px (ingredient editor remains usable with horizont
 | Focus ring | 2px solid accent.gold at 2px offset (already global in index.css) |
 | Input labels | Every input has `aria-label` (existing pattern in IngredientEditor) |
 | Autocomplete | Dropdown uses semantic `<ul>/<li>`; keyboard navigation via tab/arrow not yet implemented (acceptable for Phase 1) |
-| Remove action | `aria-label="Remove"` on remove button |
+| Remove action | `aria-label="Remove ingredient"` on remove button |
 | Form semantics | No `<form>` wrapper needed -- save is explicit button click, not form submission |
 
 ---
