@@ -45,8 +45,8 @@ Plans:
 **Plans:** 2 plans
 
 Plans:
-- [ ] 02-01-PLAN.md — Create UnitConversion model, migration, CRUD service, and REST API endpoints
-- [ ] 02-02-PLAN.md — Wire frontend "Save for future" to persist unit conversions alongside food corrections
+- [x] 02-01-PLAN.md — Create UnitConversion model, migration, CRUD service, and REST API endpoints
+- [x] 02-02-PLAN.md — Wire frontend "Save for future" to persist unit conversions alongside food corrections
 
 ---
 
