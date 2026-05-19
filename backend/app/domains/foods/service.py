@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.foods.models import FoodItem
+from app.domains.foods.models import FoodItem, UnitConversion
 
 logger = logging.getLogger(__name__)
 
@@ -66,3 +66,49 @@ async def upsert_user_correction(
     await db.flush()
     await db.refresh(food)
     return food
+
+
+async def upsert_unit_conversion(
+    db: AsyncSession,
+    user_id: str,
+    food_name: str,
+    unit: str,
+    qty: float,
+    grams_total: float,
+) -> UnitConversion:
+    norm = normalize(food_name)
+    grams_per_unit = grams_total / qty
+    stmt = select(UnitConversion).where(
+        UnitConversion.user_id == user_id,
+        UnitConversion.food_name_normalized == norm,
+        UnitConversion.unit == unit,
+    )
+    existing = (await db.execute(stmt)).scalar_one_or_none()
+    if existing is not None:
+        existing.grams_per_unit = grams_per_unit
+        await db.flush()
+        await db.refresh(existing)
+        return existing
+    conv = UnitConversion(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        food_name=food_name,
+        food_name_normalized=norm,
+        unit=unit,
+        grams_per_unit=grams_per_unit,
+    )
+    db.add(conv)
+    await db.flush()
+    await db.refresh(conv)
+    return conv
+
+
+async def list_unit_conversions(
+    db: AsyncSession, user_id: str, food_name: str
+) -> list[UnitConversion]:
+    norm = normalize(food_name)
+    stmt = select(UnitConversion).where(
+        UnitConversion.user_id == user_id,
+        UnitConversion.food_name_normalized == norm,
+    )
+    return list((await db.execute(stmt)).scalars().all())
