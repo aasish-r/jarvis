@@ -463,6 +463,22 @@ export interface UserCorrectionRequest {
   fiber_g_per_100g?: number | null;
 }
 
+export interface UnitConversionCreate {
+  food_name: string;
+  unit: string;
+  qty: number;
+  grams_total: number;
+}
+
+export interface UnitConversionResponse {
+  id: string;
+  food_name: string;
+  unit: string;
+  grams_per_unit: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface WeightLog {
   id: string;
   date: string;
