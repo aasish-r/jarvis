@@ -42,6 +42,11 @@ Plans:
 5. Backend API supports CRUD for unit conversions
 
 **Requirements:** FOOD-01, FOOD-02, FOOD-03, FOOD-04
+**Plans:** 2 plans
+
+Plans:
+- [ ] 02-01-PLAN.md — Create UnitConversion model, migration, CRUD service, and REST API endpoints
+- [ ] 02-02-PLAN.md — Wire frontend "Save for future" to persist unit conversions alongside food corrections
 
 ---
 
@@ -68,4 +73,4 @@ Phase 1 and Phase 2 can run in parallel. Phase 3 depends on Phase 2.
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-19 after Phase 1 execution complete*
+*Last updated: 2026-05-19 after Phase 2 planning*
