@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import {
   useCreateNutritionSkip,
   useDeleteNutritionLog,
-  usePatchNutritionLog,
+  usePatchMeal,
 } from "../hooks/useFitnessMutations";
 import {
   SECTION_ORDER,
@@ -10,7 +10,8 @@ import {
   sectionSubtotalKcal,
   type SectionKey,
 } from "../lib/mealSections";
-import type { NutritionLogWithIngredients } from "../types/api";
+import type { MealIngredient, NutritionLogWithIngredients } from "../types/api";
+import { IngredientEditor } from "./IngredientEditor";
 
 interface Props {
   meals: NutritionLogWithIngredients[];
@@ -241,7 +242,7 @@ function MealRow({
             ))}
           </ul>
           {isEditing ? (
-            <MealEditForm meal={meal} onClose={onCloseEdit} />
+            <MealIngredientEditForm meal={meal} onClose={onCloseEdit} />
           ) : (
             <div className="flex gap-3 mt-2 pt-2 border-t border-border-subtle text-xs">
               <button
@@ -302,61 +303,49 @@ function UndoSkipButton({ mealId }: { mealId: string }) {
   );
 }
 
-function MealEditForm({
+function MealIngredientEditForm({
   meal,
   onClose,
 }: {
   meal: NutritionLogWithIngredients;
   onClose: () => void;
 }) {
-  const patch = usePatchNutritionLog();
-  const [name, setName] = useState(meal.meal_name ?? "");
-  const [kcal, setKcal] = useState(
-    meal.total_kcal === null ? "" : String(meal.total_kcal),
+  const patch = usePatchMeal();
+  const [ingredients, setIngredients] = useState<MealIngredient[]>(
+    meal.ingredients,
   );
   const [time, setTime] = useState(meal.consumed_at_time ?? "");
   const [cheat, setCheat] = useState(meal.is_cheat_meal);
 
+  const totalKcal = ingredients.reduce((sum, ing) => sum + ing.kcal, 0);
+
   const submit = async () => {
-    const trimmedKcal = kcal.trim();
-    const parsedKcal =
-      trimmedKcal === "" ? null : Number.parseFloat(trimmedKcal);
-    if (parsedKcal !== null && Number.isNaN(parsedKcal)) return;
     await patch.mutateAsync({
       id: meal.id,
       body: {
-        meal_name: name.trim() === "" ? null : name.trim(),
-        total_kcal: parsedKcal,
-        consumed_at_time: time.trim() === "" ? null : time,
+        ingredients,
+        total_kcal: totalKcal,
+        meal_name: meal.meal_name,
         is_cheat_meal: cheat,
+        consumed_at_time: time.trim() === "" ? null : time,
       },
     });
     onClose();
   };
 
   return (
-    <div className="mt-2 pt-2 border-t border-border-subtle space-y-2 text-xs">
-      <div className="grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1">
-          <span className="text-text-dim">Name</span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="px-2 py-1 border border-border-subtle rounded text-sm"
-            aria-label="Meal name"
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-text-dim">Calories</span>
-          <input
-            value={kcal}
-            onChange={(e) => setKcal(e.target.value)}
-            inputMode="decimal"
-            className="px-2 py-1 border border-border-subtle rounded text-sm"
-            aria-label="Calories"
-          />
-        </label>
-        <label className="flex flex-col gap-1">
+    <div className="mt-2 pt-2 border-t border-border-subtle space-y-3 text-xs">
+      <div className="flex items-baseline justify-between">
+        <span className="text-text-secondary text-sm">Total</span>
+        <span className="font-mono text-sm text-text-primary">
+          {Math.round(totalKcal)} kcal
+        </span>
+      </div>
+
+      <IngredientEditor ingredients={ingredients} onChange={setIngredients} />
+
+      <div className="flex items-center gap-3 pt-2 border-t border-border-subtle">
+        <label className="flex items-center gap-1">
           <span className="text-text-dim">Time</span>
           <input
             type="time"
@@ -366,7 +355,7 @@ function MealEditForm({
             aria-label="Consumed at time"
           />
         </label>
-        <label className="flex items-end gap-2">
+        <label className="flex items-center gap-2">
           <input
             type="checkbox"
             checked={cheat}
@@ -375,6 +364,7 @@ function MealEditForm({
           <span className="text-text-dim">Cheat meal</span>
         </label>
       </div>
+
       <div className="flex gap-2 justify-end">
         <button
           type="button"
