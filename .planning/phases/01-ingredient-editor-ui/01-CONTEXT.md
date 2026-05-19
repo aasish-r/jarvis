@@ -23,7 +23,7 @@ Replace the flat `MealEditForm` (name/kcal/time/cheat) with the existing `Ingred
 
 ### Save/Persist Behavior
 - **D-05:** Explicit "Save" button to persist all ingredient changes to the backend (not auto-save on blur). Mirrors the existing `MealEditForm` pattern of editing locally, then committing.
-- **D-06:** Backend API: PATCH `/api/nutrition/{meal_id}` extended to accept an `ingredients` array. Service replaces all ingredients for that meal in one transaction.
+- **D-06:** Backend API: PATCH `/fitness/meals/{id}` already accepts an `ingredients` array (MealIngredientItem[]). Frontend types extended to pass full ingredient data.
 
 ### Meals Without Ingredients
 - **D-07:** Confirmed meals with no ingredient breakdown show an empty ingredient list with "Add ingredient" affordance. No special prompt — user adds items manually if they want to break down the meal.
