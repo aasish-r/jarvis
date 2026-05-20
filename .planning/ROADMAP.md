@@ -1,7 +1,7 @@
 # Roadmap: Transparent Calorie Computation Editor
 
 **Created:** 2026-05-19
-**Phases:** 3
+**Phases:** 4
 **Granularity:** Coarse
 
 ## Phase Overview
@@ -11,6 +11,7 @@
 | 1 | Ingredient Editor UI | Replace flat MealEditForm with ingredient-level editor showing all editable fields | EDIT-01..08 |
 | 2 | Unit Conversions & Food Library | Add unit_conversions table, wire "save for future" to persist both kcal/100g and unit→gram mappings | FOOD-01..04 |
 | 3 | AI Extraction Integration | Extraction engine consults user's saved conversions and food library before LLM guess | AIEX-01..02 |
+| 4 | Portion Math | Persist prepared_total_g + consumed_g; scale meal kcal by consumed/prepared ratio when user logs "made X, had Yg of it" | SPEC-1..7 (phase-internal) |
 
 ---
 
@@ -65,16 +66,48 @@ Plans:
 
 ---
 
+### Phase 4: Portion Math
+**Goal:** When a user logs "made X with these ingredients, had Y grams of it", the pipeline persists `prepared_total_g` and `consumed_g` on the meal log and computes total kcal/macros as `(sum of ingredient kcals) × consumed_g / prepared_total_g`, with both numbers visible and editable in the calorie editor.
+**Success Criteria:**
+1. `nutrition_logs` carries nullable `prepared_total_g` and `consumed_g` columns; legacy rows render correctly with both NULL
+2. Cardinal input *"made salad with 200g paneer, 200g sweet corn, 100g broccoli, 6 sprays oil. Had 250g of this salad"* → `total_kcal` within ±10% of ~363 kcal (rejects the previous-bug ~726)
+3. Editor exposes `Prepared (g)` and `You ate (g)` editable fields behind a `✐ split portion` affordance; setting `consumed_g` to equal `prepared_total_g` doubles total kcal from the 250g portion display
+4. PATCH `/fitness/meals/{id}` accepts `prepared_total_g` and `consumed_g`, server-scales ingredient rows on persist
+5. Fail-loud preserved: when `prepared_total_g <= 0` and `consumed_g` is set, `total_kcal` becomes None (no silent divide-by-zero)
+
+**Requirements:** SPEC-1, SPEC-2, SPEC-3, SPEC-4, SPEC-5, SPEC-6, SPEC-7 (phase-internal; see `.planning/phases/04-portion-math/04-SPEC.md`)
+**Plans:** 4 plans
+
+**Wave 1 *(no dependencies)***
+- [ ] 04-01-PLAN.md — Schema migration + Pydantic types (`prepared_total_g`, `consumed_g`, `consumed_fraction`)
+
+**Wave 2 *(blocked on Wave 1 completion)***
+- [ ] 04-02-PLAN.md — Extraction prompt + enrichment scaling
+
+**Wave 3 *(blocked on Waves 1–2)***
+- [ ] 04-03-PLAN.md — Service layer + PATCH endpoint wiring (server-side rescale on portion-only PATCH)
+
+**Wave 4 *(blocked on Waves 1, 3)***
+- [ ] 04-04-PLAN.md — Editor portion row UI (recipe-view body contract)
+
+**Cross-cutting constraints:**
+- Wire contract: storage holds SCALED ingredient kcal/macros; PATCH bodies carry RECIPE-VIEW values; server scales on persist by `consumed_g / prepared_total_g`
+- Phase 1 invariant preserved: `total_kcal = sum(MealIngredient.kcal)` after persistence
+- Legacy rows (NULL portion fields) must NOT be backfilled when the user saves unrelated edits
+
+---
+
 ## Dependencies
 
 ```
 Phase 1 (UI) ──────────────────────► standalone
 Phase 2 (Persistence) ─────────────► standalone (backend)
 Phase 3 (AI Integration) ──────────► depends on Phase 2 (needs unit_conversions table)
+Phase 4 (Portion Math) ────────────► standalone (extends Phase 1's editor + Phase 3's enrichment)
 ```
 
-Phase 1 and Phase 2 can run in parallel. Phase 3 depends on Phase 2.
+Phase 1 and Phase 2 can run in parallel. Phase 3 depends on Phase 2. Phase 4 builds on Phases 1 + 3.
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-19 after Phase 2 planning*
+*Last updated: 2026-05-20 after Phase 4 planning*
