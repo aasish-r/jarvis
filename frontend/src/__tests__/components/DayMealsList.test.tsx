@@ -6,9 +6,10 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { DayMealsList } from "../../components/DayMealsList";
+import { patchMeal } from "../../api/fitness";
 import type { NutritionLogWithIngredients } from "../../types/api";
 
 vi.mock("../../api/fitness", () => ({
@@ -17,6 +18,7 @@ vi.mock("../../api/fitness", () => ({
   patchNutritionLog: vi.fn().mockResolvedValue(undefined),
   patchFitnessLog: vi.fn().mockResolvedValue(undefined),
   deleteFitnessLog: vi.fn().mockResolvedValue(undefined),
+  patchMeal: vi.fn().mockResolvedValue({}),
 }));
 
 function withQueryClient(ui: ReactElement) {
@@ -327,5 +329,215 @@ describe("DayMealsList — skip slots", () => {
     expect(screen.queryByText(/not tracked/i)).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: /snack/i })).toBeInTheDocument();
     expect(screen.getByText(/No snacks logged/i)).toBeInTheDocument();
+  });
+});
+
+describe("MealIngredientEditForm — portion row", () => {
+  const patchMealMock = vi.mocked(patchMeal);
+
+  beforeEach(() => {
+    patchMealMock.mockClear();
+    patchMealMock.mockResolvedValue(
+      {} as Awaited<ReturnType<typeof patchMeal>>,
+    );
+  });
+
+  function openEditor(m: NutritionLogWithIngredients) {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[m]}
+          today={m.date}
+          selectedDate={m.date}
+        />,
+      ),
+    );
+    const rowButton = screen.getByRole("button", {
+      name: new RegExp(m.meal_name ?? m.meal_type, "i"),
+    });
+    fireEvent.click(rowButton);
+    fireEvent.click(screen.getByRole("button", { name: /^Edit$/i }));
+  }
+
+  function paneerIng(
+    overrides: Partial<NutritionLogWithIngredients["ingredients"][number]> = {},
+  ): NutritionLogWithIngredients["ingredients"][number] {
+    return {
+      food_item_id: "fp",
+      raw_text: "200g paneer",
+      name: "paneer",
+      qty: 200,
+      unit: "g",
+      grams_equivalent: 200,
+      kcal: 530,
+      protein_g: 36,
+      carbs_g: 5,
+      fat_g: 8,
+      fiber_g: 0,
+      confidence: "high",
+      source: "seed",
+      ...overrides,
+    };
+  }
+
+  it("equal portion: row hidden, only affordance visible", () => {
+    const m = makeMeal({
+      id: "m-eq",
+      meal_type: "lunch",
+      meal_name: "salad",
+      prepared_total_g: 506,
+      consumed_g: 506,
+      ingredients: [paneerIng({ kcal: 240 }), paneerIng({ name: "corn", kcal: 240 })],
+    });
+    openEditor(m);
+    expect(
+      screen.getByRole("button", { name: /split portion/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Prepared (g)")).toBeNull();
+    expect(screen.queryByLabelText("You ate (g)")).toBeNull();
+  });
+
+  it("clicking affordance reveals the two numeric inputs with defaults", () => {
+    const m = makeMeal({
+      id: "m-rev",
+      meal_type: "lunch",
+      meal_name: "salad-rev",
+      prepared_total_g: 506,
+      consumed_g: 506,
+      ingredients: [paneerIng({ kcal: 240 })],
+    });
+    openEditor(m);
+    fireEvent.click(screen.getByRole("button", { name: /split portion/i }));
+    const prepared = screen.getByLabelText("Prepared (g)") as HTMLInputElement;
+    const ate = screen.getByLabelText("You ate (g)") as HTMLInputElement;
+    expect(prepared.value).toBe("506");
+    expect(ate.value).toBe("506");
+  });
+
+  it("pre-split meal: row visible, scaled total parenthetical shows", () => {
+    const m = makeMeal({
+      id: "m-split",
+      meal_type: "lunch",
+      meal_name: "salad-split",
+      prepared_total_g: 506,
+      consumed_g: 250,
+      ingredients: [paneerIng({ kcal: 530 })],
+    });
+    openEditor(m);
+    const prepared = screen.getByLabelText("Prepared (g)") as HTMLInputElement;
+    const ate = screen.getByLabelText("You ate (g)") as HTMLInputElement;
+    expect(prepared.value).toBe("506");
+    expect(ate.value).toBe("250");
+    // The total label has the parenthetical "(250g of 506g)"
+    const parenthetical = screen.getByText(/\(250g of 506g\)/);
+    expect(parenthetical).toBeInTheDocument();
+    // Round-trip: server stored 530 → un-scaled to ~1073 → display-scaled
+    // back to 530. The editor Total row's value lives next to the parenthetical
+    // span; assert the displayed total is ~530 by inspecting the parent row.
+    const totalRow = parenthetical.closest("div");
+    expect(totalRow).not.toBeNull();
+    expect(totalRow!.textContent ?? "").toMatch(/53[0-1] kcal/);
+  });
+
+  it("load-time un-scale derives recipe-view kcal in IngredientEditor", () => {
+    const m = makeMeal({
+      id: "m-recipe",
+      meal_type: "lunch",
+      meal_name: "salad-recipe",
+      prepared_total_g: 506,
+      consumed_g: 250,
+      ingredients: [paneerIng({ kcal: 530 })],
+    });
+    openEditor(m);
+    // IngredientEditor renders kcal as <input defaultValue={row.kcal}>;
+    // recipe-view = 530 * 506 / 250 = 1072.72 → matches /107[2-3]/
+    expect(screen.getByDisplayValue(/107[2-3]/)).toBeInTheDocument();
+  });
+
+  it("doubling consumed_g doubles the displayed total (SPEC-6 acceptance)", () => {
+    const m = makeMeal({
+      id: "m-double",
+      meal_type: "lunch",
+      meal_name: "salad-double",
+      prepared_total_g: 506,
+      consumed_g: 250,
+      ingredients: [paneerIng({ kcal: 530 })],
+    });
+    openEditor(m);
+    const ate = screen.getByLabelText("You ate (g)") as HTMLInputElement;
+    fireEvent.change(ate, { target: { value: "506" } });
+    // When consumed === prepared, portionActive is false → display recipe kcal
+    // (the un-scaled value, ~1073). Total roughly doubled from 530.
+    expect(screen.getByText(/107[2-3] kcal/)).toBeInTheDocument();
+  });
+
+  it("legacy meal: both portion fields null defaults inputs to sum(grams_equivalent)", () => {
+    const m = makeMeal({
+      id: "m-legacy",
+      meal_type: "lunch",
+      meal_name: "legacy-meal",
+      prepared_total_g: null,
+      consumed_g: null,
+      ingredients: [
+        paneerIng({ name: "paneer", grams_equivalent: 200, kcal: 240 }),
+        paneerIng({ name: "rice", grams_equivalent: 300, kcal: 240 }),
+      ],
+    });
+    openEditor(m);
+    fireEvent.click(screen.getByRole("button", { name: /split portion/i }));
+    const prepared = screen.getByLabelText("Prepared (g)") as HTMLInputElement;
+    const ate = screen.getByLabelText("You ate (g)") as HTMLInputElement;
+    expect(prepared.value).toBe("500");
+    expect(ate.value).toBe("500");
+  });
+
+  it("legacy meal + unrelated edit: PATCH body OMITS portion fields", async () => {
+    const m = makeMeal({
+      id: "m-nobackfill",
+      meal_type: "lunch",
+      meal_name: "nobackfill",
+      consumed_at_time: "12:00",
+      prepared_total_g: null,
+      consumed_g: null,
+      ingredients: [paneerIng({ kcal: 240 })],
+    });
+    openEditor(m);
+    // Change ONLY the time field — do NOT touch the split-portion affordance
+    const timeInput = screen.getByLabelText("Consumed at time") as HTMLInputElement;
+    fireEvent.change(timeInput, { target: { value: "13:30" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    await waitFor(() => expect(patchMealMock).toHaveBeenCalledTimes(1));
+    const callArgs = patchMealMock.mock.calls[0];
+    const body = callArgs[1];
+    expect(body).not.toHaveProperty("prepared_total_g");
+    expect(body).not.toHaveProperty("consumed_g");
+  });
+
+  it("PATCH body for portioned meal: recipe-view kcal + portion fields, NO total_kcal", async () => {
+    const m = makeMeal({
+      id: "m-patch",
+      meal_type: "lunch",
+      meal_name: "patch-meal",
+      prepared_total_g: 506,
+      consumed_g: 250,
+      ingredients: [paneerIng({ kcal: 530 })],
+    });
+    openEditor(m);
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    await waitFor(() => expect(patchMealMock).toHaveBeenCalledTimes(1));
+    expect(patchMealMock).toHaveBeenCalledWith(
+      m.id,
+      expect.objectContaining({
+        prepared_total_g: 506,
+        consumed_g: 250,
+      }),
+    );
+    const body = patchMealMock.mock.calls[0][1];
+    // Recipe-view kcal: 530 * 506 / 250 = 1072.72
+    expect(body.ingredients).toBeDefined();
+    expect(body.ingredients!.length).toBe(1);
+    expect(body.ingredients![0].kcal).toBeCloseTo(1073, 0);
+    // Server is authoritative — client must not send total_kcal
+    expect(body).not.toHaveProperty("total_kcal");
   });
 });
