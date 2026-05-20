@@ -97,7 +97,9 @@ export function DayMealsList({
                   ? { mealType: key, date: selected }
                   : undefined
               }
-              emptyCaption={showSnackEmptyCaption ? "No snacks logged" : undefined}
+              emptyCaption={
+                showSnackEmptyCaption ? "No snacks logged" : undefined
+              }
               hideSubtotal={hasSkipped && items.length === 1}
               openId={openId}
               setOpenId={setOpenId}
@@ -138,11 +140,7 @@ function MealSection({
 }: MealSectionProps) {
   const subtotal = hideSubtotal ? null : sectionSubtotalKcal(items);
   return (
-    <section
-      role="region"
-      aria-label={label}
-      data-section={sectionKey}
-    >
+    <section role="region" aria-label={label} data-section={sectionKey}>
       <div className="flex items-baseline justify-between mb-1">
         <h3 className="text-xs uppercase tracking-wide text-text-dim">
           {label}
@@ -221,9 +219,7 @@ function MealRow({
           {meal.meal_name ?? meal.meal_type}
           {meal.consumed_at_time ? ` · ${meal.consumed_at_time}` : ""}
         </span>
-        <span className="text-text-muted">
-          {meal.total_kcal ?? "—"} kcal
-        </span>
+        <span className="text-text-muted">{meal.total_kcal ?? "—"} kcal</span>
       </button>
       {isOpen && (
         <div className="px-3 pb-2">

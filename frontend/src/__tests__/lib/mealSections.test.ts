@@ -109,9 +109,7 @@ describe("sectionSubtotalKcal", () => {
 
   it("returns null when only skipped items are present", () => {
     expect(
-      sectionSubtotalKcal([
-        makeMeal({ is_skipped: true, total_kcal: 0 }),
-      ]),
+      sectionSubtotalKcal([makeMeal({ is_skipped: true, total_kcal: 0 })]),
     ).toBeNull();
   });
 

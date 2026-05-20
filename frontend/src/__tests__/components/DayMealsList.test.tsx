@@ -1,4 +1,10 @@
-import { render, screen, within, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  within,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
@@ -194,7 +200,9 @@ describe("DayMealsList", () => {
       ),
     );
     const snackSection = screen.getByRole("region", { name: /snack/i });
-    expect(within(snackSection).getByText(/No snacks logged/i)).toBeInTheDocument();
+    expect(
+      within(snackSection).getByText(/No snacks logged/i),
+    ).toBeInTheDocument();
   });
 
   it("renders kcal subtotal in section header for non-skipped items", () => {
@@ -233,7 +241,9 @@ describe("DayMealsList", () => {
       ),
     );
     const breakfastSection = screen.getByRole("region", { name: /breakfast/i });
-    expect(within(breakfastSection).getByText(/Breakfast — skipped/i)).toBeInTheDocument();
+    expect(
+      within(breakfastSection).getByText(/Breakfast — skipped/i),
+    ).toBeInTheDocument();
     const header = within(breakfastSection).getByRole("heading", { level: 3 });
     expect(header.textContent).toBe("Breakfast");
   });

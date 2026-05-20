@@ -257,7 +257,9 @@ describe("IngredientEditor", () => {
 
   it("after successful save-as-my-food, row source flips to user", async () => {
     const { saveUserFoodCorrection } = await import("../../api/foods");
-    (saveUserFoodCorrection as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    (
+      saveUserFoodCorrection as unknown as ReturnType<typeof vi.fn>
+    ).mockResolvedValueOnce({
       id: "newuf",
       name: "cow milk",
       serving_weight_g: 100,
@@ -274,7 +276,9 @@ describe("IngredientEditor", () => {
     render(
       wrap(
         <IngredientEditor
-          ingredients={[ing({ name: "cow milk", food_item_id: null, source: "llm" })]}
+          ingredients={[
+            ing({ name: "cow milk", food_item_id: null, source: "llm" }),
+          ]}
           onChange={onChange}
         />,
       ),

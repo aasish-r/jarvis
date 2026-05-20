@@ -20,7 +20,10 @@ export async function searchFoods(
 export async function saveUserFoodCorrection(
   payload: UserCorrectionRequest,
 ): Promise<FoodItem> {
-  const res = await api.post<FoodItem>("/fitness/foods/user-correction", payload);
+  const res = await api.post<FoodItem>(
+    "/fitness/foods/user-correction",
+    payload,
+  );
   return res.data;
 }
 

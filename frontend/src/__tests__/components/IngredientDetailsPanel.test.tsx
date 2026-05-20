@@ -75,7 +75,9 @@ describe("IngredientDetailsPanel", () => {
     render(
       <IngredientDetailsPanel row={ing()} onSave={onSave} onCancel={vi.fn()} />,
     );
-    fireEvent.change(screen.getByLabelText(/protein/i), { target: { value: "4.2" } });
+    fireEvent.change(screen.getByLabelText(/protein/i), {
+      target: { value: "4.2" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
     expect(onSave).toHaveBeenCalledWith({
       rowPatch: {
@@ -103,7 +105,11 @@ describe("IngredientDetailsPanel", () => {
     const onSave = vi.fn();
     const onCancel = vi.fn();
     render(
-      <IngredientDetailsPanel row={ing()} onSave={onSave} onCancel={onCancel} />,
+      <IngredientDetailsPanel
+        row={ing()}
+        onSave={onSave}
+        onCancel={onCancel}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(onCancel).toHaveBeenCalled();
