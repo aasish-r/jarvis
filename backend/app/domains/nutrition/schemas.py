@@ -78,6 +78,8 @@ class MealPatchRequest(BaseModel):
     is_cheat_meal: bool | None = None
     consumed_at_time: time | None = None
     ingredients: list[MealIngredientItem] | None = None
+    prepared_total_g: float | None = None
+    consumed_g: float | None = None
 
 
 class NutritionLogWithIngredients(BaseModel):
@@ -92,6 +94,8 @@ class NutritionLogWithIngredients(BaseModel):
     total_carbs_g: float | None
     total_fat_g: float | None
     total_fiber_g: float | None
+    prepared_total_g: float | None = None
+    consumed_g: float | None = None
     is_cheat_meal: bool
     is_skipped: bool = False
     notes: str | None
