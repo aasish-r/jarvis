@@ -15,6 +15,7 @@ import { WorkoutHeatmap } from "../components/WorkoutHeatmap";
 import { useApproveSuggestion } from "../hooks/useApproveSuggestion";
 import { useCapture } from "../hooks/useCapture";
 import { useFitnessDashboard } from "../hooks/useFitnessDashboard";
+import { useMealsByDate } from "../hooks/useMealsByDate";
 import { useProfile } from "../hooks/useProfile";
 import { useUpdateSuggestion } from "../hooks/useUpdateSuggestion";
 import api from "../api/client";
@@ -60,10 +61,11 @@ export function Fitness() {
   // target for newly approved meals so the optimistic kcal cache lookup keeps working.
   const { data: dashboard } = useFitnessDashboard(today);
 
-  // Secondary dashboard query — follows the date picker. Only its meals list is
-  // rendered; charts and stat row stay anchored to today.
-  const { data: mealDayDashboard, isLoading: mealDayLoading } =
-    useFitnessDashboard(mealDate);
+  // Meal list query — follows the date picker. Returns full
+  // NutritionLogWithIngredients per /api/fitness/meals (Plan 04-03 wire contract).
+  // Charts and stat row remain anchored to `dashboard` (today), no regressions there.
+  const { data: mealDayMeals, isLoading: mealsLoading } =
+    useMealsByDate(mealDate);
 
   const { profile } = useProfile();
   const capture = useCapture();
@@ -83,11 +85,10 @@ export function Fitness() {
   }
 
   const showProfileBanner = profile && !profile.is_complete;
-  const showingToday = mealDate === today;
-  // While the secondary fetch is in flight on first switch, optimistically reuse
-  // today's meals if we're showing today, otherwise an empty list (the picker
-  // is always in sync with `mealDate`, so the list re-renders when data lands).
-  const mealsSource = showingToday ? dashboard : mealDayDashboard;
+  // Pass the full NutritionLogWithIngredients[] from /api/fitness/meals straight
+  // through. No reshaping — DayMealsList expects this shape directly. While the
+  // fetch is in flight, render an empty list so the picker stays responsive.
+  const meals = mealDayMeals?.meals ?? [];
 
   return (
     <div className="px-6 py-8 max-w-3xl">
@@ -135,40 +136,18 @@ export function Fitness() {
       <DietChart />
       <DeficitChart />
       <WorkoutHeatmap />
-      {mealsSource ? (
-        <DayMealsList
-          selectedDate={mealDate}
-          today={today}
-          headerControl={
-            <MealDatePicker
-              selectedDate={mealDate}
-              today={today}
-              onSelect={setMealDate}
-            />
-          }
-          meals={
-            mealDayLoading && !showingToday
-              ? []
-              : mealsSource.meals.map((m) => ({
-                  id: m.id,
-                  date: mealsSource.date,
-                  meal_type: m.meal_type,
-                  meal_name: m.meal_name,
-                  consumed_at_time: m.consumed_at_time,
-                  total_kcal: m.total_kcal,
-                  total_protein_g: null,
-                  total_carbs_g: null,
-                  total_fat_g: null,
-                  total_fiber_g: null,
-                  prepared_total_g: null,
-                  consumed_g: null,
-                  is_cheat_meal: m.is_cheat_meal,
-                  is_skipped: m.is_skipped,
-                  ingredients: [],
-                }))
-          }
-        />
-      ) : null}
+      <DayMealsList
+        selectedDate={mealDate}
+        today={today}
+        headerControl={
+          <MealDatePicker
+            selectedDate={mealDate}
+            today={today}
+            onSelect={setMealDate}
+          />
+        }
+        meals={mealsLoading ? [] : meals}
+      />
     </div>
   );
 }
