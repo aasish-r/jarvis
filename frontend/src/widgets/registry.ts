@@ -114,6 +114,13 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     compatiblePages: ["fitness"],
     defaultPriority: 15,
   },
+  {
+    id: "wellbeing_today",
+    name: "Browser attention",
+    description: "Time spent on attention-risk sites today",
+    compatiblePages: ["today", "progress"],
+    defaultPriority: 16,
+  },
 ];
 
 export function getWidgetDef(id: string): WidgetDef | undefined {
