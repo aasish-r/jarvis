@@ -14,7 +14,8 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         f"{WITNESS_FRAMING}\n\n"
         "Determine which life domains are mentioned in this journal entry. "
         "Return JSON with boolean fields: has_tasks, has_fitness, has_nutrition, "
-        "has_sleep, has_mental, has_events, has_goal_progress, has_task_action. "
+        "has_sleep, has_mental, has_events, has_goal_progress, has_task_action, "
+        "has_journal_reflection. "
         "Only set true if the entry explicitly mentions or clearly implies "
         "activity in that domain.\n\n"
         "Classification guidance:\n"
@@ -33,7 +34,13 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         "asks to mutate it or add information to it. Examples: "
         '"mark X as done", "skip the gym today", "push laundry to next monday", '
         '"budget for the redesign is 10k" (a comment on an existing task), '
-        '"complete the report", "schedule the dentist for tomorrow 3pm".'
+        '"complete the report", "schedule the dentist for tomorrow 3pm".\n'
+        "- has_journal_reflection: TRUE when the user's text reflects on their "
+        "day, energy, focus, distractions, or how they spent their time/attention "
+        '(e.g. "burned out today", "scrolled too much", "felt scattered", '
+        '"had a great deep-work session", "wasted the afternoon"). Reflection '
+        "language indicates the user wants context grounded in how today actually "
+        "went, not just facts to log."
     )
     user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user
@@ -61,6 +68,7 @@ def extraction_prompt(
     goals: list[dict],
     today: date | None = None,
     active_tasks: list[dict] | None = None,
+    wellbeing_context: dict | None = None,
 ) -> tuple[str, str]:
     active_domains = [k.replace("has_", "") for k, v in triaged_domains.items() if v]
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
@@ -99,6 +107,15 @@ def extraction_prompt(
             '- "skip the gym today" → action=skip\n'
             '- "budget is only 10k for the redesign" → action=comment, body="budget is only 10k"\n'
             '- "push laundry to next monday" → action=defer, defer_until=YYYY-MM-DD\n'
+        )
+
+    wellbeing_block = ""
+    if wellbeing_context:
+        wellbeing_block = (
+            "\n\nUser's wellbeing today (from browser-attention tracker — optional grounding):\n"
+            f"{json.dumps(wellbeing_context, indent=2, default=str)}\n"
+            "Use this only to ground reflection items (goal_progress, mood). "
+            "Do NOT fabricate tasks or events from it."
         )
 
     system = (
@@ -217,6 +234,7 @@ def extraction_prompt(
         "Return JSON: {items: [...]}\n\n"
         f"User's active goals:\n{goals_block}"
         f"{task_action_block}"
+        f"{wellbeing_block}"
     )
     user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user
@@ -265,7 +283,10 @@ def narration_prompt(
         "- narration: 1-3 sentences about today's data. Effort language, not achievement.\n"
         "- affirmation: one sentence, unconditional (skip at level 5)\n"
         "- question: one question, always a question\n\n"
-        "If no data exists for today, narration should be brief: 'A quiet day so far.'"
+        "If no data exists for today, narration should be brief: 'A quiet day so far.'\n"
+        "If a `wellbeing` block is present, you may gently reference how the user "
+        "spent their attention today (active minutes, top distractions) — without "
+        "judgment. Witness, do not warn."
     )
     context_parts = [f"Today's data:\n{json.dumps(today_data, indent=2, default=str)}"]
     if recent_summary:

@@ -14,11 +14,17 @@ import logging
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 
+from sqlalchemy import delete, select
 from sqlalchemy import func as sa_func
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.wellbeing.models import WellbeingDailyRollup, WellbeingEvent
+from app.domains.wellbeing.models import (
+    WellbeingDailyRollup,
+    WellbeingDevice,
+    WellbeingEvent,
+    WellbeingLinkToken,
+    WellbeingTrackedDomain,
+)
 from app.domains.wellbeing.rollups import (
     MAX_SESSION_SECONDS,
     TERMINATOR_EVENTS,
@@ -244,3 +250,41 @@ async def summary(
         "top_distractions": top_distractions,
         "focus_block_compliance": focus_compliance,
     }
+
+
+async def wipe_user_data(db: AsyncSession, user_id: str) -> dict:
+    """Delete every wellbeing row for ``user_id`` across all 5 tables.
+
+    Order is dependency-safe: events and rollups have no FK dependents inside
+    the wellbeing graph, so they go first; tracked_domains and link_tokens are
+    user-scoped only; devices are deleted last so any FK from events to devices
+    is already gone.
+
+    Returns counts per table for the response body.
+    """
+    events_result = await db.execute(
+        delete(WellbeingEvent).where(WellbeingEvent.user_id == user_id)
+    )
+    rollups_result = await db.execute(
+        delete(WellbeingDailyRollup).where(WellbeingDailyRollup.user_id == user_id)
+    )
+    tracked_result = await db.execute(
+        delete(WellbeingTrackedDomain).where(WellbeingTrackedDomain.user_id == user_id)
+    )
+    link_tokens_result = await db.execute(
+        delete(WellbeingLinkToken).where(WellbeingLinkToken.user_id == user_id)
+    )
+    devices_result = await db.execute(
+        delete(WellbeingDevice).where(WellbeingDevice.user_id == user_id)
+    )
+    await db.flush()
+
+    counts = {
+        "events": int(events_result.rowcount or 0),
+        "rollups": int(rollups_result.rowcount or 0),
+        "tracked_domains": int(tracked_result.rowcount or 0),
+        "link_tokens": int(link_tokens_result.rowcount or 0),
+        "devices": int(devices_result.rowcount or 0),
+    }
+    logger.info("Wellbeing wipe user=%s counts=%s", user_id, counts)
+    return counts

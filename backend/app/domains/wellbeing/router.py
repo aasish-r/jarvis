@@ -51,6 +51,7 @@ from app.domains.wellbeing.schemas import (
     TrackedDomainUpsert,
 )
 from app.domains.wellbeing.service import summary as compute_summary
+from app.domains.wellbeing.service import wipe_user_data
 
 logger = logging.getLogger(__name__)
 
@@ -246,3 +247,15 @@ async def get_summary_route(
         raise HTTPException(status_code=400, detail="range too large")
     result = await compute_summary(db, current_user.id, start_date, end_date, group_by=group_by)
     return SummaryResponse.model_validate(result)
+
+
+# --- Wipe (JWT) ---
+
+
+@router.post("/wipe")
+async def wipe_data_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    counts = await wipe_user_data(db, current_user.id)
+    return {"deleted": counts}

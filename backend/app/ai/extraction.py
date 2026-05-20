@@ -34,6 +34,7 @@ class ExtractionEngine:
         goals: list[dict] | None = None,
         today: date | None = None,
         active_tasks: list[dict] | None = None,
+        wellbeing_context: dict | None = None,
     ) -> FullExtractionResult:
         """Backward-compatible single-call extraction (uses combined prompt).
 
@@ -51,6 +52,7 @@ class ExtractionEngine:
             goals or [],
             today=resolved_today,
             active_tasks=active_tasks or [],
+            wellbeing_context=wellbeing_context,
         )
         result = await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
@@ -84,13 +86,40 @@ class ExtractionEngine:
                 logger.exception("Failed to load active tasks context user=%s", user_id)
                 active_tasks = []
 
+        # V3 wellbeing grounding: when the user is reflecting on their day,
+        # surface how they actually spent attention so extractors (especially
+        # goal_progress) can ground claims like "scrolled too much" in real
+        # category minutes. Late-bound import keeps V1-only users on the
+        # original code path.
+        wellbeing_context: dict | None = None
+        if triage.has_journal_reflection and db is not None and user_id:
+            try:
+                from datetime import date as _date
+
+                from app.domains.wellbeing.service import summary as wellbeing_summary
+
+                today_d = _date.today()
+                ws = await wellbeing_summary(db, user_id, today_d, today_d)
+                if ws["totals"]["active_seconds"] > 0:
+                    wellbeing_context = {
+                        "active_minutes": ws["totals"]["active_seconds"] // 60,
+                        "by_category": ws["by_category"],
+                    }
+            except Exception:
+                logger.exception("Failed to load wellbeing context user=%s", user_id)
+
         tasks: list = []
         if triage.has_nutrition:
             tasks.append(self.meal_extractor.extract(text, today))
         if any(v for k, v in triage_dict.items() if k != "has_nutrition"):
             tasks.append(
                 self.generic_extractor.extract(
-                    text, triage, goals, today, active_tasks=active_tasks
+                    text,
+                    triage,
+                    goals,
+                    today,
+                    active_tasks=active_tasks,
+                    wellbeing_context=wellbeing_context,
                 )
             )
 

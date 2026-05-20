@@ -62,13 +62,13 @@ These mirror V1 conventions; if a question surfaces here, look at how V1 did it.
 
 ## Milestones
 
-- [ ] **V2-M1 — Wellbeing widget backend + frontend** (paired, since both are tiny)
-- [ ] **V2-M2 — Wipe-data action** (server endpoint + UI button + confirm modal + tests)
-- [ ] **V2-M3 — Extension options page** (toggle, save to chrome.storage, surface in popup status)
-- [ ] **V2-M4 — Async rollup decision** (benchmark sync; ship async only if needed)
-- [ ] **V3-M1 — Narration / journaling-prompt enrichment** (`_aggregate_today` adds `wellbeing` block)
-- [ ] **V3-M2 — Extraction-engine grounding** (system-prompt injection on journal-reflection text)
-- [ ] **V3-M3 — Weekly-summary integration** (wellbeing-week section)
+- [x] **V2-M1 — Wellbeing widget backend + frontend** (backend shipped: widget fetcher + route; frontend handled by parallel agent)
+- [x] **V2-M2 — Wipe-data action** (backend service + JWT route + tests; frontend handled by parallel agent)
+- [ ] **V2-M3 — Extension options page** (extension agent)
+- [x] **V2-M4 — Async rollup decision** (perf test passes at 13.7 ms / 200 ms budget — sync stays)
+- [x] **V3-M1 — Narration / journaling-prompt enrichment** (`_aggregate_today` adds `wellbeing` block)
+- [x] **V3-M2 — Extraction-engine grounding** (system-prompt injection on journal-reflection text)
+- [x] **V3-M3 — Weekly-summary integration** (`wellbeing_week` field on response; computed live, not persisted)
 - [ ] **V2/V3-M4 — Local browser walk-through** (drive Chrome devtools MCP through the new tile, the rail widget, the wipe modal, and a journal entry that triggers AI grounding; screenshots into this dir)
 - [ ] **V2/V3-M5 — Final commit + this doc all-checked + summary**
 
@@ -249,6 +249,9 @@ Walk through:
 (append entries as you go)
 
 - 2026-05-21 — V2/V3 plan written by V1-finishing session as handoff. No design changes from spec; just an explicit milestone breakdown.
+- 2026-05-21 — V2-M4: sync rollup OK on local SQLite, 13.7 ms for 100-event batch across 7 dates (budget 200 ms); staying sync. Test: `tests/test_wellbeing_ingest_perf.py`.
+- 2026-05-21 — V3-M3: `wellbeing_week` is computed live in the service for every read (`get_by_week`/`get_latest`/`generate`) and attached as a transient attribute on the `WeeklySummary` ORM row. Did NOT add a column / migration — keeps V1 schema stable and lets us re-tune the projection without DB churn. The field is also injected into `domain_summaries` for the LLM prompt during `generate()` so the narrative can reference it.
+- 2026-05-21 — V3-M2: added `has_journal_reflection` to `TriageResult` rather than reusing existing flags. Reflection detection is a different signal than goal_progress (you can reflect without progress, and vice versa). Triage prompt teaches the model the new flag.
 - 2026-05-21 — Frontend agent: registry catalog had grown to 15 entries (not 8 as written in V2-M1); appended `wellbeing_today` at `defaultPriority: 16`.
 - 2026-05-21 — Frontend agent: no shared Modal primitive in `frontend/src/components/`. Used inline backdrop+stopPropagation pattern from `TaskDetailModal.tsx` for the wipe-confirm dialog rather than `<dialog>` (matches existing modal idioms in the codebase).
 - 2026-05-21 — Frontend agent: V3-M3 frontend ships ahead of backend. `wellbeing_week` is typed optional/nullable on `WeeklySummary`; section renders only when present and non-empty, so backend can land the field independently.
@@ -257,8 +260,8 @@ Walk through:
 
 ## Last completed milestone
 
-V1 finished and committed (commit `5e818de`). V2/V3 not yet started.
+Backend resumption agent (2026-05-21) shipped V2-M2, V2-M4, V3-M1, V3-M2, V3-M3 backend. V2-M1 backend was already on disk from the prior crashed run. All 639 backend tests green; ruff clean.
 
 ## Next step
 
-V2-M1 — wellbeing-today widget backend + frontend.
+Frontend agent finishes V2-M1 / V2-M2 / V3-M3 frontend; extension agent ships V2-M3; orchestrator runs V2/V3-M4 browser walkthrough.

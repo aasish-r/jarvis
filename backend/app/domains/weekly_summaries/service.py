@@ -17,6 +17,45 @@ from app.domains.weekly_summaries.models import WeeklySummary
 logger = logging.getLogger(__name__)
 
 
+async def _compute_wellbeing_week(
+    db: AsyncSession, user_id: str, week_start: date, week_end: date
+) -> dict | None:
+    """Compute the wellbeing block for a weekly summary, or None when no data.
+
+    Reads through the wellbeing service boundary; never touches wellbeing tables
+    directly. Returns the top 5 categories and top 3 distractions for the week,
+    or None when the user has zero active seconds across the range.
+    """
+    try:
+        from app.domains.wellbeing.service import summary as wellbeing_summary
+
+        ws = await wellbeing_summary(db, user_id, week_start, week_end)
+    except Exception:
+        logger.exception("Failed to load wellbeing context user=%s", user_id)
+        return None
+
+    if ws["totals"]["active_seconds"] == 0:
+        return None
+    return {
+        "active_minutes": ws["totals"]["active_seconds"] // 60,
+        "by_category": ws["by_category"][:5],
+        "top_distractions": [
+            {"domain": d["domain"], "minutes": d["active_seconds"] // 60}
+            for d in ws["by_domain"][:3]
+        ],
+    }
+
+
+async def _attach_wellbeing(
+    db: AsyncSession, user_id: str, summary: WeeklySummary
+) -> WeeklySummary:
+    week_end = summary.week_start + timedelta(days=6)
+    summary.wellbeing_week = await _compute_wellbeing_week(
+        db, user_id, summary.week_start, week_end
+    )
+    return summary
+
+
 async def get_by_week(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary | None:
     result = await db.execute(
         select(WeeklySummary).where(
@@ -24,7 +63,10 @@ async def get_by_week(db: AsyncSession, user_id: str, week_start: date) -> Weekl
             WeeklySummary.week_start == week_start,
         )
     )
-    return result.scalar_one_or_none()
+    summary = result.scalar_one_or_none()
+    if summary is not None:
+        await _attach_wellbeing(db, user_id, summary)
+    return summary
 
 
 async def get_latest(db: AsyncSession, user_id: str) -> WeeklySummary | None:
@@ -34,7 +76,10 @@ async def get_latest(db: AsyncSession, user_id: str) -> WeeklySummary | None:
         .order_by(WeeklySummary.week_start.desc())
         .limit(1)
     )
-    return result.scalar_one_or_none()
+    summary = result.scalar_one_or_none()
+    if summary is not None:
+        await _attach_wellbeing(db, user_id, summary)
+    return summary
 
 
 async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary:
@@ -85,9 +130,14 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     user = await get_user_by_id(db, user_id)
     user_name = user.name if user else "there"
 
+    wellbeing_week = await _compute_wellbeing_week(db, user_id, week_start, week_end)
+    domain_summaries: dict = {"goal_progress": goal_progress}
+    if wellbeing_week is not None:
+        domain_summaries["wellbeing"] = wellbeing_week
+
     llm = LiteLLMClient(model=settings.llm_model, api_key=settings.llm_api_key)
     system, user_msg = weekly_summary_prompt(
-        user_name, push_level, journal_entries, {"goal_progress": goal_progress}, goals
+        user_name, push_level, journal_entries, domain_summaries, goals
     )
     result = await llm.complete(user_msg, response_model=WeeklySummaryResult, system_prompt=system)
 
@@ -112,6 +162,7 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
         existing.push_level_used = push_level
         await db.flush()
         await db.refresh(existing)
+        existing.wellbeing_week = wellbeing_week
         return existing
 
     summary = WeeklySummary(
@@ -126,4 +177,5 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     )
     db.add(summary)
     await db.flush()
+    summary.wellbeing_week = wellbeing_week
     return summary
