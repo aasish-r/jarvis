@@ -160,6 +160,8 @@ export function Fitness() {
                   total_carbs_g: null,
                   total_fat_g: null,
                   total_fiber_g: null,
+                  prepared_total_g: null,
+                  consumed_g: null,
                   is_cheat_meal: m.is_cheat_meal,
                   is_skipped: m.is_skipped,
                   ingredients: [],
