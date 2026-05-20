@@ -11,7 +11,7 @@
 | 1 | Ingredient Editor UI | Replace flat MealEditForm with ingredient-level editor showing all editable fields | EDIT-01..08 |
 | 2 | Unit Conversions & Food Library | Add unit_conversions table, wire "save for future" to persist both kcal/100g and unit→gram mappings | FOOD-01..04 |
 | 3 | AI Extraction Integration | Extraction engine consults user's saved conversions and food library before LLM guess | AIEX-01..02 |
-| 4 | 3/4 | In Progress|  |
+| 4 | 4/4 | Complete   | 2026-05-20 |
 
 ---
 
@@ -76,7 +76,7 @@ Plans:
 5. Fail-loud preserved: when `prepared_total_g <= 0` and `consumed_g` is set, `total_kcal` becomes None (no silent divide-by-zero)
 
 **Requirements:** SPEC-1, SPEC-2, SPEC-3, SPEC-4, SPEC-5, SPEC-6, SPEC-7 (phase-internal; see `.planning/phases/04-portion-math/04-SPEC.md`)
-**Plans:** 3/4 plans executed
+**Plans:** 4/4 plans complete
 
 **Wave 1 *(no dependencies)***
 - [x] 04-01-PLAN.md — Schema migration + Pydantic types (`prepared_total_g`, `consumed_g`, `consumed_fraction`)
@@ -88,7 +88,7 @@ Plans:
 - [x] 04-03-PLAN.md — Service layer + PATCH endpoint wiring (server-side rescale on portion-only PATCH)
 
 **Wave 4 *(blocked on Waves 1, 3)***
-- [ ] 04-04-PLAN.md — Editor portion row UI (recipe-view body contract)
+- [x] 04-04-PLAN.md — Editor portion row UI (recipe-view body contract)
 
 **Cross-cutting constraints:**
 - Wire contract: storage holds SCALED ingredient kcal/macros; PATCH bodies carry RECIPE-VIEW values; server scales on persist by `consumed_g / prepared_total_g`
