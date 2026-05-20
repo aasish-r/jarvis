@@ -53,9 +53,9 @@ Track top-level milestones with checkboxes. Each milestone's detailed task list 
 - [ ] **M2 — Backend linking + ingest + config endpoints** (functional end-to-end, with tests)
 - [ ] **M3 — Backend rollups + summary** (with tests)
 - [ ] **M4 — Frontend Settings panel** (connect, list devices, allowlist CRUD)
-- [ ] **M5 — Chrome extension scaffold** (manifest, package.json, vite config, popup HTML)
-- [ ] **M6 — Chrome extension: connect flow** (popup → /exchange, store token in chrome.storage.local)
-- [ ] **M7 — Chrome extension: capture + queue + flush** (background SW, IndexedDB queue, allowlist match, alarmed flush)
+- [x] **M5 — Chrome extension scaffold** (manifest, package.json, vite config, popup HTML)
+- [x] **M6 — Chrome extension: connect flow** (popup → /exchange, store token in chrome.storage.local)
+- [x] **M7 — Chrome extension: capture + queue + flush** (background SW, IndexedDB queue, allowlist match, alarmed flush)
 - [ ] **M8 — Browser-validated end-to-end** (load extension, pair, verify events land in DB)
 - [ ] **M9 — README + sideload instructions + final commit**
 - [ ] **M10 — Deployment scripts ready (no actual deploy)** — terraform/cloud-init updates, Caddy notes, secret keys, sideload doc for prod URL.
@@ -128,36 +128,37 @@ Files to create. Each file is independent and small enough to read in full.
 
 ## M5 — Chrome extension scaffold
 
-- [ ] `extension/package.json` — `@crxjs/vite-plugin`, vite, typescript, react (popup only).
-- [ ] `extension/vite.config.ts` — using `@crxjs/vite-plugin` with manifest import.
-- [ ] `extension/manifest.json` — MV3, name "Jarvis Wellbeing", version "0.1.0", permissions `tabs storage alarms idle`, host_permissions `<all_urls>` (V1 simplification — see spec note), background `service_worker: dist/background.js`, popup HTML, action default_title.
-- [ ] `extension/tsconfig.json`
-- [ ] `extension/.gitignore` — `dist/`, `node_modules/`.
-- [ ] `extension/README.md` — sideload instructions: `cd extension && npm install && npm run build && load unpacked from extension/dist/`.
+- [x] `extension/package.json` — `@crxjs/vite-plugin`, vite, typescript, idb. (Dropped React dependency — popup is vanilla TS, simpler and lighter.)
+- [x] `extension/vite.config.ts` — using `@crxjs/vite-plugin` with manifest import.
+- [x] `extension/manifest.json` — MV3, name "Jarvis Wellbeing", version "0.1.0", permissions `tabs storage alarms idle`, host_permissions `<all_urls>`, `incognito: split`, background SW (type module), popup HTML, content_scripts on `<all_urls>` for scroll-burst.
+- [x] `extension/tsconfig.json`
+- [x] `extension/.gitignore` — `dist/`, `node_modules/`.
+- [x] `extension/README.md` — sideload instructions, dev/prod URL guidance, privacy posture, repo layout, known limitations.
 
 ---
 
 ## M6 — Chrome extension: connect flow
 
-- [ ] `extension/src/storage.ts` — typed wrappers around `chrome.storage.local`: `{ jarvis_url, device_id, device_token, last_flush_at, queued_count }`.
-- [ ] `extension/src/api.ts` — fetch wrapper. `exchange(code, deviceName)`, `postEvents(events)`, `getConfig()`. Reads `jarvis_url` + `device_token` from storage.
-- [ ] `extension/popup.html` + `extension/popup.tsx` — minimal Tailwind UI:
-  - If not connected: input for pairing code + jarvis URL + device name; "Connect" button → calls `/exchange` → stores token.
-  - If connected: shows "Connected to {jarvis_url}" + last flush time + queued count + "Disconnect" button.
+- [x] `extension/src/storage.ts` — typed wrappers covering jarvis_url, device_id, device_token, allowlist, flush_interval_seconds, capture_titles, capture_incognito, last_flush_at, queued_count.
+- [x] `extension/src/api.ts` — fetch wrappers `exchange`, `postEvents`, `getConfig` with `ApiError` class for status-aware error handling (e.g. 410 = expired pairing code).
+- [x] `extension/popup.html` + `extension/popup.ts` (vanilla TS, no React) + `extension/popup.css` — minimal calm styling under 200 lines. Disconnected state: jarvis URL + pairing code + device name + Connect. Connected state: relative last-flush time, queued count, allowlist size, flush interval, plus Flush now / Refresh config / Disconnect buttons.
 
 ---
 
 ## M7 — Chrome extension: capture + queue + flush
 
-- [ ] `extension/src/queue.ts` — IndexedDB ops: `enqueue(event)`, `drain() -> events[]`, `count()`. Use `idb` package for ergonomics.
-- [ ] `extension/src/classifier.ts` — `extractDomain(url) -> string | null` (handles `chrome://`, `about:`, file URLs → null). `isAllowed(domain, allowlist)`.
-- [ ] `extension/background.ts` — service worker:
-  - On install: register `chrome.alarms` flush every N min (from config; default 15).
-  - On `chrome.tabs.onActivated`, `onUpdated`, `onRemoved`: emit `tab_focused`, `tab_blurred`, `tab_opened`, `tab_closed` for allowlist domains.
-  - On `chrome.idle.onStateChanged` → emit `idle_30s` if applicable.
-  - On `chrome.alarms.onAlarm("flush")`: drain queue, POST to `/events`, on failure leave items in queue.
-  - On startup: call `/config`, store allowlist, drain any pre-existing queue.
-- [ ] `extension/src/content.ts` — content script for scroll-burst detection; only injected on allowlist hosts (V1: skip if dynamic host_permissions are too painful — log a TODO).
+- [x] `extension/src/queue.ts` — `idb`-backed IndexedDB queue: `enqueue`, `peek(limit)`, `removeIds`, `count`, `clearAll`. Auto-incrementing keys; survives SW restarts.
+- [x] `extension/src/classifier.ts` — `extractDomain` (lowercase, strip www., reject chrome:/about:/file: schemes), `isAllowed` (exact + subdomain suffix match).
+- [x] `extension/background.ts` — service worker:
+  - Lifecycle: register flush alarm on onInstalled/onStartup AND cold-start IIFE so reloaded SWs reacquire alarms.
+  - Focus model: maintains a single `focused` record so `tab_focused`/`tab_blurred` pair correctly across `onActivated` / `windows.onFocusChanged` / URL changes within the same tab.
+  - `tab_opened` on first allowlist load via `onUpdated(complete)`; `tab_closed` from `onRemoved` for tracked tabs.
+  - `idle.setDetectionInterval(30)` + `onStateChanged`: emits `idle_30s` and clears focus so the next focus event re-emits `tab_focused`.
+  - Skips incognito at every step (manifest `incognito: split` + runtime check on `tab.incognito`).
+  - `chrome.alarms("jarvis-wellbeing-flush")`: drains queue, POSTs `/events`, refreshes `/config` on every flush.
+  - `runtime.onMessage`: handles `FLUSH_NOW`, `REFRESH_CONFIG`, `SCROLL_BURST` from popup + content script.
+  - `runtime.onSuspend`: best-effort final flush.
+- [x] `extension/src/content.ts` — scroll-burst content script. Debounces deltas into 3-second windows and posts `SCROLL_BURST` messages with total px. Background SW does the allowlist filter so the content script's footprint stays minimal on non-tracked pages. Also flushes on `pagehide`. (V1 TODO: switch to dynamic content-script registration once we want to fully avoid running on non-allowlist pages.)
 
 ---
 
@@ -201,13 +202,25 @@ User directive: "Just keep the terraform and other deployment scripts ready for 
 
 ## Last completed milestone
 
-M0 — Spec written. Awaiting M1 start.
+M7 — Chrome extension capture/queue/flush done. Build is green
+(`cd extension && npm install && npm run build` → 0 errors). Backend
+M1-M3 and frontend M4 are being built in parallel by other subagents.
 
 ## Next step
 
-Begin M1 — backend domain scaffold. Recommend dispatching a subagent for the full M1+M2+M3 sequence (backend is mostly mechanical) while a second subagent does M5+M6+M7 (extension is independent of backend internals beyond the API contract). M4 (frontend) depends on M1+M2 finishing first, so it goes after.
+M8 — once backend (M1-M3) and frontend (M4) land in this worktree, do
+the end-to-end browser validation: load extension/dist/, generate a
+pairing code in Settings, paste in popup, browse a tracked site,
+trigger a flush, and verify rows in `wellbeing_events`.
 
 ## Decisions log (add new entries here as they happen)
 
 - 2026-05-20 — Spec finalized and committed by the user via paste; no design iterations needed.
 - 2026-05-20 — Locked the architectural decisions list above.
+- 2026-05-21 — M5/M6/M7 — Dropped React dependency in popup. Vanilla TS keeps the popup bundle small (~5 kB) and avoids React-in-MV3 service-worker oddities. Custom CSS instead of Tailwind because the popup is 4 controls; bringing in @tailwindcss/vite would 5x the bundle for no win.
+- 2026-05-21 — M5/M6/M7 — Used `idb` v8 for IndexedDB ergonomics. Single object store `events` with auto-increment keys; we `peek(limit=500)` then `removeIds()` only on successful POST so failed flushes leave events queued (re-POSTed next alarm).
+- 2026-05-21 — M7 — Content script injects on `<all_urls>` (manifest match) and the background SW does the allowlist filter on incoming `SCROLL_BURST` messages. Cleaner than dynamic content-script registration for V1; doc'd in extension/README.md as a known limitation.
+- 2026-05-21 — M7 — `idle_30s` emits BOTH `idle_30s` and a synthetic `tab_blurred` then clears the focused record, so the rollups computation (which sums focused-time until next blur/idle) sees the idle as a session boundary.
+- 2026-05-21 — M7 — Re-registers the flush alarm on every SW cold-start (not just onInstalled/onStartup) via an IIFE — Chrome can recreate the SW at any time and we don't want to trust the alarm survived.
+- 2026-05-21 — M6 — Popup additionally fires a `/config` fetch immediately after a successful `/exchange`, so the background SW has the allowlist on hand without waiting for the first alarm.
+- 2026-05-21 — M5/M6/M7 — `incognito: split` declared in manifest AND a runtime `tab.incognito` check on every event emission. Belt-and-braces because the manifest mode only matters if the user separately enables incognito in extension settings.
