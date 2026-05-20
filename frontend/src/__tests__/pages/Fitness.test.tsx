@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -54,6 +54,7 @@ vi.mock("../../api/profile", () => ({
   putProfile: vi.fn(),
 }));
 
+import { getMeals } from "../../api/fitness";
 import { Fitness } from "../../pages/Fitness";
 
 function wrap(initial = "/fitness") {
@@ -80,5 +81,76 @@ describe("Fitness page", () => {
   it("renders the Mental placeholder when ?tab=mental", async () => {
     render(wrap("/fitness?tab=mental"));
     expect(await screen.findByText(/Coming soon/i)).toBeInTheDocument();
+  });
+
+  it("opens the editor on a portioned meal with the parenthetical and recipe-view ingredients", async () => {
+    // Override the default `{ meals: [] }` mock for this case only — assert that
+    // the full NutritionLogWithIngredients (with non-null portion fields and
+    // populated ingredients) flows from /api/fitness/meals -> useMealsByDate
+    // -> Fitness.tsx -> DayMealsList -> MealIngredientEditForm.
+    vi.mocked(getMeals).mockResolvedValueOnce({
+      meals: [
+        {
+          id: "meal-1",
+          date: "2026-05-20",
+          meal_type: "dinner",
+          meal_name: "paneer salad",
+          consumed_at_time: null,
+          total_kcal: 414.8,
+          total_protein_g: null,
+          total_carbs_g: null,
+          total_fat_g: null,
+          total_fiber_g: null,
+          prepared_total_g: 501.5,
+          consumed_g: 250,
+          is_cheat_meal: false,
+          is_skipped: false,
+          ingredients: [
+            {
+              id: "ing-1",
+              food_item_id: null,
+              raw_text: "200g paneer",
+              name: "paneer",
+              qty: 200,
+              unit: "g",
+              grams_equivalent: 200,
+              kcal: 207,
+              protein_g: null,
+              carbs_g: null,
+              fat_g: null,
+              fiber_g: null,
+              confidence: "high",
+              source: "seed",
+            },
+          ],
+        },
+      ],
+    });
+
+    render(wrap("/fitness?date=2026-05-20"));
+
+    // Wait for the meal title to appear (proves the hook delivered data).
+    const mealTitle = await screen.findByText(/paneer salad/i);
+    expect(mealTitle).toBeInTheDocument();
+
+    // Click the meal row to expand the ingredients/edit panel.
+    fireEvent.click(mealTitle);
+
+    // Click Edit to open the editor.
+    const editBtn = await screen.findByRole("button", { name: /^edit$/i });
+    fireEvent.click(editBtn);
+
+    // Parenthetical proves prepared_total_g + consumed_g made it through. Source
+    // value is "250g of 501.5g"; JS Math.round(501.5) === 502, so the rendered
+    // text is "(250g of 502g)". Assert on the rendered (rounded) form.
+    expect(
+      await screen.findByText(/250g of 502g/),
+    ).toBeInTheDocument();
+
+    // The ingredient row is visible — proves ingredients[] is no longer empty.
+    // (Match by exact text "paneer" within the ingredient list span; the meal
+    // title above contains "paneer salad" which is a different element.)
+    const ingredientName = await screen.findByText("paneer");
+    expect(ingredientName).toBeInTheDocument();
   });
 });
