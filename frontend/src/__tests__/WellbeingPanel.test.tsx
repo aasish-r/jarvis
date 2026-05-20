@@ -10,6 +10,7 @@ vi.mock("../api/wellbeing", () => ({
   listDomains: vi.fn(),
   upsertDomain: vi.fn(),
   deleteDomain: vi.fn(),
+  wipeAllData: vi.fn(),
 }));
 
 import {
@@ -19,6 +20,7 @@ import {
   listDomains,
   revokeDevice,
   upsertDomain,
+  wipeAllData,
 } from "../api/wellbeing";
 
 function renderPanel() {
@@ -41,6 +43,15 @@ describe("WellbeingPanel", () => {
       expires_at: new Date(Date.now() + 600_000).toISOString(),
     });
     vi.mocked(upsertDomain).mockImplementation(async (d) => d);
+    vi.mocked(wipeAllData).mockResolvedValue({
+      deleted: {
+        events: 47,
+        rollups: 12,
+        tracked_domains: 5,
+        link_tokens: 1,
+        devices: 1,
+      },
+    });
   });
 
   it("shows the section heading", async () => {
@@ -80,6 +91,25 @@ describe("WellbeingPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Revoke/i }));
     await waitFor(() =>
       expect(revokeDevice).toHaveBeenCalledWith("dev-1", expect.anything()),
+    );
+  });
+
+  it("erases all wellbeing data after confirming", async () => {
+    renderPanel();
+
+    const eraseButton = await screen.findByRole("button", {
+      name: /Erase all wellbeing data/i,
+    });
+    fireEvent.click(eraseButton);
+
+    // Confirmation modal should appear
+    expect(await screen.findByText(/Are you absolutely sure/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Erase$/ }));
+
+    await waitFor(() => expect(wipeAllData).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByText(/Deleted: 47 events/i)).toBeInTheDocument(),
     );
   });
 

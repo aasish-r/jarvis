@@ -7,7 +7,9 @@ import {
   listDomains,
   revokeDevice,
   upsertDomain,
+  wipeAllData,
   type WellbeingTrackedDomain,
+  type WellbeingWipeResponse,
 } from "../api/wellbeing";
 
 const CATEGORIES = ["social", "entertainment", "news", "professional", "other"];
@@ -28,6 +30,8 @@ export function WellbeingPanel() {
   const [codeExpiresAt, setCodeExpiresAt] = useState<string | null>(null);
   const [newDomain, setNewDomain] = useState("");
   const [newCategory, setNewCategory] = useState("social");
+  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
+  const [wipeResult, setWipeResult] = useState<WellbeingWipeResponse["deleted"] | null>(null);
 
   const devicesQ = useQuery({ queryKey: ["wellbeing", "devices"], queryFn: listDevices });
   const domainsQ = useQuery({ queryKey: ["wellbeing", "domains"], queryFn: listDomains });
@@ -53,6 +57,15 @@ export function WellbeingPanel() {
   const deleteMut = useMutation({
     mutationFn: deleteDomain,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["wellbeing", "domains"] }),
+  });
+
+  const wipeMut = useMutation({
+    mutationFn: wipeAllData,
+    onSuccess: (data) => {
+      setWipeResult(data.deleted);
+      setWipeConfirmOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["wellbeing"] });
+    },
   });
 
   const activeDevices = devicesQ.data?.filter((d) => !d.revoked_at) ?? [];
@@ -192,6 +205,75 @@ export function WellbeingPanel() {
           </button>
         </div>
       </div>
+
+      <hr className="my-6 border-border-subtle" />
+
+      <div>
+        <h3 className="text-xs font-medium text-text-primary mb-1">Erase all data</h3>
+        <p className="text-[11px] text-text-secondary mb-3">
+          Permanently deletes events, rollups, devices, link tokens, and tracked-domain settings for
+          your account. This cannot be undone.
+        </p>
+        {wipeResult && (
+          <p className="text-[11px] text-text-muted mb-3">
+            Deleted: {wipeResult.events} events, {wipeResult.rollups} rollups,{" "}
+            {wipeResult.tracked_domains} domains, {wipeResult.link_tokens} link tokens,{" "}
+            {wipeResult.devices} devices.
+          </p>
+        )}
+        {wipeMut.isError && (
+          <p className="text-[11px] text-red-700 mb-3">Failed to erase data. Please try again.</p>
+        )}
+        <button
+          onClick={() => {
+            setWipeResult(null);
+            setWipeConfirmOpen(true);
+          }}
+          disabled={wipeMut.isPending}
+          className="px-3 py-1.5 bg-red-600 text-white text-xs font-medium rounded-md hover:bg-red-700 disabled:opacity-50"
+        >
+          Erase all wellbeing data
+        </button>
+      </div>
+
+      {wipeConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm erase wellbeing data"
+          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50"
+          onClick={() => !wipeMut.isPending && setWipeConfirmOpen(false)}
+        >
+          <div
+            className="bg-bg-card border border-border-default rounded-lg w-[400px] shadow-lg p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-serif text-base text-text-primary mb-2">
+              Are you absolutely sure?
+            </h3>
+            <p className="text-xs text-text-secondary mb-4">
+              This will permanently delete all wellbeing events, rollups, devices, link tokens, and
+              tracked-domain settings for your account. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setWipeConfirmOpen(false)}
+                disabled={wipeMut.isPending}
+                className="px-3 py-1.5 border border-border-default text-text-primary text-xs rounded-md hover:bg-bg-chip"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => wipeMut.mutate()}
+                disabled={wipeMut.isPending}
+                className="px-3 py-1.5 bg-red-600 text-white text-xs font-medium rounded-md hover:bg-red-700 disabled:opacity-50"
+              >
+                {wipeMut.isPending ? "Erasing..." : "Erase"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
