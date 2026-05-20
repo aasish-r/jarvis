@@ -52,6 +52,17 @@ class ExtractedNutrition(BaseModel):
     consumed_at_time: str | None = None  # "HH:MM"
     ingredients: list[IngredientExtraction] = []
     is_cheat_meal: bool = False
+    # Portion math (Phase 4 / SPEC-2): all three default to None.
+    # - prepared_total_g: NOT populated by the LLM (D-07); enrichment fills it
+    #   from sum(ingredient.grams_equivalent). Field exists here so enrichment
+    #   can write it via the same parsed_data shape.
+    # - consumed_g: explicit grams the user ate from the prepared composition.
+    # - consumed_fraction: fractional cue (e.g. 0.5 for "had half of the salad");
+    #   enrichment resolves it into an absolute consumed_g via prepared_total_g.
+    #   Declared here because Pydantic v2 strips extras silently.
+    prepared_total_g: float | None = None
+    consumed_g: float | None = None
+    consumed_fraction: float | None = None
     notes: str | None = None
     water_ml: int | None = None
 

@@ -27,6 +27,8 @@ class NutritionLog(Base):
     total_carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_fiber_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    prepared_total_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    consumed_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     water_ml: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_cheat_meal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_skipped: Mapped[bool] = mapped_column(
