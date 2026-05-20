@@ -114,10 +114,10 @@ Files to create:
   }
   ```
 - [ ] Wire route in `backend/app/widgets/router.py`: `GET /api/widgets/wellbeing-today`. Mirror the existing pattern (`open_loops_route`).
-- [ ] `frontend/src/widgets/WellbeingToday.tsx` — React component. If `has_data` is false, show "No browsing tracked today." with a subtle link to Settings. Otherwise: total minutes, sparkline by hour (reuse whatever sparkline lib the BodyToday widget uses if any; otherwise plain inline SVG with 24 bars), top 3 domains as chips with category color tags.
-- [ ] Add `wellbeing_today` to `frontend/src/widgets/registry.ts` — `compatiblePages: ["today", "progress"]`, `defaultPriority: 9` (after the existing 8 entries).
+- [x] `frontend/src/widgets/WellbeingToday.tsx` — React component. If `has_data` is false, show "No browsing tracked today." with a subtle link to Settings. Otherwise: total minutes, sparkline by hour (reuse whatever sparkline lib the BodyToday widget uses if any; otherwise plain inline SVG with 24 bars), top 3 domains as chips with category color tags.
+- [x] Add `wellbeing_today` to `frontend/src/widgets/registry.ts` — `compatiblePages: ["today", "progress"]`, `defaultPriority: 16` (catalog had grown to 15; appended last). Also wired into `frontend/src/components/RailWidget.tsx`.
 - [ ] `backend/tests/test_widget_wellbeing_today.py` — happy path, empty-day path, top-3 truncation.
-- [ ] `frontend/src/__tests__/WellbeingToday.test.tsx` — empty state + happy state.
+- [x] `frontend/src/__tests__/WellbeingToday.test.tsx` — empty state + happy state.
 
 **Verification:** Add the widget to the today page via the existing widget-management UI. See it render. `make test` green.
 
@@ -127,10 +127,10 @@ Files to create:
 
 - [ ] `backend/app/domains/wellbeing/service.py` — add `async def wipe_user_data(db, user_id) -> dict`. Deletes from all 5 tables in dependency order (events → rollups → tracked_domains → link_tokens → devices). Returns `{events_deleted, devices_deleted, ...}`.
 - [ ] `backend/app/domains/wellbeing/router.py` — `POST /api/wellbeing/wipe` (JWT). Calls service, returns 204 with body `{deleted: {...}}`.
-- [ ] `frontend/src/api/wellbeing.ts` — `wipeAllData()` function.
-- [ ] `frontend/src/components/WellbeingPanel.tsx` — new section at the bottom: "Erase all data". Button opens a confirm modal (use the existing modal/dialog primitive in `frontend/src/components/` if there is one — search for `Modal` or `Dialog`; otherwise inline `<dialog>`). On confirm, mutate, then invalidate all `["wellbeing", ...]` query keys.
+- [x] `frontend/src/api/wellbeing.ts` — `wipeAllData()` function.
+- [x] `frontend/src/components/WellbeingPanel.tsx` — new section at the bottom: "Erase all data". Button opens an inline confirm modal (no shared Modal primitive existed; used backdrop+stopPropagation pattern matching `TaskDetailModal`). On confirm, mutate, then invalidate all `["wellbeing", ...]` query keys.
 - [ ] `backend/tests/test_wellbeing_wipe.py` — confirm cascade across all 5 tables; confirm one user's wipe doesn't touch another user.
-- [ ] `frontend/src/__tests__/WellbeingPanel.test.tsx` — extend with one wipe-confirm test.
+- [x] `frontend/src/__tests__/WellbeingPanel.test.tsx` — extend with one wipe-confirm test.
 
 **Verification:** Walk through wipe in the browser. Subsequent `/devices` and `/domains` calls return empty arrays.
 
@@ -210,7 +210,7 @@ Files to create:
 
 - [ ] Locate the weekly-summary computation. Likely in `backend/app/domains/weekly_summaries/service.py`.
 - [ ] Add `wellbeing_week` field to the response: call `summary(db, user_id, week_start, week_end)`. Pull `by_category` and the top 3 from `top_distractions`.
-- [ ] Frontend: in `frontend/src/pages/WeeklySummary.tsx` (verify path), render a small section "Browser attention this week" with a list of categories and minutes. Match the existing style of other weekly-summary sections.
+- [x] Frontend: in `frontend/src/pages/WeeklySummary.tsx`, render a small section "Browser attention this week" with category list + top 3 distractions. Renders only when `wellbeing_week` is present and non-empty (defensive against backend not yet shipping the field).
 - [ ] Tests: backend unit, frontend snapshot/render.
 
 ---
@@ -249,6 +249,9 @@ Walk through:
 (append entries as you go)
 
 - 2026-05-21 — V2/V3 plan written by V1-finishing session as handoff. No design changes from spec; just an explicit milestone breakdown.
+- 2026-05-21 — Frontend agent: registry catalog had grown to 15 entries (not 8 as written in V2-M1); appended `wellbeing_today` at `defaultPriority: 16`.
+- 2026-05-21 — Frontend agent: no shared Modal primitive in `frontend/src/components/`. Used inline backdrop+stopPropagation pattern from `TaskDetailModal.tsx` for the wipe-confirm dialog rather than `<dialog>` (matches existing modal idioms in the codebase).
+- 2026-05-21 — Frontend agent: V3-M3 frontend ships ahead of backend. `wellbeing_week` is typed optional/nullable on `WeeklySummary`; section renders only when present and non-empty, so backend can land the field independently.
 
 ---
 

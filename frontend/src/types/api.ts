@@ -79,6 +79,23 @@ export interface GoalCreate {
   deadline?: string;
 }
 
+export interface WeeklyWellbeingCategory {
+  category: string;
+  active_seconds: number;
+  opens?: number;
+}
+
+export interface WeeklyWellbeingDistraction {
+  domain: string;
+  active_seconds: number;
+  top_titles?: string[];
+}
+
+export interface WeeklyWellbeing {
+  by_category: WeeklyWellbeingCategory[];
+  top_distractions: WeeklyWellbeingDistraction[];
+}
+
 export interface WeeklySummary {
   id: string;
   week_start: string;
@@ -89,6 +106,7 @@ export interface WeeklySummary {
   reflection_question: string;
   push_level_used: number;
   generated_at: string;
+  wellbeing_week?: WeeklyWellbeing | null;
 }
 
 export interface Task {
