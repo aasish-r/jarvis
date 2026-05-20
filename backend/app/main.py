@@ -31,6 +31,7 @@ from app.domains.suggestions.router import router as suggestions_router
 from app.domains.tasks.router import router as tasks_router
 from app.domains.telegram.router import router as telegram_router
 from app.domains.weekly_summaries.router import router as weekly_summary_router
+from app.domains.wellbeing.router import router as wellbeing_router
 from app.widgets.router import router as widgets_router
 
 app = FastAPI(title="Jarvis", version="0.1.0")
@@ -66,6 +67,7 @@ app.include_router(journal_router)
 app.include_router(weekly_summary_router)
 app.include_router(telegram_router)
 app.include_router(widgets_router)
+app.include_router(wellbeing_router)
 
 logger = logging.getLogger(__name__)
 
