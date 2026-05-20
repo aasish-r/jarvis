@@ -35,6 +35,8 @@ const meal: NutritionLogWithIngredients = {
   total_carbs_g: 28,
   total_fat_g: 18,
   total_fiber_g: 4,
+  prepared_total_g: null,
+  consumed_g: null,
   is_cheat_meal: false,
   is_skipped: false,
   ingredients: [
@@ -70,6 +72,8 @@ function makeMeal(
     total_carbs_g: null,
     total_fat_g: null,
     total_fiber_g: null,
+    prepared_total_g: null,
+    consumed_g: null,
     is_cheat_meal: false,
     is_skipped: false,
     ingredients: [],
