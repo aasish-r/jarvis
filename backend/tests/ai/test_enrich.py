@@ -425,3 +425,237 @@ async def test_enrich_unresolved_food_gives_low_confidence(db, sample_user):
 
     assert ing["confidence"] == "low"
     assert ing["source"] == "unresolved"
+
+
+# --- Phase 4 portion-math tests (SPEC-3 cardinal acceptance + SPEC-4 fail-loud) ---
+
+
+def _seed_salad_foods(db):
+    """Seed FoodItem rows for the cardinal salad-of-paneer test (no flush)."""
+    foods = [
+        FoodItem(
+            name="paneer",
+            name_normalized="paneer",
+            aliases=[],
+            kcal_per_100g=265,
+            protein_g_per_100g=18,
+            carbs_g_per_100g=1.2,
+            fat_g_per_100g=21,
+            source="seed",
+            confidence="high",
+        ),
+        FoodItem(
+            name="sweet corn",
+            name_normalized="sweet corn",
+            aliases=[],
+            kcal_per_100g=86,
+            protein_g_per_100g=3.2,
+            carbs_g_per_100g=19,
+            fat_g_per_100g=1.2,
+            source="seed",
+            confidence="high",
+        ),
+        FoodItem(
+            name="broccoli",
+            name_normalized="broccoli",
+            aliases=[],
+            kcal_per_100g=34,
+            protein_g_per_100g=2.8,
+            carbs_g_per_100g=7,
+            fat_g_per_100g=0.4,
+            source="seed",
+            confidence="high",
+        ),
+        FoodItem(
+            name="oil",
+            name_normalized="oil",
+            aliases=[],
+            kcal_per_100g=884,
+            protein_g_per_100g=0,
+            carbs_g_per_100g=0,
+            fat_g_per_100g=100,
+            source="seed",
+            confidence="high",
+        ),
+    ]
+    for f in foods:
+        db.add(f)
+
+
+def _salad_parsed_data(consumed_g=None, consumed_fraction=None):
+    """The cardinal SPEC-3 salad: 200g paneer, 200g sweet corn, 100g broccoli, 6 sprays oil."""
+    pd = {
+        "meal_type": "lunch",
+        "meal_name": "salad",
+        "ingredients": [
+            {"raw_text": "200g paneer", "name": "paneer", "qty": 200, "unit": "g"},
+            {"raw_text": "200g sweet corn", "name": "sweet corn", "qty": 200, "unit": "g"},
+            {"raw_text": "100g broccoli", "name": "broccoli", "qty": 100, "unit": "g"},
+            {
+                "raw_text": "6 sprays oil",
+                "name": "oil",
+                "qty": 6,
+                "unit": "spray",
+                "grams_per_unit": 0.5,
+            },
+        ],
+        "is_cheat_meal": False,
+    }
+    if consumed_g is not None:
+        pd["consumed_g"] = consumed_g
+    if consumed_fraction is not None:
+        pd["consumed_fraction"] = consumed_fraction
+    return pd
+
+
+async def test_enrich_scales_kcal_for_portioned_salad(db, sample_user):
+    """SPEC-3 cardinal acceptance: 'made salad … had 250g of this salad' scales correctly."""
+    _seed_salad_foods(db)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="made salad with 200g paneer, 200g sweet corn, 100g broccoli and 6 sprays oil. Had 250g of this salad",
+        parsed_data=_salad_parsed_data(consumed_g=250),
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+
+    # Sum of grams_equivalent: 200 + 200 + 100 + (6 * 0.5) = 503g
+    assert pd["prepared_total_g"] == pytest.approx(503, abs=1)
+    assert pd["consumed_g"] == 250
+
+    # Unscaled sum: 200/100*265 + 200/100*86 + 100/100*34 + 3/100*884
+    # = 530 + 172 + 34 + 26.52 = 762.52
+    unscaled_sum = (200 / 100) * 265 + (200 / 100) * 86 + (100 / 100) * 34 + (3 / 100) * 884
+    expected_scaled = unscaled_sum * 250 / pd["prepared_total_g"]
+
+    assert pd["total_kcal"] == pytest.approx(expected_scaled, abs=0.5)
+    # Regression guard: pre-fix bug stored the unscaled total
+    assert pd["total_kcal"] < 0.7 * unscaled_sum
+
+    # grams_equivalent stays as the PREPARED grams (recipe view)
+    paneer_row = next(i for i in pd["ingredients"] if i["name"] == "paneer")
+    assert paneer_row["grams_equivalent"] == 200
+
+
+async def test_enrich_no_portion_unchanged(db, sample_user):
+    """Regression: when consumed_g and consumed_fraction are both absent, no scaling."""
+    _seed_salad_foods(db)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="salad",
+        parsed_data=_salad_parsed_data(),
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+
+    # prepared_total_g still gets computed (always available)
+    assert pd["prepared_total_g"] == pytest.approx(503, abs=1)
+    assert pd["consumed_g"] is None
+
+    unscaled_sum = (200 / 100) * 265 + (200 / 100) * 86 + (100 / 100) * 34 + (3 / 100) * 884
+    assert pd["total_kcal"] == pytest.approx(unscaled_sum, abs=0.5)
+
+
+async def test_enrich_consumed_fraction_resolves_to_consumed_g(db, sample_user):
+    """SPEC-3 named-fraction form: consumed_fraction=0.5 → consumed_g = prepared/2."""
+    _seed_salad_foods(db)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="had half of the salad I made",
+        parsed_data=_salad_parsed_data(consumed_fraction=0.5),
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+
+    # 503g prepared * 0.5 = 251.5g consumed
+    assert pd["prepared_total_g"] == pytest.approx(503, abs=1)
+    assert pd["consumed_g"] == pytest.approx(251.5, abs=0.6)
+
+    # total_kcal should be ~half the unscaled sum
+    unscaled_sum = (200 / 100) * 265 + (200 / 100) * 86 + (100 / 100) * 34 + (3 / 100) * 884
+    assert pd["total_kcal"] == pytest.approx(unscaled_sum / 2, abs=1)
+
+
+async def test_enrich_fails_loud_when_prepared_total_zero(db, sample_user):
+    """SPEC §constraint fail-loud: prepared_total_g=0 + consumed_g set → all totals None."""
+    # Ingredient with non-standard unit AND no grams_per_unit AND no matching food
+    # → grams resolves to 0, food unresolved → prepared_total_g = 0
+    item = ExtractedItem(
+        type="meal",
+        body_text="had 200g of the mystery dish",
+        parsed_data={
+            "meal_type": "snack",
+            "meal_name": "mystery",
+            "ingredients": [
+                {
+                    "raw_text": "1 dollop unknown_xyz",
+                    "name": "unknown_xyz_food",
+                    "qty": 1,
+                    "unit": "dollop",
+                }
+            ],
+            "is_cheat_meal": False,
+            "consumed_g": 200,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+
+    assert pd["total_kcal"] is None
+    assert pd["total_protein_g"] is None
+    assert pd["total_carbs_g"] is None
+    assert pd["total_fat_g"] is None
+    assert pd["total_fiber_g"] is None
+    assert any(
+        "Cannot scale" in s or "prepared_total_g resolved to 0" in s
+        for s in pd["resolution_issues"]
+    )
+
+
+async def test_enrich_grams_equivalent_unchanged_under_scaling(db, sample_user):
+    """grams_equivalent stays at the PREPARED value even when scaling halves kcal."""
+    food = FoodItem(
+        name="paneer",
+        name_normalized="paneer",
+        aliases=[],
+        kcal_per_100g=296,
+        protein_g_per_100g=25,
+        carbs_g_per_100g=3.5,
+        fat_g_per_100g=21,
+        source="seed",
+        confidence="high",
+    )
+    db.add(food)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="had 100g of the 200g paneer batch",
+        parsed_data={
+            "meal_type": "lunch",
+            "meal_name": "paneer",
+            "ingredients": [{"raw_text": "200g paneer", "name": "paneer", "qty": 200, "unit": "g"}],
+            "is_cheat_meal": False,
+            "consumed_g": 100,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+
+    # Recipe view: 200g paneer prepared
+    assert ing["grams_equivalent"] == 200
+    # Consumed view: half of 592 kcal ≈ 296
+    assert ing["kcal"] == pytest.approx(296, abs=1)
+    assert pd["total_kcal"] == pytest.approx(296, abs=1)
