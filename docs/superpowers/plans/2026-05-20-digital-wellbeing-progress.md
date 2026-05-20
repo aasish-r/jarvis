@@ -49,9 +49,9 @@ These are decided. If a question surfaces here, consult the spec; if not in the 
 Track top-level milestones with checkboxes. Each milestone's detailed task list lives in its own section below.
 
 - [x] **M0 — Spec written + committed** (this doc + the spec file)
-- [ ] **M1 — Backend domain scaffold** (models, schemas, migration, service stubs, router skeleton, registered in `app/main.py`)
-- [ ] **M2 — Backend linking + ingest + config endpoints** (functional end-to-end, with tests)
-- [ ] **M3 — Backend rollups + summary** (with tests)
+- [x] **M1 — Backend domain scaffold** (models, schemas, migration, service stubs, router skeleton, registered in `app/main.py`)
+- [x] **M2 — Backend linking + ingest + config endpoints** (functional end-to-end, with tests)
+- [x] **M3 — Backend rollups + summary** (with tests)
 - [ ] **M4 — Frontend Settings panel** (connect, list devices, allowlist CRUD)
 - [x] **M5 — Chrome extension scaffold** (manifest, package.json, vite config, popup HTML)
 - [x] **M6 — Chrome extension: connect flow** (popup → /exchange, store token in chrome.storage.local)
@@ -66,14 +66,14 @@ Track top-level milestones with checkboxes. Each milestone's detailed task list 
 
 Files to create. Each file is independent and small enough to read in full.
 
-- [ ] `backend/app/domains/wellbeing/__init__.py` (empty)
-- [ ] `backend/app/domains/wellbeing/models.py` — 5 ORM models matching spec data model exactly. Use `Base` from `app.core.models`. Mirror style of `backend/app/domains/tasks/models.py`. Add a `capture_titles: Mapped[bool]` column on `wellbeing_tracked_domains` (default True) per locked decision.
-- [ ] `backend/app/domains/wellbeing/schemas.py` — Pydantic models for: link request/response, exchange request/response, ingest event payload + batch + response, config response, domain CRUD, device list, summary response. Use existing `model_config = {"from_attributes": True}` pattern.
-- [ ] `backend/app/domains/wellbeing/auth.py` — `get_device_from_token` FastAPI dependency. Bearer header → bcrypt-verify against `wellbeing_devices.token_hash` (NOTE: bcrypt is slow; iterate active devices for the user-less case is fine in V1 since this is a single-user app, but for hygiene we encode `device_id` as a prefix in the raw token — `f"{device_id}.{secret}"` — and look up by `device_id` first, then verify bcrypt).
-- [ ] `backend/app/domains/wellbeing/router.py` — empty FastAPI APIRouter with `/api/wellbeing/*` prefix and tag.
-- [ ] `backend/alembic/versions/<rev>_wellbeing_v1_schema.py` — create 5 tables. `down_revision = sw_nullable_2605` (correct head as of writing) (most recent existing head — confirm via `alembic heads`). Indexes on `wellbeing_events(user_id, occurred_at)` and `(user_id, domain, occurred_at)`.
-- [ ] Register `wellbeing_router` in `backend/app/main.py` (after `widgets_router`).
-- [ ] Run `make db-migrate` to apply migration locally.
+- [x] `backend/app/domains/wellbeing/__init__.py` (empty)
+- [x] `backend/app/domains/wellbeing/models.py` — 5 ORM models matching spec data model exactly. Use `Base` from `app.core.models`. Mirror style of `backend/app/domains/tasks/models.py`. Add a `capture_titles: Mapped[bool]` column on `wellbeing_tracked_domains` (default True) per locked decision.
+- [x] `backend/app/domains/wellbeing/schemas.py` — Pydantic models for: link request/response, exchange request/response, ingest event payload + batch + response, config response, domain CRUD, device list, summary response. Use existing `model_config = {"from_attributes": True}` pattern.
+- [x] `backend/app/domains/wellbeing/auth.py` — `get_device_from_token` FastAPI dependency. Bearer header → bcrypt-verify against `wellbeing_devices.token_hash` (NOTE: bcrypt is slow; iterate active devices for the user-less case is fine in V1 since this is a single-user app, but for hygiene we encode `device_id` as a prefix in the raw token — `f"{device_id}.{secret}"` — and look up by `device_id` first, then verify bcrypt).
+- [x] `backend/app/domains/wellbeing/router.py` — empty FastAPI APIRouter with `/api/wellbeing/*` prefix and tag.
+- [x] `backend/alembic/versions/<rev>_wellbeing_v1_schema.py` — create 5 tables. `down_revision = sw_nullable_2605` (correct head as of writing) (most recent existing head — confirm via `alembic heads`). Indexes on `wellbeing_events(user_id, occurred_at)` and `(user_id, domain, occurred_at)`.
+- [x] Register `wellbeing_router` in `backend/app/main.py` (after `widgets_router`).
+- [x] Run `make db-migrate` to apply migration locally.
 
 **Verification:** `make test` passes (no new tests yet — just imports clean), `curl http://localhost:8000/openapi.json | jq '.paths | keys[]' | grep wellbeing` shows the paths.
 
@@ -81,10 +81,10 @@ Files to create. Each file is independent and small enough to read in full.
 
 ## M2 — Backend linking + ingest + config endpoints
 
-- [ ] `backend/app/domains/wellbeing/linking.py` — `generate_link_code(db, user_id) -> str`, `exchange_code(db, code, device_name) -> (device, raw_token)`. Mirror `domains/telegram/linking.py` patterns. On first successful exchange for a user, seed `wellbeing_tracked_domains` rows from the seed allowlist.
-- [ ] `backend/app/domains/wellbeing/classifier.py` — `DEFAULT_CATEGORY_MAP: dict[str, str]` and `categorize(domain) -> str`.
-- [ ] `backend/app/domains/wellbeing/ingest.py` — `ingest_events(db, device, events) -> {accepted, skipped}`. Validate domain is in user's `wellbeing_tracked_domains` with `enabled=True`; respect `capture_titles` per domain (drop title if false). Update `device.last_seen_at`. Trigger `recompute_rollups_for_dates(db, user_id, set(dates_touched))` at end of batch.
-- [ ] `backend/app/domains/wellbeing/router.py` — wire endpoints:
+- [x] `backend/app/domains/wellbeing/linking.py` — `generate_link_code(db, user_id) -> str`, `exchange_code(db, code, device_name) -> (device, raw_token)`. Mirror `domains/telegram/linking.py` patterns. On first successful exchange for a user, seed `wellbeing_tracked_domains` rows from the seed allowlist.
+- [x] `backend/app/domains/wellbeing/classifier.py` — `DEFAULT_CATEGORY_MAP: dict[str, str]` and `categorize(domain) -> str`.
+- [x] `backend/app/domains/wellbeing/ingest.py` — `ingest_events(db, device, events) -> {accepted, skipped}`. Validate domain is in user's `wellbeing_tracked_domains` with `enabled=True`; respect `capture_titles` per domain (drop title if false). Update `device.last_seen_at`. Trigger `recompute_rollups_for_dates(db, user_id, set(dates_touched))` at end of batch.
+- [x] `backend/app/domains/wellbeing/router.py` — wire endpoints:
   - `POST /api/wellbeing/link` (JWT)
   - `POST /api/wellbeing/exchange` (no auth)
   - `POST /api/wellbeing/events` (device token)
@@ -94,23 +94,23 @@ Files to create. Each file is independent and small enough to read in full.
   - `GET /api/wellbeing/domains` (JWT)
   - `POST /api/wellbeing/domains` (JWT)
   - `DELETE /api/wellbeing/domains/{domain}` (JWT)
-- [ ] `backend/tests/test_wellbeing_linking.py` — code generation, exchange, expiry, one-time-use.
-- [ ] `backend/tests/test_wellbeing_ingest.py` — happy-path ingest, allowlist filtering, title-capture toggle, device-token rejection.
+- [x] `backend/tests/test_wellbeing_linking.py` — code generation, exchange, expiry, one-time-use.
+- [x] `backend/tests/test_wellbeing_ingest.py` — happy-path ingest, allowlist filtering, title-capture toggle, device-token rejection.
 
 ---
 
 ## M3 — Backend rollups + summary
 
-- [ ] `backend/app/domains/wellbeing/rollups.py` — `recompute_rollups_for_dates(db, user_id, dates: set[date])`. Pure function over `wellbeing_events`. Computes:
+- [x] `backend/app/domains/wellbeing/rollups.py` — `recompute_rollups_for_dates(db, user_id, dates: set[date])`. Pure function over `wellbeing_events`. Computes:
   - `opens_count` = count of `tab_focused` events per (date, domain)
   - `active_seconds` = sum of (next blur/idle) - focused timestamps, clamped to [0, 1800] per session (cap 30 min/session to avoid pathological forgotten-tab cases)
   - `scroll_burst_count` = count of `scroll_burst` events per (date, domain)
   - `first_seen_at`, `last_seen_at`, `category` (from classifier or user override)
   - UPSERT into `wellbeing_daily_rollups`.
-- [ ] `backend/app/domains/wellbeing/service.py` — `summary(db, user_id, start, end, group_by=None, focus_blocks=None) -> SummaryDict`. Reads from `wellbeing_daily_rollups`. Builds `by_domain`, `by_category`, `by_hour` (the last requires falling back to raw events for hour bucketing).
-- [ ] Wire `GET /api/wellbeing/summary` in router.
-- [ ] `backend/tests/test_wellbeing_rollups.py` — synthesize events, assert rollup counts and active_seconds.
-- [ ] `backend/tests/test_wellbeing_summary.py` — summary shape, group_by behavior, range filtering.
+- [x] `backend/app/domains/wellbeing/service.py` — `summary(db, user_id, start, end, group_by=None, focus_blocks=None) -> SummaryDict`. Reads from `wellbeing_daily_rollups`. Builds `by_domain`, `by_category`, `by_hour` (the last requires falling back to raw events for hour bucketing).
+- [x] Wire `GET /api/wellbeing/summary` in router.
+- [x] `backend/tests/test_wellbeing_rollups.py` — synthesize events, assert rollup counts and active_seconds.
+- [x] `backend/tests/test_wellbeing_summary.py` — summary shape, group_by behavior, range filtering.
 
 ---
 
@@ -202,16 +202,17 @@ User directive: "Just keep the terraform and other deployment scripts ready for 
 
 ## Last completed milestone
 
-M7 — Chrome extension capture/queue/flush done. Build is green
-(`cd extension && npm install && npm run build` → 0 errors). Backend
-M1-M3 and frontend M4 are being built in parallel by other subagents.
+M3 — Backend rollups + summary tests landed. Backend M1-M3 are now all
+green (606 backend tests passing, ruff lint clean). Chrome extension
+M5-M7 was completed earlier by a separate session. Frontend M4 stub
+files are present in the worktree but not wired up by the backend
+agent (per user directive: "Do not touch the frontend.").
 
 ## Next step
 
-M8 — once backend (M1-M3) and frontend (M4) land in this worktree, do
-the end-to-end browser validation: load extension/dist/, generate a
-pairing code in Settings, paste in popup, browse a tracked site,
-trigger a flush, and verify rows in `wellbeing_events`.
+M4 — Frontend Settings panel: another agent will reuse the existing
+`backend/app/domains/wellbeing/router.py` endpoints. M8 — end-to-end
+browser validation once M4 lands.
 
 ## Decisions log (add new entries here as they happen)
 
@@ -224,3 +225,16 @@ trigger a flush, and verify rows in `wellbeing_events`.
 - 2026-05-21 — M7 — Re-registers the flush alarm on every SW cold-start (not just onInstalled/onStartup) via an IIFE — Chrome can recreate the SW at any time and we don't want to trust the alarm survived.
 - 2026-05-21 — M6 — Popup additionally fires a `/config` fetch immediately after a successful `/exchange`, so the background SW has the allowlist on hand without waiting for the first alarm.
 - 2026-05-21 — M5/M6/M7 — `incognito: split` declared in manifest AND a runtime `tab.incognito` check on every event emission. Belt-and-braces because the manifest mode only matters if the user separately enables incognito in extension settings.
+- 2026-05-21 — M1 — Migration revision id is the literal string `wellbeing_v1` (down_revision `sw_nullable_2605`); chose a meaningful slug instead of an autogen hex per existing project pattern (`sw_nullable_2605` was the head). Migration creates the unique index on `(user_id, date, domain)` for `wellbeing_daily_rollups` and `(user_id, domain)` for `wellbeing_tracked_domains` so upserts can rely on them.
+- 2026-05-21 — M1 — `WellbeingDailyRollup.first_seen_at` and `last_seen_at` are nullable in the ORM/migration (deviates slightly from the spec table where they read NOT NULL) — they're filled by the rollup recompute pass; rollups for a date with no events are deleted entirely so the columns are never observed null in practice.
+- 2026-05-21 — M1 — Conftest and `alembic/env.py` both pull `import app.domains.wellbeing.models` so `Base.metadata` carries the new tables for the in-memory pytest DB and for offline `alembic check`.
+- 2026-05-21 — M2 — Bearer token format: `f"{device_id}.{secrets.token_urlsafe(32)}"`. Only the secret part is bcrypt-hashed; the device_id prefix gives `get_device_from_token` an O(1) primary-key lookup, side-stepping the brute-force-bcrypt-every-row antipattern. Pre-existing telegram code hashes whole tokens; we improved on that here because we expect more devices over time.
+- 2026-05-21 — M2 — Domain normalization in ingest strips `www.` and lowercases. The user's tracked-domains list is also lowercased on insert. Tests cover the round-trip.
+- 2026-05-21 — M2 — `/exchange` returns 410 Gone for invalid/expired/consumed codes. Spec showed `410 if expired/consumed`; we widened it to also cover unknown codes so we don't leak which codes existed.
+- 2026-05-21 — M2 — On revoke (`DELETE /devices/{id}`), we soft-delete via `revoked_at = now()`. The auth dependency rejects revoked rows immediately. Hard delete deferred to V2 wipe-data action.
+- 2026-05-21 — M3 — `summary()` accepts `group_by` for forward compatibility with the spec but always returns the full triplet (`by_domain`, `by_category`, `by_hour`). Cheaper than tearing down sections clients didn't ask for; consumers ignore what they don't use.
+- 2026-05-21 — M3 — `by_hour` is computed by re-running session-pairing over raw events (rollups don't carry hour granularity). For the V1 single-user app, this is fine — for a multi-tenant scenario we'd cache hourly buckets in a sibling rollup table.
+- 2026-05-21 — M3 — Active-seconds computed per `(user, device, domain)` triple, then summed across devices for the rollup row. Cross-device overlap is accepted as honest signal (two screens both showing x.com IS double engagement). Tests pin this behavior.
+- 2026-05-21 — M3 — `top_distractions` queries up to 5 domains and 3 titles per domain. Ranking is by `active_seconds` desc; titles by occurrence count desc.
+- 2026-05-21 — General — DB write path during testing pointed at the main repo's `data/jarvis.db` via a worktree-local symlink (per the user's note that the venv is shared). Backed up `jarvis.db` to `jarvis.db.bak-wellbeing` before running `alembic upgrade head` so the migration was reversible. The migration is now the head: `wellbeing_v1`.
+- 2026-05-21 — General — `make lint` (root) FAILS due to a pre-existing frontend typecheck error in the staged-but-not-touched `frontend/src/__tests__/WellbeingPanel.test.tsx` (missing `@testing-library/user-event` types). Per directive ("Do not touch the frontend"), this is left for the M4 agent. Backend-only `cd backend && ruff check . && ruff format --check .` is clean. `make test-backend` passes 606/606.
