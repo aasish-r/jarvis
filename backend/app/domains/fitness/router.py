@@ -109,6 +109,8 @@ async def _serialize_meal(db: AsyncSession, log: NutritionLog) -> NutritionLogWi
         total_carbs_g=log.total_carbs_g,
         total_fat_g=log.total_fat_g,
         total_fiber_g=log.total_fiber_g,
+        prepared_total_g=log.prepared_total_g,
+        consumed_g=log.consumed_g,
         is_cheat_meal=log.is_cheat_meal,
         notes=log.notes,
         status=log.status,
@@ -140,8 +142,24 @@ async def patch_meal_route(
         log.is_cheat_meal = data["is_cheat_meal"]
     if "consumed_at_time" in data:
         log.consumed_at_time = data["consumed_at_time"]
-    if "ingredients" in data and data["ingredients"] is not None:
-        await update_meal_ingredients(db, log, data["ingredients"])
+
+    # Phase 4 portion math: route through update_meal_ingredients for both the
+    # new-ingredients path (Case B) and the rescale-only path (Case C). When
+    # only one of {prepared_total_g, consumed_g} is in the body, we read the
+    # other from the existing log so update_meal_ingredients sees a complete
+    # ratio (or both Nones, which it handles).
+    has_ingredients = "ingredients" in data and data["ingredients"] is not None
+    has_portion = "prepared_total_g" in data or "consumed_g" in data
+    if has_ingredients or has_portion:
+        prepared_in = data.get("prepared_total_g", log.prepared_total_g)
+        consumed_in = data.get("consumed_g", log.consumed_g)
+        await update_meal_ingredients(
+            db,
+            log,
+            data["ingredients"] if has_ingredients else None,
+            prepared_total_g=prepared_in,
+            consumed_g=consumed_in,
+        )
     await db.flush()
     await db.refresh(log)
     return await _serialize_meal(db, log)
