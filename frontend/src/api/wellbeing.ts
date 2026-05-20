@@ -88,3 +88,32 @@ export async function getSummary(
   });
   return res.data;
 }
+
+export interface WellbeingTodayWidgetDomain {
+  domain: string;
+  category: string;
+  active_seconds: number;
+}
+
+export interface WellbeingTodayWidget {
+  active_seconds: number;
+  opens: number;
+  top_domains: WellbeingTodayWidgetDomain[];
+  by_hour: number[];
+  has_data: boolean;
+}
+
+export interface WellbeingWipeResponse {
+  deleted: {
+    events: number;
+    rollups: number;
+    tracked_domains: number;
+    link_tokens: number;
+    devices: number;
+  };
+}
+
+export async function wipeAllData(): Promise<WellbeingWipeResponse> {
+  const res = await api.post<WellbeingWipeResponse>("/wellbeing/wipe");
+  return res.data;
+}
