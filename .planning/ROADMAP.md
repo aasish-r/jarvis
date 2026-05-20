@@ -11,7 +11,7 @@
 | 1 | Ingredient Editor UI | Replace flat MealEditForm with ingredient-level editor showing all editable fields | EDIT-01..08 |
 | 2 | Unit Conversions & Food Library | Add unit_conversions table, wire "save for future" to persist both kcal/100g and unit→gram mappings | FOOD-01..04 |
 | 3 | AI Extraction Integration | Extraction engine consults user's saved conversions and food library before LLM guess | AIEX-01..02 |
-| 4 | 4/4 | Complete   | 2026-05-20 |
+| 4 | Portion Math | Editor visibility of portion fields end-to-end on `/fitness` page | SPEC-1..7 |
 
 ---
 
@@ -76,7 +76,7 @@ Plans:
 5. Fail-loud preserved: when `prepared_total_g <= 0` and `consumed_g` is set, `total_kcal` becomes None (no silent divide-by-zero)
 
 **Requirements:** SPEC-1, SPEC-2, SPEC-3, SPEC-4, SPEC-5, SPEC-6, SPEC-7 (phase-internal; see `.planning/phases/04-portion-math/04-SPEC.md`)
-**Plans:** 4/4 plans complete
+**Plans:** 5 plans (4 complete, 1 in progress — gap closure)
 
 **Wave 1 *(no dependencies)***
 - [x] 04-01-PLAN.md — Schema migration + Pydantic types (`prepared_total_g`, `consumed_g`, `consumed_fraction`)
@@ -89,6 +89,9 @@ Plans:
 
 **Wave 4 *(blocked on Waves 1, 3)***
 - [x] 04-04-PLAN.md — Editor portion row UI (recipe-view body contract)
+
+**Wave 5 *(gap closure — blocked on Wave 4)***
+- [ ] 04-05-PLAN.md — Wire `/fitness` meal list to `GET /fitness/meals` (closes Gap 1 from `04-HUMAN-UAT.md`)
 
 **Cross-cutting constraints:**
 - Wire contract: storage holds SCALED ingredient kcal/macros; PATCH bodies carry RECIPE-VIEW values; server scales on persist by `consumed_g / prepared_total_g`
@@ -110,4 +113,4 @@ Phase 1 and Phase 2 can run in parallel. Phase 3 depends on Phase 2. Phase 4 bui
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-20 after Phase 4 planning*
+*Last updated: 2026-05-20 after Phase 4 gap closure planning (Plan 04-05)*
