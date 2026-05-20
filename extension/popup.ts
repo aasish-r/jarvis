@@ -180,6 +180,18 @@ async function renderDisconnected() {
     ]),
   );
   root.appendChild(connectBtn);
+
+  root.appendChild(el("div", { class: "divider" }, []));
+
+  const settingsLink = el(
+    "button",
+    { type: "button", class: "secondary settings-link" },
+    ["Settings ↗"],
+  ) as HTMLButtonElement;
+  settingsLink.addEventListener("click", () => {
+    chrome.runtime.openOptionsPage();
+  });
+  root.appendChild(settingsLink);
 }
 
 async function renderConnected() {
@@ -276,6 +288,18 @@ async function renderConnected() {
     disconnectBtn,
   ]);
   root.appendChild(stack);
+
+  root.appendChild(el("div", { class: "divider" }, []));
+
+  const settingsLink = el(
+    "button",
+    { type: "button", class: "secondary settings-link" },
+    ["Settings ↗"],
+  ) as HTMLButtonElement;
+  settingsLink.addEventListener("click", () => {
+    chrome.runtime.openOptionsPage();
+  });
+  root.appendChild(settingsLink);
 }
 
 async function render() {

@@ -341,8 +341,21 @@ async function flush(): Promise<void> {
     );
     return;
   }
+  // User-controlled belt-and-braces filter: if the options page has the
+  // "Capture page titles" toggle OFF, strip title from every queued event
+  // right before it leaves the browser. Server-side per-domain capture_titles
+  // is still the authoritative filter — this just guarantees titles never
+  // even cross the wire when the user has opted out client-side.
+  const userOpts = await chrome.storage.local.get(["options"]);
+  const captureTitlesPref =
+    (userOpts.options as { capture_titles?: boolean } | undefined)
+      ?.capture_titles;
+  const outbound: WellbeingEvent[] =
+    captureTitlesPref === false
+      ? events.map((e) => ({ ...e, title: null }))
+      : events;
   try {
-    await postEvents(events);
+    await postEvents(outbound);
     await removeIds(ids);
     await setLastFlushAt(nowIso());
     await logQueueDepth();
