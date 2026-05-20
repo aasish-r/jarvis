@@ -786,3 +786,56 @@ async def test_enrich_grams_equivalent_unchanged_under_scaling(db, sample_user):
     # Consumed view: half of 592 kcal ≈ 296
     assert ing["kcal"] == pytest.approx(296, abs=1)
     assert pd["total_kcal"] == pytest.approx(296, abs=1)
+
+
+async def test_enrich_chapati_alias_resolves_to_seed_serving_weight(db, sample_user):
+    """End-to-end regression for prod 2026-05-20 bug: '2 chapati' inflated to
+    200g/550 kcal because the alias-based local lookup missed the multi-alias
+    seed row, fell through to LLM, which returned a row with default
+    serving_weight_g=100.
+
+    With the seed `roti, wheat` (alias=["chapati","phulka"], serving_weight_g=40)
+    present and NO LLM available, lookup must hit the seed and 2 piece must
+    resolve to 80g (not 200g) → ~238 kcal at 297 kcal/100g.
+    """
+    seed = FoodItem(
+        name="roti, wheat",
+        name_normalized="roti wheat",
+        aliases=["chapati", "phulka"],
+        serving_weight_g=40,
+        kcal_per_100g=297,
+        protein_g_per_100g=11,
+        carbs_g_per_100g=56,
+        fat_g_per_100g=4,
+        fiber_g_per_100g=8,
+        source="seed",
+        confidence="high",
+    )
+    db.add(seed)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="2 chapati",
+        parsed_data={
+            "meal_type": "lunch",
+            "meal_name": "lunch",
+            "ingredients": [
+                {"raw_text": "2 chapati", "name": "chapati", "qty": 2, "unit": "piece"}
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+
+    assert ing["source"] == "seed", f"expected seed hit, got {ing['source']}"
+    # 2 piece × seed.serving_weight_g(40) = 80g, NOT 200g via piece+roti hardcoded
+    # path either — both end at 80g. The bug was 200g via fallback to LLM row's
+    # default serving_weight_g=100.
+    assert ing["grams_equivalent"] == pytest.approx(80, abs=1)
+    # 80g × 297 kcal/100g = 237.6 kcal
+    assert ing["kcal"] == pytest.approx(238, abs=2)
+    assert pd["total_kcal"] == pytest.approx(238, abs=2)

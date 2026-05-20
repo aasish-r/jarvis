@@ -7,7 +7,7 @@ class FoodItemResponse(BaseModel):
     id: str
     name: str
     aliases: list[str]
-    serving_weight_g: float
+    serving_weight_g: float | None
     kcal_per_100g: float
     protein_g_per_100g: float | None
     carbs_g_per_100g: float | None

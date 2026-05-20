@@ -15,7 +15,7 @@ class FoodItem(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     name_normalized: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     aliases: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    serving_weight_g: Mapped[float] = mapped_column(Float, nullable=False, default=100)
+    serving_weight_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     kcal_per_100g: Mapped[float] = mapped_column(Float, nullable=False)
     protein_g_per_100g: Mapped[float | None] = mapped_column(Float, nullable=True)
     carbs_g_per_100g: Mapped[float | None] = mapped_column(Float, nullable=True)

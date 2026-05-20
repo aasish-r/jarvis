@@ -193,6 +193,24 @@ async def test_async_normalization_matches_stored(db, sample_user):
     assert from_user is True
 
 
+async def test_async_piece_unknown_food_no_serving_weight_fails_loud(db, sample_user):
+    """`2 piece` of an LLM-fabricated food with serving_weight_g=None must
+    fail loud (return None) — this is what flips the meal into bell-review
+    instead of silently inheriting the old 100g default that produced the
+    `2 chapati = 200g = 550 kcal` prod bug (2026-05-20)."""
+    grams, from_user = await to_grams_async(
+        qty=2,
+        unit="piece",
+        food_name="some new food",
+        db=db,
+        user_id=sample_user.id,
+        food_hint=None,  # LLM didn't supply a hint that matches the dict
+        fallback_serving_g=None,  # food row has no serving weight
+    )
+    assert grams is None
+    assert from_user is False
+
+
 async def test_async_food_hint_used_for_hardcoded_lookup(db, sample_user):
     """food_hint is passed through to the hardcoded dict lookup."""
     grams, from_user = await to_grams_async(

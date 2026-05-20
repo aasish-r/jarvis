@@ -445,7 +445,7 @@ export interface MilestonesResponse {
 export interface FoodItem {
   id: string;
   name: string;
-  serving_weight_g: number;
+  serving_weight_g: number | null;
   kcal_per_100g: number;
   protein_g_per_100g: number | null;
   carbs_g_per_100g: number | null;

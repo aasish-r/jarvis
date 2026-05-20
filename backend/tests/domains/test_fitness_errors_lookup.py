@@ -16,6 +16,7 @@ class _LLMMacro(BaseModel):
     carbs_g: float = 5
     fat_g: float = 2
     fiber_g: float | None = None
+    serving_weight_g: float | None = None
     confidence: str = "medium"
 
 

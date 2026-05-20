@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import httpx
 from pydantic import BaseModel
-from sqlalchemy import desc, or_, select
+from sqlalchemy import case, desc, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
@@ -40,6 +40,12 @@ class _LLMMacroEstimate(BaseModel):
     carbs_g: float = 0
     fat_g: float = 0
     fiber_g: float | None = None
+    # Grams in one natural serving when the food has a discrete unit
+    # (chapati, egg, slice of bread, dosa). MUST be None for foods that have
+    # no natural single-piece serving (rice, dal, milk, oil) so unit conversions
+    # for "1 piece" of those fail loudly instead of multiplying by a fabricated
+    # default. See test_async_serving_shaped_unit_fails_when_serving_weight_unknown.
+    serving_weight_g: float | None = None
     confidence: str = "medium"
 
 
@@ -90,10 +96,38 @@ class FoodLookup:
         )
 
     async def _local_lookup(self, norm: str) -> FoodItem | None:
+        # Match by exact name_normalized OR by any element of the JSON aliases
+        # array. SQLAlchemy's `JSON.contains()` compiles to a fragile substring
+        # LIKE on SQLite-JSON ('["chapati"]' is not a substring of
+        # '["chapati", "phulka"]'), which silently misses every multi-alias
+        # seed row. Use SQLite's json_each() instead for an exact array-element
+        # match. (See test_local_lookup_matches_alias_in_multi_alias_seed.)
+        alias_match = text(
+            "EXISTS (SELECT 1 FROM json_each(food_items.aliases) WHERE value = :norm)"
+        ).bindparams(norm=norm)
+        # Ranking: user > seed/usda > llm. Curated rows must always beat a stale
+        # LLM duplicate (e.g. when both `chapati`-llm and `roti, wheat`-seed-with-
+        # alias coexist). String-sorting `confidence.desc()` puts "medium" before
+        # "high" alphabetically, so we map source to a numeric rank instead.
+        source_rank = case(
+            (FoodItem.source == "user", 0),
+            (FoodItem.source == "seed", 1),
+            (FoodItem.source == "usda", 2),
+            else_=3,  # llm or unknown
+        )
+        confidence_rank = case(
+            (FoodItem.confidence == "high", 0),
+            (FoodItem.confidence == "medium", 1),
+            else_=2,  # low / unknown
+        )
         stmt = (
             select(FoodItem)
-            .where(or_(FoodItem.name_normalized == norm, FoodItem.aliases.contains([norm])))
-            .order_by(desc(FoodItem.created_by == self.user_id), FoodItem.confidence.desc())
+            .where(or_(FoodItem.name_normalized == norm, alias_match))
+            .order_by(
+                desc(FoodItem.created_by == self.user_id),
+                source_rank,
+                confidence_rank,
+            )
             .limit(1)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
@@ -157,8 +191,12 @@ class FoodLookup:
         prompt = (
             f'Estimate per-100g macros for "{name}" (Indian food context if culturally '
             "implied). Return JSON: {kcal, protein_g, carbs_g, fat_g, fiber_g, "
-            "confidence, reasoning_brief}. confidence: 'medium' for common foods, "
-            "'low' for unusual ones."
+            "serving_weight_g, confidence, reasoning_brief}. "
+            "serving_weight_g: grams in ONE natural serving — e.g. one chapati ~40, "
+            "one egg ~50, one slice of bread ~28, one idli ~50. Return null for foods "
+            "that have no natural single-piece serving (rice, dal, milk, oil, sauces). "
+            "Do NOT default to 100; null is correct when no piece-shape exists. "
+            "confidence: 'medium' for common foods, 'low' for unusual ones."
         )
         estimate = await self.llm.complete(prompt, response_model=_LLMMacroEstimate)
         food = FoodItem(
@@ -166,6 +204,7 @@ class FoodLookup:
             name=name.lower(),
             name_normalized=normalize(name),
             aliases=[],
+            serving_weight_g=estimate.serving_weight_g,
             kcal_per_100g=estimate.kcal,
             protein_g_per_100g=estimate.protein_g,
             carbs_g_per_100g=estimate.carbs_g,
