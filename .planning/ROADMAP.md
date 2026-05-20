@@ -91,7 +91,7 @@ Plans:
 - [x] 04-04-PLAN.md — Editor portion row UI (recipe-view body contract)
 
 **Wave 5 *(gap closure — blocked on Wave 4)***
-- [ ] 04-05-PLAN.md — Wire `/fitness` meal list to `GET /fitness/meals` (closes Gap 1 from `04-HUMAN-UAT.md`)
+- [x] 04-05-PLAN.md — Wire `/fitness` meal list to `GET /fitness/meals` (closes Gap 1 from `04-HUMAN-UAT.md`)
 
 **Cross-cutting constraints:**
 - Wire contract: storage holds SCALED ingredient kcal/macros; PATCH bodies carry RECIPE-VIEW values; server scales on persist by `consumed_g / prepared_total_g`
