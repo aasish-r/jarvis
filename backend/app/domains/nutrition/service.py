@@ -117,6 +117,12 @@ async def confirm_meal_with_ingredients(
         is_cheat_meal=parsed.get("is_cheat_meal", False),
         notes=parsed.get("notes"),
         water_ml=parsed.get("water_ml"),
+        # Phase 4 portion math: persist prepared_total_g + consumed_g verbatim
+        # from parsed_data. Plan 04-02 already scaled the ingredient kcal/macros
+        # against this ratio, so the rows are written verbatim and the totals
+        # land scaled. Legacy meals (no portion fields in parsed) persist NULL.
+        prepared_total_g=parsed.get("prepared_total_g"),
+        consumed_g=parsed.get("consumed_g"),
         status="confirmed",
     )
     db.add(log)
@@ -129,6 +135,21 @@ async def confirm_meal_with_ingredients(
         ingredients.append(row)
     await db.flush()
     _recompute_totals(log, ingredients)
+
+    # Fail-loud: when consumed_g is set but prepared_total_g resolved to None or 0,
+    # parsed_data already nulled its totals (Plan 04-02). Mirror that on the
+    # persisted columns — _recompute_totals would otherwise sum any
+    # user_declared-kcal-but-zero-grams ingredients into a non-None total and
+    # silently mask the bad portion math. See `04-CONTEXT.md` fail-loud rule.
+    if parsed.get("consumed_g") is not None and (
+        parsed.get("prepared_total_g") is None or parsed.get("prepared_total_g") <= 0
+    ):
+        log.total_kcal = None
+        log.total_protein_g = None
+        log.total_carbs_g = None
+        log.total_fat_g = None
+        log.total_fiber_g = None
+
     await db.flush()
     await db.refresh(log)
     return log
