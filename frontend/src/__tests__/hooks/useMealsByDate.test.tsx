@@ -24,6 +24,7 @@ vi.mock("../../api/fitness", () => ({
         ingredients: [
           {
             id: "i1",
+            food_item_id: null,
             raw_text: "200g paneer",
             name: "paneer",
             qty: 200,
