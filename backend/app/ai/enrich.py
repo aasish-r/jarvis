@@ -20,10 +20,14 @@ def is_low_quality_meal_extraction(parsed: dict | None) -> bool:
       - ingredients list is empty (no way to compute macros)
       - ingredients are present but enrichment yielded total_kcal=None or 0
         (everything was unresolved — would store a row with NULL macros)
+      - ANY individual ingredient failed to compute kcal (kcal=0 with computed
+        source, or unresolved ingredient). A partial failure produces a
+        wrong-but-plausible total — fail loud and route to the bell for review.
 
     Such extractions must be staged as a pending suggestion in the bell so the
     user can correct them, rather than written straight to nutrition_logs and
-    producing the "0 kcal mango" data-corruption seen in prod (2026-05-17).
+    producing the "0 kcal mango" data-corruption seen in prod (2026-05-17) or
+    the "10 sprays oil = 1237 kcal" miscomputation (2026-05-20).
     """
     pd = parsed or {}
     meal_type = (pd.get("meal_type") or "").strip()
@@ -39,6 +43,19 @@ def is_low_quality_meal_extraction(parsed: dict | None) -> bool:
         kcal = pd.get("total_kcal")
         if not kcal:  # 0, 0.0, or None
             return True
+        # Per-ingredient failure check: if enrichment ran (each ingredient has
+        # 'kcal' and 'source'), any ingredient that came back unresolved or
+        # with kcal=0 from a computed source means we're missing a real piece
+        # of the meal. Don't auto-commit a partial total.
+        for ing in ingredients:
+            if not isinstance(ing, dict):
+                continue
+            if "kcal" not in ing:
+                continue  # not yet enriched
+            if ing.get("source") == "unresolved":
+                return True
+            if ing.get("kcal_source") == "computed" and not ing.get("kcal"):
+                return True
     return False
 
 
@@ -91,6 +108,7 @@ async def enrich_meal_extractions(
                     user_id=user_id,
                     food_hint=ing.get("food_hint"),
                     fallback_serving_g=food.serving_weight_g if food else None,
+                    llm_grams_per_unit=ing.get("grams_per_unit"),
                 )
                 if grams is None:
                     grams = 0

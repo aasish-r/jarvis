@@ -28,11 +28,23 @@ def test_known_conversions(qty, unit, hint, expected):
 
 
 def test_unknown_unit_falls_back_to_serving_weight():
+    # "scoop" is in _SERVING_SHAPED_UNITS, so falling back is meaningful
     assert to_grams(1, "scoop", None, fallback_serving_g=30) == 30
 
 
 def test_unknown_unit_no_fallback_returns_none():
     assert to_grams(1, "scoop", None, fallback_serving_g=None) is None
+
+
+def test_shape_agnostic_unit_does_not_use_serving_weight():
+    """Regression: '10 sprays oil' was producing absurd kcal because spray was
+    silently being multiplied by oil's 14g/serving fallback. Shape-agnostic
+    units (spray, shot, splash, ...) must fail to None instead of making
+    nonsense up. The LLM is responsible for supplying grams_per_unit when it
+    uses such units."""
+    assert to_grams(10, "spray", None, fallback_serving_g=14) is None
+    assert to_grams(1, "shot", None, fallback_serving_g=14) is None
+    assert to_grams(1, "splash", None, fallback_serving_g=14) is None
 
 
 # --- Async to_grams_async tests ---
@@ -75,7 +87,8 @@ async def test_async_falls_back_to_hardcoded_dict(db, sample_user):
 
 
 async def test_async_falls_back_to_fallback_serving_g(db, sample_user):
-    """When no user conversion and no dict match, use fallback_serving_g."""
+    """When no user conversion and no dict match, use fallback_serving_g
+    for serving-shaped units."""
     grams, from_user = await to_grams_async(
         qty=2,
         unit="scoop",
@@ -99,6 +112,62 @@ async def test_async_returns_none_when_all_fail(db, sample_user):
     )
     assert grams is None
     assert from_user is False
+
+
+async def test_async_shape_agnostic_unit_ignores_serving_weight(db, sample_user):
+    """Regression: '10 sprays oil' produced 1237 kcal because spray was
+    silently multiplied by oil's 14g/serving. Shape-agnostic units must NOT
+    fall back to serving_weight_g — they must fail to None unless the LLM
+    supplied grams_per_unit."""
+    grams, from_user = await to_grams_async(
+        qty=10,
+        unit="spray",
+        food_name="oil",
+        db=db,
+        user_id=sample_user.id,
+        fallback_serving_g=14.0,  # oil's serving_weight_g
+    )
+    assert grams is None
+    assert from_user is False
+
+
+async def test_async_uses_llm_grams_per_unit_for_novel_units(db, sample_user):
+    """When the LLM provides grams_per_unit for an unusual unit, use it."""
+    grams, from_user = await to_grams_async(
+        qty=10,
+        unit="spray",
+        food_name="oil",
+        db=db,
+        user_id=sample_user.id,
+        fallback_serving_g=14.0,
+        llm_grams_per_unit=0.25,  # 1 spray of oil ≈ 0.25g
+    )
+    assert grams == pytest.approx(2.5)
+    assert from_user is False
+
+
+async def test_async_user_conversion_beats_llm_grams_per_unit(db, sample_user):
+    """User's saved conversion takes precedence over LLM's per-call estimate."""
+    conv = UnitConversion(
+        user_id=sample_user.id,
+        food_name="oil",
+        food_name_normalized="oil",
+        unit="spray",
+        grams_per_unit=0.3,
+    )
+    db.add(conv)
+    await db.flush()
+
+    grams, from_user = await to_grams_async(
+        qty=10,
+        unit="spray",
+        food_name="oil",
+        db=db,
+        user_id=sample_user.id,
+        llm_grams_per_unit=0.25,
+    )
+    assert grams == pytest.approx(3.0)  # user's 0.3, not LLM's 0.25
+    assert from_user is True
 
 
 async def test_async_normalization_matches_stored(db, sample_user):
