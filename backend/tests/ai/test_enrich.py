@@ -302,6 +302,133 @@ async def test_enrich_compound_user_declared_kcal_sums_total(db, sample_user):
     assert all(i["kcal_source"] == "user_declared" for i in pd["ingredients"])
 
 
+async def test_enrich_meal_kcal_user_declared_scales_ingredient_macros(db, sample_user):
+    """'290 cal of salad with paneer, sweet corn, broccoli': total_kcal=290 and
+    each ingredient's kcal/macros scale proportionally so the sum matches —
+    prevents the prod 2026-05-20 bug where a phantom 'salad' parent + 3 children
+    summed to 714 kcal for what the user said was a 290 cal meal."""
+    paneer = FoodItem(
+        name="paneer",
+        name_normalized="paneer",
+        aliases=[],
+        kcal_per_100g=296,
+        protein_g_per_100g=25,
+        carbs_g_per_100g=3.5,
+        fat_g_per_100g=21,
+        source="seed",
+        confidence="high",
+    )
+    corn = FoodItem(
+        name="sweet corn",
+        name_normalized="sweet corn",
+        aliases=[],
+        kcal_per_100g=96,
+        protein_g_per_100g=3.4,
+        carbs_g_per_100g=21,
+        fat_g_per_100g=1.5,
+        source="seed",
+        confidence="high",
+    )
+    broccoli = FoodItem(
+        name="broccoli",
+        name_normalized="broccoli",
+        aliases=[],
+        kcal_per_100g=35,
+        protein_g_per_100g=2.4,
+        carbs_g_per_100g=7.2,
+        fat_g_per_100g=0.4,
+        source="seed",
+        confidence="high",
+    )
+    db.add_all([paneer, corn, broccoli])
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="290 cal of salad with paneer, sweet corn, broccoli",
+        parsed_data={
+            "meal_type": "lunch",
+            "meal_name": "salad with paneer, sweet corn, broccoli",
+            "meal_kcal_user_declared": 290,
+            "ingredients": [
+                {"raw_text": "paneer", "name": "paneer", "qty": 1, "unit": "serving"},
+                {"raw_text": "sweet corn", "name": "sweet corn", "qty": 1, "unit": "serving"},
+                {"raw_text": "broccoli", "name": "broccoli", "qty": 1, "unit": "serving"},
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+
+    assert pd["total_kcal"] == pytest.approx(290, abs=1)
+    # Per-ingredient kcals must sum to roughly 290 (within rounding)
+    ing_sum = sum(i["kcal"] for i in pd["ingredients"])
+    assert ing_sum == pytest.approx(290, abs=2)
+    # All ingredients are tagged as scaled by meal-level user-declared
+    assert all(i["kcal_source"] == "meal_user_declared" for i in pd["ingredients"])
+
+
+async def test_enrich_meal_kcal_user_declared_with_unresolved_components(db, sample_user):
+    """When meal kcal is declared but components don't resolve, total still
+    honors the user's stated kcal (spread evenly), not 0."""
+    item = ExtractedItem(
+        type="meal",
+        body_text="290 cal of salad with mystery_a, mystery_b",
+        parsed_data={
+            "meal_type": "lunch",
+            "meal_name": "mystery salad",
+            "meal_kcal_user_declared": 290,
+            "ingredients": [
+                {"raw_text": "mystery_a", "name": "mystery_a_xyz", "qty": 1, "unit": "serving"},
+                {"raw_text": "mystery_b", "name": "mystery_b_xyz", "qty": 1, "unit": "serving"},
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+
+    assert pd["total_kcal"] == pytest.approx(290, abs=1)
+    assert all(i["kcal"] == pytest.approx(145, abs=1) for i in pd["ingredients"])
+    assert all(i["kcal_source"] == "meal_user_declared" for i in pd["ingredients"])
+
+
+async def test_enrich_ingredient_kcal_user_declared_overrides_meal_kcal(db, sample_user):
+    """If the user states BOTH meal-level and ingredient-level kcal, the
+    ingredient-level values win — meal scaling does not overwrite them."""
+    item = ExtractedItem(
+        type="meal",
+        body_text="500 cal meal: 300 cal chips and 200 cal soda",
+        parsed_data={
+            "meal_type": "snack",
+            "meal_name": "chips and soda",
+            "meal_kcal_user_declared": 9999,  # absurd value to verify it's ignored
+            "ingredients": [
+                {
+                    "raw_text": "300 cal chips",
+                    "name": "chips_xyz",
+                    "qty": 1,
+                    "unit": "serving",
+                    "kcal_user_declared": 300,
+                },
+                {
+                    "raw_text": "200 cal soda",
+                    "name": "soda_xyz",
+                    "qty": 1,
+                    "unit": "serving",
+                    "kcal_user_declared": 200,
+                },
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    assert pd["total_kcal"] == pytest.approx(500, abs=0.5)
+    assert all(i["kcal_source"] == "user_declared" for i in pd["ingredients"])
+
+
 async def test_enrich_user_unit_conversion_gives_high_confidence(db, sample_user):
     """When user has a saved UnitConversion, enrichment uses it and sets confidence='high'."""
     # Create a food item for calorie computation

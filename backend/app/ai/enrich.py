@@ -154,6 +154,48 @@ async def enrich_meal_extractions(
                     "kcal_source": kcal_source,
                 }
             )
+        # Meal-level user-declared kcal ("290 cal of salad with X, Y, Z"): scale
+        # each ingredient's kcal/macros so the sum matches the user's stated meal
+        # total, instead of trusting the LLM's components. Prevents the prod bug
+        # (2026-05-20) where the LLM emitted both a phantom parent ingredient AND
+        # the children, double-counting to 714 kcal for a "290 cal" meal.
+        meal_kcal_declared = pd.get("meal_kcal_user_declared")
+        any_ingredient_user_kcal = any(
+            (i or {}).get("kcal_user_declared") is not None for i in ingredients
+        )
+        if (
+            meal_kcal_declared is not None
+            and meal_kcal_declared > 0
+            and enriched
+            and not any_ingredient_user_kcal
+        ):
+            computed_total = sum(e.get("kcal") or 0 for e in enriched)
+            if computed_total > 0:
+                ratio = float(meal_kcal_declared) / computed_total
+                for e in enriched:
+                    e["kcal"] = round((e.get("kcal") or 0) * ratio, 1)
+                    e["protein_g"] = round((e.get("protein_g") or 0) * ratio, 1)
+                    e["carbs_g"] = round((e.get("carbs_g") or 0) * ratio, 1)
+                    e["fat_g"] = round((e.get("fat_g") or 0) * ratio, 1)
+                    if e.get("fiber_g") is not None:
+                        e["fiber_g"] = round(e["fiber_g"] * ratio, 1)
+                    e["kcal_source"] = "meal_user_declared"
+                issues.append(
+                    f"meal: scaled ingredient macros to user-declared "
+                    f"{float(meal_kcal_declared):.0f} kcal (computed {computed_total:.0f})"
+                )
+            else:
+                # Components unresolved — distribute the meal kcal evenly across them
+                # so the total still reflects the user's stated value. Macros stay 0.
+                per_ing = float(meal_kcal_declared) / len(enriched)
+                for e in enriched:
+                    e["kcal"] = round(per_ing, 1)
+                    e["kcal_source"] = "meal_user_declared"
+                issues.append(
+                    f"meal: components unresolved; spread user-declared "
+                    f"{float(meal_kcal_declared):.0f} kcal evenly across ingredients"
+                )
+
         # Phase 4 portion math: compute prepared_total_g from resolved ingredient
         # grams, then scale each ingredient's kcal/macros by consumed_g / prepared_total_g
         # so downstream sums (countable totals + persisted ingredient rows) reflect
@@ -195,7 +237,20 @@ async def enrich_meal_extractions(
 
         countable = [e for e in enriched if not (e["source"] == "unresolved" and e["kcal"] == 0)]
         pd["ingredients"] = enriched
-        pd["total_kcal"] = round(sum(e["kcal"] for e in countable), 1) if countable else None
+        # When user declared a meal-level kcal AND no portion-consumption modifier
+        # was applied, that value is authoritative — don't let proportional-scaling
+        # rounding drift change the headline number. If consumed_g/consumed_fraction
+        # was set, fall through to the per-ingredient sum (which is already scaled).
+        if (
+            meal_kcal_declared is not None
+            and meal_kcal_declared > 0
+            and enriched
+            and not any_ingredient_user_kcal
+            and consumed_g is None
+        ):
+            pd["total_kcal"] = round(float(meal_kcal_declared), 1)
+        else:
+            pd["total_kcal"] = round(sum(e["kcal"] for e in countable), 1) if countable else None
         pd["total_protein_g"] = (
             round(sum(e["protein_g"] for e in countable), 1) if countable else None
         )
