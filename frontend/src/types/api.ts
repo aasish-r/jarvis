@@ -403,6 +403,8 @@ export interface NutritionLogWithIngredients {
   total_carbs_g: number | null;
   total_fat_g: number | null;
   total_fiber_g: number | null;
+  prepared_total_g: number | null;
+  consumed_g: number | null;
   is_cheat_meal: boolean;
   is_skipped: boolean;
   ingredients: MealIngredient[];
@@ -418,6 +420,8 @@ export interface PatchMealRequest {
   consumed_at_time?: string | null;
   total_kcal?: number | null;
   ingredients?: MealIngredient[];
+  prepared_total_g?: number | null;
+  consumed_g?: number | null;
 }
 
 export interface NutritionSkipCreate {
