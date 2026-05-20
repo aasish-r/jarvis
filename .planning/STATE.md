@@ -4,7 +4,7 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: Phase 4 planned — 4 plans verified
-last_updated: "2026-05-20T09:23:28.974Z"
+last_updated: "2026-05-20T09:37:39.408Z"
 progress:
   total_phases: 4
   completed_phases: 3
@@ -20,7 +20,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-19)
 
 **Core value:** When a calorie calculation is wrong, the user can see exactly why and fix the specific thing that's off.
-**Current focus:** Milestone complete
+**Current focus:** Phase 04 — portion-math
 
 ## Status
 
