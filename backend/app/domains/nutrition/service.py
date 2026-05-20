@@ -117,6 +117,12 @@ async def confirm_meal_with_ingredients(
         is_cheat_meal=parsed.get("is_cheat_meal", False),
         notes=parsed.get("notes"),
         water_ml=parsed.get("water_ml"),
+        # Phase 4 portion math: persist prepared_total_g + consumed_g verbatim
+        # from parsed_data. Plan 04-02 already scaled the ingredient kcal/macros
+        # against this ratio, so the rows are written verbatim and the totals
+        # land scaled. Legacy meals (no portion fields in parsed) persist NULL.
+        prepared_total_g=parsed.get("prepared_total_g"),
+        consumed_g=parsed.get("consumed_g"),
         status="confirmed",
     )
     db.add(log)
@@ -129,6 +135,21 @@ async def confirm_meal_with_ingredients(
         ingredients.append(row)
     await db.flush()
     _recompute_totals(log, ingredients)
+
+    # Fail-loud: when consumed_g is set but prepared_total_g resolved to None or 0,
+    # parsed_data already nulled its totals (Plan 04-02). Mirror that on the
+    # persisted columns — _recompute_totals would otherwise sum any
+    # user_declared-kcal-but-zero-grams ingredients into a non-None total and
+    # silently mask the bad portion math. See `04-CONTEXT.md` fail-loud rule.
+    if parsed.get("consumed_g") is not None and (
+        parsed.get("prepared_total_g") is None or parsed.get("prepared_total_g") <= 0
+    ):
+        log.total_kcal = None
+        log.total_protein_g = None
+        log.total_carbs_g = None
+        log.total_fat_g = None
+        log.total_fiber_g = None
+
     await db.flush()
     await db.refresh(log)
     return log
@@ -197,11 +218,114 @@ async def create_skip(
     return log
 
 
+def _unscale_existing_to_recipe(rows: list[MealIngredient], old_ratio: float) -> list[dict]:
+    """Recover recipe-view ingredient dicts from persisted (scaled) rows.
+
+    Persisted MealIngredient.kcal/macros are SCALED (consumed-view) per the wire
+    contract. To rescale by a NEW portion ratio without losing precision we first
+    "un-scale" by the OLD ratio (= consumed_g / prepared_total_g at write time)
+    to recover the recipe-view kcal/macros, then the caller re-scales them.
+    grams_equivalent stays as the prepared-view grams (recipe view) per
+    CONTEXT D-04 + SPEC §constraint.
+    """
+    if old_ratio <= 0:
+        old_ratio = 1.0
+    out: list[dict] = []
+    for r in rows:
+        recipe = {
+            "raw_text": r.raw_text,
+            "name": r.name,
+            "qty": r.qty,
+            "unit": r.unit,
+            "grams_equivalent": r.grams_equivalent,
+            "kcal": (r.kcal or 0) / old_ratio,
+            "protein_g": (r.protein_g or 0) / old_ratio,
+            "carbs_g": (r.carbs_g or 0) / old_ratio,
+            "fat_g": (r.fat_g or 0) / old_ratio,
+            "fiber_g": (r.fiber_g / old_ratio) if r.fiber_g is not None else None,
+            "confidence": r.confidence,
+            "source": r.source,
+            "food_item_id": r.food_item_id,
+            "user_edited": r.user_edited,
+        }
+        out.append(recipe)
+    return out
+
+
 async def update_meal_ingredients(
     db: AsyncSession,
     log: NutritionLog,
-    new_ingredients: list[dict],
+    new_ingredients: list[dict] | None = None,
+    *,
+    prepared_total_g: float | None = None,
+    consumed_g: float | None = None,
 ) -> NutritionLog:
+    """Replace meal ingredients and/or rescale by portion ratio.
+
+    Behavior matrix (SPEC-5 + SPEC-7, see CONTEXT D-04 for the wire contract Plan 04-04 follows):
+
+    - Case A — `new_ingredients` is a list AND portion fields are absent (both None):
+      Legacy path. Delete + rebuild rows verbatim from `new_ingredients`. Do NOT
+      touch log.prepared_total_g / log.consumed_g. Behavior identical to today.
+
+    - Case B — `new_ingredients` is a list AND portion fields are provided:
+      `new_ingredients` carries RECIPE-VIEW kcal/macros; the function multiplies
+      each ingredient's kcal/macros by `consumed_g / prepared_total_g` before
+      persisting. `grams_equivalent` is NEVER touched (recipe view per
+      CONTEXT D-04 + SPEC §constraint). Fail-loud: when prepared_total_g <= 0
+      with consumed_g set, totals are nulled and ingredient kcal/macros stay at
+      their input recipe-view values.
+
+    - Case C — `new_ingredients is None` AND portion fields are provided
+      (rescale-only path, SPEC-7 portion-only PATCH):
+      Un-scale existing rows by the OLD ratio (= log.consumed_g / log.prepared_total_g
+      at function entry, defaulting to 1.0 when either is None) to recover the
+      recipe view, then re-scale by the NEW ratio. Implemented by synthesizing
+      new_ingredients from existing rows and falling through into Case B.
+
+    - Case D — both None: no-op. Returns log immediately.
+    """
+    has_new_ingredients = new_ingredients is not None
+    has_portion = prepared_total_g is not None or consumed_g is not None
+
+    # Case D: nothing to do — defensive guard so a route bug can't blow away rows.
+    if not has_new_ingredients and not has_portion:
+        return log
+
+    # Case C: synthesize recipe-view ingredients by un-scaling existing rows by
+    # the OLD ratio, then fall through to Case B logic with the synthesized list.
+    if not has_new_ingredients:
+        existing_rows = (
+            (
+                await db.execute(
+                    select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        old_consumed = log.consumed_g
+        old_prepared = log.prepared_total_g
+        if old_consumed is not None and old_prepared is not None and old_prepared > 0:
+            old_ratio = old_consumed / old_prepared
+        else:
+            # Legacy meal (both portion fields None) — stored values ARE recipe-view
+            # because no scaling has happened yet. ratio=1.0 is a passthrough.
+            old_ratio = 1.0
+        new_ingredients = _unscale_existing_to_recipe(list(existing_rows), old_ratio)
+
+    # Now we always have a list of recipe-view (or legacy verbatim) dicts.
+    # Compute the scaling ratio for the NEW portion (Case B path).
+    if has_portion:
+        log.prepared_total_g = prepared_total_g
+        log.consumed_g = consumed_g
+
+    if consumed_g is not None and prepared_total_g is not None and prepared_total_g > 0:
+        ratio: float | None = consumed_g / prepared_total_g
+    else:
+        ratio = None
+
+    # Delete then rebuild — same shape as the legacy delete-rebuild path.
     existing = (
         (await db.execute(select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)))
         .scalars()
@@ -213,11 +337,36 @@ async def update_meal_ingredients(
 
     rebuilt: list[MealIngredient] = []
     for ing in new_ingredients:
-        row = MealIngredient(nutrition_log_id=log.id, **_ingredient_kwargs(ing))
+        # Don't mutate caller's dicts. Apply scaling when ratio is available;
+        # otherwise pass values through unchanged (Case A legacy or fail-loud).
+        if ratio is not None:
+            scaled = dict(ing)
+            scaled["kcal"] = round((ing.get("kcal") or 0) * ratio, 1)
+            scaled["protein_g"] = round((ing.get("protein_g") or 0) * ratio, 1)
+            scaled["carbs_g"] = round((ing.get("carbs_g") or 0) * ratio, 1)
+            scaled["fat_g"] = round((ing.get("fat_g") or 0) * ratio, 1)
+            fiber_in = ing.get("fiber_g")
+            scaled["fiber_g"] = round(fiber_in * ratio, 1) if fiber_in is not None else None
+            payload = scaled
+        else:
+            payload = ing
+        row = MealIngredient(nutrition_log_id=log.id, **_ingredient_kwargs(payload))
         db.add(row)
         rebuilt.append(row)
     await db.flush()
     _recompute_totals(log, rebuilt)
+
+    # Fail-loud override: when consumed_g is set but prepared_total_g is None or
+    # <= 0, null all totals (mirrors confirm_meal_with_ingredients + Plan 04-02
+    # parsed_data behavior). Per-ingredient rows keep their input kcal/macros so
+    # the user sees the recipe-view numbers when re-opening the editor.
+    if consumed_g is not None and (prepared_total_g is None or prepared_total_g <= 0):
+        log.total_kcal = None
+        log.total_protein_g = None
+        log.total_carbs_g = None
+        log.total_fat_g = None
+        log.total_fiber_g = None
+
     await db.flush()
     await db.refresh(log)
     return log
