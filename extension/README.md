@@ -50,6 +50,16 @@ The popup's **Jarvis URL** field is the only thing that distinguishes local from
 | Local dev   | `http://localhost:8000` |
 | Production  | `https://jarvis-assist.help` |
 
+## Options page
+
+Right-click the extension icon → **Options**, or click the **Settings ↗** button at the bottom of the popup. The options page exposes one toggle:
+
+- **Capture page titles** *(default ON)* — when OFF, the extension strips the `title` field from every queued engagement event during flush, so titles never leave this browser.
+
+This client-side toggle is **belt-and-braces** on top of the server-side per-domain `capture_titles` flag (configured in Jarvis Settings → Browser Extension). The server-side flag is the authoritative filter — Jarvis will drop titles for any domain that has it disabled regardless of what the extension sends. The client-side toggle here lets a privacy-conscious user pre-strip titles for *all* domains before the data ever crosses the wire.
+
+The toggle is stored under `chrome.storage.local` key `options` (`{ capture_titles: boolean }`).
+
 ## Privacy posture
 
 - Only domains on the server-side allowlist are reported. Anything else is ignored.
@@ -65,6 +75,7 @@ extension/
   manifest.json        # MV3 manifest
   vite.config.ts       # @crxjs/vite-plugin build config
   popup.html / .ts     # popup UI (vanilla TS + minimal CSS)
+  options.html / .ts   # options page (capture-titles toggle)
   background.ts        # service worker (listeners, queue, flush)
   src/
     api.ts             # fetch wrappers for /exchange, /events, /config
