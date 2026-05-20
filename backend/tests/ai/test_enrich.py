@@ -34,6 +34,90 @@ def test_is_low_quality_meal_full_passes_gate():
     assert is_low_quality_meal_extraction(pd) is False
 
 
+def test_is_low_quality_meal_partial_unresolved_ingredient_fails():
+    """If any individual ingredient came back unresolved after enrichment,
+    don't auto-commit even if total_kcal is non-zero — the total is wrong."""
+    pd = {
+        "meal_type": "breakfast",
+        "ingredients": [
+            {
+                "name": "curd rice",
+                "qty": 1,
+                "unit": "bowl",
+                "kcal": 325,
+                "source": "local",
+                "kcal_source": "computed",
+            },
+            {
+                "name": "oil",
+                "qty": 10,
+                "unit": "spray",
+                "kcal": 0,
+                "source": "unresolved",
+                "kcal_source": "computed",
+            },
+        ],
+        "total_kcal": 325,
+    }
+    assert is_low_quality_meal_extraction(pd) is True
+
+
+def test_is_low_quality_meal_partial_zero_kcal_computed_fails():
+    """A computed-source ingredient with kcal=0 means unit conversion failed
+    (e.g. spray on oil with no grams_per_unit) — fail loud, route to bell."""
+    pd = {
+        "meal_type": "breakfast",
+        "ingredients": [
+            {
+                "name": "curd",
+                "qty": 300,
+                "unit": "g",
+                "kcal": 180,
+                "source": "local",
+                "kcal_source": "computed",
+            },
+            {
+                "name": "oil",
+                "qty": 10,
+                "unit": "spray",
+                "kcal": 0,
+                "source": "local",
+                "kcal_source": "computed",
+            },
+        ],
+        "total_kcal": 180,
+    }
+    assert is_low_quality_meal_extraction(pd) is True
+
+
+def test_is_low_quality_meal_user_declared_zero_passes():
+    """User-declared kcal of 0 (e.g. 'had a 0 cal drink') is intentional —
+    don't gate on it."""
+    pd = {
+        "meal_type": "snack",
+        "ingredients": [
+            {
+                "name": "diet coke",
+                "qty": 1,
+                "unit": "can",
+                "kcal": 0,
+                "source": "local",
+                "kcal_source": "user_declared",
+            },
+            {
+                "name": "almonds",
+                "qty": 28,
+                "unit": "g",
+                "kcal": 162,
+                "source": "local",
+                "kcal_source": "computed",
+            },
+        ],
+        "total_kcal": 162,
+    }
+    assert is_low_quality_meal_extraction(pd) is False
+
+
 def test_is_low_quality_meal_pre_enrichment_with_ingredients_passes():
     """Before enrichment, total_kcal is absent — that alone shouldn't trigger
     the gate (a fully-enriched downstream caller might still compute calories

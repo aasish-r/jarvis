@@ -29,8 +29,14 @@ class IngredientExtraction(BaseModel):
     raw_text: str  # "200g low fat paneer"
     name: str  # "paneer"
     qty: float
-    unit: str  # g | ml | piece | tbsp | tsp | cup | bowl | slice
+    unit: str  # g | ml | piece | tbsp | tsp | cup | bowl | slice | spray | shot | ...
     food_hint: str | None = None  # "rice_cooked", "oil", "onion"
+    # Conversion factor for unusual units the system doesn't know natively
+    # (e.g. "spray" of oil ≈ 0.25g). When the LLM uses a non-standard unit,
+    # it MUST provide this so calories can be computed without falling back
+    # to a food's serving_weight_g (which produces absurd totals — see
+    # systematic-debugging session 2026-05-20).
+    grams_per_unit: float | None = None
     kcal_user_declared: float | None = None  # explicit kcal stated by user ("300 cal chips")
 
 
