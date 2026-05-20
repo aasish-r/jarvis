@@ -1,0 +1,433 @@
+// Background service worker.
+//
+// Responsibilities:
+//   - Listen on chrome.tabs / chrome.windows / chrome.idle and emit
+//     engagement events for allowlisted domains.
+//   - Queue events into IndexedDB (queue.ts) so they survive SW restarts.
+//   - Flush the queue every N minutes via chrome.alarms; final flush on
+//     onSuspend.
+//   - Refresh the server config on every successful flush.
+//   - Skip incognito tabs entirely (manifest is "incognito": "split" but
+//     we double-check tab.incognito on every event).
+
+import {
+  getConfig,
+  postEvents,
+  type WellbeingEvent,
+} from "./src/api";
+import { extractDomain, isAllowed } from "./src/classifier";
+import {
+  count,
+  enqueue,
+  peek,
+  removeIds,
+} from "./src/queue";
+import {
+  getStoredConfig,
+  setLastFlushAt,
+  setQueuedCount,
+  setRemoteConfig,
+  DEFAULT_FLUSH_INTERVAL_SECONDS,
+} from "./src/storage";
+
+const FLUSH_ALARM = "jarvis-wellbeing-flush";
+
+// In-memory state (reset on every SW restart, which is fine — we re-derive
+// from chrome.tabs.query when needed). The "focused tab" record is what
+// drives tab_focused/tab_blurred pairing.
+type FocusedRecord = {
+  tabId: number;
+  windowId: number;
+  domain: string;
+  title: string | undefined;
+};
+let focused: FocusedRecord | null = null;
+
+// Maps tabId -> domain at the time we observed it as an allowlist tab.
+// Used so we can emit tab_closed even after we've lost access to the URL.
+const knownAllowlistTabs = new Map<number, { domain: string; title?: string }>();
+
+// ─── helpers ────────────────────────────────────────────────────────────────
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+async function logQueueDepth(): Promise<void> {
+  const n = await count();
+  await setQueuedCount(n);
+}
+
+async function captureTitles(): Promise<boolean> {
+  const cfg = await getStoredConfig();
+  return cfg.captureTitles;
+}
+
+async function getAllowlist(): Promise<string[]> {
+  const cfg = await getStoredConfig();
+  return cfg.allowlist;
+}
+
+async function isConnected(): Promise<boolean> {
+  const cfg = await getStoredConfig();
+  return Boolean(cfg.deviceToken && cfg.jarvisUrl);
+}
+
+async function emit(event: Omit<WellbeingEvent, "occurred_at"> & {
+  occurred_at?: string;
+}): Promise<void> {
+  if (!(await isConnected())) return;
+  const titlesOn = await captureTitles();
+  const finalEvent: WellbeingEvent = {
+    event_type: event.event_type,
+    domain: event.domain,
+    occurred_at: event.occurred_at ?? nowIso(),
+    title: titlesOn ? (event.title ?? null) : null,
+    data: event.data ?? null,
+  };
+  await enqueue(finalEvent);
+  await logQueueDepth();
+}
+
+async function tabIsAllowed(
+  tab: chrome.tabs.Tab,
+): Promise<{ allowed: boolean; domain: string | null }> {
+  if (tab.incognito) return { allowed: false, domain: null };
+  const domain = extractDomain(tab.url ?? tab.pendingUrl ?? undefined);
+  if (!domain) return { allowed: false, domain: null };
+  const allowlist = await getAllowlist();
+  return { allowed: isAllowed(domain, allowlist), domain };
+}
+
+// ─── focus transitions ─────────────────────────────────────────────────────
+
+async function setFocused(
+  next: FocusedRecord | null,
+  reason: string,
+): Promise<void> {
+  // If we already had a focused allowlist tab, blur it first.
+  if (focused) {
+    if (
+      !next ||
+      next.tabId !== focused.tabId ||
+      next.domain !== focused.domain
+    ) {
+      await emit({
+        event_type: "tab_blurred",
+        domain: focused.domain,
+        title: focused.title,
+        data: { reason },
+      });
+    } else {
+      // Same tab, same domain — no-op.
+      return;
+    }
+  }
+  focused = next;
+  if (next) {
+    await emit({
+      event_type: "tab_focused",
+      domain: next.domain,
+      title: next.title,
+    });
+  }
+}
+
+async function evaluateActiveTab(reason: string): Promise<void> {
+  if (!(await isConnected())) {
+    await setFocused(null, reason);
+    return;
+  }
+  // Find the focused window's active tab.
+  const windows = await chrome.windows.getAll({ populate: false });
+  const focusedWindow = windows.find((w) => w.focused && !w.incognito);
+  if (!focusedWindow || focusedWindow.id === undefined) {
+    await setFocused(null, reason);
+    return;
+  }
+  const [activeTab] = await chrome.tabs.query({
+    windowId: focusedWindow.id,
+    active: true,
+  });
+  if (!activeTab || activeTab.id === undefined) {
+    await setFocused(null, reason);
+    return;
+  }
+  const { allowed, domain } = await tabIsAllowed(activeTab);
+  if (!allowed || !domain) {
+    await setFocused(null, reason);
+    return;
+  }
+  knownAllowlistTabs.set(activeTab.id, {
+    domain,
+    title: activeTab.title ?? undefined,
+  });
+  await setFocused(
+    {
+      tabId: activeTab.id,
+      windowId: activeTab.windowId,
+      domain,
+      title: activeTab.title ?? undefined,
+    },
+    reason,
+  );
+}
+
+// ─── chrome.* listeners ────────────────────────────────────────────────────
+
+chrome.tabs.onActivated.addListener(async () => {
+  await evaluateActiveTab("tab_activated");
+});
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (tab.incognito) return;
+  // Track tab_opened for allowlist URLs once they finish loading.
+  if (changeInfo.status === "complete") {
+    const { allowed, domain } = await tabIsAllowed(tab);
+    if (allowed && domain) {
+      const wasKnown = knownAllowlistTabs.has(tabId);
+      knownAllowlistTabs.set(tabId, {
+        domain,
+        title: tab.title ?? undefined,
+      });
+      if (!wasKnown) {
+        await emit({
+          event_type: "tab_opened",
+          domain,
+          title: tab.title ?? undefined,
+        });
+      }
+      // If this updated tab is the active focused tab, reconcile focus
+      // (URL change in same tab should re-fire focused for new domain).
+      if (tab.active && focused && focused.tabId === tabId) {
+        if (focused.domain !== domain) {
+          await setFocused(
+            {
+              tabId,
+              windowId: tab.windowId,
+              domain,
+              title: tab.title ?? undefined,
+            },
+            "url_change",
+          );
+        }
+      } else if (tab.active) {
+        await evaluateActiveTab("url_change_active");
+      }
+    } else {
+      // Domain no longer allowlisted (or off-list URL); drop tracking.
+      if (knownAllowlistTabs.has(tabId)) {
+        knownAllowlistTabs.delete(tabId);
+      }
+      if (focused && focused.tabId === tabId) {
+        await setFocused(null, "url_change_offlist");
+      }
+    }
+  }
+  // Title-only updates: refresh our cached title for already-known tabs.
+  if (changeInfo.title && knownAllowlistTabs.has(tabId)) {
+    const rec = knownAllowlistTabs.get(tabId)!;
+    rec.title = changeInfo.title;
+    if (focused && focused.tabId === tabId) {
+      focused.title = changeInfo.title;
+    }
+  }
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const rec = knownAllowlistTabs.get(tabId);
+  if (!rec) return;
+  knownAllowlistTabs.delete(tabId);
+  await emit({
+    event_type: "tab_closed",
+    domain: rec.domain,
+    title: rec.title,
+  });
+  if (focused && focused.tabId === tabId) {
+    await setFocused(null, "tab_closed");
+  }
+});
+
+chrome.windows.onFocusChanged.addListener(async (windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) {
+    // Browser lost OS focus.
+    await setFocused(null, "window_blur");
+    return;
+  }
+  await evaluateActiveTab("window_focus");
+});
+
+// ─── idle ──────────────────────────────────────────────────────────────────
+
+chrome.idle.setDetectionInterval(30);
+chrome.idle.onStateChanged.addListener(async (state) => {
+  if (state === "active") return;
+  // idle or locked → emit idle_30s for current focused tab and clear focus.
+  if (focused) {
+    await emit({
+      event_type: "idle_30s",
+      domain: focused.domain,
+      title: focused.title,
+      data: { state },
+    });
+    // Treat as a blur (so the next active will re-emit focused).
+    await emit({
+      event_type: "tab_blurred",
+      domain: focused.domain,
+      title: focused.title,
+      data: { reason: "idle" },
+    });
+    focused = null;
+  }
+});
+
+// ─── runtime messages (popup + content script) ─────────────────────────────
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // We can't await directly inside the listener and still return true
+  // synchronously — wrap in an IIFE.
+  (async () => {
+    try {
+      if (message?.type === "FLUSH_NOW") {
+        await flush();
+        sendResponse({ ok: true });
+        return;
+      }
+      if (message?.type === "REFRESH_CONFIG") {
+        await refreshConfig();
+        sendResponse({ ok: true });
+        return;
+      }
+      if (message?.type === "SCROLL_BURST") {
+        await handleScrollBurst(
+          sender.tab,
+          message.distance_px as number,
+        );
+        sendResponse({ ok: true });
+        return;
+      }
+      sendResponse({ ok: false, error: "unknown_message" });
+    } catch (e) {
+      sendResponse({ ok: false, error: (e as Error).message });
+    }
+  })();
+  return true; // keep the channel open for async sendResponse
+});
+
+async function handleScrollBurst(
+  tab: chrome.tabs.Tab | undefined,
+  distancePx: number,
+): Promise<void> {
+  if (!tab || tab.incognito) return;
+  const { allowed, domain } = await tabIsAllowed(tab);
+  if (!allowed || !domain) return;
+  await emit({
+    event_type: "scroll_burst",
+    domain,
+    title: tab.title ?? undefined,
+    data: { distance_px: Math.round(distancePx) },
+  });
+}
+
+// ─── flush ─────────────────────────────────────────────────────────────────
+
+async function flush(): Promise<void> {
+  if (!(await isConnected())) return;
+  const { ids, events } = await peek(500);
+  if (events.length === 0) {
+    await setLastFlushAt(nowIso());
+    await refreshConfig().catch((e) =>
+      console.warn("config refresh during flush failed", e),
+    );
+    return;
+  }
+  try {
+    await postEvents(events);
+    await removeIds(ids);
+    await setLastFlushAt(nowIso());
+    await logQueueDepth();
+  } catch (e) {
+    console.warn("flush failed; events stay queued", e);
+    return; // leave events for next flush
+  }
+  // Refresh config piggybacked on flush so allowlist + interval stay fresh.
+  try {
+    await refreshConfig();
+  } catch (e) {
+    console.warn("config refresh after flush failed", e);
+  }
+}
+
+async function refreshConfig(): Promise<void> {
+  if (!(await isConnected())) return;
+  const cfg = await getConfig();
+  const stored = await getStoredConfig();
+  await setRemoteConfig({
+    allowlist: cfg.tracked_domains,
+    flushIntervalSeconds: cfg.flush_interval_seconds,
+    captureTitles: cfg.capture_titles,
+    captureIncognito: cfg.capture_incognito,
+  });
+  if (
+    stored.flushIntervalSeconds !== cfg.flush_interval_seconds ||
+    !stored.flushIntervalSeconds
+  ) {
+    await registerFlushAlarm(cfg.flush_interval_seconds);
+  }
+}
+
+async function registerFlushAlarm(seconds: number): Promise<void> {
+  // chrome.alarms uses minutes; respect Chrome's 30s minimum (we'll round up).
+  const minutes = Math.max(0.5, seconds / 60);
+  await chrome.alarms.clear(FLUSH_ALARM);
+  await chrome.alarms.create(FLUSH_ALARM, { periodInMinutes: minutes });
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== FLUSH_ALARM) return;
+  await flush();
+});
+
+// ─── lifecycle ─────────────────────────────────────────────────────────────
+
+chrome.runtime.onInstalled.addListener(async () => {
+  const cfg = await getStoredConfig();
+  await registerFlushAlarm(
+    cfg.flushIntervalSeconds || DEFAULT_FLUSH_INTERVAL_SECONDS,
+  );
+  await evaluateActiveTab("install");
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  const cfg = await getStoredConfig();
+  await registerFlushAlarm(
+    cfg.flushIntervalSeconds || DEFAULT_FLUSH_INTERVAL_SECONDS,
+  );
+  // Drain anything that was queued before we shut down.
+  await flush();
+  await evaluateActiveTab("startup");
+});
+
+chrome.runtime.onSuspend.addListener(() => {
+  // Best-effort final flush. We can't await here, but the call kicks off
+  // the postEvents promise; if Chrome kills us mid-flight, the events
+  // remain in IndexedDB and get drained on next startup.
+  void flush();
+});
+
+// On every cold start of the SW (not just install/startup), make sure the
+// alarm is registered and we have a current focused-tab snapshot.
+(async () => {
+  try {
+    const cfg = await getStoredConfig();
+    await registerFlushAlarm(
+      cfg.flushIntervalSeconds || DEFAULT_FLUSH_INTERVAL_SECONDS,
+    );
+    if (cfg.deviceToken && cfg.jarvisUrl) {
+      await evaluateActiveTab("sw_cold_start");
+    }
+    await logQueueDepth();
+  } catch (e) {
+    console.warn("background cold-start init failed", e);
+  }
+})();
