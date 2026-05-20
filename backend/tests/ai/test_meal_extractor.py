@@ -98,6 +98,17 @@ GOLDEN = [
             "ingredient_kcal_user_declared": [200, 150],
         },
     },
+    {
+        "text": "Had 290 cal of salad with paneer, sweet corn and broccoli",
+        "expected_meal": {
+            "ingredient_names": ["paneer", "sweet corn", "broccoli"],
+            "meal_kcal_user_declared": 290,
+            # Critical: ingredient-level kcal_user_declared MUST be empty —
+            # meal-level kcal goes on the meal, not duplicated onto ingredients,
+            # and there must be NO phantom 'salad' ingredient.
+            "ingredient_kcal_user_declared": [None, None, None],
+        },
+    },
 ]
 
 
@@ -106,25 +117,28 @@ def _stub_llm_for(case: dict):
     kcal_list = expected.get("ingredient_kcal_user_declared") or [None] * len(
         expected["ingredient_names"]
     )
+    parsed_data: dict = {
+        "meal_type": expected.get("meal_type", "meal"),
+        "meal_name": expected.get("meal_name"),
+        "consumed_at_time": expected.get("consumed_at_time"),
+        "is_cheat_meal": expected.get("is_cheat_meal", False),
+        "ingredients": [
+            {
+                "raw_text": n,
+                "name": n,
+                "qty": 1,
+                "unit": "serving" if k is not None else "piece",
+                **({"kcal_user_declared": k} if k is not None else {}),
+            }
+            for n, k in zip(expected["ingredient_names"], kcal_list, strict=False)
+        ],
+    }
+    if "meal_kcal_user_declared" in expected:
+        parsed_data["meal_kcal_user_declared"] = expected["meal_kcal_user_declared"]
     item = ExtractedItem(
         type="meal",
         body_text=case["text"],
-        parsed_data={
-            "meal_type": expected.get("meal_type", "meal"),
-            "meal_name": expected.get("meal_name"),
-            "consumed_at_time": expected.get("consumed_at_time"),
-            "is_cheat_meal": expected.get("is_cheat_meal", False),
-            "ingredients": [
-                {
-                    "raw_text": n,
-                    "name": n,
-                    "qty": 1,
-                    "unit": "serving" if k is not None else "piece",
-                    **({"kcal_user_declared": k} if k is not None else {}),
-                }
-                for n, k in zip(expected["ingredient_names"], kcal_list, strict=False)
-            ],
-        },
+        parsed_data=parsed_data,
     )
     llm = AsyncMock()
     llm.complete = AsyncMock(return_value=FullExtractionResult(items=[item]))
@@ -145,6 +159,15 @@ async def test_meal_extractor_mocked(case):
     if "ingredient_kcal_user_declared" in case["expected_meal"]:
         actual_kcals = [i.get("kcal_user_declared") for i in item.parsed_data["ingredients"]]
         assert actual_kcals == case["expected_meal"]["ingredient_kcal_user_declared"]
+    if "meal_kcal_user_declared" in case["expected_meal"]:
+        assert (
+            item.parsed_data.get("meal_kcal_user_declared")
+            == case["expected_meal"]["meal_kcal_user_declared"]
+        )
+        # Phantom-parent guard: ingredient names must NOT include the meal name
+        # (the LLM should NOT emit a 'salad' ingredient for a "salad with X, Y, Z").
+        names_lower = [i["name"].lower() for i in item.parsed_data["ingredients"]]
+        assert "salad" not in names_lower, "phantom parent ingredient emitted"
 
 
 @pytest.mark.live_api

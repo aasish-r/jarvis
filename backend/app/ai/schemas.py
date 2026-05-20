@@ -52,6 +52,12 @@ class ExtractedNutrition(BaseModel):
     consumed_at_time: str | None = None  # "HH:MM"
     ingredients: list[IngredientExtraction] = []
     is_cheat_meal: bool = False
+    # Meal-level explicit kcal: set when the user states ONE total for the whole
+    # meal ("290 cal of salad with paneer, corn, broccoli"). Enrichment uses
+    # this as authoritative total_kcal and scales per-ingredient kcal/macros
+    # proportionally — preventing the LLM from emitting both a phantom parent
+    # ingredient AND children (the 290→714 double-count seen in prod 2026-05-20).
+    meal_kcal_user_declared: float | None = None
     # Portion math (Phase 4 / SPEC-2): all three default to None.
     # - prepared_total_g: NOT populated by the LLM (D-07); enrichment fills it
     #   from sum(ingredient.grams_equivalent). Field exists here so enrichment
