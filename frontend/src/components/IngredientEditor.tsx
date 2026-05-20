@@ -211,9 +211,7 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
             </span>
             <button
               type="button"
-              onClick={() =>
-                setExpandedRow((cur) => (cur === i ? null : i))
-              }
+              onClick={() => setExpandedRow((cur) => (cur === i ? null : i))}
               className="col-span-1 text-xs text-text-muted hover:text-text-primary border border-border-subtle rounded px-2 py-1"
             >
               Edit

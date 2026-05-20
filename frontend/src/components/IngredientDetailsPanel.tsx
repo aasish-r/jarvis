@@ -118,9 +118,7 @@ export function IngredientDetailsPanel({ row, onSave, onCancel }: Props) {
 
       <label
         className="flex items-center gap-2 text-xs text-text-muted mb-3"
-        title={
-          canSaveAsMyFood ? undefined : "Need a gram equivalent to save"
-        }
+        title={canSaveAsMyFood ? undefined : "Need a gram equivalent to save"}
       >
         <input
           type="checkbox"
@@ -130,7 +128,8 @@ export function IngredientDetailsPanel({ row, onSave, onCancel }: Props) {
           aria-label={`Save these values as my "${row.name}"`}
         />
         <span>
-          Save these values as my <strong>"{row.name}"</strong> — used for future logs
+          Save these values as my <strong>"{row.name}"</strong> — used for
+          future logs
         </span>
       </label>
 

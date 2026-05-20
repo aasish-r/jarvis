@@ -92,7 +92,9 @@ export function CommentComposer({ taskId, onPosted }: Props) {
       const msg = uploadErrorMessage(e);
       setUploads((prev) =>
         prev.map((u) =>
-          u.localId === item.localId ? { ...u, status: "error", error: msg } : u,
+          u.localId === item.localId
+            ? { ...u, status: "error", error: msg }
+            : u,
         ),
       );
       setTopError(msg);
@@ -175,10 +177,7 @@ export function CommentComposer({ taskId, onPosted }: Props) {
               </div>
               <span className="truncate w-20">{u.file.name}</span>
               {u.status === "error" && u.error && (
-                <span
-                  className="truncate w-20 text-red-600"
-                  title={u.error}
-                >
+                <span className="truncate w-20 text-red-600" title={u.error}>
                   {u.error}
                 </span>
               )}
