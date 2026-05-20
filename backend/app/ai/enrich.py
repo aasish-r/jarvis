@@ -154,6 +154,45 @@ async def enrich_meal_extractions(
                     "kcal_source": kcal_source,
                 }
             )
+        # Phase 4 portion math: compute prepared_total_g from resolved ingredient
+        # grams, then scale each ingredient's kcal/macros by consumed_g / prepared_total_g
+        # so downstream sums (countable totals + persisted ingredient rows) reflect
+        # what the user actually ATE rather than the full prepared composition.
+        prepared_total_g = sum(e.get("grams_equivalent") or 0 for e in enriched)
+        consumed_g = pd.get("consumed_g")
+        consumed_fraction = pd.get("consumed_fraction")
+
+        # Resolve fractional cue ("had half of the salad") into an absolute consumed_g
+        # using the ingredient-sum prepared total. Numeric consumed_g (when explicit)
+        # always wins over the fraction.
+        if consumed_g is None and consumed_fraction is not None and prepared_total_g > 0:
+            consumed_g = round(prepared_total_g * float(consumed_fraction), 1)
+
+        if consumed_g is not None:
+            if prepared_total_g > 0:
+                ratio = consumed_g / prepared_total_g
+                for e in enriched:
+                    e["kcal"] = round((e.get("kcal") or 0) * ratio, 1)
+                    e["protein_g"] = round((e.get("protein_g") or 0) * ratio, 1)
+                    e["carbs_g"] = round((e.get("carbs_g") or 0) * ratio, 1)
+                    e["fat_g"] = round((e.get("fat_g") or 0) * ratio, 1)
+                    if e.get("fiber_g") is not None:
+                        e["fiber_g"] = round(e["fiber_g"] * ratio, 1)
+                # grams_equivalent stays as the PREPARED grams per CONTEXT D-04 +
+                # SPEC §constraint: ingredient.grams_equivalent is recipe view; only
+                # kcal/macros reflect the consumed amount.
+            else:
+                # Fail-loud: consumed_g declared but prepared_total_g resolves to 0
+                # (every ingredient unresolved or zero-grams). Surface the issue and
+                # null the total — do NOT divide by zero or substitute a default.
+                issues.append(
+                    f"consumed_g={consumed_g} declared but prepared_total_g resolved to "
+                    "0 (no ingredient grams). Cannot scale; total_kcal nulled."
+                )
+
+        pd["prepared_total_g"] = prepared_total_g if prepared_total_g > 0 else None
+        pd["consumed_g"] = consumed_g
+
         countable = [e for e in enriched if not (e["source"] == "unresolved" and e["kcal"] == 0)]
         pd["ingredients"] = enriched
         pd["total_kcal"] = round(sum(e["kcal"] for e in countable), 1) if countable else None
@@ -164,6 +203,19 @@ async def enrich_meal_extractions(
         pd["total_fat_g"] = round(sum(e["fat_g"] for e in countable), 1) if countable else None
         fiber_vals = [e["fiber_g"] for e in countable if e["fiber_g"] is not None]
         pd["total_fiber_g"] = round(sum(fiber_vals), 1) if fiber_vals else None
+
+        # Fail-loud: when consumed_g was declared but prepared_total_g resolved to 0,
+        # explicitly null all totals (the existing countable/sum logic might still
+        # produce 0 rather than None). The resolution_issue trail is already appended.
+        if consumed_g is not None and (
+            pd.get("prepared_total_g") is None or pd["prepared_total_g"] <= 0
+        ):
+            pd["total_kcal"] = None
+            pd["total_protein_g"] = None
+            pd["total_carbs_g"] = None
+            pd["total_fat_g"] = None
+            pd["total_fiber_g"] = None
+
         pd["resolution_issues"] = issues
         item.parsed_data = pd
     return items
