@@ -87,6 +87,24 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
             for m in mental_list
         ]
 
+    # Wellbeing enrichment (V3): late-bound import so V1-only deployments and
+    # users without the extension hit zero new code paths. Skip silently when
+    # the user has no browsing data today (active_seconds == 0).
+    try:
+        from app.domains.wellbeing.service import summary as wellbeing_summary
+
+        ws = await wellbeing_summary(db, user_id, today, today)
+        if ws["totals"]["active_seconds"] > 0:
+            data["wellbeing"] = {
+                "active_minutes": ws["totals"]["active_seconds"] // 60,
+                "top_distractions": [
+                    {"domain": d["domain"], "minutes": d["active_seconds"] // 60}
+                    for d in ws["by_domain"][:3]
+                ],
+            }
+    except Exception:
+        logger.exception("Failed to load wellbeing context user=%s", user_id)
+
     return data
 
 

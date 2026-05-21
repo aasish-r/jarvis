@@ -129,6 +129,7 @@ class TriageResult(BaseModel):
     has_events: bool = False
     has_goal_progress: bool = False
     has_task_action: bool = False
+    has_journal_reflection: bool = False
 
 
 class ExtractedItem(BaseModel):

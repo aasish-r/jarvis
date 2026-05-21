@@ -31,6 +31,7 @@ from app.domains.suggestions.router import router as suggestions_router
 from app.domains.tasks.router import router as tasks_router
 from app.domains.telegram.router import router as telegram_router
 from app.domains.weekly_summaries.router import router as weekly_summary_router
+from app.domains.wellbeing.router import router as wellbeing_router
 from app.widgets.router import router as widgets_router
 
 app = FastAPI(title="Jarvis", version="0.1.0")
@@ -40,6 +41,7 @@ configure_logging(settings.log_level)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
+    allow_origin_regex=r"chrome-extension://[a-z]+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -66,6 +68,7 @@ app.include_router(journal_router)
 app.include_router(weekly_summary_router)
 app.include_router(telegram_router)
 app.include_router(widgets_router)
+app.include_router(wellbeing_router)
 
 logger = logging.getLogger(__name__)
 
