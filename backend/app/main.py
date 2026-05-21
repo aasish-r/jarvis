@@ -21,6 +21,7 @@ from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
 from app.domains.foods.router import router as foods_router
 from app.domains.goals.router import router as goals_router
+from app.domains.guidelines.router import router as guidelines_router
 from app.domains.journal.router import router as journal_router
 from app.domains.mental.router import router as mental_router
 from app.domains.nutrition.router import router as nutrition_router
@@ -51,6 +52,7 @@ app.add_middleware(RequestIDMiddleware)
 
 app.include_router(auth_router)
 app.include_router(goals_router)
+app.include_router(guidelines_router)
 app.include_router(tasks_router)
 app.include_router(comments_router)
 app.include_router(fitness_router)
