@@ -156,7 +156,14 @@ async def test_rollup_unterminated_session_uses_last_scroll_plus_grace(db, sampl
 
 @pytest.mark.asyncio
 async def test_rollup_unterminated_session_caps_at_eod(db, sample_user):
-    """Grace must not push the session past the day boundary."""
+    """Grace must not push the session past the day boundary.
+
+    Pin the user to UTC so the literal ``23:59:50`` event is at the local-day
+    EOD boundary (rather than mid-day in IST under the new tz-aware
+    `_day_bounds`).
+    """
+    sample_user.timezone = "UTC"
+    await db.flush()
     device = await _seed_user_and_device(db, sample_user)
     base = datetime(2026, 5, 20, 23, 59, 50, tzinfo=UTC)
     db.add(_ev(sample_user.id, device.id, "tab_focused", "x.com", base))
@@ -273,3 +280,48 @@ async def test_rollup_per_device_no_double_counting(db, sample_user):
     # Two devices, sessions of 60 and 90 seconds. Per-device pairing.
     assert rollup.active_seconds == 150
     assert rollup.opens_count == 2
+
+
+@pytest.mark.asyncio
+async def test_recompute_buckets_events_in_user_local_day_kolkata(db, sample_user):
+    """FOUND-03 (D-12): two events spanning IST midnight produce TWO rollup rows.
+
+    Event A at UTC 2026-01-15T18:00:00 = IST 2026-01-15T23:30:00 (local Jan 15).
+    Event B at UTC 2026-01-15T18:30:00 = IST 2026-01-16T00:00:00 (local Jan 16).
+    The user's tz is Asia/Kolkata, so rollups MUST be bucketed by local IST day —
+    not UTC. Pre-refactor, the UTC-only `_day_bounds(d)` lumps both events into
+    `2026-01-15` and produces one row with `opens_count == 2`. Post-refactor,
+    each event lands in its own local-day rollup.
+    """
+    sample_user.timezone = "Asia/Kolkata"
+    await db.flush()
+    device = await _seed_user_and_device(db, sample_user)
+
+    event_a_utc = datetime(2026, 1, 15, 18, 0, 0, tzinfo=UTC)  # IST 2026-01-15 23:30
+    event_b_utc = datetime(2026, 1, 15, 18, 30, 0, tzinfo=UTC)  # IST 2026-01-16 00:00
+    db.add(_ev(sample_user.id, device.id, "tab_focused", "x.com", event_a_utc))
+    db.add(_ev(sample_user.id, device.id, "tab_focused", "x.com", event_b_utc))
+    await db.flush()
+
+    # Caller passes BOTH local IST dates that the events touch.
+    await recompute_rollups_for_dates(db, sample_user.id, [date(2026, 1, 15), date(2026, 1, 16)])
+
+    rows = (
+        (
+            await db.execute(
+                select(WellbeingDailyRollup)
+                .where(
+                    WellbeingDailyRollup.user_id == sample_user.id,
+                    WellbeingDailyRollup.domain == "x.com",
+                )
+                .order_by(WellbeingDailyRollup.date)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 2, f"expected 2 rollup rows, got {len(rows)}: {[r.date for r in rows]}"
+    assert rows[0].date == date(2026, 1, 15)
+    assert rows[1].date == date(2026, 1, 16)
+    assert rows[0].opens_count == 1  # Event A (IST 23:30 on Jan 15)
+    assert rows[1].opens_count == 1  # Event B (IST 00:00 on Jan 16)
