@@ -101,6 +101,10 @@ Each Guideline is **soft by default** with an opt-in **hard** flag. Soft = warni
 - Whether to expose `kind` as `'time_budget' | 'rule'` or `'budget' | 'rule'` in API response (storage stays `time_budget` for forward-compat with `frequency_budget`)
 - Test layout: extend `backend/tests/domains/test_guidelines.py` (new file) for service tests; `frontend/src/__tests__/Guidelines.test.tsx` for the page
 
+### Supersessions (post-context)
+
+- **Layout supersession:** D-10's "two visually-grouped sections" sub-decision is superseded by UI-SPEC's single combined list + filter-row layout, validated via sketch-findings-jarvis (sketch C). The backend semantics (kinds, params, soft/hard, archive) and the per-section `+ Add` action remain in force; only the page-level layout changed. See `07-UI-SPEC.md` §"Note on filter row vs CONTEXT D-10".
+
 </decisions>
 
 <canonical_refs>
