@@ -18,6 +18,7 @@ from app.widgets import (
     task_backlog_peek,
     task_patterns,
     week_question,
+    wellbeing_today,
     yesterday,
 )
 
@@ -120,3 +121,11 @@ async def task_patterns_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await task_patterns.fetch(db, current_user.id)
+
+
+@router.get("/wellbeing-today")
+async def wellbeing_today_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await wellbeing_today.fetch(db, current_user.id)

@@ -23,6 +23,7 @@ import app.domains.telegram.models  # noqa: F401
 import app.domains.telegram.outbound_models  # noqa: F401
 import app.domains.telegram.pending_actions_models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
+import app.domains.wellbeing.models  # noqa: F401
 from alembic import context
 from app.core.models import Base
 

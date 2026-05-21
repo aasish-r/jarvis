@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jarvis Wellbeing — Options</title>
+    <link rel="stylesheet" href="/popup.css" />
+    <style>
+      body {
+        width: 480px;
+        min-height: 240px;
+      }
+      .options-section {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .toggle-row input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+        accent-color: #4f46e5;
+        cursor: pointer;
+      }
+      .toggle-row label {
+        font-size: 14px;
+        font-weight: 600;
+        color: #111827;
+        cursor: pointer;
+      }
+      .explainer {
+        color: #4b5563;
+        font-size: 12px;
+        line-height: 1.5;
+        margin: 0;
+      }
+      .saved-indicator {
+        color: #047857;
+        font-size: 12px;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+      .saved-indicator.visible {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header class="header">
+        <h1>Jarvis Wellbeing — Options</h1>
+      </header>
+      <main class="options-section" id="content">
+        <p class="muted">Loading…</p>
+      </main>
+    </div>
+    <script type="module" src="/options.ts"></script>
+  </body>
+</html>
