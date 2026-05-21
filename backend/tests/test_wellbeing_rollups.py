@@ -156,7 +156,14 @@ async def test_rollup_unterminated_session_uses_last_scroll_plus_grace(db, sampl
 
 @pytest.mark.asyncio
 async def test_rollup_unterminated_session_caps_at_eod(db, sample_user):
-    """Grace must not push the session past the day boundary."""
+    """Grace must not push the session past the day boundary.
+
+    Pin the user to UTC so the literal ``23:59:50`` event is at the local-day
+    EOD boundary (rather than mid-day in IST under the new tz-aware
+    `_day_bounds`).
+    """
+    sample_user.timezone = "UTC"
+    await db.flush()
     device = await _seed_user_and_device(db, sample_user)
     base = datetime(2026, 5, 20, 23, 59, 50, tzinfo=UTC)
     db.add(_ev(sample_user.id, device.id, "tab_focused", "x.com", base))
