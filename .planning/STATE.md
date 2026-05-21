@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v2.0a
 milestone_name: Daily Planner — Planning Layer
 status: planning
-last_updated: "2026-05-21T08:40:19.214Z"
-last_activity: 2026-05-21
+last_updated: "2026-05-21T09:21:57.128Z"
+last_activity: 2026-05-21 — v2.0a roadmap created (8 phases, 51 requirements mapped)
 progress:
   total_phases: 8
   completed_phases: 0
@@ -48,6 +48,7 @@ Roadmap for v2.0a defined. 51 v1 requirements mapped to 8 phases (5-12). Phase 5
 ## Accumulated Context
 
 ### Key decisions locked at roadmap time
+
 - Phase 5 (Timezone Foundation) gates every other phase in v2.0a (PITFALLS #2 — project-killer).
 - Phase 8 (GCal) MUST surface `reauth_required` UI state explicitly; never silently show an empty calendar (PITFALLS #1).
 - Phase 11 (AI Day Planner) MUST run a deterministic Python validator post-pass after every LLM plan generation; re-prompt up to 2x on validation failure (PITFALLS #3).
@@ -59,6 +60,7 @@ Roadmap for v2.0a defined. 51 v1 requirements mapped to 8 phases (5-12). Phase 5
 - All UI phases (6, 7, 8, 10, 11) MUST consult paper.design via Paper MCP before coding.
 
 ### Phases needing phase-research (3 of 8)
+
 - Phase 8 (GCal OAuth) — first OAuth integration; refresh-token edge cases; reauth UX design.
 - Phase 10 (Planner UI) — new layout pattern; paper.design mockup including three empty states.
 - Phase 11 (AI Day Planner) — validator post-pass design; adversarial prompt testing.
