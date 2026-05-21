@@ -2,9 +2,9 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: Transparent Calorie Computation Editor
-status: milestone_complete
-stopped_at: v1.0 milestone archived
-last_updated: 2026-05-20T17:55:00.000Z
+status: Awaiting next milestone
+last_updated: "2026-05-21T08:36:12.698Z"
+last_activity: 2026-05-21 — Milestone v1.0 completed and archived
 progress:
   total_phases: 4
   completed_phases: 4
@@ -48,3 +48,14 @@ Run `/gsd:new-milestone` to start next milestone cycle (questioning → research
 
 ---
 *Last updated: 2026-05-20 after v1.0 milestone close*
+
+## Current Position
+
+Phase: Milestone v1.0 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-05-21 — Milestone v1.0 completed and archived
+
+## Operator Next Steps
+
+- Start the next milestone with /gsd-new-milestone
