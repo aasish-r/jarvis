@@ -262,23 +262,32 @@ chrome.windows.onFocusChanged.addListener(async (windowId) => {
 chrome.idle.setDetectionInterval(30);
 chrome.idle.onStateChanged.addListener(async (state) => {
   if (state === "active") return;
-  // idle or locked → emit idle_30s for current focused tab and clear focus.
-  if (focused) {
-    await emit({
-      event_type: "idle_30s",
-      domain: focused.domain,
-      title: focused.title,
-      data: { state },
-    });
-    // Treat as a blur (so the next active will re-emit focused).
-    await emit({
-      event_type: "tab_blurred",
-      domain: focused.domain,
-      title: focused.title,
-      data: { reason: "idle" },
-    });
-    focused = null;
+  if (!focused) return;
+  // System idle while a focused-and-audible tab is playing media is not idle —
+  // user is watching/listening with the tab in focus (e.g., long YouTube video,
+  // movie). Background music with the tab unfocused already terminates via the
+  // tab_blurred path; we never reach here in that case because focused is null.
+  try {
+    const tab = await chrome.tabs.get(focused.tabId);
+    if (tab.audible) return;
+  } catch {
+    // Tab vanished — fall through and emit terminator.
   }
+  // idle or locked → emit idle_30s for current focused tab and clear focus.
+  await emit({
+    event_type: "idle_30s",
+    domain: focused.domain,
+    title: focused.title,
+    data: { state },
+  });
+  // Treat as a blur (so the next active will re-emit focused).
+  await emit({
+    event_type: "tab_blurred",
+    domain: focused.domain,
+    title: focused.title,
+    data: { reason: "idle" },
+  });
+  focused = null;
 });
 
 // ─── runtime messages (popup + content script) ─────────────────────────────
