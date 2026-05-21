@@ -17,19 +17,13 @@ async def list_guidelines(
         stmt = stmt.where(Guideline.status == status)
     result = await db.execute(stmt)
     items = list(result.scalars().all())
-    logger.debug(
-        "Listed guidelines user=%s status=%s count=%d", user_id, status, len(items)
-    )
+    logger.debug("Listed guidelines user=%s status=%s count=%d", user_id, status, len(items))
     return items
 
 
-async def get_guideline(
-    db: AsyncSession, user_id: str, guideline_id: str
-) -> Guideline | None:
+async def get_guideline(db: AsyncSession, user_id: str, guideline_id: str) -> Guideline | None:
     result = await db.execute(
-        select(Guideline).where(
-            Guideline.id == guideline_id, Guideline.user_id == user_id
-        )
+        select(Guideline).where(Guideline.id == guideline_id, Guideline.user_id == user_id)
     )
     return result.scalar_one_or_none()
 
@@ -43,9 +37,7 @@ async def create_guideline(db: AsyncSession, user_id: str, data: dict) -> Guidel
     return guideline
 
 
-async def update_guideline(
-    db: AsyncSession, guideline: Guideline, data: dict
-) -> Guideline:
+async def update_guideline(db: AsyncSession, guideline: Guideline, data: dict) -> Guideline:
     for key, value in data.items():
         setattr(guideline, key, value)
     await db.flush()

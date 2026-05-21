@@ -54,12 +54,8 @@ async def get_guideline_route(
 ):
     guideline = await get_guideline(db, current_user.id, guideline_id)
     if not guideline:
-        logger.info(
-            "Guideline not found id=%s user=%s", guideline_id, current_user.id
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found"
-        )
+        logger.info("Guideline not found id=%s user=%s", guideline_id, current_user.id)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
     return GuidelineResponse.model_validate(guideline)
 
 
@@ -72,12 +68,8 @@ async def update_guideline_route(
 ):
     guideline = await get_guideline(db, current_user.id, guideline_id)
     if not guideline:
-        logger.info(
-            "Guideline not found id=%s user=%s", guideline_id, current_user.id
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found"
-        )
+        logger.info("Guideline not found id=%s user=%s", guideline_id, current_user.id)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
     data = req.model_dump(exclude_unset=True)
     updated = await update_guideline(db, guideline, data)
     return GuidelineResponse.model_validate(updated)
@@ -92,11 +84,7 @@ async def delete_guideline_route(
     """DELETE archives (D-09); hard delete is not exposed to the user."""
     guideline = await get_guideline(db, current_user.id, guideline_id)
     if not guideline:
-        logger.info(
-            "Guideline not found id=%s user=%s", guideline_id, current_user.id
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found"
-        )
+        logger.info("Guideline not found id=%s user=%s", guideline_id, current_user.id)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
     await archive_guideline(db, guideline)
     return {"ok": True}

@@ -14,7 +14,7 @@ Locked decisions:
 """
 
 from datetime import datetime
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -61,15 +61,12 @@ class RuleParams(BaseModel):
     @model_validator(mode="after")
     def _check_per_type_required(self) -> "RuleParams":
         # D-04: per-type field requirements
-        if self.type == "no_meetings_before":
-            if self.end_time is None:
-                raise ValueError("no_meetings_before requires end_time")
-        elif self.type == "no_meetings_after":
-            if self.start_time is None:
-                raise ValueError("no_meetings_after requires start_time")
-        elif self.type == "protect_block":
-            if self.start_time is None or self.end_time is None:
-                raise ValueError("protect_block requires both start_time and end_time")
+        if self.type == "no_meetings_before" and self.end_time is None:
+            raise ValueError("no_meetings_before requires end_time")
+        if self.type == "no_meetings_after" and self.start_time is None:
+            raise ValueError("no_meetings_after requires start_time")
+        if self.type == "protect_block" and (self.start_time is None or self.end_time is None):
+            raise ValueError("protect_block requires both start_time and end_time")
 
         # Validate any provided time strings.
         if self.start_time is not None:
@@ -87,7 +84,7 @@ class RuleParams(BaseModel):
 
 
 GuidelineParams = Annotated[
-    Union[TimeBudgetParams, RuleParams],
+    TimeBudgetParams | RuleParams,
     Field(discriminator="kind"),
 ]
 
