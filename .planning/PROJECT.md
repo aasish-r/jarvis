@@ -34,6 +34,24 @@ The user can see *why* their day went the way it did — across food, training, 
 
 **Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals — **no Mental page**.
 
+## Current Milestone: v2.0a — Daily Planner (Planning Layer)
+
+**Goal:** Ship a real planner — Tasks UI for prioritization + scheduling, a Daily Planner that schedules tasks to time slots honoring user-declared Guidelines, read-only Google Calendar as constraints, and Telegram day-replan confirmations.
+
+**Target features (v2.0a):**
+
+- Task Manager UI — board + list views with priority + scheduling (backend exists, UI doesn't)
+- Daily Planner core — schedule tasks to time slots; pacing/rest logic; honor goals
+- Google Calendar (read-only) — pull events as constraints; planner schedules around them
+- Guidelines — user time budgets ("4h focus/day", "1h personal/day") + rules ("no meetings before 10am")
+- Telegram day-replan confirmations — extend existing free-form action extraction
+
+**Deferred to v2.0b** (fast follow-up; see `seeds/v2-0b-execution-loop.md`):
+- Slot notifications, end-of-slot check-in, cron/scheduler infra, daily retro
+
+**Concept input:** `notes/next-milestone-daily-planner.md` (captured 2026-05-21 in /gsd:explore)
+**Reference:** `docs/TRACKING.md` Phase 3 + 3.5 + 4 (Guidelines portion)
+
 ## Requirements
 
 ### Validated
@@ -56,7 +74,7 @@ The user can see *why* their day went the way it did — across food, training, 
 
 ### Active
 
-(None — next milestone scope is being defined via `/gsd:new-milestone`)
+(See **Current Milestone: v2.0a** above. Active requirements live in `REQUIREMENTS.md` once defined.)
 
 ### Out of Scope (project-wide)
 
@@ -128,4 +146,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-05-21 — broadened scope from "calorie editor project" to "Jarvis platform" after v1.5 wellbeing milestone*
+*Last updated: 2026-05-21 — v2.0a Daily Planner milestone started after v1.0 formally archived*
