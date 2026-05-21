@@ -20,7 +20,7 @@
 
 ### v2.0a Daily Planner — Planning Layer
 
-- [ ] **Phase 5: Timezone Foundation** — Add `users.timezone`, canonical `today(user_id)` helper, audit wellbeing rollups
+- [x] **Phase 5: Timezone Foundation** — Add `users.timezone`, canonical `today(user_id)` helper, audit wellbeing rollups (completed 2026-05-21)
 - [ ] **Phase 6: Tasks UI (Board + List)** — Render board + list views over existing tasks backend with priority, scheduling, inline edit
 - [ ] **Phase 7: Guidelines Domain** — `guidelines/` domain (time budgets + rules, soft/hard) + management UI
 - [ ] **Phase 8: Google Calendar OAuth (Read-Only)** — OAuth connect, multi-calendar picker, refresh + reauth UX
@@ -50,8 +50,8 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 05-02-PLAN.md — Wellbeing tz-aware rollups: refactor `_day_bounds()` to accept user_tz, data-migration revision recomputes historic rollups, FOUND-03 regression test (FOUND-03)
-- [ ] 05-03-PLAN.md — Refactor 12 user-facing "today" call sites (5 AI files + tasks service/router + 8 widgets) to use the helper (FOUND-02)
+- [x] 05-02-PLAN.md — Wellbeing tz-aware rollups: refactor `_day_bounds()` to accept user_tz, data-migration revision recomputes historic rollups, FOUND-03 regression test (FOUND-03)
+- [x] 05-03-PLAN.md — Refactor 12 user-facing "today" call sites (5 AI files + tasks service/router + 8 widgets) to use the helper (FOUND-02)
 
 **Cross-cutting constraints:**
 
@@ -193,7 +193,7 @@ Plans:
 | 2. Unit Conversions & Food Library | v1.0 | 2/2 | Complete | 2026-05-19 |
 | 3. AI Extraction Integration | v1.0 | 1/1 | Complete | 2026-05-19 |
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
-| 5. Timezone Foundation | v2.0a | 1/3 | In Progress|  |
+| 5. Timezone Foundation | v2.0a | 3/3 | Complete   | 2026-05-21 |
 | 6. Tasks UI (Board + List) | v2.0a | 0/? | Not started | — |
 | 7. Guidelines Domain | v2.0a | 0/? | Not started | — |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 0/? | Not started | — |
