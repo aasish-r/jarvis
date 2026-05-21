@@ -96,7 +96,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 07-01-PLAN.md — Backend domain: alembic migration + ORM model + Pydantic discriminated-union schemas + service + thin router + main.py registration + backend tests + frontend types (GUIDE-01, GUIDE-02, GUIDE-03, GUIDE-04)
+- [x] 07-01-PLAN.md — Backend domain: alembic migration + ORM model + Pydantic discriminated-union schemas + service + thin router + main.py registration + backend tests + frontend types (GUIDE-01, GUIDE-02, GUIDE-03, GUIDE-04)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -208,7 +208,7 @@ Plans:
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
 | 5. Timezone Foundation | v2.0a | 3/3 | Complete   | 2026-05-21 |
 | 6. Tasks UI (Board + List) | v2.0a | 0/? | Not started | — |
-| 7. Guidelines Domain | v2.0a | 0/? | Not started | — |
+| 7. Guidelines Domain | v2.0a | 1/3 | In Progress|  |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 0/? | Not started | — |
 | 9. Planner Models + compute_day Boundary | v2.0a | 0/? | Not started | — |
 | 10. Planner Page UI (Manual Mode) | v2.0a | 0/? | Not started | — |
