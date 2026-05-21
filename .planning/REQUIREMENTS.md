@@ -122,22 +122,76 @@ Each requirement maps to exactly one phase via traceability table at bottom.
 
 ## Traceability
 
-Filled by roadmapper. All v1 requirements should map to exactly one phase.
+All v1 requirements map to exactly one phase. Coverage: 51/51 (100%).
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| FOUND-01..03 | TBD | Pending |
-| TASKS-01..08 | TBD | Pending |
-| GCAL-01..08 | TBD | Pending |
-| GUIDE-01..06 | TBD | Pending |
-| PLAN-01..10 | TBD | Pending |
-| AIPLAN-01..08 | TBD | Pending |
-| TGREPLAN-01..06 | TBD | Pending |
+| FOUND-01 | Phase 5 — Timezone Foundation | Pending |
+| FOUND-02 | Phase 5 — Timezone Foundation | Pending |
+| FOUND-03 | Phase 5 — Timezone Foundation | Pending |
+| TASKS-01 | Phase 6 — Tasks UI (Board + List) | Pending |
+| TASKS-02 | Phase 6 — Tasks UI (Board + List) | Pending |
+| TASKS-03 | Phase 6 — Tasks UI (Board + List) | Pending |
+| TASKS-04 | Phase 6 — Tasks UI (Board + List) | Pending |
+| TASKS-05 | Phase 6 — Tasks UI (Board + List) | Pending |
+| TASKS-06 | Phase 6 — Tasks UI (Board + List) | Pending |
+| TASKS-07 | Phase 6 — Tasks UI (Board + List) | Pending |
+| TASKS-08 | Phase 6 — Tasks UI (Board + List) | Pending |
+| GUIDE-01 | Phase 7 — Guidelines Domain | Pending |
+| GUIDE-02 | Phase 7 — Guidelines Domain | Pending |
+| GUIDE-03 | Phase 7 — Guidelines Domain | Pending |
+| GUIDE-04 | Phase 7 — Guidelines Domain | Pending |
+| GUIDE-05 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| GUIDE-06 | Phase 7 — Guidelines Domain | Pending |
+| GCAL-01 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| GCAL-02 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| GCAL-03 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| GCAL-04 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| GCAL-05 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| GCAL-06 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| GCAL-07 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| GCAL-08 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
+| PLAN-01 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-02 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-03 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-04 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-05 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-06 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-07 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-08 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-09 | Phase 9 — Planner Models + compute_day Boundary | Pending |
+| PLAN-10 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| AIPLAN-01 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-02 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-03 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-04 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-05 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-06 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-07 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-08 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| TGREPLAN-01 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
+| TGREPLAN-02 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
+| TGREPLAN-03 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
+| TGREPLAN-04 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
+| TGREPLAN-05 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
+| TGREPLAN-06 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
 
-**Coverage (after roadmap):**
+**Coverage:**
 - v1 requirements: 51 total
-- Mapped to phases: TBD
-- Unmapped: TBD
+- Mapped to phases: 51
+- Unmapped: 0
+
+**Phase distribution:**
+- Phase 5 (Timezone Foundation): 3 requirements
+- Phase 6 (Tasks UI): 8 requirements
+- Phase 7 (Guidelines Domain): 5 requirements (GUIDE-01..04, GUIDE-06)
+- Phase 8 (GCal OAuth): 8 requirements
+- Phase 9 (Planner Models): 1 requirement (PLAN-09)
+- Phase 10 (Planner Page UI): 10 requirements (PLAN-01..08, PLAN-10, GUIDE-05)
+- Phase 11 (AI Day Planner): 8 requirements
+- Phase 12 (Telegram Replan): 6 requirements
+
+**Note on GUIDE-05:** Mapped to Phase 10 (not Phase 7) because it is a planner-page surface — the inline progress + violation rendering depends on the planner page existing. Phase 7 owns the Guidelines management page; Phase 10 owns the planner-page rendering of Guidelines.
 
 ---
 
@@ -151,4 +205,4 @@ Filled by roadmapper. All v1 requirements should map to exactly one phase.
 
 ---
 *Requirements defined: 2026-05-21*
-*Last updated: 2026-05-21 after initial scoping (synthesis-driven)*
+*Last updated: 2026-05-21 — traceability table populated by roadmapper (51/51 mapped to phases 5-12)*
