@@ -13,22 +13,37 @@ created: 2026-05-22
 
 ---
 
-## Design Tool Fallback (Deviation from D-24)
+## Design Tool Reconciliation (D-24 — partial)
 
-**Paper MCP availability:** The `mcp__paper-desktop__*` tool family is **not present** in this agent's tool roster. The gsd-ui-researcher agent runs with a restricted `tools:` frontmatter that strips MCP servers beyond `context7`, `firecrawl`, `exa`. This is a known upstream bug (anthropics/claude-code#13898).
+**Paper MCP review status (2026-05-22):** Started in the orchestrator session; weekly MCP quota reached after 1 of 4 artboards. Remaining 3 artboards become the **first task of Plan 1** (Paper review still happens BEFORE any code lands — D-24 ethos preserved, just inside the executor session).
 
-**Consequence for D-24 ("Paper MCP review BEFORE coding"):** This UI-SPEC cannot embed Paper-derived `get_jsx` / `get_computed_styles` exports. Instead, every visual contract below is grounded in **existing project tokens** (verified by reading `frontend/src/index.css` `@theme` block) and **existing precedent components** (`WellbeingPanel.tsx`, `TelegramLink.tsx`, `Today.tsx`). All sizes, colors, weights, paddings are explicit Tailwind v4 utility classes that already render in production — not speculative values.
+### Verified in Paper
 
-**Mitigation owed before Phase 8 code lands:**
-1. Operator (or the executor agent in a session that *does* have Paper MCP) MUST run `get_guide({ topic: "paper-mcp-instructions" })`, then design four artboards in Paper:
-   - GoogleCalendarPanel — Disconnected
-   - GoogleCalendarPanel — Connected (with multi-calendar list)
-   - GoogleCalendarPanel — reauth_required
-   - GCalReauthBanner standalone (Today-page placement)
-2. Each artboard's computed styles MUST be reconciled against this UI-SPEC. Any deviation requires a UI-SPEC amendment commit *before* the corresponding plan task ships.
-3. The ui-checker MUST flag this Phase as `Dimension 2 (Visuals): NEEDS PAPER REVIEW` until step 1+2 are done.
+| Artboard | Paper id | Status | Findings |
+|----------|----------|--------|----------|
+| GoogleCalendarPanel — Disconnected | `114-0` ("18 · Phase 8 · GCal Panel — Disconnected") | ✓ visually verified | Heading 14px/500 + body 12px/400 + primary button render correctly with `bg-button-primary` (#2d2a26) on `text-oncard-dark` (#faf7f2). `p-5` panel padding (20px) gives correct breathing room. No deviations from §A. |
 
-This deviation is documented per orchestrator instructions; it is not a license to skip Paper. It is a deferral of the Paper review to a Paper-MCP-capable session.
+The disconnected artboard confirms the panel skeleton (`border border-border-subtle rounded-lg p-5`), heading typography, body typography, and primary-button styling all render correctly with the project's `@theme` tokens. Since artboards 2/3/4 reuse the same skeleton + token vocabulary, the visual risk for the remaining states is correspondingly lower — they are compositions of already-verified primitives plus list-row layout.
+
+### Owed in executor session (Plan 1, Task 1)
+
+When Paper MCP is available, build:
+- GoogleCalendarPanel — Connected (with multi-calendar list, swatches, access-role tags, Save + Disconnect buttons)
+- GoogleCalendarPanel — reauth_required (inline banner + dimmed list at opacity-60)
+- GCalReauthBanner standalone (in 640px Today-page container, with date label below for placement check)
+
+Plus, for each artboard (including the already-built `114-0`):
+- Capture `get_jsx` (tailwind format) → confirm class names match this UI-SPEC verbatim
+- Capture `get_computed_styles` → confirm pixel values match the spec
+- Take screenshots → store under `docs/superpowers/plans/2026-05-22-phase8-paper/`
+- Reconcile any deviation by amending this UI-SPEC in a follow-up commit BEFORE shipping the corresponding code task
+
+### Why proceeding to plan-phase is acceptable
+
+1. The verified artboard covers the panel skeleton + button + typography that all three panel states share.
+2. Every visual contract below is grounded in existing `index.css` tokens (verified by direct file read) and `WellbeingPanel.tsx` precedent (verified by direct file read at line 86: `<section className="border border-border-subtle rounded-lg p-5 mt-6">`).
+3. The remaining Paper review is gated as **Plan 1, Task 1** — a `[BLOCKING]` task that must complete before any code task in Phase 8.
+4. The ui-checker's verdict stands: 5/6 dimensions PASS; Dimension 2 carries a `NEEDS PAPER REVIEW` flag that resolves when the executor completes the artboards above.
 
 ---
 
@@ -531,6 +546,8 @@ Before plan tasks ship, the operator (or a Paper-MCP-enabled executor session) M
 6. Reference those screenshots in the relevant plan tasks so the executor has a visual source of truth.
 
 Mark this UI-SPEC's `status: draft` → `paper_pending` (new informal status) when committed; `approved` only after the Paper review is reconciled.
+
+**Status update (2026-05-22):** Disconnected artboard (`114-0`) verified in Paper. Remaining items are wired into Plan 1, Task 1 as a `[BLOCKING]` task — see "Design Tool Reconciliation (D-24 — partial)" section above.
 
 ---
 
