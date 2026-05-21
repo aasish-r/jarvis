@@ -1,9 +1,10 @@
 import logging
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import today
 from app.domains.goals.models import Goal
 from app.domains.tasks.models import Task
 
@@ -15,7 +16,8 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
     result = await db.execute(select(Goal).where(Goal.user_id == user_id, Goal.status == "active"))
     goals = list(result.scalars().all())
 
-    week_ago = date.today() - timedelta(days=7)
+    today_d = await today(db, user_id)
+    week_ago = today_d - timedelta(days=7)
     goal_data = []
     for goal in goals:
         count_result = await db.execute(
