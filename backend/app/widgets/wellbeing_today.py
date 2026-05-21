@@ -9,18 +9,18 @@ sparkline + top-3 chips.
 from __future__ import annotations
 
 import logging
-from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import today
 from app.domains.wellbeing.service import summary as compute_summary
 
 logger = logging.getLogger(__name__)
 
 
 async def fetch(db: AsyncSession, user_id: str) -> dict:
-    today = date.today()
-    s = await compute_summary(db, user_id, today, today)
+    today_d = await today(db, user_id)
+    s = await compute_summary(db, user_id, today_d, today_d)
 
     # Flatten by_hour from list[{hour, active_seconds}] to a 24-element list of seconds.
     by_hour_raw = s.get("by_hour", []) or []
