@@ -32,17 +32,21 @@
 ## Phase Details
 
 ### Phase 5: Timezone Foundation
-**Goal**: Every v2.0a code path honors the user's local timezone consistently.
+**Goal**: Establish a single source of truth for "today" in the Jarvis backend so every v2.0a-adjacent code path (planner, AI, wellbeing rollups, today-page widgets) honors the user's local day rather than the server's UTC day.
 **Depends on**: Nothing (foundation)
 **Requirements**: FOUND-01, FOUND-02, FOUND-03
-**Success Criteria** (what must be TRUE):
-  1. User has a `timezone` field on their account (IANA name, defaults to system at signup) and can update it from Settings.
-  2. Any v2.0a code path that needs "today" calls a single `today(user_id)` helper that returns the user-local date — no `datetime.utcnow().date()` in planner-adjacent code.
-  3. Wellbeing rollups continue to compute the correct "today" buckets when the user's timezone is non-UTC (regression suite passes for `America/Los_Angeles`).
-**Plans**: 1-2
-**UI hint**: yes
+**Success Criteria** (what must be TRUE — re-scoped per CONTEXT.md D-01: India-only, no Settings UI in this phase):
+  1. User has a `timezone` field on their account (IANA name, NOT NULL DEFAULT `Asia/Kolkata`) — schema is future-proof for multi-region without further migration; no Settings UI in this phase.
+  2. Every v2.0a "today"-bucket call site uses `today(db, user_id)` from `app/core/time.py` — not `date.today()` or `datetime.utcnow().date()`.
+  3. Wellbeing rollups bucket correctly when the user's tz is non-UTC (regression test for `Asia/Kolkata` passes — IST is +5:30 from UTC, so every test is non-trivially non-UTC).
+**Plans**: 3 plans
+Plans:
+- [ ] 05-01-PLAN.md — Helper foundation: `users.timezone` column + `app/core/time.py::today()`/`day_bounds()` + Alembic migration + unit tests (FOUND-01, FOUND-02)
+- [ ] 05-02-PLAN.md — Wellbeing tz-aware rollups: refactor `_day_bounds()` to accept user_tz, data-migration revision recomputes historic rollups, FOUND-03 regression test (FOUND-03)
+- [ ] 05-03-PLAN.md — Refactor 12 user-facing "today" call sites (5 AI files + tasks service/router + 8 widgets) to use the helper (FOUND-02)
+**UI hint**: no (Settings UI deferred per D-01)
 **Needs research**: no
-**Notes**: This phase MUST land before Phases 6-12 (PITFALLS #2 — project-killer).
+**Notes**: This phase MUST land before Phases 6-12 (PITFALLS #2 — project-killer). Plans 02 and 03 run in parallel after Plan 01 (Wave 1 → Wave 2).
 
 ### Phase 6: Tasks UI (Board + List)
 **Goal**: User can prioritize, schedule, and edit tasks from a real Tasks page (board + list views) — completing the v1 Tasks-domain UI gap.
@@ -155,7 +159,7 @@
 | 2. Unit Conversions & Food Library | v1.0 | 2/2 | Complete | 2026-05-19 |
 | 3. AI Extraction Integration | v1.0 | 1/1 | Complete | 2026-05-19 |
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
-| 5. Timezone Foundation | v2.0a | 0/? | Not started | — |
+| 5. Timezone Foundation | v2.0a | 0/3 | Planned | — |
 | 6. Tasks UI (Board + List) | v2.0a | 0/? | Not started | — |
 | 7. Guidelines Domain | v2.0a | 0/? | Not started | — |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 0/? | Not started | — |
@@ -166,4 +170,4 @@
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-21 — v2.0a Daily Planner phases (5-12) appended*
+*Last updated: 2026-05-21 — Phase 5 plans created (3 plans, 2 waves)*
