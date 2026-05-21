@@ -17,6 +17,7 @@ Activate immediately after v2.0a ships. This is a **fast follow-up**, not a long
 - **End-of-Slot Check-in** — auto-prompt at slot end; "finished? 1-5 quality?" + note. Captures actual duration + completion + quality.
 - **Cron / Scheduler Infrastructure** — APScheduler in-process. Jobs in `backend/app/jobs/`. Idempotent. Manual-trigger HTTP endpoints. Pre-req for Daily Retro.
 - **Daily Retro** — auto-generated end-of-day recap on Today + Journal pages. LLM pass over slot events + completed tasks.
+- **Auto-cron morning plan-proposal at 7am** — slipped from v2.0a (deferred 2026-05-21). v2.0a ships only a "Plan my day" user-CTA. v2.0b adds APScheduler so the Bell suggestion auto-fires daily, mirroring to Telegram. Cheap because APScheduler is already landing for slot notifications.
 
 ## Why this matters
 
