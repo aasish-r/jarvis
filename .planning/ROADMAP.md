@@ -92,10 +92,23 @@ Plans:
   4. User can edit and delete Guidelines from the management page.
   5. Guidelines management UI is verified against paper.design tokens via Paper MCP before code lands.
 
-**Plans**: 2
+**Plans**: 3 plans
+Plans:
+**Wave 1**
+
+- [ ] 07-01-PLAN.md — Backend domain: alembic migration + ORM model + Pydantic discriminated-union schemas + service + thin router + main.py registration + backend tests + frontend types (GUIDE-01, GUIDE-02, GUIDE-03, GUIDE-04)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 07-02-PLAN.md — Frontend Guidelines page + GuidelineModal + GuidelineCard + DowChipPicker + useGuidelines hook + API client + App.tsx route + vitest coverage (GUIDE-01, GUIDE-02, GUIDE-03, GUIDE-04)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 07-03-PLAN.md — Paper MCP token-conformance audit (D-18 surfaces 1..6) + BLOCKING UAT against Roadmap success criteria 1..5 (GUIDE-06)
+
 **UI hint**: yes
 **Needs research**: no
-**Notes**: GUIDE-05 (planner inline surfacing) lives in Phase 10 with the planner page. paper.design via Paper MCP must be consulted before coding.
+**Notes**: GUIDE-05 (planner inline surfacing) lives in Phase 10 with the planner page. paper.design via Paper MCP consulted in Plan 03 (UI-SPEC pre-validated against the sketch-findings-jarvis SKILL).
 
 ### Phase 8: Google Calendar OAuth (Read-Only)
 
