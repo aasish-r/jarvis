@@ -393,7 +393,7 @@ A feature for Jarvis's nutrition tracking that replaces the flat calorie edit fo
 <!-- GSD:skills-start source:skills/ -->
 ## Project Skills
 
-No project skills found. Add skills to any of: `.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`, or `.codex/skills/` with a `SKILL.md` index file.
+- **Sketch findings for jarvis** (validated design decisions, CSS patterns, visual direction for `/guidelines` and the backlogged AI prompt entry) → `Skill("sketch-findings-jarvis")`
 <!-- GSD:skills-end -->
 
 <!-- GSD:workflow-start source:GSD defaults -->
