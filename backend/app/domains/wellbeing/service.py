@@ -26,8 +26,10 @@ from app.domains.wellbeing.models import (
     WellbeingTrackedDomain,
 )
 from app.domains.wellbeing.rollups import (
+    ACTIVITY_EVENTS,
     MAX_SESSION_SECONDS,
     TERMINATOR_EVENTS,
+    UNTERMINATED_GRACE_SECONDS,
     _compute_active_seconds,
     _ensure_utc,
 )
@@ -70,19 +72,32 @@ async def _by_hour_from_events(
     for evs in by_key.values():
         evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
         open_at: datetime | None = None
+        last_activity: datetime | None = None
         for ev in evs:
             ts = _ensure_utc(ev.occurred_at)
             if ev.event_type == "tab_focused":
                 if open_at is not None:
-                    seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
+                    end_ts = (last_activity or open_at) + timedelta(
+                        seconds=UNTERMINATED_GRACE_SECONDS
+                    )
+                    end_ts = min(end_ts, ts)
+                    seconds = min(
+                        MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds()))
+                    )
                     sessions_by_hour[open_at.hour] += seconds
                 open_at = ts
+                last_activity = ts
             elif ev.event_type in TERMINATOR_EVENTS and open_at is not None:
                 seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
                 sessions_by_hour[open_at.hour] += seconds
                 open_at = None
+                last_activity = None
+            elif ev.event_type in ACTIVITY_EVENTS and open_at is not None:
+                last_activity = ts
         if open_at is not None:
-            seconds = min(MAX_SESSION_SECONDS, max(0, int((end_dt - open_at).total_seconds())))
+            end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+            end_ts = min(end_ts, end_dt)
+            seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
             sessions_by_hour[open_at.hour] += seconds
 
     return [{"hour": h, "active_seconds": sessions_by_hour.get(h, 0)} for h in range(24)]
