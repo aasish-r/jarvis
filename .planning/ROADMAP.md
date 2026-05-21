@@ -46,7 +46,7 @@
 Plans:
 **Wave 1**
 
-- [ ] 05-01-PLAN.md — Helper foundation: `users.timezone` column + `app/core/time.py::today()`/`day_bounds()` + Alembic migration + unit tests (FOUND-01, FOUND-02)
+- [x] 05-01-PLAN.md — Helper foundation: `users.timezone` column + `app/core/time.py::today()`/`day_bounds()` + Alembic migration + unit tests (FOUND-01, FOUND-02)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -193,7 +193,7 @@ Plans:
 | 2. Unit Conversions & Food Library | v1.0 | 2/2 | Complete | 2026-05-19 |
 | 3. AI Extraction Integration | v1.0 | 1/1 | Complete | 2026-05-19 |
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
-| 5. Timezone Foundation | v2.0a | 0/3 | Planned | — |
+| 5. Timezone Foundation | v2.0a | 1/3 | In Progress|  |
 | 6. Tasks UI (Board + List) | v2.0a | 0/? | Not started | — |
 | 7. Guidelines Domain | v2.0a | 0/? | Not started | — |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 0/? | Not started | — |
