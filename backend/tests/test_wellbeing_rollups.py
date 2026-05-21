@@ -115,9 +115,10 @@ async def test_rollup_idle_terminates_session(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_rollup_unterminated_session_clamps_to_eod(db, sample_user):
+async def test_rollup_unterminated_session_uses_grace(db, sample_user):
+    """No terminator and no scroll activity → close at focus + grace (30s)."""
     device = await _seed_user_and_device(db, sample_user)
-    base = datetime(2026, 5, 20, 23, 59, 0, tzinfo=UTC)
+    base = datetime(2026, 5, 20, 9, 0, 0, tzinfo=UTC)
     db.add(_ev(sample_user.id, device.id, "tab_focused", "x.com", base))
     await db.flush()
     await recompute_rollups_for_dates(db, sample_user.id, {date(2026, 5, 20)})
@@ -126,8 +127,48 @@ async def test_rollup_unterminated_session_clamps_to_eod(db, sample_user):
             select(WellbeingDailyRollup).where(WellbeingDailyRollup.user_id == sample_user.id)
         )
     ).scalar_one()
-    # Only 60 seconds remain in the day; cap is the smaller of (eod, MAX).
-    assert rollup.active_seconds == 60
+    assert rollup.active_seconds == 30
+
+
+@pytest.mark.asyncio
+async def test_rollup_unterminated_session_uses_last_scroll_plus_grace(db, sample_user):
+    """No terminator but scroll bursts present → close at last_scroll + grace.
+
+    Regression test for the MV3 service-worker terminator-loss bug, where a
+    short browsing session was being inflated to MAX_SESSION_SECONDS (30m).
+    """
+    device = await _seed_user_and_device(db, sample_user)
+    base = datetime(2026, 5, 20, 9, 0, 0, tzinfo=UTC)
+    db.add(_ev(sample_user.id, device.id, "tab_focused", "x.com", base))
+    # User scrolls for ~40 seconds, then SW dies before blur fires.
+    db.add(_ev(sample_user.id, device.id, "scroll_burst", "x.com", base + timedelta(seconds=15)))
+    db.add(_ev(sample_user.id, device.id, "scroll_burst", "x.com", base + timedelta(seconds=40)))
+    await db.flush()
+    await recompute_rollups_for_dates(db, sample_user.id, {date(2026, 5, 20)})
+    rollup = (
+        await db.execute(
+            select(WellbeingDailyRollup).where(WellbeingDailyRollup.user_id == sample_user.id)
+        )
+    ).scalar_one()
+    # focus_at=0, last_scroll=40, grace=30 → session ends at 70s.
+    assert rollup.active_seconds == 70
+
+
+@pytest.mark.asyncio
+async def test_rollup_unterminated_session_caps_at_eod(db, sample_user):
+    """Grace must not push the session past the day boundary."""
+    device = await _seed_user_and_device(db, sample_user)
+    base = datetime(2026, 5, 20, 23, 59, 50, tzinfo=UTC)
+    db.add(_ev(sample_user.id, device.id, "tab_focused", "x.com", base))
+    await db.flush()
+    await recompute_rollups_for_dates(db, sample_user.id, {date(2026, 5, 20)})
+    rollup = (
+        await db.execute(
+            select(WellbeingDailyRollup).where(WellbeingDailyRollup.user_id == sample_user.id)
+        )
+    ).scalar_one()
+    # 10 seconds remain in the day; grace would suggest 30, but eod caps it.
+    assert rollup.active_seconds == 10
 
 
 @pytest.mark.asyncio

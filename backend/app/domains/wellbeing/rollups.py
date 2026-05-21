@@ -5,9 +5,12 @@ has any event on that date and UPSERT the resulting rollup rows. Rollups for
 dates that no longer have any events are deleted so the table reflects truth.
 
 ``active_seconds`` calculation: per (user, device, domain) timeline, pair each
-``tab_focused`` with the next ``tab_blurred``/``idle_30s``/``tab_closed`` event
-(or end-of-day if no terminator), clamped to a max of ``MAX_SESSION_SECONDS``
-(1800s) per session — protects against forgotten-tab pathologies.
+``tab_focused`` with the next ``tab_blurred``/``idle_30s``/``tab_closed`` event.
+If no terminator (e.g., Chrome MV3 SW was suspended before emitting blur), the
+session closes at ``last_activity + UNTERMINATED_GRACE_SECONDS`` where
+``last_activity`` is the latest scroll_burst within the session (or the focus
+event itself if none). Each session is clamped to ``MAX_SESSION_SECONDS``
+(1800s) — protects against forgotten-tab pathologies.
 """
 
 from __future__ import annotations
@@ -31,6 +34,12 @@ logger = logging.getLogger(__name__)
 
 MAX_SESSION_SECONDS = 1800
 TERMINATOR_EVENTS = {"tab_blurred", "idle_30s", "tab_closed"}
+ACTIVITY_EVENTS = {"tab_focused", "scroll_burst"}
+# When a focus session has no terminator (MV3 service worker can drop the
+# blur/idle/close on shutdown), close it at last_activity + this grace.
+# Matches chrome.idle.setDetectionInterval(30) — beyond this, Chrome itself
+# would have fired idle_30s.
+UNTERMINATED_GRACE_SECONDS = 30
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -57,24 +66,35 @@ def _compute_active_seconds(events: list[WellbeingEvent], day_end: datetime) -> 
 
     ``events`` must be sorted by ``occurred_at`` ascending and scoped to a
     single (user, device, domain) — the caller groups them.
+
+    For unterminated sessions (no blur/idle/close — typically because Chrome's
+    MV3 service worker was suspended before emitting), we close at
+    ``last_activity + UNTERMINATED_GRACE_SECONDS`` instead of end-of-day.
     """
     total = 0
     open_at: datetime | None = None
+    last_activity: datetime | None = None
     for ev in events:
         ts = _ensure_utc(ev.occurred_at)
         if ev.event_type == "tab_focused":
             if open_at is not None:
-                # An unterminated focus before this one — close it now.
-                seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
+                end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+                end_ts = min(end_ts, ts)
+                seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
                 total += seconds
             open_at = ts
+            last_activity = ts
         elif ev.event_type in TERMINATOR_EVENTS and open_at is not None:
             seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
             total += seconds
             open_at = None
+            last_activity = None
+        elif ev.event_type in ACTIVITY_EVENTS and open_at is not None:
+            last_activity = ts
     if open_at is not None:
-        # Unterminated session: clamp at end-of-day.
-        seconds = min(MAX_SESSION_SECONDS, max(0, int((day_end - open_at).total_seconds())))
+        end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+        end_ts = min(end_ts, day_end)
+        seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
         total += seconds
     return total
 
