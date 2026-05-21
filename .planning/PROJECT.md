@@ -1,72 +1,131 @@
-# Transparent Calorie Computation Editor
+# Jarvis — AI Life Coach
 
 ## What This Is
 
-A feature for Jarvis's nutrition tracking that provides full ingredient-level calorie computation transparency. Users see how each meal's calories were calculated (qty × unit → grams × kcal/100g), can fix any step in the chain, save corrections to their personal food library, and handle batch/shared meals with portion math (prepared vs consumed quantities).
+A personal AI life coach that captures life data across many domains (tasks, fitness, nutrition, sleep, mental wellbeing, journaling, browser attention) from many surfaces (web app, Telegram bot, Chrome extension), grounds an extraction-engine LLM in real context, and reflects it back through dashboards, daily narration, and weekly summaries.
+
+Single-user system. Backend = Python/FastAPI + SQLite. Frontend = React/Vite/TypeScript + Tailwind. AI = LiteLLM. UI design language is locked to paper.design tokens via the Paper MCP.
 
 ## Core Value
 
-When a calorie calculation is wrong, the user can see exactly *why* it's wrong and fix the specific thing that's off — not just override the final number.
+The user can see *why* their day went the way it did — across food, training, sleep, attention, and mood — and Jarvis can reflect honestly using the actual data, not feel-good aggregates.
 
 ## Current State
 
-**Shipped:** v1.0 (2026-05-20)
+**Shipped milestones:**
+- ✅ v1.0 — Transparent Calorie Computation Editor (2026-05-20) — ingredient-level edit + portion math
+- ✅ v1.5 — Digital Wellbeing Sensor (2026-05-21) — Chrome extension + `wellbeing` domain + AI grounding
 
-The full ingredient editor, food library persistence, AI extraction integration, and portion math are live in production. The system handles:
-- Editing confirmed meals at the ingredient level (qty, unit, grams, kcal, macros)
-- Saving corrections to a personal food library (kcal/100g + unit→gram conversions)
-- AI extraction consulting saved conversions before LLM fallback
-- Portion math for batch meals ("made 500g, had 250g" → correct kcal scaling)
-- Fail-loud behavior when portion data is invalid (surfaces error rather than silent wrong answer)
+**Codebase:** ~34k LOC (Python + TypeScript + Chrome extension)
+**Stack:** FastAPI, SQLAlchemy async, SQLite, React 19, Vite 8, Tailwind 4, LiteLLM, Chrome MV3
+**Surfaces today:** web app (login → today/tasks/fitness/journal/progress/weekly/settings), Telegram bot (extraction-driven), Chrome extension (browser attention)
 
-**Codebase:** ~30,800 LOC (Python + TypeScript)
-**Stack:** FastAPI, React 19, SQLAlchemy async, SQLite, LiteLLM, Tailwind 4
+**Domains in backend:**
+- `goals/` — goal tracking
+- `tasks/` — priority-based task management
+- `fitness/` — workouts, weight, PRs (Telegram capture)
+- `nutrition/` — meals, water, food library, portion math (Telegram capture)
+- `sleep/` — sleep/wake, quality
+- `mental/` — `mental_fitness_logs` table with mood, energy, flow, session_type — **no dedicated UI yet**
+- `events/` — generic JSON event stream
+- `wellbeing/` — browser attention via Chrome extension
+- `audit/` — AI audit logs
+- `weekly_summaries/` — composite weekly view
+
+**Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals — **no Mental page**.
 
 ## Requirements
 
 ### Validated
 
-- ✓ EDIT-01..08: Full ingredient editor with editable fields, add/remove, autocomplete — v1.0
-- ✓ FOOD-01..04: Food library persistence with unit conversions and extrapolation — v1.0
-- ✓ AIEX-01..02: AI extraction using saved conversions with confidence tagging — v1.0
-- ✓ SPEC-1..7: Portion math with prepared/consumed scaling end-to-end — v1.0
+**v1.0 — Calorie Editor:**
+- ✓ EDIT-01..08: Ingredient editor (qty/unit/grams/kcal/macros, add/remove, autocomplete)
+- ✓ FOOD-01..04: Personal food library + unit conversions + extrapolation
+- ✓ AIEX-01..02: Extraction consults saved conversions before LLM
+- ✓ SPEC-1..7: Portion math (prepared/consumed scaling, fail-loud on invalid denominators)
+
+**v1.5 — Wellbeing Sensor:**
+- ✓ Chrome MV3 extension: pair, capture, queue, alarmed flush
+- ✓ `wellbeing` backend domain: link/exchange/events/config/devices/domains/wipe endpoints
+- ✓ Paper.design Settings panel: connect, devices, allowlist, wipe
+- ✓ WellbeingToday widget on today + progress pages
+- ✓ Weekly-summary "Browser attention this week" section
+- ✓ Narration enrichment: `_aggregate_today` pulls today's attention summary
+- ✓ Extraction grounding: journal-reflection text gets wellbeing system-prompt block
+- ✓ All reads through `wellbeing.summary()` (single-boundary contract preserved)
 
 ### Active
 
-(None — next milestone requirements TBD via `/gsd:new-milestone`)
+(None — next milestone scope is being defined via `/gsd:new-milestone`)
 
-### Out of Scope
+### Out of Scope (project-wide)
 
-- Text-box correction parsing — corrections via UI only; more reliable than NLP
-- Formula decoration in UI — show editable fields, not "qty × kcal/100g = X"
-- Shared food library across users — user-scoped data model
-- Bulk food library management page — user edits per-ingredient in context (v2 candidate)
-- Confidence indicator per ingredient — v2 candidate
-- History of corrections — v2 candidate
+- Site blocking during focus blocks — would trigger extraction of `wellbeing` into a separate service (deferred to v4-equivalent)
+- Cross-browser support (Firefox/Safari/Arc) for the wellbeing extension
+- Mobile app — web + Telegram is the surface set
+- Shared/multi-user data — single-user app, every query scoped by `user_id`
+- Real-time event push from extension — 15-min batch is the intentional choice
+- Text-box correction parsing for nutrition — UI-only corrections (more reliable than NLP)
+
+## Context
+
+- **Surfaces are heterogeneous, data is unified.** Web app, Telegram bot, Chrome extension all feed the same `input_sources` + domain models. AI extraction sits above all domains and runs the same way regardless of surface.
+- **AI behavior is grounded, not vibe-based.** Every "reflection"-style output (narration, journal prompts, weekly summary, extraction system-prompt blocks) reads from real domain data. New surfaces should follow this pattern.
+- **`paper.design` is the source of truth for UI.** All Jarvis-side surfaces conform to its tokens, type scale, spacing, and component idioms. Use Paper MCP (`mcp__plugin_paper-desktop_paper__*`) to confirm before writing UI code. The Chrome extension popup is an explicit exception (lives in browser chrome).
+- **Domain isolation is hard.** Domains can read each other but never write across boundaries. AI layer reads via service functions, never directly joins domain tables.
+- **Mental domain has data shape but no surface.** `mental_fitness_logs` has mood/energy/flow/session_type fields and is wired to `input_sources`, but there's no dedicated page. This is the most obvious next-milestone gap given the wellbeing sensor now exists.
 
 ## Constraints
 
-- **Tech stack**: SQLAlchemy models, FastAPI services, React/Tailwind frontend
-- **Data model**: Unit conversions are per-user (scoped by user_id)
-- **AI integration**: Extraction engine checks user's saved conversions before LLM fallback
-- **Wire contract**: Storage holds SCALED values; PATCH bodies carry RECIPE-VIEW values; server scales on persist
+- **Tech stack**: SQLAlchemy async + FastAPI + React/Vite/Tailwind 4 — no new frameworks for milestone work
+- **AI calls**: All LLM access goes through `app/ai/llm.py` `LiteLLMClient` (never `litellm` direct)
+- **Data scoping**: Every query filters by `user_id`; no admin/multi-tenant queries exist
+- **AI-generated records**: Start as `status: pending_review` until user confirms
+- **Extraction integration**: Cross-domain reads from the AI layer use late-binding imports (see `extraction.py:79-86`)
+- **Wellbeing reads**: Anything reading wellbeing data goes through `wellbeing.summary()` only — preserves the future-extraction boundary
+- **UI design**: paper.design via Paper MCP — confirm tokens before coding new surfaces
+- **Telegram capture**: Inbound messages route through `domains/telegram/router.py` → extraction engine → auto-commit; mirror this pattern for any new capture surface
+- **Telegram outbound**: Bell notifications mirror to Telegram automatically; new domains opting in should respect this
 
 ## Key Decisions
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| UI-only corrections (no text-box NLP) | More reliable, clear intent boundary | ✓ Good |
-| Per-ingredient inline "save for future" | Extends existing correction flow naturally | ✓ Good |
-| Unit conversions in dedicated table | Clean relational model; queryable during extraction | ✓ Good |
-| SCALED storage + RECIPE-VIEW PATCH bodies | Clean separation of display vs persistence math | ✓ Good |
-| Fail-loud (None kcal) on invalid portions | Surfaces error to user instead of silent wrong answer | ✓ Good |
-| Progressive disclosure (✐ split portion) | Non-portion meals aren't cluttered with extra fields | ✓ Good |
+| UI-only corrections (no text-box NLP) | More reliable than parsing NLP corrections | ✓ Good (v1.0) |
+| Per-ingredient inline "save for future" | Extends correction flow naturally | ✓ Good (v1.0) |
+| SCALED storage + RECIPE-VIEW PATCH bodies | Clean separation of display vs persistence math | ✓ Good (v1.0) |
+| Fail-loud (None kcal) on invalid portions | Surfaces error to user instead of silent wrong answer | ✓ Good (v1.0) |
+| Wellbeing as new domain in same FastAPI app (not separate service) | Lowest deployment cost; extraction boundary preserved via single `summary()` function | ✓ Good (v1.5) |
+| Single `summary()` boundary for all wellbeing reads | Future-extraction refactor stays at "swap in HTTP client" | ✓ Good (v1.5) |
+| Chrome-only MV3 for V1 | Firefox/Safari adds work for marginal value at single-user scale | ✓ Good (v1.5) |
+| Sync rollup recompute on each ingest | Perf test passes 13.7 ms / 200 ms budget; async deferred until needed | ✓ Good (v1.5) |
+| Late-binding imports for cross-domain AI reads | Keeps domain isolation; V1-only users never hit V3 paths | ✓ Good (v1.5) |
 
 ## Seeds for Next Milestone
 
-- Remember/re-log previous meals ("had yesterday's salad") — see `.planning/seeds/remember-meals.md`
-- JetBrains Mono font token fix (cosmetic) — see `.planning/todos/pending/jetbrains-mono-token-fix.md`
-- v2 UX candidates: confidence indicators, correction history, bulk food library management
+- **Mental wellbeing surface** — `mental_fitness_logs` exists but has no page; user wants a dedicated Mental page that shows mood, meditations, mood-impact of yoga/walks/workouts, and integrates wellbeing-domain attention data
+- **Bidirectional journal-mood loop** — extract mood from journal text; surface attention data inside journal reflection
+- **Telegram mental capture** — physical (fitness/nutrition) is captured via Telegram today; mental should mirror that surface
+- **Cross-domain mood-impact analysis** — show how a yoga session / walk / workout shifted mood/energy on the same day
+- Remember/re-log previous meals ("had yesterday's salad") — `.planning/seeds/remember-meals.md`
+- JetBrains Mono font token fix (cosmetic) — `.planning/todos/pending/jetbrains-mono-token-fix.md`
+
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd:complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state
 
 ---
-*Last updated: 2026-05-20 after v1.0 milestone*
+*Last updated: 2026-05-21 — broadened scope from "calorie editor project" to "Jarvis platform" after v1.5 wellbeing milestone*
