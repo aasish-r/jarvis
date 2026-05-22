@@ -2,6 +2,7 @@ import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DaySection } from "../components/DaySection";
+import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
 import { TaskBoard } from "../components/TaskBoard";
 import { TaskDetailModal } from "../components/TaskDetailModal";
@@ -13,7 +14,7 @@ import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
 import { tasksPageStore, useTasksPageStore } from "../stores/tasksPageStore";
-import type { Task } from "../types/api";
+import type { BoardTasks, Task } from "../types/api";
 
 function getMonday(d: Date): Date {
   const day = d.getDay();
@@ -21,11 +22,23 @@ function getMonday(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), diff);
 }
 
+function filterBoardByGoal(board: BoardTasks, goalId: string): BoardTasks {
+  return {
+    pending_review: board.pending_review.filter((t) => t.goal_id === goalId),
+    confirmed: board.confirmed.filter((t) => t.goal_id === goalId),
+    scheduled: board.scheduled.filter((t) => t.goal_id === goalId),
+    in_progress: board.in_progress.filter((t) => t.goal_id === goalId),
+    done: board.done.filter((t) => t.goal_id === goalId),
+    skipped: board.skipped.filter((t) => t.goal_id === goalId),
+  };
+}
+
 export default function Tasks() {
   const [searchParams, setSearchParams] = useSearchParams();
   const view: TasksView =
     searchParams.get("view") === "board" ? "board" : "week";
   const isBoard = view === "board";
+  const goalFilter = searchParams.get("goal");
 
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatLocalDate(monday);
@@ -60,17 +73,30 @@ export default function Tasks() {
     for (const d of days) map[d] = [];
     for (const t of tasks) {
       if (t.status === "skipped") continue;
+      if (goalFilter && t.goal_id !== goalFilter) continue;
       if (t.scheduled_date && map[t.scheduled_date]) {
         map[t.scheduled_date].push(t);
       }
     }
     return map;
-  }, [tasks, days]);
+  }, [tasks, days, goalFilter]);
+
+  const filteredBoard = useMemo(
+    () => (goalFilter ? filterBoardByGoal(board, goalFilter) : board),
+    [board, goalFilter],
+  );
 
   function setView(v: TasksView) {
     const next = new URLSearchParams(searchParams);
     if (v === "board") next.set("view", "board");
     else next.delete("view");
+    setSearchParams(next, { replace: true });
+  }
+
+  function setGoalFilter(goalId: string | null) {
+    const next = new URLSearchParams(searchParams);
+    if (goalId) next.set("goal", goalId);
+    else next.delete("goal");
     setSearchParams(next, { replace: true });
   }
 
@@ -156,9 +182,11 @@ export default function Tasks() {
         </button>
       </div>
 
+      <GoalFilterBar value={goalFilter} onChange={setGoalFilter} />
+
       {isBoard ? (
         <TaskBoard
-          board={board}
+          board={filteredBoard}
           setBoard={setBoard}
           loading={boardLoading}
           refresh={refreshBoard}
