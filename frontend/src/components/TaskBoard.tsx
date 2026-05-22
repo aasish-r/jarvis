@@ -5,8 +5,9 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { scheduleTask, skipTask, updateTask } from "../api/tasks";
+import { tasksPageStore } from "../stores/tasksPageStore";
 import type { BoardStatus, BoardTasks, Task } from "../types/api";
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
@@ -130,6 +131,7 @@ export function TaskBoard({
   onOpenDetail,
 }: Props) {
   const [rejectedId, setRejectedId] = useState<string | null>(null);
+  const [completingId, setCompletingId] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<{
     task: Task;
     fromColumn: BoardStatus;
@@ -153,6 +155,25 @@ export function TaskBoard({
       600,
     );
   }, []);
+
+  // Phase 6 Plan 03 / UI-SPEC I-03 / D-06: fade the source-column card before
+  // the data refetch removes it. 200ms matches `motion-safe:duration-200` on
+  // the BoardCard wrapper. Reduced-motion users see instant state changes
+  // (the card simply unmounts on the next render with no visible fade).
+  const flashCompleting = useCallback((taskId: string) => {
+    setCompletingId(taskId);
+    window.setTimeout(
+      () => setCompletingId((id) => (id === taskId ? null : id)),
+      200,
+    );
+  }, []);
+
+  useEffect(() => {
+    tasksPageStore.register({ flashCompleting });
+    return () => {
+      tasksPageStore.register({ flashCompleting: null });
+    };
+  }, [flashCompleting]);
 
   const renderColumn = useCallback(
     (status: BoardStatus, label: string, items: Task[]) => {
@@ -185,14 +206,19 @@ export function TaskBoard({
                     aria-label="overdue divider"
                   />
                 )}
-                <BoardCard task={task} column={status} onOpen={onOpenDetail} />
+                <BoardCard
+                  task={task}
+                  column={status}
+                  onOpen={onOpenDetail}
+                  completing={completingId === task.id}
+                />
               </div>
             );
           })}
         </BoardColumn>
       );
     },
-    [onOpenDetail, rejectedId],
+    [onOpenDetail, rejectedId, completingId],
   );
 
   async function handleDragEnd(event: DragEndEvent) {
