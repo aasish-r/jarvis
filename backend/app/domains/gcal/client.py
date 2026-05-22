@@ -77,11 +77,20 @@ def build_authorization_url(state: str) -> str:
     ``access_type='offline'`` requests a refresh token. ``prompt='consent'``
     forces the consent UI even on re-auth, which guarantees Google issues a
     new refresh token instead of silently reusing a granted one.
+
+    PKCE is intentionally disabled (``code_verifier=""`` to short-circuit
+    google_auth_oauthlib's auto-generation, then ``include_client_id=True``
+    keeps the canonical web-server flow). Two ``Flow`` objects span the
+    auth_url -> callback redirect, so the auto-generated verifier from
+    request 1 is unrecoverable in request 2 — the upstream library raises
+    ``InvalidGrantError: Missing code verifier``. We rely on the signed JWT
+    state for CSRF protection (``service.make_oauth_state``) instead.
     """
     flow = Flow.from_client_config(
         _client_config(),
         scopes=GCAL_SCOPES,
         redirect_uri=settings.google_oauth_redirect_uri,
+        autogenerate_code_verifier=False,
     )
     auth_url, _state = flow.authorization_url(
         access_type="offline",
