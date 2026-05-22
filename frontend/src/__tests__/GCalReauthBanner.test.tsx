@@ -9,8 +9,6 @@ import { GCalReauthBanner } from "../components/GCalReauthBanner";
 import { useGCalConnection } from "../hooks/useGCalConnection";
 import type { GCalConnection } from "../api/gcal";
 
-type UseGCalConnectionReturn = { data: GCalConnection | undefined };
-
 function mockStatus(status: GCalConnection["status"] | undefined) {
   if (status === undefined) {
     vi.mocked(useGCalConnection).mockReturnValue({
