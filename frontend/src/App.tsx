@@ -6,6 +6,7 @@ import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
 import { Fitness } from "./pages/Fitness";
 import { Goals } from "./pages/Goals";
+import { Guidelines } from "./pages/Guidelines";
 import { Journal } from "./pages/Journal";
 import { Login } from "./pages/Login";
 import { Progress } from "./pages/Progress";
@@ -48,6 +49,7 @@ function App() {
             <Route path="/" element={<Today />} />
             <Route path="/journal" element={<Journal />} />
             <Route path="/goals" element={<Goals />} />
+            <Route path="/guidelines" element={<Guidelines />} />
             <Route path="/progress" element={<Progress />} />
             <Route path="/weekly-summary" element={<WeeklySummary />} />
             <Route path="/tasks" element={<Tasks />} />
