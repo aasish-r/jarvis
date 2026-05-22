@@ -64,3 +64,21 @@ variable "data_disk_size_gb" {
   type        = number
   default     = 10
 }
+
+# Phase 8 — Google Calendar read-only OAuth.
+# These two values come from the prod OAuth client created in GCP Cloud Console
+# (APIs and Services -> Credentials). The redirect_uri is a per-environment
+# constant per D-13 and is hard-coded into secrets.tf (NOT a tfvar) — prod is
+# https://jarvis-assist.help/auth/google/callback. See deploy/runbooks/gcal-oauth.md
+# for the full setup walkthrough and the prod-vs-dev OAuth-client split.
+variable "google_oauth_client_id" {
+  description = "Google OAuth 2.0 Client ID for the prod web-application client (D-13). Tied to redirect_uri https://jarvis-assist.help/auth/google/callback. See deploy/runbooks/gcal-oauth.md."
+  type        = string
+  sensitive   = true
+}
+
+variable "google_oauth_client_secret" {
+  description = "Google OAuth 2.0 Client Secret matching google_oauth_client_id (D-13 — prod client only; dev uses a separate client). Never paste into chat/PR/commit; only into terraform.tfvars (gitignored). See deploy/runbooks/gcal-oauth.md."
+  type        = string
+  sensitive   = true
+}
