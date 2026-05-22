@@ -1,0 +1,127 @@
+{
+  "_meta": {
+    "description": "Maps domains to validation flows. Used by /validate skill to determine what to test after code changes.",
+    "version": "1.0"
+  },
+  "auth": {
+    "domains": ["auth"],
+    "files": ["backend/app/core/auth/"],
+    "endpoints": ["/api/auth/login", "/api/auth/register", "/api/auth/me"],
+    "ui_paths": ["/login"],
+    "checks": {
+      "api": ["login_returns_token", "me_returns_profile", "invalid_creds_401"],
+      "ui": ["login_page_renders", "login_flow_completes", "redirect_after_login"],
+      "state": ["user_exists_in_db"]
+    }
+  },
+  "tasks": {
+    "domains": ["tasks"],
+    "files": ["backend/app/domains/tasks/", "frontend/src/pages/Tasks", "frontend/src/components/Task"],
+    "endpoints": ["/api/tasks", "/api/tasks/week"],
+    "ui_paths": ["/tasks"],
+    "checks": {
+      "api": ["list_tasks_200", "create_task_201", "update_task_200", "complete_task"],
+      "ui": ["task_board_renders", "tasks_display", "create_task_modal", "drag_priority"],
+      "state": ["task_created_in_db", "task_status_updated"]
+    }
+  },
+  "capture": {
+    "domains": ["inputs", "ai"],
+    "files": ["backend/app/core/inputs/", "backend/app/ai/extraction.py", "backend/app/ai/"],
+    "endpoints": ["/api/inputs/capture"],
+    "ui_paths": ["/"],
+    "checks": {
+      "api": ["capture_returns_extractions", "capture_creates_input_source"],
+      "ui": ["capture_box_renders", "capture_submits", "extraction_results_show"],
+      "state": ["input_source_created", "domain_records_extracted"]
+    }
+  },
+  "nutrition": {
+    "domains": ["nutrition", "foods"],
+    "files": ["backend/app/domains/nutrition/", "backend/app/domains/foods/", "frontend/src/pages/Nutrition"],
+    "endpoints": ["/api/nutrition", "/api/nutrition/meals", "/api/foods"],
+    "ui_paths": ["/nutrition"],
+    "checks": {
+      "api": ["list_meals_200", "create_meal_201", "patch_meal_200", "food_search"],
+      "ui": ["nutrition_page_renders", "meal_cards_display", "calorie_editor_opens"],
+      "state": ["meal_in_db", "food_items_populated"]
+    }
+  },
+  "fitness": {
+    "domains": ["fitness"],
+    "files": ["backend/app/domains/fitness/", "frontend/src/pages/Fitness", "frontend/src/components/Fitness"],
+    "endpoints": ["/api/fitness", "/api/fitness/dashboard"],
+    "ui_paths": ["/fitness"],
+    "checks": {
+      "api": ["dashboard_200", "log_workout_201", "weight_entries"],
+      "ui": ["fitness_page_renders", "dashboard_tiles_display", "workout_form"],
+      "state": ["fitness_log_created", "weight_recorded"]
+    }
+  },
+  "wellbeing": {
+    "domains": ["sleep", "mental"],
+    "files": ["backend/app/domains/sleep/", "backend/app/domains/mental/", "frontend/src/pages/Wellbeing"],
+    "endpoints": ["/api/sleep", "/api/mental", "/api/wellbeing"],
+    "ui_paths": ["/wellbeing"],
+    "checks": {
+      "api": ["sleep_log_200", "mental_log_200", "wellbeing_dashboard"],
+      "ui": ["wellbeing_page_renders", "sleep_chart_displays", "mood_tracker"],
+      "state": ["sleep_log_in_db", "mental_log_in_db"]
+    }
+  },
+  "telegram": {
+    "domains": ["telegram"],
+    "files": ["backend/app/domains/telegram/"],
+    "endpoints": ["/webhook/telegram"],
+    "ui_paths": [],
+    "checks": {
+      "api": ["webhook_accepts_update", "extraction_triggered", "reply_sent"],
+      "ui": [],
+      "state": ["input_source_created", "audit_log_entry"]
+    }
+  },
+  "journal": {
+    "domains": ["journal"],
+    "files": ["backend/app/domains/journal/", "frontend/src/pages/Journal"],
+    "endpoints": ["/api/journal"],
+    "ui_paths": ["/journal"],
+    "checks": {
+      "api": ["list_entries_200", "search_entries"],
+      "ui": ["journal_page_renders", "entries_display", "search_works"],
+      "state": ["entries_in_db"]
+    }
+  },
+  "goals": {
+    "domains": ["goals"],
+    "files": ["backend/app/domains/goals/", "frontend/src/pages/Goals", "frontend/src/components/Goal"],
+    "endpoints": ["/api/goals"],
+    "ui_paths": ["/goals"],
+    "checks": {
+      "api": ["list_goals_200", "create_goal_201", "update_progress"],
+      "ui": ["goals_page_renders", "goal_cards_display", "progress_updates"],
+      "state": ["goal_in_db", "progress_recorded"]
+    }
+  },
+  "widgets": {
+    "domains": ["widgets"],
+    "files": ["backend/app/widgets/", "frontend/src/widgets/"],
+    "endpoints": ["/api/widgets"],
+    "ui_paths": [],
+    "checks": {
+      "api": ["widget_data_200", "widget_config"],
+      "ui": ["companion_rail_renders", "widgets_load"],
+      "state": []
+    }
+  },
+  "settings": {
+    "domains": ["settings"],
+    "files": ["backend/app/domains/settings/", "frontend/src/pages/Settings"],
+    "endpoints": ["/api/settings"],
+    "ui_paths": ["/settings"],
+    "checks": {
+      "api": ["get_settings_200", "update_settings_200"],
+      "ui": ["settings_page_renders", "preferences_save"],
+      "state": ["settings_persisted"]
+    }
+  }
+}
