@@ -12,6 +12,7 @@ import app.domains.events.models  # noqa: F401
 import app.domains.fitness.models  # noqa: F401
 import app.domains.fitness.weight_models  # noqa: F401
 import app.domains.foods.models  # noqa: F401
+import app.domains.gcal.models  # noqa: F401
 import app.domains.goals.models  # noqa: F401
 import app.domains.guidelines.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401
