@@ -17,6 +17,9 @@ SECRETS=(
   "TELEGRAM_BOT_USERNAME:jarvis-telegram-bot-username"
   "TELEGRAM_WEBHOOK_SECRET:jarvis-telegram-webhook-secret"
   "GCS_COMMENTS_BUCKET:jarvis-gcs-comments-bucket"
+  "GOOGLE_OAUTH_CLIENT_ID:jarvis-google-oauth-client-id"
+  "GOOGLE_OAUTH_CLIENT_SECRET:jarvis-google-oauth-client-secret"
+  "GOOGLE_OAUTH_REDIRECT_URI:jarvis-google-oauth-redirect-uri"
 )
 
 mkdir -p "$(dirname "$ENV_FILE")"
