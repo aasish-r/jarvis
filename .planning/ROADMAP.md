@@ -86,7 +86,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 06-03-PLAN.md — Completion animations (Week-view slide-to-bottom via CSS `order`, Board-view fade-to-Done) + `--transition-completion` CSS token + paper.design conformance audit + BLOCKING UAT against ROADMAP success criteria 1..5 (TASKS-06, TASKS-08)
+- [x] 06-03-PLAN.md — Completion animations (Week-view slide-to-bottom via CSS `order`, Board-view fade-to-Done) + `--transition-completion` CSS token + paper.design conformance audit + BLOCKING UAT against ROADMAP success criteria 1..5 (TASKS-06, TASKS-08)
 
 **UI hint**: yes
 **Needs research**: no
