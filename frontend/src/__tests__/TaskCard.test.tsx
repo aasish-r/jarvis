@@ -1,0 +1,88 @@
+import { DndContext } from "@dnd-kit/core";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { TaskCard } from "../components/TaskCard";
+import type { Task } from "../types/api";
+
+vi.mock("../api/tasks", () => ({
+  completeTask: vi.fn(),
+}));
+
+function makeTask(overrides: Partial<Task>): Task {
+  return {
+    id: "t-1",
+    user_id: "u1",
+    title: "Test task",
+    description: null,
+    priority: 3,
+    status: "scheduled",
+    due_date: null,
+    goal_id: null,
+    source_id: null,
+    ai_reasoning: null,
+    estimated_minutes: null,
+    effort_level: null,
+    effort_category: null,
+    scheduled_date: "2026-05-23",
+    scheduled_time: null,
+    completed_at: null,
+    deferred_count: 0,
+    comment_count: 0,
+    created_at: "2026-05-01T00:00:00Z",
+    updated_at: "2026-05-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function renderCard(task: Task) {
+  return render(
+    <DndContext>
+      <TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />
+    </DndContext>,
+  );
+}
+
+function findCardWrapper(container: HTMLElement, title: string): HTMLElement {
+  const titleEl = screen.getByText(title);
+  // wrapper has role="button" + tabIndex=0; walk up to it
+  let node: HTMLElement | null = titleEl;
+  while (node && node !== container) {
+    if (node.getAttribute("role") === "button" && node.tabIndex === 0) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  throw new Error("could not find TaskCard wrapper");
+}
+
+describe("TaskCard completion animation (Phase 6 Plan 03)", () => {
+  it("done card receives order=9999 and motion-safe transition classes", () => {
+    const task = makeTask({ status: "done", title: "Completed task" });
+    const { container } = renderCard(task);
+
+    const card = findCardWrapper(container, "Completed task");
+    expect(card.style.order).toBe("9999");
+    expect(card.className).toContain("motion-safe:transition-all");
+    expect(card.className).toContain("motion-safe:duration-300");
+  });
+
+  it("scheduled (non-done) card has order=0 and no completion transition classes", () => {
+    const task = makeTask({ status: "scheduled", title: "Pending task" });
+    const { container } = renderCard(task);
+
+    const card = findCardWrapper(container, "Pending task");
+    expect(card.style.order).toBe("0");
+    expect(card.className).not.toContain("motion-safe:duration-300");
+  });
+
+  it("preserves opacity-50 + line-through styling on done state", () => {
+    const task = makeTask({ status: "done", title: "Strike-through task" });
+    const { container } = renderCard(task);
+
+    const card = findCardWrapper(container, "Strike-through task");
+    expect(card.className).toContain("opacity-50");
+
+    const title = screen.getByText("Strike-through task");
+    expect(title.className).toContain("line-through");
+  });
+});

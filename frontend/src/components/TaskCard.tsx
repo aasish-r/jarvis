@@ -20,12 +20,15 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       data: { type: "scheduled", task },
     });
 
-  const style = transform
-    ? {
-        transform: CSS.Translate.toString(transform),
-        opacity: isDragging ? 0.5 : 1,
-      }
-    : undefined;
+  const style: React.CSSProperties = {
+    ...(transform
+      ? {
+          transform: CSS.Translate.toString(transform),
+          opacity: isDragging ? 0.5 : 1,
+        }
+      : {}),
+    order: isDone ? 9999 : 0,
+  };
 
   async function handleCheck() {
     if (!isDone) {
@@ -46,7 +49,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       style={style}
       {...listeners}
       {...attributes}
-      className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 cursor-grab active:cursor-grabbing hover:border-border-focus transition-colors ${borderClass} ${isDone ? "opacity-50" : ""} ${isDragging ? "opacity-50" : ""}`}
+      className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 cursor-grab active:cursor-grabbing hover:border-border-focus transition-colors ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isDragging ? "opacity-50" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.

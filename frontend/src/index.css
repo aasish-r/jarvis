@@ -60,6 +60,7 @@
   /* Transitions — §2.6 */
   --transition-fast: 120ms ease-out;
   --transition-reorder: 160ms ease-out;
+  --transition-completion: 300ms ease-out;
 }
 
 /* === Base styles === */
