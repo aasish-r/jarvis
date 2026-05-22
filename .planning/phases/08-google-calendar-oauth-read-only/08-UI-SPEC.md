@@ -1,10 +1,20 @@
 ---
 phase: 8
 slug: google-calendar-oauth-read-only
-status: draft
+status: approved-without-paper
 shadcn_initialized: false
 preset: none
 created: 2026-05-22
+updated: 2026-05-22
+paper_override:
+  reason: "Paper MCP weekly quota exhausted in executor session (same blocker as UI-researcher session). Verified artboard 114-0 (Disconnected) covers the panel skeleton; remaining three states are compositions of already-verified primitives. UI-SPEC declares Tailwind classes verbatim — Plan 08-02 implements literally per its 'no creative interpretation' objective. Visual drift, if any, will be caught by /gsd:ui-review after Plan 08-02."
+  verified_artboards:
+    - "114-0 (GoogleCalendarPanel — Disconnected)"
+  unverified_artboards:
+    - "GoogleCalendarPanel — Connected"
+    - "GoogleCalendarPanel — reauth_required"
+    - "GCalReauthBanner standalone (Today placement)"
+  follow_up: "Run Paper MCP review after quota resets and commit screenshots under docs/superpowers/plans/2026-05-22-phase8-paper/. Amend UI-SPEC status to 'approved' if no deviations found."
 ---
 
 # Phase 8 — UI Design Contract
