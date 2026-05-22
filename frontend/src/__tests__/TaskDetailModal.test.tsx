@@ -1,0 +1,203 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Goal, Task, TaskEvent } from "../types/api";
+
+vi.mock("../api/tasks", () => ({
+  updateTask: vi.fn(),
+  getTaskEvents: vi.fn(),
+  completeTask: vi.fn(),
+  startTask: vi.fn(),
+  scheduleTask: vi.fn(),
+  deferTask: vi.fn(),
+  skipTask: vi.fn(),
+  deleteTask: vi.fn(),
+}));
+
+vi.mock("../hooks/useGoals", () => ({
+  useGoals: vi.fn(),
+}));
+
+vi.mock("../api/comments", () => ({
+  listComments: vi.fn().mockResolvedValue([]),
+}));
+
+import {
+  completeTask,
+  deferTask,
+  deleteTask,
+  getTaskEvents,
+  scheduleTask,
+  skipTask,
+  startTask,
+  updateTask,
+} from "../api/tasks";
+import { useGoals } from "../hooks/useGoals";
+import { TaskDetailModal } from "../components/TaskDetailModal";
+
+function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: "task-1",
+    user_id: "u1",
+    title: "Sample task",
+    description: null,
+    priority: 3,
+    status: "scheduled",
+    due_date: null,
+    goal_id: null,
+    source_id: null,
+    ai_reasoning: null,
+    estimated_minutes: null,
+    effort_level: null,
+    effort_category: null,
+    scheduled_date: null,
+    scheduled_time: null,
+    completed_at: null,
+    deferred_count: 0,
+    comment_count: 0,
+    created_at: "2026-05-01T00:00:00Z",
+    updated_at: "2026-05-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeGoal(overrides: Partial<Goal> = {}): Goal {
+  return {
+    id: "g-" + Math.random().toString(36).slice(2),
+    name: "A goal",
+    description: null,
+    why: "",
+    category: null,
+    target_value: null,
+    current_value: null,
+    unit: null,
+    deadline: null,
+    status: "active",
+    created_at: "2026-05-01T00:00:00Z",
+    updated_at: "2026-05-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function renderModal(task: Task) {
+  const onClose = vi.fn();
+  const onUpdate = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const utils = render(
+    <QueryClientProvider client={client}>
+      <TaskDetailModal task={task} onClose={onClose} onUpdate={onUpdate} />
+    </QueryClientProvider>,
+  );
+  return { ...utils, onClose, onUpdate };
+}
+
+describe("TaskDetailModal click-to-edit", () => {
+  beforeEach(() => {
+    vi.mocked(updateTask).mockReset();
+    vi.mocked(getTaskEvents).mockReset().mockResolvedValue([] as TaskEvent[]);
+    vi.mocked(completeTask).mockReset();
+    vi.mocked(startTask).mockReset();
+    vi.mocked(scheduleTask).mockReset();
+    vi.mocked(deferTask).mockReset();
+    vi.mocked(skipTask).mockReset();
+    vi.mocked(deleteTask).mockReset();
+    vi.mocked(useGoals).mockReset().mockReturnValue({
+      data: [makeGoal({ id: "g1", name: "Marathon" })],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useGoals>);
+    vi.mocked(updateTask).mockResolvedValue(makeTask());
+  });
+
+  it("clicking the title swaps it for an input; Enter calls updateTask with the new title and modal stays open", async () => {
+    const { onClose } = renderModal(makeTask({ title: "Old title" }));
+    fireEvent.click(screen.getByText("Old title"));
+    const input = screen.getByDisplayValue("Old title") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "New title" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", {
+        title: "New title",
+      }),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("clicking the Priority cell renders a CyclePill that cycles 1→2 and calls updateTask", async () => {
+    renderModal(makeTask({ priority: 1 }));
+    fireEvent.click(screen.getByLabelText(/edit priority/i));
+    // CyclePill displays "P1" and clicking cycles to P2
+    const pill = await screen.findByTitle("Click to cycle");
+    expect(pill.textContent).toBe("P1");
+    fireEvent.click(pill);
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", { priority: 2 }),
+    );
+  });
+
+  it("clicking the Estimate cell renders a numeric input; typing 45 and blurring calls updateTask", async () => {
+    renderModal(makeTask({ estimated_minutes: null }));
+    fireEvent.click(screen.getByLabelText(/edit estimate/i));
+    const pill = await screen.findByPlaceholderText("min");
+    fireEvent.change(pill, { target: { value: "45" } });
+    fireEvent.blur(pill);
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", {
+        estimated_minutes: 45,
+      }),
+    );
+  });
+
+  it("clicking the Due date cell renders a date input; selecting a date and blurring calls updateTask", async () => {
+    renderModal(makeTask({ due_date: null }));
+    fireEvent.click(screen.getByLabelText(/edit due date/i));
+    const input = (await screen.findByLabelText(
+      /due date input/i,
+    )) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "2026-06-01" } });
+    fireEvent.blur(input);
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", {
+        due_date: "2026-06-01",
+      }),
+    );
+  });
+
+  it("clicking the Goal cell renders a GoalSelectPill; selecting None calls updateTask with goal_id null", async () => {
+    renderModal(makeTask({ goal_id: "g1" }));
+    fireEvent.click(screen.getByLabelText(/edit goal/i));
+    const trigger = await screen.findByLabelText(/select goal/i);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByText("None"));
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", { goal_id: null }),
+    );
+  });
+
+  it("only one field is in edit mode at a time (single-active invariant)", async () => {
+    renderModal(makeTask({ title: "First" }));
+    fireEvent.click(screen.getByText("First"));
+    expect(screen.getByDisplayValue("First")).toBeInTheDocument();
+    // Now click another editable cell — title's input should disappear.
+    fireEvent.click(screen.getByLabelText(/edit estimate/i));
+    expect(screen.queryByDisplayValue("First")).not.toBeInTheDocument();
+  });
+
+  it("when updateTask rejects, error message renders and optimistic value reverts", async () => {
+    vi.mocked(updateTask).mockRejectedValueOnce(new Error("boom"));
+    renderModal(makeTask({ priority: 1 }));
+    fireEvent.click(screen.getByLabelText(/edit priority/i));
+    const pill = await screen.findByTitle("Click to cycle");
+    fireEvent.click(pill); // cycle 1 -> 2 -> updateTask rejects
+    await waitFor(() =>
+      expect(
+        screen.getByText("Could not save changes. Please try again."),
+      ).toBeInTheDocument(),
+    );
+    // Reverted: re-open priority and confirm pill text shows P1 again
+    fireEvent.click(screen.getByLabelText(/edit priority/i));
+    const pill2 = await screen.findByTitle("Click to cycle");
+    expect(pill2.textContent).toBe("P1");
+  });
+});
