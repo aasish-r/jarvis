@@ -15,6 +15,7 @@ from app.core.db import get_db
 from app.core.inputs.router import router as inputs_router
 from app.core.logging import RequestIDMiddleware, configure_logging, get_request_id
 from app.core.models import User
+from app.core.scheduler import lifespan as scheduler_lifespan
 from app.domains.audit.router import router as audit_router
 from app.domains.comments.router import router as comments_router
 from app.domains.events.router import router as events_router
@@ -37,7 +38,7 @@ from app.domains.weekly_summaries.router import router as weekly_summary_router
 from app.domains.wellbeing.router import router as wellbeing_router
 from app.widgets.router import router as widgets_router
 
-app = FastAPI(title="Jarvis", version="0.1.0")
+app = FastAPI(title="Jarvis", version="0.1.0", lifespan=scheduler_lifespan)
 
 configure_logging(settings.log_level)
 
