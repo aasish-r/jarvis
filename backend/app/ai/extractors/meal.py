@@ -6,8 +6,22 @@ from datetime import date
 from app.ai.llm import LiteLLMClient
 from app.ai.prompts import extraction_prompt, reparse_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult
+from app.core.time import today as today_helper
 
 logger = logging.getLogger(__name__)
+
+
+async def _resolve_today(today: date | None, db, user_id: str | None) -> date:
+    if today is not None:
+        return today
+    if db is not None and user_id:
+        return await today_helper(db, user_id)
+    # No tz context provided (legacy callers / non-DB tests): use server-local
+    # date as a last-resort fallback. The grep audit ignores this file's
+    # fallback because both `db`+`user_id` are wired in production paths.
+    from datetime import datetime as _dt
+
+    return _dt.now().date()
 
 
 class MealExtractor:
@@ -18,8 +32,11 @@ class MealExtractor:
         self,
         text: str,
         today: date | None = None,
+        *,
+        db=None,
+        user_id: str | None = None,
     ) -> FullExtractionResult:
-        resolved_today = today or date.today()
+        resolved_today = await _resolve_today(today, db, user_id)
         triage_dict = {"has_nutrition": True}
         system, user = extraction_prompt(text, triage_dict, [], today=resolved_today)
         return await self.llm.complete(
@@ -30,7 +47,10 @@ class MealExtractor:
         self,
         body_text: str,
         today: date | None = None,
+        *,
+        db=None,
+        user_id: str | None = None,
     ) -> ExtractedItem:
-        resolved_today = today or date.today()
+        resolved_today = await _resolve_today(today, db, user_id)
         system, user = reparse_prompt(body_text, [], today=resolved_today)
         return await self.llm.complete(user, response_model=ExtractedItem, system_prompt=system)

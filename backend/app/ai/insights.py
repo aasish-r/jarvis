@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import today as today_helper
 from app.domains.goals.models import Goal
 from app.domains.tasks.events_models import TaskEvent
 from app.domains.tasks.models import Task
@@ -19,7 +20,7 @@ async def compute_insights(
     db: AsyncSession,
 ) -> list[InsightResponse]:
     insights: list[InsightResponse] = []
-    today = date.today()
+    today_d = await today_helper(db, user_id)
     week_end = week_start + timedelta(days=7)
 
     # 1. Deferral streaks
@@ -47,12 +48,12 @@ async def compute_insights(
         select(Task).where(
             Task.user_id == user_id,
             Task.status == "scheduled",
-            Task.scheduled_date < today,
+            Task.scheduled_date < today_d,
         )
     )
     overdue_tasks = list(result.scalars().all())
     if overdue_tasks:
-        oldest_days = max((today - t.scheduled_date).days for t in overdue_tasks)
+        oldest_days = max((today_d - t.scheduled_date).days for t in overdue_tasks)
         severity = "critical" if len(overdue_tasks) >= 3 else "warning"
         n = len(overdue_tasks)
         msg = f"{n} task{'s' if n != 1 else ''} overdue"
@@ -157,7 +158,7 @@ async def compute_insights(
             )
 
     # 6. Completion velocity
-    seven_days_ago = today - timedelta(days=7)
+    seven_days_ago = today_d - timedelta(days=7)
     done_result = await db.execute(
         select(func.count())
         .select_from(TaskEvent)
@@ -175,7 +176,7 @@ async def compute_insights(
         .where(
             Task.user_id == user_id,
             Task.scheduled_date >= seven_days_ago,
-            Task.scheduled_date < today,
+            Task.scheduled_date < today_d,
         )
     )
     scheduled_count = scheduled_result.scalar() or 0

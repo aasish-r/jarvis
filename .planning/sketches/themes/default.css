@@ -1,0 +1,304 @@
+/*
+ * Jarvis sketch theme — mirrors frontend/src/index.css @theme tokens.
+ * Sketches link to this so design decisions stay anchored to the real system.
+ */
+
+:root {
+  /* Backgrounds */
+  --color-bg-page: #faf7f2;
+  --color-bg-rail: #f6f2ea;
+  --color-bg-card: #ffffff;
+  --color-bg-chip: #f0ebe2;
+  --color-bg-edit: #fffdf9;
+  --color-bg-button-primary: #2d2a26;
+  --color-bg-button-primary-hover: #3d3a34;
+  --color-bg-button-primary-active: #1f1d1a;
+
+  /* Borders */
+  --color-border-default: #e4ddd1;
+  --color-border-subtle: #f0ebe2;
+  --color-border-focus: #c89b63;
+
+  /* Text */
+  --color-text-primary: #2d2a26;
+  --color-text-secondary: #4a453d;
+  --color-text-muted: #6b655c;
+  --color-text-dim: #8a8379;
+  --color-text-disabled: #c4beb4;
+  --color-text-oncard-dark: #faf7f2;
+
+  /* Accents */
+  --color-accent-gold: #c89b63;
+  --color-accent-gold-soft: #d9b889;
+  --color-accent-gold-pale: #ece0cc;
+  --color-accent-red: #c25a3e;
+
+  /* Typography */
+  --font-serif: "Fraunces", "Georgia", serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Spacing scale (matches Tailwind defaults used in Jarvis) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* Shadows — Jarvis is a flat design, used sparingly */
+  --shadow-sm: 0 1px 2px rgba(45, 42, 38, 0.04);
+  --shadow-md: 0 4px 12px rgba(45, 42, 38, 0.06);
+  --shadow-lg: 0 12px 32px rgba(45, 42, 38, 0.10);
+}
+
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Inter:wght@400;500;600&display=swap");
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  padding: 56px 24px 96px; /* room for fixed variant tabs at top */
+}
+
+/* Page wrapper — Jarvis Goals.tsx uses max-w-[640px] mx-auto */
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+/* Page title — Goals.tsx uses font-serif text-[22px] font-normal */
+.page-title {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 32px;
+}
+
+.section-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-dim);
+  margin: 0 0 12px;
+}
+
+.muted-cta {
+  background: none;
+  border: 0;
+  font-size: 12px;
+  color: var(--color-accent-gold);
+  cursor: pointer;
+  padding: 0;
+  font-family: var(--font-sans);
+}
+.muted-cta:hover { text-decoration: underline; }
+
+.btn {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  border-radius: var(--radius-md);
+  padding: 8px 14px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn:hover { border-color: var(--color-accent-gold); color: var(--color-accent-gold); }
+.btn-primary {
+  background: var(--color-bg-button-primary);
+  color: var(--color-text-oncard-dark);
+  border-color: var(--color-bg-button-primary);
+}
+.btn-primary:hover {
+  background: var(--color-bg-button-primary-hover);
+  color: var(--color-text-oncard-dark);
+  border-color: var(--color-bg-button-primary-hover);
+}
+
+/* Cards — plain white on cream */
+.card {
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  transition: border-color 0.15s ease;
+}
+.card:hover { border-color: var(--color-accent-gold-soft); }
+
+.card-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+.card-meta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin: 0;
+}
+
+/* Chips — used for dow_mask chips and the soft/hard pill */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-chip);
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: var(--font-sans);
+}
+.chip:hover { border-color: var(--color-accent-gold); color: var(--color-accent-gold); }
+.chip.is-active {
+  background: var(--color-accent-gold);
+  border-color: var(--color-accent-gold);
+  color: var(--color-text-oncard-dark);
+}
+.chip.is-off {
+  color: var(--color-text-disabled);
+  background: transparent;
+  border-color: var(--color-border-subtle);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+  font-family: var(--font-sans);
+}
+.pill-soft {
+  background: var(--color-bg-chip);
+  color: var(--color-text-muted);
+  border-color: var(--color-border-default);
+}
+.pill-soft:hover { color: var(--color-accent-red); border-color: var(--color-accent-red); }
+.pill-hard {
+  background: rgba(194, 90, 62, 0.10);
+  color: var(--color-accent-red);
+  border-color: rgba(194, 90, 62, 0.35);
+}
+
+/* Inputs */
+.input, .select, .textarea {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-edit);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  outline: none;
+}
+.input:focus, .select:focus, .textarea:focus {
+  border-color: var(--color-border-focus);
+}
+
+.label {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-dim);
+  margin-bottom: 6px;
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(45, 42, 38, 0.35);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-top: 12vh;
+  z-index: 100;
+}
+.modal {
+  width: min(520px, 92vw);
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 24px;
+}
+
+/* Variant tabs (top of every sketch) */
+#variant-nav {
+  position: fixed; top: 0; left: 0; right: 0;
+  background: var(--color-bg-card);
+  border-bottom: 1px solid var(--color-border-default);
+  display: flex; gap: 4px; padding: 8px 16px;
+  font-family: var(--font-sans); font-size: 12px;
+  z-index: 50;
+}
+.variant-tab {
+  background: transparent; border: 1px solid transparent;
+  padding: 6px 12px; border-radius: var(--radius-md);
+  cursor: pointer; color: var(--color-text-muted);
+  font-family: var(--font-sans); font-size: 12px;
+}
+.variant-tab:hover { color: var(--color-text-primary); }
+.variant-tab.active {
+  background: var(--color-bg-chip);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-default);
+}
+
+/* Sketch toolbar (bottom-right) */
+#sketch-tools {
+  position: fixed; bottom: 12px; right: 12px; z-index: 9999;
+  font-family: var(--font-sans); font-size: 11px;
+  background: rgba(45, 42, 38, 0.85);
+  color: #faf7f2;
+  padding: 8px 12px; border-radius: var(--radius-md);
+  opacity: 0.4; transition: opacity 0.2s;
+  display: flex; gap: 8px; align-items: center;
+}
+#sketch-tools:hover { opacity: 1; }
+#sketch-tools select {
+  background: rgba(255, 255, 255, 0.1);
+  color: #faf7f2;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 2px 4px;
+  font-family: var(--font-sans);
+}

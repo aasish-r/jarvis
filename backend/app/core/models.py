@@ -22,6 +22,12 @@ class User(Base):
     height_cm: Mapped[float | None] = mapped_column(nullable=True)
     profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    timezone: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="Asia/Kolkata",
+        server_default="Asia/Kolkata",
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()

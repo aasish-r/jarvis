@@ -5,6 +5,8 @@ from sqlalchemy import func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import day_bounds
+from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
@@ -185,14 +187,14 @@ async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) 
 
 
 async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
-    today = date.today()
+    today_d = await today_helper(db, user_id)
     query = (
         select(Task)
         .where(
             Task.user_id == user_id,
             (
                 (Task.status == "confirmed")
-                | ((Task.status == "scheduled") & (Task.scheduled_date < today))
+                | ((Task.status == "scheduled") & (Task.scheduled_date < today_d))
             ),
         )
         .order_by(Task.priority, Task.created_at)
@@ -208,7 +210,11 @@ BOARD_WINDOW_DAYS = 30
 
 
 async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Task]]:
-    cutoff = datetime.now(UTC) - timedelta(days=BOARD_WINDOW_DAYS)
+    # User-facing 30-day cutoff — anchor in user's local date, then convert to
+    # the UTC instant of midnight-local for comparison against UTC `completed_at`.
+    today_d = await today_helper(db, user_id)
+    cutoff_date = today_d - timedelta(days=BOARD_WINDOW_DAYS)
+    cutoff, _ = await day_bounds(db, user_id, cutoff_date)
 
     async def q(*conds):
         query = select(Task).where(Task.user_id == user_id, *conds)

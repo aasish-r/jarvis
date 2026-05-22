@@ -1,50 +1,89 @@
 ---
 gsd_state_version: 1.0
-milestone: v1.0
-milestone_name: Transparent Calorie Computation Editor
-status: milestone_complete
-stopped_at: v1.0 milestone archived
-last_updated: 2026-05-20T17:55:00.000Z
+milestone: v2.0a
+milestone_name: Daily Planner — Planning Layer
+status: ready_to_plan
+stopped_at: Phase 08 complete (3/3) — ready to discuss Phase 9
+last_updated: 2026-05-22T08:56:42.686Z
+last_activity: 2026-05-22 -- Phase 07 learnings extracted
 progress:
-  total_phases: 4
-  completed_phases: 4
-  total_plans: 10
-  completed_plans: 10
-  percent: 100
+  total_phases: 8
+  completed_phases: 2
+  total_plans: 9
+  completed_plans: 9
+  percent: 25
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-05-20)
+See: .planning/PROJECT.md (updated 2026-05-21)
 
-**Core value:** When a calorie calculation is wrong, the user can see exactly why and fix the specific thing that's off.
-**Current focus:** Milestone complete — planning next milestone
+**Core value:** When the user opens Jarvis at the start of the day, they see a planned day informed by their goals, calendar, and Guidelines — and can adjust it inline or via Telegram.
+**Current focus:** Phase 9 — planner models + compute_day boundary
 
 ## Status
 
-All v1.0 phases complete and archived.
+Roadmap for v2.0a defined. 51 v1 requirements mapped to 8 phases (5-12). Phase 5 is the foundation gate; nothing else can land until it does.
 
 | Phase | Status | Progress |
 |-------|--------|----------|
-| 1 — Ingredient Editor UI | ✓ Complete | 100% |
-| 2 — Unit Conversions & Food Library | ✓ Complete | 100% |
-| 3 — AI Extraction Integration | ✓ Complete | 100% |
-| 4 — Portion Math | ✓ Complete | 100% |
+| 5 — Timezone Foundation | Complete | 100% |
+| 6 — Tasks UI (Board + List) | Context gathered | 0% |
+| 7 — Guidelines Domain | Pending | 0% |
+| 8 — Google Calendar OAuth (Read-Only) | Pending | 0% |
+| 9 — Planner Models + compute_day Boundary | Pending | 0% |
+| 10 — Planner Page UI (Manual Mode) | Pending | 0% |
+| 11 — AI Day Planner + Validator + Proposal UI | Pending | 0% |
+| 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending | 0% |
 
-## Deferred Items
-
-Items acknowledged and deferred at milestone close on 2026-05-20:
+## Deferred Items (carried into v2.0a)
 
 | Category | Item | Status |
 |----------|------|--------|
-| verification_gap | Phase 04 JetBrains Mono font token (cosmetic) | partial — pre-existing |
+| verification_gap | Phase 04 JetBrains Mono font token (cosmetic, v1.0) | partial — pre-existing |
 | todo | jetbrains-mono-token-fix | pending — cosmetic |
+| pre-existing | RailWidget self-fetches via `useEffect` (cache invalidation gap) | acknowledged in v1.5 close |
 
-## Next Steps
+## Accumulated Context
 
-Run `/gsd:new-milestone` to start next milestone cycle (questioning → research → requirements → roadmap).
+### Key decisions locked at roadmap time
+
+- Phase 5 (Timezone Foundation) gates every other phase in v2.0a (PITFALLS #2 — project-killer).
+- Phase 8 (GCal) MUST surface `reauth_required` UI state explicitly; never silently show an empty calendar (PITFALLS #1).
+- Phase 11 (AI Day Planner) MUST run a deterministic Python validator post-pass after every LLM plan generation; re-prompt up to 2x on validation failure (PITFALLS #3).
+- Phase 12 (Telegram replan) MUST land the triage layer in the same phase as the slot-action extractor — no fourth-peer extractor (PITFALLS #5).
+- Phase 10 (Planner UI) MUST ship three explicit empty states with CTAs (PITFALLS #6).
+- `time_blocks` is a NEW table; do NOT overload `Task.scheduled_time` (architecture decision).
+- `planner.compute_day(user_id, date) → DayPlan` is the single read-boundary every surface uses (mirrors v1.5 `wellbeing.summary()`).
+- Guidelines default to soft (warning); hard mode is opt-in per Guideline (PITFALLS #8).
+- All UI phases (6, 7, 8, 10, 11) MUST consult paper.design via Paper MCP before coding.
+
+### Phases needing phase-research (3 of 8)
+
+- Phase 8 (GCal OAuth) — first OAuth integration; refresh-token edge cases; reauth UX design.
+- Phase 10 (Planner UI) — new layout pattern; paper.design mockup including three empty states.
+- Phase 11 (AI Day Planner) — validator post-pass design; adversarial prompt testing.
+
+The other 5 phases follow established Jarvis patterns and skip phase-research.
+
+## Current Position
+
+Phase: 9
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-05-22
+
+## Session Continuity
+
+Last session: 2026-05-21T20:09:56.245Z
+Stopped at: Phase 8 UI-SPEC reconciled (1/4 Paper artboards verified, rest deferred to Plan 1 Task 1)
+Resume file: .planning/phases/08-google-calendar-oauth-read-only/08-UI-SPEC.md
+
+## Operator Next Steps
+
+- Run `/gsd:plan-phase 6` to plan the Tasks UI phase.
 
 ---
-*Last updated: 2026-05-20 after v1.0 milestone close*
+*Last updated: 2026-05-21 after Phase 06 context gathering*

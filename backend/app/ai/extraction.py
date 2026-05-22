@@ -9,6 +9,7 @@ from app.ai.extractors.meal import MealExtractor
 from app.ai.llm import LiteLLMClient
 from app.ai.prompts import extraction_prompt, triage_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult, TriageResult
+from app.core.time import today as today_helper
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,10 @@ class ExtractionEngine:
         goals: list[dict] | None = None,
         today: date | None = None,
         active_tasks: list[dict] | None = None,
+        wellbeing_context: dict | None = None,
+        *,
+        db=None,
+        user_id: str | None = None,
     ) -> FullExtractionResult:
         """Backward-compatible single-call extraction (uses combined prompt).
 
@@ -44,13 +49,22 @@ class ExtractionEngine:
         if not any(triaged_domains.values()):
             logger.info("Triage found no domains, skipping extraction")
             return FullExtractionResult(items=[])
-        resolved_today = today or date.today()
+        if today is not None:
+            resolved_today = today
+        elif db is not None and user_id:
+            resolved_today = await today_helper(db, user_id)
+        else:
+            # Legacy fallback for tests that pass neither `today` nor db/user_id.
+            from datetime import datetime as _dt
+
+            resolved_today = _dt.now().date()
         system, user = extraction_prompt(
             text,
             triaged_domains,
             goals or [],
             today=resolved_today,
             active_tasks=active_tasks or [],
+            wellbeing_context=wellbeing_context,
         )
         result = await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
@@ -84,13 +98,40 @@ class ExtractionEngine:
                 logger.exception("Failed to load active tasks context user=%s", user_id)
                 active_tasks = []
 
+        # V3 wellbeing grounding: when the user is reflecting on their day,
+        # surface how they actually spent attention so extractors (especially
+        # goal_progress) can ground claims like "scrolled too much" in real
+        # category minutes. Late-bound import keeps V1-only users on the
+        # original code path.
+        wellbeing_context: dict | None = None
+        if triage.has_journal_reflection and db is not None and user_id:
+            try:
+                from app.domains.wellbeing.service import summary as wellbeing_summary
+
+                today_d = await today_helper(db, user_id)
+                ws = await wellbeing_summary(db, user_id, today_d, today_d)
+                if ws["totals"]["active_seconds"] > 0:
+                    wellbeing_context = {
+                        "active_minutes": ws["totals"]["active_seconds"] // 60,
+                        "by_category": ws["by_category"],
+                    }
+            except Exception:
+                logger.exception("Failed to load wellbeing context user=%s", user_id)
+
         tasks: list = []
         if triage.has_nutrition:
-            tasks.append(self.meal_extractor.extract(text, today))
+            tasks.append(self.meal_extractor.extract(text, today, db=db, user_id=user_id))
         if any(v for k, v in triage_dict.items() if k != "has_nutrition"):
             tasks.append(
                 self.generic_extractor.extract(
-                    text, triage, goals, today, active_tasks=active_tasks
+                    text,
+                    triage,
+                    goals,
+                    today,
+                    active_tasks=active_tasks,
+                    wellbeing_context=wellbeing_context,
+                    db=db,
+                    user_id=user_id,
                 )
             )
 

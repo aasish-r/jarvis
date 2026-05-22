@@ -1,9 +1,9 @@
 import logging
-from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import today
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
@@ -13,25 +13,25 @@ logger = logging.getLogger(__name__)
 
 async def fetch(db: AsyncSession, user_id: str) -> dict:
     logger.debug("Computing %s widget user=%s", "body_today", user_id)
-    today = date.today()
+    today_d = await today(db, user_id)
 
     fitness = await db.execute(
         select(PhysicalFitnessLog).where(
             PhysicalFitnessLog.user_id == user_id,
-            PhysicalFitnessLog.date == today,
+            PhysicalFitnessLog.date == today_d,
             PhysicalFitnessLog.status == "confirmed",
         )
     )
     nutrition = await db.execute(
         select(NutritionLog).where(
             NutritionLog.user_id == user_id,
-            NutritionLog.date == today,
+            NutritionLog.date == today_d,
             NutritionLog.status == "confirmed",
         )
     )
     sleep = await db.execute(
         select(SleepLog).where(
-            SleepLog.user_id == user_id, SleepLog.date == today, SleepLog.status == "confirmed"
+            SleepLog.user_id == user_id, SleepLog.date == today_d, SleepLog.status == "confirmed"
         )
     )
 

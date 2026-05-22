@@ -79,6 +79,23 @@ export interface GoalCreate {
   deadline?: string;
 }
 
+export interface WeeklyWellbeingCategory {
+  category: string;
+  active_seconds: number;
+  opens?: number;
+}
+
+export interface WeeklyWellbeingDistraction {
+  domain: string;
+  active_seconds: number;
+  top_titles?: string[];
+}
+
+export interface WeeklyWellbeing {
+  by_category: WeeklyWellbeingCategory[];
+  top_distractions: WeeklyWellbeingDistraction[];
+}
+
 export interface WeeklySummary {
   id: string;
   week_start: string;
@@ -89,6 +106,7 @@ export interface WeeklySummary {
   reflection_question: string;
   push_level_used: number;
   generated_at: string;
+  wellbeing_week?: WeeklyWellbeing | null;
 }
 
 export interface Task {
@@ -529,4 +547,63 @@ export interface BoardTasks {
   in_progress: Task[];
   done: Task[];
   skipped: Task[];
+}
+
+// ---- Guidelines API types (Phase 7 — D-01..D-09) ----
+
+export type GuidelineKind = "time_budget" | "rule";
+
+export type GuidelineStatus = "active" | "archived";
+
+export type EffortCategory =
+  | "deep_work"
+  | "errand"
+  | "admin"
+  | "creative"
+  | "social"
+  | "exercise";
+
+export type RuleType = "no_meetings_before" | "no_meetings_after" | "protect_block";
+
+export interface TimeBudgetParams {
+  kind: "time_budget";
+  category: EffortCategory;
+  target_minutes: number;
+  period: "daily" | "weekly";
+}
+
+export interface RuleParams {
+  kind: "rule";
+  type: RuleType;
+  start_time?: string | null;
+  end_time?: string | null;
+}
+
+export type GuidelineParams = TimeBudgetParams | RuleParams;
+
+export interface Guideline {
+  id: string;
+  user_id: string;
+  kind: GuidelineKind;
+  is_hard: boolean;
+  dow_mask: string;
+  status: GuidelineStatus;
+  params: GuidelineParams;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GuidelineCreate {
+  kind: GuidelineKind;
+  params: GuidelineParams;
+  is_hard?: boolean;
+  dow_mask?: string;
+}
+
+export interface GuidelinePatch {
+  kind?: GuidelineKind;
+  params?: GuidelineParams;
+  is_hard?: boolean;
+  dow_mask?: string;
+  status?: GuidelineStatus;
 }

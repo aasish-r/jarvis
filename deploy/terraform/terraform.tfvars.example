@@ -8,7 +8,7 @@ zone               = "us-central1-a"
 duckdns_subdomain  = "jarvis-yourname"  # results in jarvis-yourname.duckdns.org
 duckdns_token      = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 
-llm_api_key        = "sk-..."
+llm_api_key        = "sk-..."  # pragma: allowlist secret
 llm_model          = "deepseek/deepseek-chat"
 
 github_owner       = "yourname"
@@ -16,3 +16,15 @@ github_repo        = "jarvis"
 
 billing_account_id = "AAAAAA-BBBBBB-CCCCCC"  # gcloud billing accounts list
 budget_alert_email = "you@example.com"
+
+# Phase 8 — Google Calendar read-only OAuth.
+# Create a prod OAuth client in GCP Cloud Console (APIs and Services ->
+# Credentials -> Create Credentials -> OAuth client ID -> Web application).
+# Authorized redirect URI must be EXACTLY:
+#   https://jarvis-assist.help/auth/google/callback
+# The redirect_uri itself is hard-coded in deploy/terraform/secrets.tf (D-13)
+# — it is NOT a tfvar. Only the client_id and client_secret are populated here.
+# See deploy/runbooks/gcal-oauth.md for the full Setup walkthrough.
+# Replace placeholders before running `make tf-apply`.
+google_oauth_client_id     = "PLACEHOLDER_REPLACE_BEFORE_TFAPPLY"  # <numeric>-<alphanumeric>.apps.googleusercontent.com
+google_oauth_client_secret = "PLACEHOLDER_REPLACE_BEFORE_TFAPPLY"  # pragma: allowlist secret — never paste real GOCSPX-... into chat/PR/commit

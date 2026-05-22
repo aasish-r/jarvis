@@ -14,6 +14,7 @@ import { Streak } from "../widgets/Streak";
 import { TaskBacklogPeek } from "../widgets/TaskBacklogPeek";
 import { TaskPatterns } from "../widgets/TaskPatterns";
 import { WeekQuestion } from "../widgets/WeekQuestion";
+import { WellbeingToday } from "../widgets/WellbeingToday";
 import { Yesterday } from "../widgets/Yesterday";
 import { getWidgetDef } from "../widgets/registry";
 
@@ -33,6 +34,7 @@ const WIDGET_COMPONENTS: Record<
   jarvis_memory: JarvisMemory,
   task_backlog_peek: TaskBacklogPeek,
   task_patterns: TaskPatterns,
+  wellbeing_today: WellbeingToday,
 };
 
 // Self-fetching widgets manage their own data via React Query. They don't

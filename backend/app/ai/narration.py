@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +9,8 @@ from app.ai.llm import LiteLLMClient
 from app.ai.prompts import narration_prompt
 from app.ai.schemas import NarrationResult
 from app.config import settings
+from app.core.time import day_bounds
+from app.core.time import today as today_helper
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.mental.models import MentalFitnessLog
@@ -21,8 +23,9 @@ logger = logging.getLogger(__name__)
 
 
 async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
-    today = date.today()
-    today_start = datetime.combine(today, datetime.min.time())
+    today_d = await today_helper(db, user_id)
+    # Today-window in UTC for `updated_at` comparisons (the column is UTC-stored).
+    today_start, _ = await day_bounds(db, user_id, today_d)
     data: dict = {}
 
     tasks = await db.execute(
@@ -37,7 +40,7 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
     fitness = await db.execute(
         select(PhysicalFitnessLog).where(
             PhysicalFitnessLog.user_id == user_id,
-            PhysicalFitnessLog.date == today,
+            PhysicalFitnessLog.date == today_d,
             PhysicalFitnessLog.status == "confirmed",
         )
     )
@@ -50,7 +53,7 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
 
     sleep = await db.execute(
         select(SleepLog).where(
-            SleepLog.user_id == user_id, SleepLog.date == today, SleepLog.status == "confirmed"
+            SleepLog.user_id == user_id, SleepLog.date == today_d, SleepLog.status == "confirmed"
         )
     )
     sleep_list = list(sleep.scalars().all())
@@ -63,7 +66,7 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
     nutrition = await db.execute(
         select(NutritionLog).where(
             NutritionLog.user_id == user_id,
-            NutritionLog.date == today,
+            NutritionLog.date == today_d,
             NutritionLog.status == "confirmed",
         )
     )
@@ -76,7 +79,7 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
     mental = await db.execute(
         select(MentalFitnessLog).where(
             MentalFitnessLog.user_id == user_id,
-            MentalFitnessLog.date == today,
+            MentalFitnessLog.date == today_d,
             MentalFitnessLog.status == "confirmed",
         )
     )
@@ -87,11 +90,33 @@ async def _aggregate_today(db: AsyncSession, user_id: str) -> dict:
             for m in mental_list
         ]
 
+    # Wellbeing enrichment (V3): late-bound import so V1-only deployments and
+    # users without the extension hit zero new code paths. Skip silently when
+    # the user has no browsing data today (active_seconds == 0).
+    try:
+        from app.domains.wellbeing.service import summary as wellbeing_summary
+
+        ws = await wellbeing_summary(db, user_id, today_d, today_d)
+        if ws["totals"]["active_seconds"] > 0:
+            data["wellbeing"] = {
+                "active_minutes": ws["totals"]["active_seconds"] // 60,
+                "top_distractions": [
+                    {"domain": d["domain"], "minutes": d["active_seconds"] // 60}
+                    for d in ws["by_domain"][:3]
+                ],
+            }
+    except Exception:
+        logger.exception("Failed to load wellbeing context user=%s", user_id)
+
     return data
 
 
 async def _build_tending(db: AsyncSession, user_id: str) -> list[dict]:
-    week_ago = datetime.now() - timedelta(days=7)
+    today_d = await today_helper(db, user_id)
+    week_ago_date = today_d - timedelta(days=7)
+    # UTC instant marking the start of `week_ago_date` in the user's local tz —
+    # used for the `Task.created_at` (UTC datetime) comparison.
+    week_ago_dt, _ = await day_bounds(db, user_id, week_ago_date)
     goals_result = await db.execute(
         select(Goal).where(Goal.user_id == user_id, Goal.status == "active")
     )
@@ -106,7 +131,7 @@ async def _build_tending(db: AsyncSession, user_id: str) -> list[dict]:
                 Task.user_id == user_id,
                 Task.goal_id == goal.id,
                 Task.status == "confirmed",
-                Task.created_at >= week_ago,
+                Task.created_at >= week_ago_dt,
             )
         )
         task_count = task_count_result.scalar() or 0
@@ -117,7 +142,7 @@ async def _build_tending(db: AsyncSession, user_id: str) -> list[dict]:
             .where(
                 GoalProgress.user_id == user_id,
                 GoalProgress.goal_id == goal.id,
-                GoalProgress.date >= week_ago.date(),
+                GoalProgress.date >= week_ago_date,
             )
         )
         progress_count = progress_count_result.scalar() or 0
