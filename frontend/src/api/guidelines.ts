@@ -5,8 +5,12 @@ import type {
 } from "../types/api";
 import api from "./client";
 
-export async function listGuidelines(): Promise<Guideline[]> {
-  const res = await api.get<Guideline[]>("/guidelines");
+export async function listGuidelines(
+  status: "active" | "archived" = "active",
+): Promise<Guideline[]> {
+  const res = await api.get<Guideline[]>("/guidelines", {
+    params: { status },
+  });
   return res.data;
 }
 
