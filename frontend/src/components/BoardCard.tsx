@@ -6,6 +6,12 @@ interface Props {
   task: Task;
   column: BoardStatus;
   onOpen: (task: Task) => void;
+  /**
+   * When true, the card is in the process of being completed and renders the
+   * fade-out completion animation (UI-SPEC I-03 / D-06). Defaults to false.
+   * Reduced-motion users skip the animation via the motion-safe: prefix.
+   */
+  completing?: boolean;
 }
 
 function formatDate(iso: string): string {
@@ -13,7 +19,12 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-export function BoardCard({ task, column, onOpen }: Props) {
+export function BoardCard({
+  task,
+  column,
+  onOpen,
+  completing = false,
+}: Props) {
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useDraggable({
       id: task.id,
@@ -44,7 +55,7 @@ export function BoardCard({ task, column, onOpen }: Props) {
       {...attributes}
       {...listeners}
       data-task-id={task.id}
-      className={`bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 hover:border-border-focus transition-colors cursor-grab active:cursor-grabbing ${borderClass}`}
+      className={`bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 hover:border-border-focus transition-colors cursor-grab active:cursor-grabbing ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.

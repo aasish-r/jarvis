@@ -10,6 +10,7 @@ import {
   updateTask,
 } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
+import { tasksPageStore } from "../stores/tasksPageStore";
 import type { Task, TaskEvent } from "../types/api";
 import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
@@ -94,6 +95,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     onClose();
   }
 
+  // Phase 6 Plan 03 / UI-SPEC I-03 / D-06: signal the source-column board
+  // card to fade out for 200ms before the data refetch removes it. Safe
+  // no-op when TaskBoard isn't mounted (e.g. Week view).
+  function completeWithFade() {
+    tasksPageStore.getSnapshot().flashCompleting?.(task.id);
+    return runAndClose(() => completeTask(task.id));
+  }
+
   // Optimistic update for click-to-edit fields. On success, parent refetches
   // via onUpdate(); on failure, revert localTask and surface an inline alert.
   async function commitField<K extends keyof Task>(
@@ -135,7 +144,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
       case "in_progress":
         return (
           <button
-            onClick={() => runAndClose(() => completeTask(task.id))}
+            onClick={() => completeWithFade()}
             className={primaryBtnClass}
           >
             Complete
@@ -186,7 +195,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
         return [
           {
             label: "Mark complete",
-            onSelect: () => runAndClose(() => completeTask(task.id)),
+            onSelect: () => completeWithFade(),
           },
           { label: "Defer…", onSelect: () => toggleForm("defer") },
           { label: "Skip…", onSelect: () => toggleForm("skip") },
@@ -212,7 +221,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
         return [
           {
             label: "Mark complete",
-            onSelect: () => runAndClose(() => completeTask(task.id)),
+            onSelect: () => completeWithFade(),
           },
           { label: "Skip…", onSelect: () => toggleForm("skip") },
         ];
