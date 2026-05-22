@@ -12,6 +12,14 @@ locals {
     DUCKDNS_TOKEN       = var.duckdns_token
     DUCKDNS_SUBDOMAIN   = var.duckdns_subdomain
     GCS_COMMENTS_BUCKET = google_storage_bucket.comments_attachments.name
+    # Phase 8 — Google Calendar read-only OAuth (D-13, D-14).
+    # client_id + client_secret come from the prod GCP OAuth client.
+    # redirect_uri is a string literal — per D-13, prod always points at
+    # jarvis-assist.help/auth/google/callback. Hard-coding here (NOT a tfvar)
+    # eliminates Pitfall 6 operator-typo risk at apply time.
+    GOOGLE_OAUTH_CLIENT_ID     = var.google_oauth_client_id
+    GOOGLE_OAUTH_CLIENT_SECRET = var.google_oauth_client_secret
+    GOOGLE_OAUTH_REDIRECT_URI  = "https://jarvis-assist.help/auth/google/callback"
   }
 }
 
