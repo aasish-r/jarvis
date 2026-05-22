@@ -20,6 +20,8 @@ from app.domains.comments.router import router as comments_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
 from app.domains.foods.router import router as foods_router
+from app.domains.gcal.router import oauth_callback_router as gcal_oauth_router
+from app.domains.gcal.router import router as gcal_router
 from app.domains.goals.router import router as goals_router
 from app.domains.guidelines.router import router as guidelines_router
 from app.domains.journal.router import router as journal_router
@@ -71,6 +73,8 @@ app.include_router(weekly_summary_router)
 app.include_router(telegram_router)
 app.include_router(widgets_router)
 app.include_router(wellbeing_router)
+app.include_router(gcal_router)
+app.include_router(gcal_oauth_router)
 
 logger = logging.getLogger(__name__)
 
