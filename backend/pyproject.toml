@@ -19,6 +19,11 @@ dependencies = [
     "litellm>=1.40.0",
     "python-multipart>=0.0.9",
     "google-cloud-storage>=2.18.0",
+    "google-auth>=2.53,<3",
+    "google-auth-oauthlib>=1.4,<2",
+    "google-api-python-client>=2.196,<3",
+    "apscheduler>=3.11,<4",
+    "cryptography>=43,<49",
 ]
 
 [tool.setuptools.packages.find]
