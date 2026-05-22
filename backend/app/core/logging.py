@@ -2,6 +2,8 @@ import logging
 import os
 import sys
 from contextvars import ContextVar
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -37,6 +39,14 @@ def configure_logging(level: str = "INFO") -> None:
     handler.addFilter(RequestIDFilter())
     handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT))
     root.addHandler(handler)
+
+    log_dir = Path(__file__).resolve().parents[3] / "data" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    file_handler = RotatingFileHandler(log_dir / "jarvis.log", maxBytes=5_000_000, backupCount=3)
+    file_handler.setLevel(level.upper())
+    file_handler.addFilter(RequestIDFilter())
+    file_handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT))
+    root.addHandler(file_handler)
 
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("uvicorn.error").handlers = []
