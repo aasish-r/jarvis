@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
+import { GCalReauthBanner } from "../components/GCalReauthBanner";
 import { useNarration } from "../hooks/useNarration";
 
+// TODO Phase 10: also mount GCalReauthBanner at top of Planner page
 export function Today() {
   const { narration, loading, error } = useNarration();
 
@@ -15,6 +17,7 @@ export function Today() {
 
   return (
     <div className="max-w-[640px] mx-auto">
+      <GCalReauthBanner />
       <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-6">
         {dateLabel}
       </p>
