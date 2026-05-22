@@ -23,7 +23,7 @@
 - [x] **Phase 5: Timezone Foundation** — Add `users.timezone`, canonical `today(user_id)` helper, audit wellbeing rollups (completed 2026-05-21)
 - [ ] **Phase 6: Tasks UI (Board + List)** — Render board + list views over existing tasks backend with priority, scheduling, inline edit
 - [x] **Phase 7: Guidelines Domain** — `guidelines/` domain (time budgets + rules, soft/hard) + management UI (completed 2026-05-22)
-- [ ] **Phase 8: Google Calendar OAuth (Read-Only)** — OAuth connect, multi-calendar picker, refresh + reauth UX
+- [x] **Phase 8: Google Calendar OAuth (Read-Only)** — OAuth connect, multi-calendar picker, refresh + reauth UX (completed 2026-05-22)
 - [ ] **Phase 9: Planner Models + compute_day Boundary** — `time_blocks` table, `planner.compute_day()` single-boundary contract, manual slot CRUD
 - [ ] **Phase 10: Planner Page UI (Manual Mode)** — Day-view with time axis, drag-to-schedule, GCal overlay, Guidelines progress, three empty states
 - [ ] **Phase 11: AI Day Planner + Validator + Proposal UI** — `ai/day_planner.py` LLM call + deterministic validator post-pass, plan-as-diff approval UI
@@ -209,7 +209,7 @@ Plans:
 | 5. Timezone Foundation | v2.0a | 3/3 | Complete   | 2026-05-21 |
 | 6. Tasks UI (Board + List) | v2.0a | 0/? | Not started | — |
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
-| 8. Google Calendar OAuth (Read-Only) | v2.0a | 1/3 | In Progress|  |
+| 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 0/? | Not started | — |
 | 10. Planner Page UI (Manual Mode) | v2.0a | 0/? | Not started | — |
 | 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
