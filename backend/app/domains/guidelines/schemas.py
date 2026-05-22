@@ -139,6 +139,20 @@ class GuidelineUpdate(BaseModel):
             return v
         return _validate_dow_mask(v)
 
+    @model_validator(mode="after")
+    def _check_kind_matches_params(self) -> "GuidelineUpdate":
+        # Changing kind without supplying matching params would corrupt the row:
+        # top-level kind would shift while params stayed shaped for the old kind.
+        # Force the caller to supply both together.
+        if self.kind is not None and self.params is None:
+            raise ValueError("Cannot change kind without providing matching params")
+        # When both are supplied, they must agree.
+        if self.kind is not None and self.params is not None and self.params.kind != self.kind:
+            raise ValueError(
+                f"params.kind '{self.params.kind}' does not match top-level kind '{self.kind}'"
+            )
+        return self
+
 
 class GuidelineResponse(BaseModel):
     """Response schema — mirrors ORM fields. ``params`` is rendered as a plain dict."""
