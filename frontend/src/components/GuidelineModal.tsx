@@ -35,10 +35,16 @@ const RULE_TYPES: { value: RuleType; label: string }[] = [
   { value: "protect_block", label: "Protect block" },
 ];
 
+// Kind-tab pill styling — matches sketch-findings forms.md §kind-tabs:
+// idle = transparent on bg-chip cluster (text-muted); active = bg-bg-card +
+// shadow-sm + text-primary. UI-SPEC §Color reserves accent-gold for the
+// exhaustive list at lines 81-88; kind tabs (and their period / rule-type
+// derivatives) are NOT in that list, so we use the canonical kind-tabs
+// styling rather than gold-pale + ring-gold.
 const pillBase =
-  "px-3 py-1 rounded-lg text-[12px] cursor-pointer select-none transition-colors";
-const pillIdle = `${pillBase} bg-bg-chip text-text-muted hover:bg-border-subtle`;
-const pillActive = `${pillBase} bg-accent-gold-pale text-text-primary ring-1 ring-accent-gold`;
+  "px-3 py-1 rounded-full text-[12px] cursor-pointer select-none transition-colors";
+const pillIdle = `${pillBase} bg-transparent text-text-muted hover:text-text-primary`;
+const pillActive = `${pillBase} bg-bg-card text-text-primary shadow-sm`;
 
 interface Props {
   open: boolean;
@@ -264,8 +270,8 @@ function GuidelineModalInner({
           </button>
         </div>
 
-        {/* Kind tabs (D-11 kind-locked) */}
-        <div className="flex gap-2 mb-5">
+        {/* Kind tabs (D-11 kind-locked) — sketch forms.md §kind-tabs cluster */}
+        <div className="bg-bg-chip rounded-full p-1 inline-flex gap-1 mb-5">
           <button
             type="button"
             disabled={kind !== "time_budget"}
@@ -319,12 +325,13 @@ function GuidelineModalInner({
                 </select>
               </div>
 
-              {/* Period tabs */}
+              {/* Period tabs — sketch forms.md §kind-tabs cluster (period uses
+                  same kind-tabs visual per HTML structure §line 181) */}
               <div>
                 <span className="block text-[12px] text-text-secondary mb-1">
                   Period
                 </span>
-                <div className="flex gap-2">
+                <div className="bg-bg-chip rounded-full p-1 inline-flex gap-1">
                   <button
                     type="button"
                     aria-pressed={period === "daily"}
@@ -381,12 +388,12 @@ function GuidelineModalInner({
             </>
           ) : (
             <>
-              {/* Rule type tabs */}
+              {/* Rule type tabs — sketch forms.md §kind-tabs cluster */}
               <div>
                 <span className="block text-[12px] text-text-secondary mb-1">
                   Rule type
                 </span>
-                <div className="flex gap-2 flex-wrap">
+                <div className="bg-bg-chip rounded-full p-1 inline-flex gap-1 flex-wrap">
                   {RULE_TYPES.map((rt) => (
                     <button
                       key={rt.value}
