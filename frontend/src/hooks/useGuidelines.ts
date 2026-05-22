@@ -11,14 +11,14 @@ import type {
   GuidelinePatch,
 } from "../types/api";
 
-const QUERY_KEY = ["guidelines"] as const;
+const QUERY_KEY = ["guidelines", "active"] as const;
 
 export function useGuidelines() {
   const queryClient = useQueryClient();
 
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: listGuidelines,
+    queryFn: () => listGuidelines("active"),
   });
 
   const guidelines: Guideline[] = query.data ?? [];

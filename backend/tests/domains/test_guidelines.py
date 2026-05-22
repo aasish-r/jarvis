@@ -211,6 +211,117 @@ async def test_patch_is_hard_toggle(client, auth_and_user):
     assert patched.json()["is_hard"] is True
 
 
+# ---- CR-02: PATCH kind/params alignment guards ----
+
+
+async def test_patch_kind_without_params_rejected(client, auth_and_user):
+    """PATCH that flips top-level kind without supplying matching params is rejected.
+
+    Without this guard, top-level kind would shift while params stayed shaped
+    for the old kind — silent data corruption (REVIEW.md CR-02).
+    """
+    headers, _ = auth_and_user
+    created = await client.post(
+        "/api/guidelines",
+        headers=headers,
+        json={
+            "kind": "time_budget",
+            "params": {
+                "kind": "time_budget",
+                "category": "deep_work",
+                "target_minutes": 60,
+                "period": "daily",
+            },
+        },
+    )
+    assert created.status_code == 200, created.text
+    g_id = created.json()["id"]
+
+    patched = await client.patch(
+        f"/api/guidelines/{g_id}",
+        headers=headers,
+        json={"kind": "rule"},
+    )
+    assert patched.status_code == 422, patched.text
+    assert "kind" in patched.text.lower()
+
+
+async def test_patch_params_only_with_mismatched_kind_rejected(client, auth_and_user):
+    """PATCH that supplies only `params` whose kind differs from the row is rejected.
+
+    The schema validator only sees fields on the request; the router re-validates
+    params.kind against the persisted row's kind. (REVIEW.md CR-02 second branch.)
+    """
+    headers, _ = auth_and_user
+    created = await client.post(
+        "/api/guidelines",
+        headers=headers,
+        json={
+            "kind": "time_budget",
+            "params": {
+                "kind": "time_budget",
+                "category": "deep_work",
+                "target_minutes": 60,
+                "period": "daily",
+            },
+        },
+    )
+    assert created.status_code == 200, created.text
+    g_id = created.json()["id"]
+
+    patched = await client.patch(
+        f"/api/guidelines/{g_id}",
+        headers=headers,
+        json={
+            "params": {
+                "kind": "rule",
+                "type": "protect_block",
+                "start_time": "09:00",
+                "end_time": "11:00",
+            },
+        },
+    )
+    assert patched.status_code == 422, patched.text
+    assert "kind" in patched.text.lower()
+
+
+async def test_patch_kind_with_matching_params_accepted(client, auth_and_user):
+    """PATCH that supplies BOTH kind and matching params is accepted (positive control)."""
+    headers, _ = auth_and_user
+    created = await client.post(
+        "/api/guidelines",
+        headers=headers,
+        json={
+            "kind": "time_budget",
+            "params": {
+                "kind": "time_budget",
+                "category": "deep_work",
+                "target_minutes": 60,
+                "period": "daily",
+            },
+        },
+    )
+    assert created.status_code == 200, created.text
+    g_id = created.json()["id"]
+
+    patched = await client.patch(
+        f"/api/guidelines/{g_id}",
+        headers=headers,
+        json={
+            "kind": "rule",
+            "params": {
+                "kind": "rule",
+                "type": "protect_block",
+                "start_time": "09:00",
+                "end_time": "11:00",
+            },
+        },
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["kind"] == "rule"
+    assert patched.json()["params"]["kind"] == "rule"
+
+
 # ---- D-09: DELETE archives (soft delete) ----
 
 
