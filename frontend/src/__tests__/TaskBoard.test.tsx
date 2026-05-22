@@ -104,4 +104,154 @@ describe("TaskBoard", () => {
     renderBoard(emptyBoard);
     expect(screen.getAllByText("No tasks").length).toBeGreaterThan(0);
   });
+
+  // ---- Priority-dominant sort contract (06-01 / D-03) ----
+
+  it("sorts the confirmed column by priority asc then created_at desc", () => {
+    const lowPrioOld = makeTask({
+      title: "P5_OLD",
+      status: "confirmed",
+      priority: 5,
+      created_at: "2026-04-01T00:00:00Z",
+    });
+    const lowPrioNew = makeTask({
+      title: "P5_NEW",
+      status: "confirmed",
+      priority: 5,
+      created_at: "2026-05-10T00:00:00Z",
+    });
+    const highPrioOld = makeTask({
+      title: "P1_OLD",
+      status: "confirmed",
+      priority: 1,
+      created_at: "2026-04-01T00:00:00Z",
+    });
+    renderBoard({
+      ...emptyBoard,
+      confirmed: [lowPrioOld, lowPrioNew, highPrioOld],
+    });
+    const rows = screen.getAllByText(/P[15]_(OLD|NEW)/);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "P1_OLD",
+      "P5_NEW",
+      "P5_OLD",
+    ]);
+  });
+
+  it("sorts the in_progress column by priority asc then updated_at desc", () => {
+    const a = makeTask({
+      title: "P3_OLD",
+      status: "in_progress",
+      priority: 3,
+      updated_at: "2026-04-01T00:00:00Z",
+    });
+    const b = makeTask({
+      title: "P3_NEW",
+      status: "in_progress",
+      priority: 3,
+      updated_at: "2026-05-10T00:00:00Z",
+    });
+    const c = makeTask({
+      title: "P1_OLD",
+      status: "in_progress",
+      priority: 1,
+      updated_at: "2026-03-01T00:00:00Z",
+    });
+    renderBoard({ ...emptyBoard, in_progress: [a, b, c] });
+    const rows = screen.getAllByText(/P[13]_(OLD|NEW)/);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "P1_OLD",
+      "P3_NEW",
+      "P3_OLD",
+    ]);
+  });
+
+  it("sorts the done column by priority asc then completed_at desc", () => {
+    const a = makeTask({
+      title: "P5_OLD",
+      status: "done",
+      priority: 5,
+      completed_at: "2026-04-01T00:00:00Z",
+    });
+    const b = makeTask({
+      title: "P5_NEW",
+      status: "done",
+      priority: 5,
+      completed_at: "2026-05-15T00:00:00Z",
+    });
+    const c = makeTask({
+      title: "P2_OLD",
+      status: "done",
+      priority: 2,
+      completed_at: "2026-04-01T00:00:00Z",
+    });
+    renderBoard({ ...emptyBoard, done: [a, b, c] });
+    const rows = screen.getAllByText(/P[25]_(OLD|NEW)/);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "P2_OLD",
+      "P5_NEW",
+      "P5_OLD",
+    ]);
+  });
+
+  it("sorts the skipped column by priority asc then updated_at desc", () => {
+    const a = makeTask({
+      title: "P4_OLD",
+      status: "skipped",
+      priority: 4,
+      updated_at: "2026-04-01T00:00:00Z",
+    });
+    const b = makeTask({
+      title: "P4_NEW",
+      status: "skipped",
+      priority: 4,
+      updated_at: "2026-05-15T00:00:00Z",
+    });
+    const c = makeTask({
+      title: "P1_OLD",
+      status: "skipped",
+      priority: 1,
+      updated_at: "2026-03-01T00:00:00Z",
+    });
+    renderBoard({ ...emptyBoard, skipped: [a, b, c] });
+    const rows = screen.getAllByText(/P[14]_(OLD|NEW)/);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "P1_OLD",
+      "P4_NEW",
+      "P4_OLD",
+    ]);
+  });
+
+  it("scheduled column: overdue floats above non-overdue regardless of priority; priority is primary sort within upcoming", () => {
+    // overdue P5 should still appear above an upcoming P1 (overdue-first contract)
+    const overdueLowPrio = makeTask({
+      title: "OVERDUE_P5",
+      status: "scheduled",
+      priority: 5,
+      scheduled_date: "2000-01-01",
+    });
+    // upcoming tasks with mixed priorities — priority should dominate
+    const upcomingP3Earlier = makeTask({
+      title: "UPCOMING_P3_EARLIER",
+      status: "scheduled",
+      priority: 3,
+      scheduled_date: "2099-01-01",
+    });
+    const upcomingP1Later = makeTask({
+      title: "UPCOMING_P1_LATER",
+      status: "scheduled",
+      priority: 1,
+      scheduled_date: "2099-12-01",
+    });
+    renderBoard({
+      ...emptyBoard,
+      scheduled: [upcomingP3Earlier, upcomingP1Later, overdueLowPrio],
+    });
+    const rows = screen.getAllByText(/OVERDUE_P5|UPCOMING_P[13]_(EARLIER|LATER)/);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "OVERDUE_P5",
+      "UPCOMING_P1_LATER",
+      "UPCOMING_P3_EARLIER",
+    ]);
+  });
 });
