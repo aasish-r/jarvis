@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   disconnectGCal,
@@ -47,15 +47,17 @@ export function GoogleCalendarPanel() {
   const [redirecting, setRedirecting] = useState(false);
   const [toast, setToast] = useState<PanelToast | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Resync local selection state whenever the server data refreshes
-  useEffect(() => {
-    if (calendars.data) {
-      setPendingSelections(
-        new Set(calendars.data.filter((c) => c.selected).map((c) => c.id)),
-      );
-    }
-  }, [calendars.data]);
+  // Reset pendingSelections when the server calendars data identity changes.
+  // Tracked via a state-based previous-value sentinel — React's recommended
+  // alternative to a useEffect+setState pair for "adjust state when prop changes"
+  // (https://react.dev/learn/you-might-not-need-an-effect).
+  const [lastSyncedData, setLastSyncedData] = useState<typeof calendars.data | null>(null);
+  if (calendars.data && calendars.data !== lastSyncedData) {
+    setLastSyncedData(calendars.data);
+    setPendingSelections(
+      new Set(calendars.data.filter((c) => c.selected).map((c) => c.id)),
+    );
+  }
 
   const serverSelectedIds = useMemo(() => {
     return new Set(

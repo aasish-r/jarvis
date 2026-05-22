@@ -31,23 +31,28 @@ function resolveToast(gcal: string | null, reason: string | null): ToastState | 
 
 export function OAuthCallbackToast() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [toast, setToast] = useState<ToastState | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handledRef = useRef(false);
 
+  // Snapshot the current ?gcal/?reason into local toast state. We use the
+  // "store derived state" pattern: state-based prev-tracking lets us latch
+  // the toast once and survive the URL-clearing effect that fires below.
+  const gcalParam = searchParams.get("gcal");
+  const reasonParam = searchParams.get("reason");
+  const incomingKey = gcalParam ? `${gcalParam}|${reasonParam ?? ""}` : "";
+
+  const [latchedKey, setLatchedKey] = useState("");
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  if (incomingKey && incomingKey !== latchedKey) {
+    setLatchedKey(incomingKey);
+    setToast(resolveToast(gcalParam, reasonParam));
+  }
+
+  // Auto-dismiss + URL param cleanup, scheduled once per latched key.
   useEffect(() => {
-    if (handledRef.current) return;
-    const gcal = searchParams.get("gcal");
-    if (!gcal) return;
-    const reason = searchParams.get("reason");
-    const next = resolveToast(gcal, reason);
-    if (!next) return;
-    handledRef.current = true;
-    setToast(next);
-    const dismissMs = next.kind === "success" ? 4000 : 8000;
-    timerRef.current = setTimeout(() => {
-      setToast(null);
-    }, dismissMs);
+    if (!toast) return;
+    const dismissMs = toast.kind === "success" ? 4000 : 8000;
+    timerRef.current = setTimeout(() => setToast(null), dismissMs);
 
     // Clear the URL param so refresh doesn't re-fire
     const params = new URLSearchParams(searchParams);
@@ -61,7 +66,10 @@ export function OAuthCallbackToast() {
         timerRef.current = null;
       }
     };
-  }, [searchParams, setSearchParams]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latchedKey]);
+
+  if (!toast) return null;
 
   const handleDismiss = () => {
     if (timerRef.current) {
@@ -70,8 +78,6 @@ export function OAuthCallbackToast() {
     }
     setToast(null);
   };
-
-  if (!toast) return null;
 
   const isSuccess = toast.kind === "success";
   const role = isSuccess ? "status" : "alert";
