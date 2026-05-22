@@ -20,6 +20,10 @@ def _stable_jwt_secret(monkeypatch):
         "jwt_secret",
         "test-jwt-secret-for-gcal-oauth-flow-tests-must-be-long-enough",
     )
+    # Pin frontend_origin to "" so callback redirects use host-relative URLs —
+    # prod default. Dev .env may set FRONTEND_ORIGIN=http://localhost:5173 which
+    # the test would otherwise inherit.
+    monkeypatch.setattr(settings, "frontend_origin", "")
     crypto._gcal_fernet.cache_clear()
     yield
     crypto._gcal_fernet.cache_clear()

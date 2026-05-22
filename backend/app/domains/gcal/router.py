@@ -21,6 +21,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
@@ -70,19 +71,32 @@ async def gcal_oauth_callback_route(
     NEVER reads any ``next`` query param — see module docstring (Pitfall 7).
     """
     if error:
-        return RedirectResponse(url="/settings?gcal=error&reason=user_cancelled", status_code=302)
+        return RedirectResponse(
+            url=f"{settings.frontend_origin}/settings?gcal=error&reason=user_cancelled",
+            status_code=302,
+        )
     if not code or not state:
-        return RedirectResponse(url="/settings?gcal=error&reason=missing", status_code=302)
+        return RedirectResponse(
+            url=f"{settings.frontend_origin}/settings?gcal=error&reason=missing", status_code=302
+        )
     try:
         user_id = gcal_service.verify_oauth_state(state)
     except ValueError:
-        return RedirectResponse(url="/settings?gcal=error&reason=invalid_state", status_code=302)
+        return RedirectResponse(
+            url=f"{settings.frontend_origin}/settings?gcal=error&reason=invalid_state",
+            status_code=302,
+        )
     try:
         await gcal_service.connect(db, user_id, code)
     except Exception:
         logger.exception("GCal connect failed user=%s", user_id)
-        return RedirectResponse(url="/settings?gcal=error&reason=exchange_failed", status_code=302)
-    return RedirectResponse(url="/settings?gcal=connected", status_code=302)
+        return RedirectResponse(
+            url=f"{settings.frontend_origin}/settings?gcal=error&reason=exchange_failed",
+            status_code=302,
+        )
+    return RedirectResponse(
+        url=f"{settings.frontend_origin}/settings?gcal=connected", status_code=302
+    )
 
 
 @router.get("/connection", response_model=GCalConnectionStatus)
