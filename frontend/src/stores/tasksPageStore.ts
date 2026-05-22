@@ -6,12 +6,21 @@ interface TasksPageState {
   onDragEnd: ((e: DragEndEvent) => void) | null;
   openTaskDetail: ((task: Task) => void) | null;
   removeSuggestion: ((taskId: string) => void) | null;
+  /**
+   * Phase 6 Plan 03 (UI-SPEC I-03 / D-06):
+   * Flag a board card for the 200ms fade-out completion animation.
+   * Optional — TaskBoard registers this when mounted. Consumers (e.g.
+   * TaskDetailModal) call it immediately before invoking completeTask so the
+   * card fades from the source column before the data refetch removes it.
+   */
+  flashCompleting: ((taskId: string) => void) | null;
 }
 
 let state: TasksPageState = {
   onDragEnd: null,
   openTaskDetail: null,
   removeSuggestion: null,
+  flashCompleting: null,
 };
 const listeners = new Set<() => void>();
 
@@ -25,7 +34,12 @@ export const tasksPageStore = {
     emit();
   },
   clear() {
-    state = { onDragEnd: null, openTaskDetail: null, removeSuggestion: null };
+    state = {
+      onDragEnd: null,
+      openTaskDetail: null,
+      removeSuggestion: null,
+      flashCompleting: null,
+    };
     emit();
   },
   getSnapshot: () => state,

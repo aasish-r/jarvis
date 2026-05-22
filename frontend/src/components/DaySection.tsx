@@ -78,7 +78,7 @@ export function DaySection({
         </span>
       </div>
 
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         {tasks.map((task) => (
           <TaskCard
             key={task.id}
