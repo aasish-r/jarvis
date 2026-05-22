@@ -28,12 +28,14 @@ export const PAGE_META: Record<PageId, PageMeta> = {
       "patterns",
       "week_question",
       "related_entry",
+      "wellbeing_today",
     ],
     defaultRailWidgets: [
       "yesterday",
       "open_loops",
       "patterns",
       "week_question",
+      "wellbeing_today",
     ],
   },
   goals: {

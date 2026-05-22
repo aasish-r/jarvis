@@ -118,7 +118,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     id: "wellbeing_today",
     name: "Browser attention",
     description: "Time spent on attention-risk sites today",
-    compatiblePages: ["today", "progress"],
+    compatiblePages: ["today", "progress", "journal"],
     defaultPriority: 16,
   },
 ];
