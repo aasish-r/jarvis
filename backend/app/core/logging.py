@@ -1,5 +1,14 @@
+"""Logging infrastructure — request-id correlation + GCal token scrubbing.
+
+The ``TokenScrubFilter`` is defense against PITFALLS Security Mistake — never
+log refresh tokens / OAuth auth codes / access tokens. It rewrites the rendered
+message before any handler emits, so even ``logger.exception(...)`` traces with
+embedded token strings get scrubbed.
+"""
+
 import logging
 import os
+import re
 import sys
 from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
@@ -22,6 +31,50 @@ class RequestIDFilter(logging.Filter):
         return True
 
 
+# --- Token scrubbing ---------------------------------------------------------
+#
+# Order matters: the broader prefix-based patterns (refresh_token=..., access_token=...)
+# run first so the literal tokens they capture cannot leak through to the
+# value-only Google patterns. The Google value patterns (4/0..., 1//..., ya29...)
+# are themselves anchored on the well-known prefixes Google's OAuth issuer uses.
+
+_TOKEN_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(r"(refresh[_-]?token=)([^\s,)]+)", re.IGNORECASE),
+        r"\1<redacted>",
+    ),
+    (
+        re.compile(r"(access[_-]?token=)([^\s,)]+)", re.IGNORECASE),
+        r"\1<redacted>",
+    ),
+    (re.compile(r"\b4/0[A-Za-z0-9_\-]+"), "<redacted-oauth-code>"),
+    (re.compile(r"\b1//[A-Za-z0-9_\-]+"), "<redacted-refresh-token>"),
+    (re.compile(r"\bya29\.[A-Za-z0-9_\-]+"), "<redacted-access-token>"),
+]
+
+
+class TokenScrubFilter(logging.Filter):
+    """Scrub OAuth secrets from every log record before it reaches any handler.
+
+    Uses ``record.getMessage()`` to render args once, applies the scrub regex,
+    and then rewrites ``record.msg`` while clearing ``record.args`` so the
+    formatter does not double-render and reintroduce the secret.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:  # pragma: no cover - getMessage is bullet-proof in practice
+            return True
+        scrubbed = message
+        for pattern, replacement in _TOKEN_PATTERNS:
+            scrubbed = pattern.sub(replacement, scrubbed)
+        if scrubbed != message:
+            record.msg = scrubbed
+            record.args = None
+        return True
+
+
 LOG_FORMAT = "%(asctime)s %(levelname)-5s %(request_id)s %(name)-30s | %(message)s"
 LOG_DATE_FORMAT = "%H:%M:%S"
 
@@ -33,6 +86,12 @@ def configure_logging(level: str = "INFO") -> None:
     if root.handlers:
         for h in root.handlers:
             root.removeHandler(h)
+
+    # Attach TokenScrubFilter to the root logger so every logger inherits it.
+    # ``addFilter`` is idempotent for repeated configure_logging() calls (e.g.
+    # in tests) only if we check first — re-add cleanly here.
+    root.filters = [f for f in root.filters if not isinstance(f, TokenScrubFilter)]
+    root.addFilter(TokenScrubFilter())
 
     handler = logging.StreamHandler(sys.stderr)
     handler.setLevel(level.upper())

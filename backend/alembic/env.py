@@ -10,6 +10,7 @@ import app.domains.fitness.met_models  # noqa: F401
 import app.domains.fitness.models  # noqa: F401
 import app.domains.fitness.weight_models  # noqa: F401
 import app.domains.foods.models  # noqa: F401
+import app.domains.gcal.models  # noqa: F401
 import app.domains.goals.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401
 import app.domains.nutrition.models  # noqa: F401
@@ -23,6 +24,7 @@ import app.domains.telegram.models  # noqa: F401
 import app.domains.telegram.outbound_models  # noqa: F401
 import app.domains.telegram.pending_actions_models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
+import app.domains.wellbeing.models  # noqa: F401
 from alembic import context
 from app.core.models import Base
 

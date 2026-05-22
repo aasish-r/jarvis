@@ -13,6 +13,7 @@ from app.config import settings
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.core.time import today as today_helper
 from app.domains.goals.service import list_goals
 from app.domains.tasks.events_service import list_events_for_task
 from app.domains.tasks.schemas import (
@@ -120,9 +121,8 @@ async def parse_task_route(
         for g in goals
         if g.status == "active"
     ]
-    from datetime import date
-
-    result = await parser.parse(req.text, goals=goals_context, today=str(date.today()))
+    today_d = await today_helper(db, current_user.id)
+    result = await parser.parse(req.text, goals=goals_context, today=str(today_d))
     return ParsedTaskResponse.model_validate(result.model_dump())
 
 

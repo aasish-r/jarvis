@@ -1,0 +1,127 @@
+// Fetch wrappers for the Jarvis wellbeing API.
+//
+// Reads jarvis_url + device_token from chrome.storage.local. Throws ApiError
+// on non-2xx responses so callers can branch on status (e.g. 410 = expired
+// pairing code).
+
+import { getDeviceToken, getJarvisUrl } from "./storage";
+
+export class ApiError extends Error {
+  status: number;
+  body: string;
+  constructor(status: number, body: string) {
+    super(`Jarvis API error ${status}: ${body || "(empty body)"}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export type WellbeingEvent = {
+  event_type:
+    | "tab_opened"
+    | "tab_focused"
+    | "tab_blurred"
+    | "tab_closed"
+    | "scroll_burst"
+    | "idle_30s";
+  domain: string;
+  title?: string | null;
+  occurred_at: string; // ISO UTC
+  data?: Record<string, unknown> | null;
+};
+
+export type ExchangeResponse = {
+  device_id: string;
+  token: string;
+};
+
+export type ConfigResponse = {
+  tracked_domains: string[];
+  flush_interval_seconds: number;
+  capture_titles: boolean;
+  capture_incognito: boolean;
+};
+
+export type IngestResponse = {
+  accepted: number;
+  skipped: number;
+};
+
+function joinUrl(base: string, path: string): string {
+  const trimmedBase = base.replace(/\/+$/, "");
+  const trimmedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${trimmedBase}${trimmedPath}`;
+}
+
+async function readBody(res: Response): Promise<string> {
+  try {
+    return await res.text();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * POST /api/wellbeing/exchange — no auth. Trades a 6-char pairing code
+ * for a long-lived device token.
+ */
+export async function exchange(
+  jarvisUrl: string,
+  code: string,
+  deviceName: string,
+): Promise<ExchangeResponse> {
+  const res = await fetch(joinUrl(jarvisUrl, "/api/wellbeing/exchange"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, device_name: deviceName }),
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await readBody(res));
+  }
+  return (await res.json()) as ExchangeResponse;
+}
+
+/**
+ * POST /api/wellbeing/events — device-token auth. Batch ingest.
+ */
+export async function postEvents(
+  events: WellbeingEvent[],
+): Promise<IngestResponse> {
+  const url = await getJarvisUrl();
+  const token = await getDeviceToken();
+  if (!url || !token) {
+    throw new ApiError(0, "Not connected — missing jarvis_url or device_token");
+  }
+  const res = await fetch(joinUrl(url, "/api/wellbeing/events"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ events }),
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await readBody(res));
+  }
+  return (await res.json()) as IngestResponse;
+}
+
+/**
+ * GET /api/wellbeing/config — device-token auth. Returns current allowlist
+ * + flush interval + privacy flags.
+ */
+export async function getConfig(): Promise<ConfigResponse> {
+  const url = await getJarvisUrl();
+  const token = await getDeviceToken();
+  if (!url || !token) {
+    throw new ApiError(0, "Not connected — missing jarvis_url or device_token");
+  }
+  const res = await fetch(joinUrl(url, "/api/wellbeing/config"), {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await readBody(res));
+  }
+  return (await res.json()) as ConfigResponse;
+}

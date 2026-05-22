@@ -1,0 +1,119 @@
+import api from "./client";
+
+export interface WellbeingDevice {
+  id: string;
+  name: string;
+  created_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface WellbeingTrackedDomain {
+  domain: string;
+  category: string;
+  enabled: boolean;
+  capture_titles: boolean;
+}
+
+export interface WellbeingLinkResponse {
+  code: string;
+  expires_at: string;
+}
+
+export interface WellbeingSummaryDomain {
+  domain: string;
+  category: string;
+  active_seconds: number;
+  opens: number;
+  scroll_bursts: number;
+}
+
+export interface WellbeingSummaryCategory {
+  category: string;
+  active_seconds: number;
+  opens: number;
+}
+
+export interface WellbeingSummaryHour {
+  hour: number;
+  active_seconds: number;
+}
+
+export interface WellbeingSummary {
+  range: { start: string; end: string };
+  totals: { active_seconds: number; opens: number; scroll_bursts: number };
+  by_domain: WellbeingSummaryDomain[];
+  by_category: WellbeingSummaryCategory[];
+  by_hour: WellbeingSummaryHour[];
+  top_distractions: { domain: string; active_seconds: number; top_titles: string[] }[];
+}
+
+export async function generateLinkCode(): Promise<WellbeingLinkResponse> {
+  const res = await api.post<WellbeingLinkResponse>("/wellbeing/link");
+  return res.data;
+}
+
+export async function listDevices(): Promise<WellbeingDevice[]> {
+  const res = await api.get<WellbeingDevice[]>("/wellbeing/devices");
+  return res.data;
+}
+
+export async function revokeDevice(id: string): Promise<void> {
+  await api.delete(`/wellbeing/devices/${id}`);
+}
+
+export async function listDomains(): Promise<WellbeingTrackedDomain[]> {
+  const res = await api.get<WellbeingTrackedDomain[]>("/wellbeing/domains");
+  return res.data;
+}
+
+export async function upsertDomain(
+  payload: WellbeingTrackedDomain,
+): Promise<WellbeingTrackedDomain> {
+  const res = await api.post<WellbeingTrackedDomain>("/wellbeing/domains", payload);
+  return res.data;
+}
+
+export async function deleteDomain(domain: string): Promise<void> {
+  await api.delete(`/wellbeing/domains/${encodeURIComponent(domain)}`);
+}
+
+export async function getSummary(
+  startDate: string,
+  endDate: string,
+  groupBy?: "domain" | "category" | "hour",
+): Promise<WellbeingSummary> {
+  const res = await api.get<WellbeingSummary>("/wellbeing/summary", {
+    params: { start_date: startDate, end_date: endDate, group_by: groupBy },
+  });
+  return res.data;
+}
+
+export interface WellbeingTodayWidgetDomain {
+  domain: string;
+  category: string;
+  active_seconds: number;
+}
+
+export interface WellbeingTodayWidget {
+  active_seconds: number;
+  opens: number;
+  top_domains: WellbeingTodayWidgetDomain[];
+  by_hour: number[];
+  has_data: boolean;
+}
+
+export interface WellbeingWipeResponse {
+  deleted: {
+    events: number;
+    rollups: number;
+    tracked_domains: number;
+    link_tokens: number;
+    devices: number;
+  };
+}
+
+export async function wipeAllData(): Promise<WellbeingWipeResponse> {
+  const res = await api.post<WellbeingWipeResponse>("/wellbeing/wipe");
+  return res.data;
+}

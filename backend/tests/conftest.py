@@ -12,7 +12,9 @@ import app.domains.events.models  # noqa: F401
 import app.domains.fitness.models  # noqa: F401
 import app.domains.fitness.weight_models  # noqa: F401
 import app.domains.foods.models  # noqa: F401
+import app.domains.gcal.models  # noqa: F401
 import app.domains.goals.models  # noqa: F401
+import app.domains.guidelines.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401
 import app.domains.nutrition.models  # noqa: F401
 import app.domains.profiles.models  # noqa: F401
@@ -25,6 +27,7 @@ import app.domains.telegram.models  # noqa: F401
 import app.domains.telegram.outbound_models  # noqa: F401
 import app.domains.telegram.pending_actions_models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
+import app.domains.wellbeing.models  # noqa: F401
 from app.core.db import get_db
 from app.core.models import Base
 from app.main import app
@@ -75,4 +78,32 @@ async def client(db):
     app.dependency_overrides.clear()
 
 
-from tests.conftest_storage import fake_gcs  # noqa: E402,F401
+from tests.conftest_storage import fake_gcs  # noqa: E402, F401, I001
+
+
+# --- GCal mock fixture (RESEARCH.md "Test Mock Strategy") -------------------
+
+
+@pytest.fixture
+def mock_gcal_client(monkeypatch):
+    """Patch the Google API boundary so service tests stay hermetic.
+
+    Yields a SimpleNamespace whose attributes are the mocks; tests configure
+    return values / side effects per case.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    handle = SimpleNamespace(
+        exchange_code=MagicMock(),
+        build_calendar_service=MagicMock(),
+        list_calendars_raw=MagicMock(return_value=[]),
+        list_events_in_range=MagicMock(return_value=[]),
+    )
+    from app.domains.gcal import client as real_client
+
+    monkeypatch.setattr(real_client, "exchange_code", handle.exchange_code)
+    monkeypatch.setattr(real_client, "build_calendar_service", handle.build_calendar_service)
+    monkeypatch.setattr(real_client, "list_calendars_raw", handle.list_calendars_raw)
+    monkeypatch.setattr(real_client, "list_events_in_range", handle.list_events_in_range)
+    yield handle
