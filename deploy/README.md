@@ -43,6 +43,7 @@ make url
 | Local copy of prod DB | `make db-pull` |
 | Rotate JWT  | `make secret-rotate-jwt` |
 | Set secret  | `make secret-set KEY=LLM_API_KEY VALUE=sk-...` |
+| Google Calendar runbook | `cat deploy/runbooks/gcal-oauth.md` |
 
 ## Tear down
 
