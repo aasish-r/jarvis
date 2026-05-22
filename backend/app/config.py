@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = ""
+    # Origin of the SPA — used by the OAuth callback to redirect the browser
+    # back to the frontend after the round-trip. Empty (default) = host-relative
+    # redirect, which is the prod behavior (callback and SPA share an origin
+    # via Caddy). Set to e.g. "http://localhost:5173" in dev .env so the
+    # callback served by uvicorn on :8000 hops the user to vite on :5173.
+    frontend_origin: str = ""
 
     @property
     def extraction_model(self) -> str:
