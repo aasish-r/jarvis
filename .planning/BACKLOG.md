@@ -113,3 +113,60 @@ The existing schema enforces one connection per user via `UniqueConstraint("user
 - [ ] Smoke evidence captured proving phase 8 didn't regress
 - [ ] Run `/gsd:discuss-phase 08.1` to lock the multi-account schema design (especially: connection_id backfill strategy, reauth banner UX with multiple expired accounts, OAuth state's `connect_intent` claim)
 - [ ] Confirm with user that pings should be per-account (current behavior already supports this — schema change just expands the fan-out surface)
+
+---
+
+## Publish Jarvis Wellbeing extension via GitHub Releases
+
+**Captured:** 2026-05-22
+**Source:** User ask during 2026-05-22 session — "publish this extension in chrome extension store so others can use it." Pivoted away from the Web Store after discussing the $5 developer-account fee; user wants a free distribution path for early testers.
+
+### Why GitHub Releases, not the Web Store
+
+- Chrome Web Store charges a one-time $5 developer fee (applies even to "Unlisted" extensions). User explicitly opted out for now.
+- Chrome blocks `.crx` sideloads from arbitrary URLs since Chrome 67 — the only realistic free path is a packaged `.zip` that users **Load unpacked** with Developer Mode on. Edge's free store is an option but limits reach to Edge users.
+- Decision: publish a built `.zip` via GitHub Releases + bulletproof README install steps. Migrate to Web Store later if the user base justifies the fee.
+
+### Audience
+
+Jarvis users only (hosted `jarvis-assist.help` + self-hosters). Pairing flow stays as-is — no anonymous mode.
+
+### What changes
+
+**Repo / build:**
+- `extension/package.json` — add `npm run package` script that runs `npm run build` then zips `extension/dist/` into `jarvis-wellbeing-<version>.zip` at the repo root or `extension/releases/`.
+- Bump `manifest.json` version on each release; document the bump rule in the extension README.
+- Add icons (16/32/48/128 PNG) under `extension/icons/`. The current manifest has no `icons` block — Chrome shows a default puzzle piece. The icons aren't required for sideload but they make the README screenshots and the toolbar UX look real, and they're prerequisites if we ever publish to a store.
+
+**Release pipeline:**
+- GitHub Actions workflow `.github/workflows/release-extension.yml` triggered on tags matching `extension-v*`. Steps: `npm ci` in `extension/`, `npm run build`, zip `dist/`, `softprops/action-gh-release` to upload the `.zip` as a release asset. No secrets needed — public asset.
+- Release notes template lives in `extension/RELEASE_NOTES_TEMPLATE.md`; CI fills version + date.
+
+**Privacy policy (Chrome Web Store still expects this even for sideload-distribution if we ever migrate):**
+- Add `/privacy` route to the Jarvis frontend (`frontend/src/pages/Privacy.tsx`). Static markdown rendered via existing prose styles. Content covers: what's tracked (allowlist domains only, domain + page title), what isn't (paths, query strings, content), incognito exclusion, opt-out (popup disconnect + server-side device revoke), data retention.
+- Link from the extension README, the popup footer, and the in-Jarvis Settings → Browser Extension panel.
+
+**In-Jarvis install page (optional but high-leverage):**
+- Add `/extension` route or a tab inside Settings → Browser Extension. Buttons: "Download for Chrome (.zip)" → fetches latest GitHub Release asset; "Installation guide" → step-by-step screenshots of `chrome://extensions` → Developer Mode → Load unpacked. Eliminates the most fragile step in onboarding.
+
+**Extension README rewrite:**
+- Move "Build + sideload" to a "For developers" section. Lead with the user-facing path: download .zip → unzip → load unpacked → pair with Jarvis. Include the "Disable developer mode extensions" warning Chrome shows on launch and explain it's safe to dismiss.
+- Add screenshots of the install flow (capture once, store under `extension/docs/install/`).
+
+**Versioning + update path:**
+- No auto-update for sideloaded extensions. Document this. Either: (a) the popup pings GitHub Releases on startup and shows a banner when a newer version exists, with a "Download update" link; or (b) leave update discovery passive and rely on README. Recommend (a) — small content script change, big retention win.
+
+### Out of scope for this item
+
+- Microsoft Edge Add-ons listing (free, but separate listing prep + assets — a follow-up if Edge users complain).
+- Chrome Web Store submission (the $5 fee + listing assets — separate item if/when justified).
+- Firefox port (manifest V2 vs V3 differences, AMO submission flow — entirely separate effort).
+- Web Store privacy review questionnaire — only relevant when we actually submit.
+
+### Promotion checklist
+
+- [ ] Confirm `/privacy` page copy with user (probably wants to read it first before it goes live on jarvis-assist.help)
+- [ ] Decide on the popup auto-update-check (recommended) vs README-only
+- [ ] Allocate icon design (commission, AI-generate, or reuse the existing Jarvis brand asset)
+- [ ] Run `/gsd:discuss-phase` for the new phase to lock: release-asset naming, version-bump policy, in-Jarvis install page scope
+- [ ] Verify the GitHub Releases asset can be downloaded by an unauthenticated user (public repo or release made public)
