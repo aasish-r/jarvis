@@ -1,0 +1,153 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Goal, ParsedTask, Task } from "../types/api";
+
+vi.mock("../api/tasks", () => ({
+  parseTask: vi.fn(),
+  createTask: vi.fn(),
+}));
+
+vi.mock("../hooks/useGoals", () => ({
+  useGoals: vi.fn(),
+}));
+
+import { createTask, parseTask } from "../api/tasks";
+import { useGoals } from "../hooks/useGoals";
+import { QuickAddModal } from "../components/QuickAddModal";
+
+function makeGoal(overrides: Partial<Goal> = {}): Goal {
+  return {
+    id: "g-" + Math.random().toString(36).slice(2),
+    name: "Goal",
+    description: null,
+    why: "",
+    category: null,
+    target_value: null,
+    current_value: null,
+    unit: null,
+    deadline: null,
+    status: "active",
+    created_at: "2026-05-01T00:00:00Z",
+    updated_at: "2026-05-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeParsed(overrides: Partial<ParsedTask> = {}): ParsedTask {
+  return {
+    title: "Call amma",
+    description: null,
+    priority: 3,
+    due_date: null,
+    scheduled_date: null,
+    scheduled_time: null,
+    estimated_minutes: null,
+    effort_level: null,
+    effort_category: null,
+    goal_id: null,
+    ai_reasoning: null,
+    ...overrides,
+  };
+}
+
+function renderModal() {
+  const onClose = vi.fn();
+  const onCreated = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const utils = render(
+    <QueryClientProvider client={client}>
+      <QuickAddModal onClose={onClose} onCreated={onCreated} />
+    </QueryClientProvider>,
+  );
+  return { ...utils, onClose, onCreated };
+}
+
+describe("QuickAddModal goal-link pill", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask).mockReset().mockResolvedValue({} as Task);
+    vi.mocked(useGoals).mockReset().mockReturnValue({
+      data: [
+        makeGoal({ id: "g1", name: "Marathon" }),
+        makeGoal({ id: "g2", name: "Read 24 books" }),
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  it("renders the goal pill with placeholder 'goal' before parsing", async () => {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed());
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Call amma" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Call amma")).toBeInTheDocument(),
+    );
+    const goalTrigger = screen.getByLabelText(/select goal/i);
+    expect(goalTrigger.textContent).toBe("goal");
+  });
+
+  it("opens dropdown listing only active goals (excludes completed)", async () => {
+    vi.mocked(useGoals).mockReturnValue({
+      data: [
+        makeGoal({ id: "g1", name: "Active goal", status: "active" }),
+        makeGoal({ id: "g2", name: "Done goal", status: "completed" }),
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useGoals>);
+    vi.mocked(parseTask).mockResolvedValue(makeParsed());
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Call amma" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Call amma")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByLabelText(/select goal/i));
+    expect(screen.getByText("Active goal")).toBeInTheDocument();
+    expect(screen.queryByText("Done goal")).not.toBeInTheDocument();
+  });
+
+  it("selecting a goal then submitting passes goal_id to createTask", async () => {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Run" }));
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Run" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Run")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByLabelText(/select goal/i));
+    fireEvent.click(screen.getByText("Marathon"));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Add to Backlog/i }),
+    );
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0].goal_id).toBe("g1");
+  });
+
+  it("preview goal_id seeds the local goalId state", async () => {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ goal_id: "g2" }));
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Read tonight" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() => {
+      const trigger = screen.getByLabelText(/select goal/i);
+      expect(trigger.textContent).toBe("Read 24 books");
+    });
+  });
+});
