@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createTask, parseTask } from "../api/tasks";
+import { useGoals } from "../hooks/useGoals";
 import type { ParsedTask } from "../types/api";
-import { CyclePill, EstimatePill, SelectPill, pillBase } from "./pills";
+import {
+  CyclePill,
+  EstimatePill,
+  GoalSelectPill,
+  SelectPill,
+  pillBase,
+} from "./pills";
 
 const PRIORITIES = [1, 2, 3, 4, 5] as const;
 const EFFORT_LEVELS = ["light", "medium", "heavy"] as const;
@@ -30,7 +37,13 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
   const [effortLevel, setEffortLevel] = useState<string | null>(null);
   const [effortCategory, setEffortCategory] = useState<string | null>(null);
   const [dueDate, setDueDate] = useState("");
+  const [goalId, setGoalId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { data: goalList = [] } = useGoals();
+  const activeGoals = useMemo(
+    () => goalList.filter((g) => g.status !== "completed"),
+    [goalList],
+  );
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -55,6 +68,7 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       setEffortLevel(parsed.effort_level);
       setEffortCategory(parsed.effort_category);
       setDueDate(parsed.due_date ?? "");
+      setGoalId(parsed.goal_id ?? null);
       if (parsed.scheduled_date) setScheduleDate(parsed.scheduled_date);
       if (parsed.scheduled_time) setScheduleTime(parsed.scheduled_time);
     } finally {
@@ -69,7 +83,7 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       description: preview.description ?? undefined,
       priority,
       due_date: dueDate || undefined,
-      goal_id: preview.goal_id ?? undefined,
+      goal_id: goalId ?? undefined,
       estimated_minutes: estimate ?? undefined,
       effort_level: effortLevel ?? undefined,
       effort_category: effortCategory ?? undefined,
@@ -161,6 +175,12 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
                   options={EFFORT_CATEGORIES}
                   format={formatCategory}
                   onChange={setEffortCategory}
+                />
+                <GoalSelectPill
+                  goals={activeGoals}
+                  value={goalId}
+                  onChange={setGoalId}
+                  placeholder="goal"
                 />
                 <div className="relative">
                   <input
