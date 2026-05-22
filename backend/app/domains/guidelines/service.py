@@ -37,8 +37,22 @@ async def create_guideline(db: AsyncSession, user_id: str, data: dict) -> Guidel
     return guideline
 
 
+# Allowlist of attributes the PATCH route may write. Defensive: a future
+# non-column field added to GuidelineUpdate (e.g. a derived input) would
+# otherwise raise AttributeError at request time when setattr is called.
+# (CR-03)
+_UPDATABLE_FIELDS = frozenset({"kind", "params", "is_hard", "dow_mask", "status"})
+
+
 async def update_guideline(db: AsyncSession, guideline: Guideline, data: dict) -> Guideline:
+    # Short-circuit empty PATCH bodies — otherwise the model's
+    # `onupdate=func.now()` would bump updated_at on a no-op write,
+    # polluting audit history. (WR-04)
+    if not data:
+        return guideline
     for key, value in data.items():
+        if key not in _UPDATABLE_FIELDS:
+            continue
         setattr(guideline, key, value)
     await db.flush()
     await db.refresh(guideline)
