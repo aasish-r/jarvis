@@ -29,10 +29,11 @@ The user can see *why* their day went the way it did — across food, training, 
 - `mental/` — `mental_fitness_logs` table with mood, energy, flow, session_type — **no dedicated UI yet**
 - `events/` — generic JSON event stream
 - `wellbeing/` — browser attention via Chrome extension
+- `guidelines/` — time budgets + rules (soft/hard) — locked `list_guidelines(db, user_id, status='active')` consumer contract for Phase 9/10/11 planner
 - `audit/` — AI audit logs
 - `weekly_summaries/` — composite weekly view
 
-**Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals — **no Mental page**.
+**Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals, Guidelines — **no Mental page**.
 
 ## Current Milestone: v2.0a — Daily Planner (Planning Layer)
 
