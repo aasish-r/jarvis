@@ -24,6 +24,11 @@ export interface GCalCalendar {
   selected: boolean;
 }
 
+export async function getConnectAuthUrl(): Promise<string> {
+  const res = await api.get<{ auth_url: string }>("/gcal/connect");
+  return res.data.auth_url;
+}
+
 export async function getConnection(): Promise<GCalConnection> {
   const res = await api.get<GCalConnection>("/gcal/connection");
   return res.data;

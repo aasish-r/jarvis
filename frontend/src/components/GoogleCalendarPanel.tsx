@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   disconnectGCal,
+  getConnectAuthUrl,
   saveCalendarSelection,
   type GCalAccessRole,
   type GCalCalendar,
@@ -115,13 +116,24 @@ export function GoogleCalendarPanel() {
     });
   };
 
-  const handleConnectClick = () => {
+  const handleConnectClick = async () => {
     setRedirecting(true);
-    window.location.href = "/api/gcal/connect";
+    try {
+      const url = await getConnectAuthUrl();
+      window.location.href = url;
+    } catch {
+      setRedirecting(false);
+      showToast({ kind: "error", text: "Couldn't start Google sign-in. Please try again." });
+    }
   };
 
-  const handleReconnect = () => {
-    window.location.href = "/api/gcal/connect";
+  const handleReconnect = async () => {
+    try {
+      const url = await getConnectAuthUrl();
+      window.location.href = url;
+    } catch {
+      showToast({ kind: "error", text: "Couldn't start Google sign-in. Please try again." });
+    }
   };
 
   return (
