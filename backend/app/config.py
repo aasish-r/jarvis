@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     telegram_webhook_secret: str = ""
     usda_api_key: str = ""
     gcs_comments_bucket: str = ""
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    google_oauth_redirect_uri: str = ""
 
     @property
     def extraction_model(self) -> str:
