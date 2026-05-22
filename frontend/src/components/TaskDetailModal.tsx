@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   completeTask,
   deferTask,
@@ -9,8 +9,11 @@ import {
   startTask,
   updateTask,
 } from "../api/tasks";
+import { useGoals } from "../hooks/useGoals";
 import type { Task, TaskEvent } from "../types/api";
+import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
+import { CyclePill, GoalSelectPill } from "./pills";
 import { StatusMenu, type StatusMenuItem } from "./StatusMenu";
 
 interface Props {
@@ -30,7 +33,22 @@ function reactivateStatus(task: Task): "scheduled" | "confirmed" {
 const primaryBtnClass =
   "bg-text-primary text-bg-page px-3 py-1.5 rounded text-xs font-medium";
 
+const editInputClass =
+  "bg-bg-edit border border-dashed border-border-focus rounded-sm px-2 py-1 text-xs text-text-primary outline-none";
+
 type OpenForm = "defer" | "skip" | "schedule" | null;
+
+const PRIORITY_OPTIONS = [1, 2, 3, 4, 5] as const;
+
+type EditField =
+  | "title"
+  | "priority"
+  | "estimate"
+  | "due_date"
+  | "scheduled_date"
+  | "scheduled_time"
+  | "goal_id"
+  | null;
 
 export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
@@ -39,6 +57,28 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const [skipReason, setSkipReason] = useState("");
   const [openForm, setOpenForm] = useState<OpenForm>(null);
   const [scheduleDate, setScheduleDate] = useState("");
+
+  // Click-to-edit state: only one field at a time, plus a localTask snapshot
+  // for optimistic updates and a save-error message for rollback feedback.
+  const [editingField, setEditingField] = useState<EditField>(null);
+  const [localTask, setLocalTask] = useState<Task>(task);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // Reset local edit state when the parent swaps to a different task
+  // (modal reused). Resetting during render is the canonical React pattern
+  // for "derive state from prop change" without a useEffect-driven sync.
+  const [trackedTaskId, setTrackedTaskId] = useState(task.id);
+  if (trackedTaskId !== task.id) {
+    setTrackedTaskId(task.id);
+    setLocalTask(task);
+    setEditingField(null);
+    setSaveError(null);
+  }
+
+  const { data: goalList = [] } = useGoals();
+  const activeGoals = useMemo(
+    () => goalList.filter((g) => g.status !== "completed"),
+    [goalList],
+  );
 
   useEffect(() => {
     getTaskEvents(task.id).then(setEvents);
@@ -54,9 +94,28 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     onClose();
   }
 
+  // Optimistic update for click-to-edit fields. On success, parent refetches
+  // via onUpdate(); on failure, revert localTask and surface an inline alert.
+  async function commitField<K extends keyof Task>(
+    field: K,
+    newValue: Task[K],
+  ) {
+    const before = localTask;
+    setLocalTask({ ...localTask, [field]: newValue });
+    setEditingField(null);
+    setSaveError(null);
+    try {
+      await updateTask(task.id, { [field]: newValue });
+      onUpdate();
+    } catch {
+      setLocalTask(before);
+      setSaveError("Could not save changes. Please try again.");
+    }
+  }
+
   async function handleDelete() {
     const confirmed = window.confirm(
-      `Delete "${task.title}"? This can't be undone.`,
+      `Delete "${localTask.title}"? This can't be undone.`,
     );
     if (!confirmed) return;
     await runAndClose(() => deleteTask(task.id));
@@ -200,6 +259,11 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     }
   }
 
+  const goalName =
+    localTask.goal_id != null
+      ? (activeGoals.find((g) => g.id === localTask.goal_id)?.name ?? "—")
+      : "—";
+
   return (
     <div
       className="fixed inset-0 bg-black/20 flex items-center justify-center z-50"
@@ -210,7 +274,33 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-start p-5 border-b border-border-subtle">
-          <h2 className="font-serif text-lg font-normal">{task.title}</h2>
+          <h2 className="font-serif text-lg font-normal flex-1">
+            <ClickToEditField<string>
+              value={localTask.title}
+              active={editingField === "title"}
+              onActivate={() => setEditingField("title")}
+              onCancel={() => setEditingField(null)}
+              onCommit={(v) => commitField("title", v.trim())}
+              className="font-serif text-lg font-normal"
+              renderDisplay={(v) => <span>{v}</span>}
+              renderEdit={({ draft, setDraft, inputRef, commit, cancel }) => (
+                <input
+                  ref={inputRef as React.RefObject<HTMLInputElement>}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={commit}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      commit();
+                    }
+                    if (e.key === "Escape") cancel();
+                  }}
+                  className="w-full bg-bg-edit border border-dashed border-border-focus rounded-sm px-2 py-1 font-serif text-lg text-text-primary outline-none"
+                />
+              )}
+            />
+          </h2>
           <button
             onClick={onClose}
             className="text-text-dim hover:text-text-primary text-lg"
@@ -308,45 +398,216 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <span className="text-text-dim block mb-1">Priority</span>
-              <span className="text-text-primary">P{task.priority}</span>
+              <ClickToEditField<number>
+                value={localTask.priority}
+                active={editingField === "priority"}
+                onActivate={() => setEditingField("priority")}
+                onCancel={() => setEditingField(null)}
+                onCommit={(v) => commitField("priority", v)}
+                className="text-text-primary"
+                renderDisplay={(v) => (
+                  <span aria-label="Edit priority">P{v}</span>
+                )}
+                renderEdit={({ draft, setDraft }) => (
+                  <CyclePill
+                    value={draft}
+                    options={PRIORITY_OPTIONS}
+                    format={(v) => `P${v}`}
+                    onChange={(v) => {
+                      setDraft(v);
+                      void commitField("priority", v);
+                    }}
+                  />
+                )}
+              />
             </div>
             <div>
               <span className="text-text-dim block mb-1">Estimate</span>
-              <span className="text-text-primary">
-                {task.estimated_minutes ? `~${task.estimated_minutes}m` : "—"}
-              </span>
+              <ClickToEditField<number | null>
+                value={localTask.estimated_minutes}
+                active={editingField === "estimate"}
+                onActivate={() => setEditingField("estimate")}
+                onCancel={() => setEditingField(null)}
+                onCommit={(v) => commitField("estimated_minutes", v)}
+                className="text-text-primary"
+                renderDisplay={(v) => (
+                  <span aria-label="Edit estimate">{v ? `~${v}m` : "—"}</span>
+                )}
+                renderEdit={({ inputRef, commit, cancel }) => (
+                  <input
+                    ref={inputRef as React.RefObject<HTMLInputElement>}
+                    placeholder="min"
+                    inputMode="numeric"
+                    defaultValue={localTask.estimated_minutes ?? ""}
+                    onChange={(e) => {
+                      e.target.value = e.target.value.replace(/\D/g, "");
+                    }}
+                    onBlur={(e) => {
+                      const n = parseInt(e.target.value, 10);
+                      void commitField(
+                        "estimated_minutes",
+                        n > 0 ? n : null,
+                      );
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commit();
+                      if (e.key === "Escape") cancel();
+                    }}
+                    className="w-[60px] px-2 py-0.5 rounded-lg text-[10px] border border-border-focus bg-bg-page text-text-primary outline-none"
+                  />
+                )}
+              />
             </div>
             <div>
               <span className="text-text-dim block mb-1">Effort</span>
               <span className="text-text-primary">
-                {task.effort_level && task.effort_category
-                  ? `${task.effort_level} · ${task.effort_category}`
+                {localTask.effort_level && localTask.effort_category
+                  ? `${localTask.effort_level} · ${localTask.effort_category}`
                   : "—"}
               </span>
             </div>
             <div>
               <span className="text-text-dim block mb-1">Due date</span>
-              <span className="text-text-primary">{task.due_date ?? "—"}</span>
+              <ClickToEditField<string | null>
+                value={localTask.due_date}
+                active={editingField === "due_date"}
+                onActivate={() => setEditingField("due_date")}
+                onCancel={() => setEditingField(null)}
+                onCommit={(v) => commitField("due_date", v)}
+                className="text-text-primary"
+                renderDisplay={(v) => (
+                  <span aria-label="Edit due date">{v ?? "—"}</span>
+                )}
+                renderEdit={({ inputRef, commit, cancel }) => (
+                  <input
+                    ref={inputRef as React.RefObject<HTMLInputElement>}
+                    aria-label="Due date input"
+                    type="date"
+                    defaultValue={localTask.due_date ?? ""}
+                    onBlur={(e) => {
+                      void commitField("due_date", e.target.value || null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commit();
+                      if (e.key === "Escape") cancel();
+                    }}
+                    className={editInputClass}
+                  />
+                )}
+              />
             </div>
             <div>
-              <span className="text-text-dim block mb-1">Scheduled</span>
-              <span className="text-text-primary">
-                {task.scheduled_date ?? "—"}
-              </span>
+              <span className="text-text-dim block mb-1">Scheduled date</span>
+              <ClickToEditField<string | null>
+                value={localTask.scheduled_date}
+                active={editingField === "scheduled_date"}
+                onActivate={() => setEditingField("scheduled_date")}
+                onCancel={() => setEditingField(null)}
+                onCommit={(v) => commitField("scheduled_date", v)}
+                className="text-text-primary"
+                renderDisplay={(v) => (
+                  <span aria-label="Edit scheduled date">{v ?? "—"}</span>
+                )}
+                renderEdit={({ inputRef, commit, cancel }) => (
+                  <input
+                    ref={inputRef as React.RefObject<HTMLInputElement>}
+                    aria-label="Scheduled date input"
+                    type="date"
+                    defaultValue={localTask.scheduled_date ?? ""}
+                    onBlur={(e) => {
+                      void commitField(
+                        "scheduled_date",
+                        e.target.value || null,
+                      );
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commit();
+                      if (e.key === "Escape") cancel();
+                    }}
+                    className={editInputClass}
+                  />
+                )}
+              />
+            </div>
+            <div>
+              <span className="text-text-dim block mb-1">Scheduled time</span>
+              <ClickToEditField<string | null>
+                value={localTask.scheduled_time}
+                active={editingField === "scheduled_time"}
+                onActivate={() => setEditingField("scheduled_time")}
+                onCancel={() => setEditingField(null)}
+                onCommit={(v) => commitField("scheduled_time", v)}
+                className="text-text-primary"
+                renderDisplay={(v) => (
+                  <span aria-label="Edit scheduled time">{v ?? "—"}</span>
+                )}
+                renderEdit={({ inputRef, commit, cancel }) => (
+                  <input
+                    ref={inputRef as React.RefObject<HTMLInputElement>}
+                    aria-label="Scheduled time input"
+                    type="time"
+                    defaultValue={localTask.scheduled_time ?? ""}
+                    onBlur={(e) => {
+                      void commitField(
+                        "scheduled_time",
+                        e.target.value || null,
+                      );
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commit();
+                      if (e.key === "Escape") cancel();
+                    }}
+                    className={editInputClass}
+                  />
+                )}
+              />
+            </div>
+            <div>
+              <span className="text-text-dim block mb-1">Goal</span>
+              <ClickToEditField<string | null>
+                value={localTask.goal_id}
+                active={editingField === "goal_id"}
+                onActivate={() => setEditingField("goal_id")}
+                onCancel={() => setEditingField(null)}
+                onCommit={(v) => commitField("goal_id", v)}
+                className="text-text-primary"
+                renderDisplay={() => (
+                  <span aria-label="Edit goal">{goalName}</span>
+                )}
+                renderEdit={({ draft, setDraft }) => (
+                  <GoalSelectPill
+                    goals={activeGoals}
+                    value={draft}
+                    onChange={(v) => {
+                      setDraft(v);
+                      void commitField("goal_id", v);
+                    }}
+                    placeholder="No goal"
+                  />
+                )}
+              />
             </div>
             <div>
               <span className="text-text-dim block mb-1">Deferred</span>
-              <span className="text-text-primary">{task.deferred_count}×</span>
+              <span className="text-text-primary">
+                {localTask.deferred_count}×
+              </span>
             </div>
           </div>
 
-          {task.ai_reasoning && (
+          {saveError && (
+            <p role="alert" className="text-[11px] text-accent-red mt-2">
+              {saveError}
+            </p>
+          )}
+
+          {localTask.ai_reasoning && (
             <div>
               <span className="text-[10px] uppercase tracking-wider text-text-dim block mb-1">
                 AI Reasoning
               </span>
               <p className="text-xs text-text-secondary italic">
-                {task.ai_reasoning}
+                {localTask.ai_reasoning}
               </p>
             </div>
           )}
