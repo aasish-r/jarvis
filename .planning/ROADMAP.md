@@ -74,10 +74,23 @@ Plans:
   4. User can filter the list view by status (active/completed/all) and by goal.
   5. The Tasks UI is verified against paper.design tokens via Paper MCP before code lands.
 
-**Plans**: 2-3
+**Plans**: 3 plans
+Plans:
+**Wave 1**
+
+- [ ] 06-01-PLAN.md — Foundation: extract pill primitives to `frontend/src/components/pills/`, add `useGoals` hook, add `GoalFilterBar` with URL-param state, switch `TaskBoard.sortFor()` to priority-dominant ordering across every column (TASKS-01, TASKS-05, TASKS-07)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 06-02-PLAN.md — `ClickToEditField` generic wrapper + `TaskDetailModal` click-to-edit on title and 6 metadata fields (priority, due, scheduled date/time, estimate, goal-link) with optimistic update + rollback + `QuickAddModal` goal-link dropdown (TASKS-03, TASKS-04)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 06-03-PLAN.md — Completion animations (Week-view slide-to-bottom via CSS `order`, Board-view fade-to-Done) + `--transition-completion` CSS token + paper.design conformance audit + BLOCKING UAT against ROADMAP success criteria 1..5 (TASKS-06, TASKS-08)
+
 **UI hint**: yes
 **Needs research**: no
-**Notes**: paper.design via Paper MCP must be consulted before coding. Backend already exists; this is UI-only.
+**Notes**: TASKS-02 (list view) is deferred per CONTEXT D-02 — user explicitly does not want it; not needed for downstream phases. Week + Board cover all use cases. paper.design via Paper MCP consulted in Plan 03. Backend already exists; this is UI-only.
 
 ### Phase 7: Guidelines Domain
 
@@ -207,7 +220,7 @@ Plans:
 | 3. AI Extraction Integration | v1.0 | 1/1 | Complete | 2026-05-19 |
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
 | 5. Timezone Foundation | v2.0a | 3/3 | Complete   | 2026-05-21 |
-| 6. Tasks UI (Board + List) | v2.0a | 0/? | Not started | — |
+| 6. Tasks UI (Board + List) | v2.0a | 0/3 | Not started | — |
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 0/? | Not started | — |
@@ -217,4 +230,4 @@ Plans:
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-21 — Phase 5 plans created (3 plans, 2 waves)*
+*Last updated: 2026-05-23 — Phase 6 plans created (3 plans, 3 waves)*
