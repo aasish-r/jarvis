@@ -18,6 +18,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -37,14 +38,24 @@ router = APIRouter(prefix="/api/gcal", tags=["gcal"])
 oauth_callback_router = APIRouter(tags=["gcal"])
 
 
-@router.get("/connect")
+class GCalConnectAuthUrl(BaseModel):
+    auth_url: str
+
+
+@router.get("/connect", response_model=GCalConnectAuthUrl)
 async def gcal_connect_route(
     current_user: User = Depends(get_current_user),
 ):
-    """Build the Google OAuth authorization URL and 302 to it."""
+    """Return the Google OAuth authorization URL as JSON.
+
+    The frontend calls this with its bearer token (Authorization header), then
+    issues a full-page navigation to ``auth_url``. We cannot RedirectResponse
+    directly because ``window.location.href`` does not carry the JWT bearer
+    header — the browser navigation would land on this route unauthenticated.
+    """
     state = gcal_service.make_oauth_state(current_user.id)
     auth_url = gcal_client.build_authorization_url(state)
-    return RedirectResponse(url=auth_url, status_code=302)
+    return GCalConnectAuthUrl(auth_url=auth_url)
 
 
 @oauth_callback_router.get("/auth/google/callback")

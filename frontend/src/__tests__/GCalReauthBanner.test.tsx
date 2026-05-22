@@ -1,13 +1,16 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../hooks/useGCalConnection", () => ({
   useGCalConnection: vi.fn(),
 }));
+vi.mock("../api/gcal", () => ({
+  getConnectAuthUrl: vi.fn(),
+}));
 
 import { GCalReauthBanner } from "../components/GCalReauthBanner";
 import { useGCalConnection } from "../hooks/useGCalConnection";
-import type { GCalConnection } from "../api/gcal";
+import { getConnectAuthUrl, type GCalConnection } from "../api/gcal";
 
 function mockStatus(status: GCalConnection["status"] | undefined) {
   if (status === undefined) {
@@ -31,6 +34,9 @@ describe("GCalReauthBanner", () => {
 
   beforeEach(() => {
     vi.mocked(useGCalConnection).mockReset();
+    vi.mocked(getConnectAuthUrl)
+      .mockReset()
+      .mockResolvedValue("https://accounts.google.com/o/oauth2/auth?stub=1");
     originalLocation = window.location;
     // jsdom: replace location with a writable stub
     Object.defineProperty(window, "location", {
@@ -64,11 +70,14 @@ describe("GCalReauthBanner", () => {
     expect(screen.getByRole("button", { name: "Reconnect" })).toBeInTheDocument();
   });
 
-  it("Reconnect button click navigates to /api/gcal/connect", () => {
+  it("Reconnect button click fetches auth URL then navigates", async () => {
     mockStatus("reauth_required");
     render(<GCalReauthBanner />);
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
-    expect(window.location.href).toBe("/api/gcal/connect");
+    await waitFor(() => {
+      expect(getConnectAuthUrl).toHaveBeenCalled();
+      expect(window.location.href).toBe("https://accounts.google.com/o/oauth2/auth?stub=1");
+    });
   });
 
   it("variant='inline' renders p-3 instead of p-4", () => {

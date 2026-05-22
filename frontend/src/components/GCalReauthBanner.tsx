@@ -1,3 +1,4 @@
+import { getConnectAuthUrl } from "../api/gcal";
 import { useGCalConnection } from "../hooks/useGCalConnection";
 
 interface GCalReauthBannerProps {
@@ -13,8 +14,14 @@ export function GCalReauthBanner({ variant = "default" }: GCalReauthBannerProps)
 
   const padding = variant === "inline" ? "p-3" : "p-4";
 
-  const handleReconnect = () => {
-    window.location.href = "/api/gcal/connect";
+  const handleReconnect = async () => {
+    try {
+      const url = await getConnectAuthUrl();
+      window.location.href = url;
+    } catch {
+      // Fail silently — banner is the user's only path; failed fetch is rare and
+      // a refresh recovers. Toast surface lives in GoogleCalendarPanel only.
+    }
   };
 
   return (

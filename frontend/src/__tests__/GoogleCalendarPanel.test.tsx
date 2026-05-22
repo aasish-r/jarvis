@@ -12,11 +12,12 @@ vi.mock("../hooks/useGCalCalendars", () => ({
 vi.mock("../api/gcal", () => ({
   saveCalendarSelection: vi.fn(),
   disconnectGCal: vi.fn(),
+  getConnectAuthUrl: vi.fn(),
 }));
 
 import { useGCalConnection } from "../hooks/useGCalConnection";
 import { useGCalCalendars } from "../hooks/useGCalCalendars";
-import { disconnectGCal, saveCalendarSelection, type GCalCalendar, type GCalConnection } from "../api/gcal";
+import { disconnectGCal, getConnectAuthUrl, saveCalendarSelection, type GCalCalendar, type GCalConnection } from "../api/gcal";
 import { GoogleCalendarPanel } from "../components/GoogleCalendarPanel";
 import { OAuthCallbackToast } from "../components/OAuthCallbackToast";
 
@@ -56,6 +57,9 @@ describe("GoogleCalendarPanel", () => {
     vi.mocked(useGCalCalendars).mockReset();
     vi.mocked(saveCalendarSelection).mockReset().mockResolvedValue(undefined);
     vi.mocked(disconnectGCal).mockReset().mockResolvedValue(undefined);
+    vi.mocked(getConnectAuthUrl)
+      .mockReset()
+      .mockResolvedValue("https://accounts.google.com/o/oauth2/auth?stub=1");
     originalLocation = window.location;
     Object.defineProperty(window, "location", {
       writable: true,
@@ -71,7 +75,7 @@ describe("GoogleCalendarPanel", () => {
     });
   });
 
-  it("Test 1: disconnected state shows description + Connect Google Calendar button", () => {
+  it("Test 1: disconnected state shows description + Connect Google Calendar button", async () => {
     mockConnection({
       status: "disconnected",
       email: null,
@@ -87,7 +91,10 @@ describe("GoogleCalendarPanel", () => {
     ).toBeInTheDocument();
     const btn = screen.getByRole("button", { name: "Connect Google Calendar" });
     fireEvent.click(btn);
-    expect(window.location.href).toBe("/api/gcal/connect");
+    await waitFor(() => {
+      expect(getConnectAuthUrl).toHaveBeenCalled();
+      expect(window.location.href).toBe("https://accounts.google.com/o/oauth2/auth?stub=1");
+    });
   });
 
   it("Test 2: connected state shows email, calendar list with selected flags, Save disabled, Disconnect enabled", async () => {
