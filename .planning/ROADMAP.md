@@ -82,7 +82,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 06-02-PLAN.md — `ClickToEditField` generic wrapper + `TaskDetailModal` click-to-edit on title and 6 metadata fields (priority, due, scheduled date/time, estimate, goal-link) with optimistic update + rollback + `QuickAddModal` goal-link dropdown (TASKS-03, TASKS-04)
+- [x] 06-02-PLAN.md — `ClickToEditField` generic wrapper + `TaskDetailModal` click-to-edit on title and 6 metadata fields (priority, due, scheduled date/time, estimate, goal-link) with optimistic update + rollback + `QuickAddModal` goal-link dropdown (TASKS-03, TASKS-04)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -220,7 +220,7 @@ Plans:
 | 3. AI Extraction Integration | v1.0 | 1/1 | Complete | 2026-05-19 |
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
 | 5. Timezone Foundation | v2.0a | 3/3 | Complete   | 2026-05-21 |
-| 6. Tasks UI (Board + List) | v2.0a | 1/3 | In Progress|  |
+| 6. Tasks UI (Board + List) | v2.0a | 2/3 | In Progress|  |
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 0/? | Not started | — |
