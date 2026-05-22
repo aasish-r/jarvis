@@ -22,7 +22,7 @@
 
 - [x] **Phase 5: Timezone Foundation** — Add `users.timezone`, canonical `today(user_id)` helper, audit wellbeing rollups (completed 2026-05-21)
 - [ ] **Phase 6: Tasks UI (Board + List)** — Render board + list views over existing tasks backend with priority, scheduling, inline edit
-- [ ] **Phase 7: Guidelines Domain** — `guidelines/` domain (time budgets + rules, soft/hard) + management UI
+- [x] **Phase 7: Guidelines Domain** — `guidelines/` domain (time budgets + rules, soft/hard) + management UI (completed 2026-05-22)
 - [ ] **Phase 8: Google Calendar OAuth (Read-Only)** — OAuth connect, multi-calendar picker, refresh + reauth UX
 - [ ] **Phase 9: Planner Models + compute_day Boundary** — `time_blocks` table, `planner.compute_day()` single-boundary contract, manual slot CRUD
 - [ ] **Phase 10: Planner Page UI (Manual Mode)** — Day-view with time axis, drag-to-schedule, GCal overlay, Guidelines progress, three empty states
@@ -104,7 +104,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 07-03-PLAN.md — Paper MCP token-conformance audit (D-18 surfaces 1..6) + BLOCKING UAT against Roadmap success criteria 1..5 (GUIDE-06)
+- [x] 07-03-PLAN.md — Paper MCP token-conformance audit (D-18 surfaces 1..6) + BLOCKING UAT against Roadmap success criteria 1..5 (GUIDE-06)
 
 **UI hint**: yes
 **Needs research**: no
@@ -208,7 +208,7 @@ Plans:
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
 | 5. Timezone Foundation | v2.0a | 3/3 | Complete   | 2026-05-21 |
 | 6. Tasks UI (Board + List) | v2.0a | 0/? | Not started | — |
-| 7. Guidelines Domain | v2.0a | 2/3 | In Progress|  |
+| 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 0/? | Not started | — |
 | 9. Planner Models + compute_day Boundary | v2.0a | 0/? | Not started | — |
 | 10. Planner Page UI (Manual Mode) | v2.0a | 0/? | Not started | — |
