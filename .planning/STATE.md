@@ -4,8 +4,8 @@ milestone: v2.0a
 milestone_name: Daily Planner — Planning Layer
 status: executing
 stopped_at: Phase 8 UI-SPEC reconciled (1/4 Paper artboards verified, rest deferred to Plan 1 Task 1)
-last_updated: "2026-05-22T18:38:33.978Z"
-last_activity: 2026-05-22 -- Phase 06 planning complete
+last_updated: "2026-05-22T18:45:53.799Z"
+last_activity: 2026-05-22 -- Phase 06 execution started
 progress:
   total_phases: 8
   completed_phases: 3
@@ -21,7 +21,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-21)
 
 **Core value:** When the user opens Jarvis at the start of the day, they see a planned day informed by their goals, calendar, and Guidelines — and can adjust it inline or via Telegram.
-**Current focus:** Phase 9 — planner models + compute_day boundary
+**Current focus:** Phase 06 — tasks-ui
 
 ## Status
 
@@ -70,10 +70,10 @@ The other 5 phases follow established Jarvis patterns and skip phase-research.
 
 ## Current Position
 
-Phase: 9
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-05-22 -- Phase 06 planning complete
+Phase: 06 (tasks-ui) — EXECUTING
+Plan: 1 of 3
+Status: Executing Phase 06
+Last activity: 2026-05-22 -- Phase 06 execution started
 
 ## Session Continuity
 

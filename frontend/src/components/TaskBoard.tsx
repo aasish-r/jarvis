@@ -54,6 +54,9 @@ function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
         (a.scheduled_date ?? "").localeCompare(b.scheduled_date ?? ""),
       );
       upcoming.sort((a, b) => {
+        // priority first per D-03
+        const byPrio = a.priority - b.priority;
+        if (byPrio !== 0) return byPrio;
         const byDate = (a.scheduled_date ?? "").localeCompare(
           b.scheduled_date ?? "",
         );
@@ -63,16 +66,20 @@ function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
       return [...overdue, ...upcoming];
     }
     case "in_progress":
-      return [...tasks].sort((a, b) =>
-        b.updated_at.localeCompare(a.updated_at),
+      return [...tasks].sort(
+        (a, b) =>
+          a.priority - b.priority || b.updated_at.localeCompare(a.updated_at),
       );
     case "done":
-      return [...tasks].sort((a, b) =>
-        (b.completed_at ?? "").localeCompare(a.completed_at ?? ""),
+      return [...tasks].sort(
+        (a, b) =>
+          a.priority - b.priority ||
+          (b.completed_at ?? "").localeCompare(a.completed_at ?? ""),
       );
     case "skipped":
-      return [...tasks].sort((a, b) =>
-        b.updated_at.localeCompare(a.updated_at),
+      return [...tasks].sort(
+        (a, b) =>
+          a.priority - b.priority || b.updated_at.localeCompare(a.updated_at),
       );
   }
 }
