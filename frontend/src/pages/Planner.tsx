@@ -148,6 +148,9 @@ export function Planner() {
             gcalEvents={dayPlan?.gcal_events ?? []}
             selectedDate={selectedDate}
             onDeleteBlock={deleteSlot}
+            onResizeBlock={(id, newEndsAt) =>
+              updateSlot({ id, data: { ends_at: newEndsAt } })
+            }
           />
         )}
       </div>
