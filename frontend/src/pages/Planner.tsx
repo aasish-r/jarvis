@@ -1,6 +1,8 @@
 import type { DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useState } from "react";
 import { PlannerHeader } from "../components/PlannerHeader";
+import { ReasoningRail } from "../components/ReasoningRail";
+import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { plannerPageStore } from "../stores/plannerPageStore";
@@ -22,12 +24,22 @@ export function Planner() {
     return () => plannerPageStore.clear();
   }, [handleDragEnd]);
 
+  if (loading || !dayPlan) {
+    return (
+      <div className="flex h-[calc(100vh-56px)] items-center justify-center">
+        <p className="text-[11px] text-text-muted">Loading planner...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-[calc(100vh-56px)]">
       {/* Left: Task Rail */}
-      <div className="w-[240px] shrink-0 border-r border-border-subtle bg-bg-rail">
-        <div className="p-4 text-xs text-text-muted">Task Rail</div>
-      </div>
+      <TaskRail
+        unscheduledTasks={dayPlan.unscheduled_tasks}
+        guidelines={dayPlan.guidelines}
+        selectedDate={selectedDate}
+      />
 
       {/* Center: Time Grid */}
       <div className="flex-1 min-w-0 bg-bg-page flex flex-col">
@@ -75,9 +87,7 @@ export function Planner() {
       </div>
 
       {/* Right: Reasoning Rail */}
-      <div className="w-[260px] shrink-0 border-l border-border-subtle bg-bg-rail">
-        <div className="p-4 text-xs text-text-muted">Reasoning Rail</div>
-      </div>
+      <ReasoningRail guidelines={dayPlan.guidelines} />
     </div>
   );
 }
