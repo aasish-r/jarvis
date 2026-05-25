@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import day_bounds
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
+from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
 
@@ -230,3 +231,23 @@ async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Tas
         "done": await q(Task.status == "done", Task.completed_at >= cutoff),
         "skipped": await q(Task.status == "skipped", Task.updated_at >= cutoff),
     }
+
+
+async def has_committed_block(db: AsyncSession, user_id: str, task_id: str) -> bool:
+    """Return True when the task has a future planned slot (D-17).
+
+    Used by Phase 10's board-view InlineEdit lock on scheduled_time.
+    """
+    stmt = (
+        select(TimeBlock.id)
+        .join(time_block_tasks)
+        .where(
+            TimeBlock.user_id == user_id,
+            time_block_tasks.c.task_id == task_id,
+            TimeBlock.status == "planned",
+            TimeBlock.ends_at >= datetime.now(UTC),
+        )
+        .limit(1)
+    )
+    result = await db.execute(stmt)
+    return result.first() is not None
