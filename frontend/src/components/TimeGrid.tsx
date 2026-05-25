@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useRef } from "react";
+import type { GCalEvent, PlannerTimeBlock } from "../types/api";
+import { timeToPixel } from "../lib/timeGrid";
+import { GridBlock } from "./GridBlock";
+import { TimeSlot } from "./TimeSlot";
+
+interface Props {
+  scheduledBlocks: PlannerTimeBlock[];
+  gcalEvents: GCalEvent[];
+  selectedDate: string;
+  onDeleteBlock?: (id: string) => void;
+}
+
+function todayStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getNowPixel(): number {
+  const now = new Date();
+  return now.getHours() * 96 + (now.getMinutes() / 30) * 48;
+}
+
+export function TimeGrid({
+  scheduledBlocks,
+  gcalEvents,
+  selectedDate,
+  onDeleteBlock,
+}: Props) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const slots = useMemo(() => {
+    const result: { time: string; isHour: boolean }[] = [];
+    for (let h = 0; h < 24; h++) {
+      for (let m = 0; m < 60; m += 30) {
+        const time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+        result.push({ time, isHour: m === 0 });
+      }
+    }
+    return result;
+  }, []);
+  const isToday = selectedDate === todayStr();
+
+  // Auto-scroll to now-line minus 80px on initial load (today only)
+  useEffect(() => {
+    if (!isToday || !scrollRef.current) return;
+    const offset = Math.max(0, getNowPixel() - 80);
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    scrollRef.current.scrollTo({
+      top: offset,
+      behavior: prefersReducedMotion ? "instant" : "smooth",
+    });
+  }, [isToday, selectedDate]);
+
+  return (
+    <div
+      ref={scrollRef}
+      className="flex-1 overflow-y-auto relative"
+      role="grid"
+      aria-label="Daily time grid"
+    >
+      <div className="relative" style={{ height: 48 * 48 }}>
+        {/* Hour labels + time slot rows */}
+        {slots.map(({ time, isHour }) => (
+          <div
+            key={time}
+            className="absolute w-full"
+            style={{ top: timeToPixel(time), height: 48 }}
+            role="row"
+          >
+            {/* Hour label in left gutter */}
+            {isHour && (
+              <div
+                className="absolute left-0 text-[11px] text-text-dim font-normal leading-none select-none"
+                style={{
+                  width: 52,
+                  top: -6,
+                  textAlign: "right",
+                  paddingRight: 8,
+                }}
+                aria-hidden="true"
+              >
+                {time}
+              </div>
+            )}
+
+            {/* Slot area (offset by gutter) */}
+            <div className="absolute" style={{ left: 52, right: 0 }}>
+              <TimeSlot time={time} isHour={isHour} />
+            </div>
+          </div>
+        ))}
+
+        {/* Now-line (today only) */}
+        {isToday && <NowLine />}
+
+        {/* Scheduled task blocks */}
+        {scheduledBlocks.map((block) => (
+          <GridBlock
+            key={block.id}
+            block={block}
+            type="task"
+            onDelete={onDeleteBlock}
+          />
+        ))}
+
+        {/* GCal event blocks */}
+        {gcalEvents.map((event) => (
+          <GridBlock
+            key={(event.id as string) || `gcal-${event.start}`}
+            block={event}
+            type="gcal"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NowLine() {
+  const top = getNowPixel();
+
+  return (
+    <div
+      className="absolute pointer-events-none z-20"
+      style={{ top, left: 0, right: 0 }}
+      aria-hidden="true"
+    >
+      {/* Red dot at left edge */}
+      <div
+        className="absolute rounded-full bg-accent-red"
+        style={{ width: 10, height: 10, left: 4, top: -4 }}
+      />
+      {/* Red line */}
+      <div
+        className="absolute bg-accent-red"
+        style={{ left: 16, right: 0, height: 2, top: 0 }}
+      />
+    </div>
+  );
+}
