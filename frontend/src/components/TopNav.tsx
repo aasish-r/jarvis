@@ -33,8 +33,11 @@ const VERBS = [
   {
     label: "Plan",
     defaultPath: "/tasks",
-    items: [{ label: "Tasks", path: "/tasks" }],
-    matchPaths: ["/tasks"],
+    items: [
+      { label: "Tasks", path: "/tasks" },
+      { label: "Planner", path: "/planner" },
+    ],
+    matchPaths: ["/tasks", "/planner"],
   },
 ];
 

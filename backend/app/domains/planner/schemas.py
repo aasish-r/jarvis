@@ -18,6 +18,7 @@ class TaskSummaryOut(BaseModel):
     priority: int
     effort_category: str | None
     goal_id: str | None
+    due_date: date | None
     estimated_minutes: int | None
     completed_at: datetime | None
 

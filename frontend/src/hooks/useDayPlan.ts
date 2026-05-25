@@ -1,0 +1,19 @@
+import { useQuery } from "@tanstack/react-query";
+import { fetchDayPlan } from "../api/planner";
+import type { DayPlan } from "../types/api";
+
+export function useDayPlan(date: string) {
+  const {
+    data: dayPlan,
+    isLoading: loading,
+    error,
+    refetch,
+  } = useQuery<DayPlan>({
+    queryKey: ["dayPlan", date],
+    queryFn: () => fetchDayPlan(date),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+
+  return { dayPlan, loading, error, refetch };
+}

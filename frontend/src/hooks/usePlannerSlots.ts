@@ -1,0 +1,146 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { createSlot, deleteSlot, updateSlot } from "../api/planner";
+import type {
+  DayPlan,
+  PlannerTimeBlock,
+  SlotCreateRequest,
+  SlotUpdateRequest,
+} from "../types/api";
+
+export function usePlannerSlots(date: string) {
+  const queryClient = useQueryClient();
+  const queryKey = ["dayPlan", date];
+
+  const create = useMutation({
+    mutationFn: (data: SlotCreateRequest) => createSlot(data),
+
+    onMutate: async (data) => {
+      await queryClient.cancelQueries({ queryKey });
+      const prev = queryClient.getQueryData<DayPlan>(queryKey);
+
+      queryClient.setQueryData<DayPlan>(queryKey, (old) => {
+        if (!old) return old;
+        const optimisticBlock: PlannerTimeBlock = {
+          id: `temp-${Date.now()}`,
+          starts_at: data.starts_at,
+          ends_at: data.ends_at,
+          block_type: data.block_type,
+          source: data.source ?? "manual",
+          status: "planned",
+          effort_category: data.effort_category ?? null,
+          notes: data.notes ?? null,
+          tasks: [],
+        };
+        // Remove tasks that were assigned to this slot from unscheduled
+        const assignedIds = new Set(data.task_ids ?? []);
+        return {
+          ...old,
+          scheduled_blocks: [...old.scheduled_blocks, optimisticBlock],
+          unscheduled_tasks: old.unscheduled_tasks.filter(
+            (t) => !assignedIds.has(t.id),
+          ),
+        };
+      });
+
+      return { prev };
+    },
+
+    onError: (_err, _vars, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(queryKey, context.prev);
+      }
+    },
+
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: SlotUpdateRequest }) =>
+      updateSlot(id, data),
+
+    onMutate: async ({ id, data }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const prev = queryClient.getQueryData<DayPlan>(queryKey);
+
+      queryClient.setQueryData<DayPlan>(queryKey, (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          scheduled_blocks: old.scheduled_blocks.map((block) =>
+            block.id === id
+              ? {
+                  ...block,
+                  ...(data.starts_at !== undefined && {
+                    starts_at: data.starts_at,
+                  }),
+                  ...(data.ends_at !== undefined && { ends_at: data.ends_at }),
+                  ...(data.block_type !== undefined && {
+                    block_type: data.block_type,
+                  }),
+                  ...(data.effort_category !== undefined && {
+                    effort_category: data.effort_category,
+                  }),
+                  ...(data.notes !== undefined && { notes: data.notes }),
+                }
+              : block,
+          ),
+        };
+      });
+
+      return { prev };
+    },
+
+    onError: (_err, _vars, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(queryKey, context.prev);
+      }
+    },
+
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteSlot(id),
+
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey });
+      const prev = queryClient.getQueryData<DayPlan>(queryKey);
+
+      queryClient.setQueryData<DayPlan>(queryKey, (old) => {
+        if (!old) return old;
+        const removedBlock = old.scheduled_blocks.find((b) => b.id === id);
+        const tasksToRestore = removedBlock?.tasks ?? [];
+        return {
+          ...old,
+          scheduled_blocks: old.scheduled_blocks.filter((b) => b.id !== id),
+          unscheduled_tasks: [...old.unscheduled_tasks, ...tasksToRestore],
+        };
+      });
+
+      return { prev };
+    },
+
+    onError: (_err, _vars, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(queryKey, context.prev);
+      }
+    },
+
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  return {
+    createSlot: create.mutate,
+    updateSlot: update.mutate,
+    deleteSlot: remove.mutate,
+    isCreating: create.isPending,
+    isUpdating: update.isPending,
+    isDeleting: remove.isPending,
+  };
+}
