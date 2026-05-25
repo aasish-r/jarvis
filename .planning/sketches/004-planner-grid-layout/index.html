@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sketch 004: Planner Grid Layout</title>
+  <link rel="stylesheet" href="../themes/default.css">
+  <style>
+    body { padding-top: 56px; padding-bottom: 48px; padding-left: 0; padding-right: 0; }
+
+    /* Layout: full-width page (simulates main + rail) */
+    .planner-shell {
+      display: flex;
+      height: calc(100vh - 56px);
+      overflow: hidden;
+    }
+    .planner-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .planner-rail {
+      width: 260px;
+      min-width: 260px;
+      border-left: 1px solid var(--color-border-default);
+      background: var(--color-bg-rail);
+      overflow-y: auto;
+      padding: 16px;
+    }
+
+    /* Day strip / header */
+    .planner-header {
+      padding: 16px 24px 12px;
+      border-bottom: 1px solid var(--color-border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: var(--color-bg-page);
+    }
+    .planner-date {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 400;
+      color: var(--color-text-primary);
+    }
+    .day-nav { display: flex; gap: 4px; }
+    .day-nav button {
+      width: 28px; height: 28px;
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-md);
+      background: var(--color-bg-card);
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--color-text-muted);
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .day-nav button:hover { border-color: var(--color-accent-gold); color: var(--color-accent-gold); }
+    .today-label {
+      font-size: 11px;
+      color: var(--color-text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    /* Time grid */
+    .grid-scroll {
+      flex: 1;
+      overflow-y: auto;
+      position: relative;
+    }
+    .time-grid {
+      position: relative;
+      min-height: 100%;
+    }
+    .hour-row {
+      display: flex;
+      border-bottom: 1px solid var(--color-border-subtle);
+      position: relative;
+    }
+    .hour-label {
+      width: 56px;
+      min-width: 56px;
+      padding: 4px 8px 0 12px;
+      font-size: 11px;
+      color: var(--color-text-dim);
+      text-align: right;
+      user-select: none;
+    }
+    .hour-cells {
+      flex: 1;
+      position: relative;
+    }
+    .half-hour-line {
+      position: absolute;
+      top: 50%;
+      left: 0; right: 0;
+      border-top: 1px dashed var(--color-border-subtle);
+      opacity: 0.5;
+    }
+
+    /* Current time marker */
+    .now-line {
+      position: absolute;
+      left: 56px; right: 0;
+      height: 2px;
+      background: var(--color-accent-red);
+      z-index: 10;
+      pointer-events: none;
+    }
+    .now-dot {
+      position: absolute;
+      left: 50px;
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: var(--color-accent-red);
+      transform: translateY(-4px);
+      z-index: 11;
+    }
+
+    /* Blocks on grid */
+    .grid-block {
+      position: absolute;
+      left: 4px; right: 4px;
+      border-radius: var(--radius-md);
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      overflow: hidden;
+      cursor: pointer;
+      transition: box-shadow 0.15s ease;
+    }
+    .grid-block:hover { box-shadow: var(--shadow-md); }
+    .grid-block-task {
+      background: #fef7ed;
+      border: 1px solid var(--color-accent-gold-pale);
+      border-left: 3px solid var(--color-accent-gold);
+      color: var(--color-text-primary);
+    }
+    .grid-block-gcal {
+      background: #f5f5f5;
+      border: 1px solid #e0e0e0;
+      color: var(--color-text-muted);
+      border-left: 3px solid #9e9e9e;
+    }
+    .grid-block-time {
+      font-size: 10px;
+      color: var(--color-text-dim);
+      margin-top: 2px;
+    }
+
+    /* Rail task chips */
+    .rail-section-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-text-dim);
+      margin: 0 0 8px;
+      padding: 0;
+    }
+    .rail-chip {
+      background: var(--color-bg-card);
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      font-size: 11px;
+      color: var(--color-text-primary);
+      cursor: grab;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .rail-chip:hover { border-color: var(--color-accent-gold-soft); }
+    .rail-chip.overdue { border-left: 2px solid var(--color-accent-red); }
+    .rail-chip-priority {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .rail-chip-time {
+      font-size: 10px;
+      color: var(--color-text-dim);
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+    .rail-guidelines {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--color-border-subtle);
+    }
+    .guideline-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 11px;
+      color: var(--color-text-secondary);
+    }
+    .guideline-bar {
+      flex: 1;
+      height: 4px;
+      background: var(--color-border-subtle);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .guideline-bar-fill {
+      height: 100%;
+      border-radius: 2px;
+      background: var(--color-accent-gold);
+      transition: width 0.3s ease;
+    }
+    .guideline-bar-fill.over { background: var(--color-accent-red); }
+
+    /* Variant-specific overrides */
+    .variant-a .hour-row { height: 48px; }
+    .variant-b .hour-row { height: 64px; }
+    .variant-c .hour-row { height: 80px; }
+    .variant-c .hour-group-label {
+      padding: 4px 12px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--color-accent-gold);
+      background: rgba(200, 155, 99, 0.06);
+      border-bottom: 1px solid var(--color-border-subtle);
+    }
+  </style>
+</head>
+<body>
+  <!-- Variant Navigation -->
+  <div id="variant-nav">
+    <button class="variant-tab active" onclick="showVariant('a')">A: Compact Rows (48px)</button>
+    <button class="variant-tab" onclick="showVariant('b')">B: Standard Rows (64px)</button>
+    <button class="variant-tab" onclick="showVariant('c')">C: Hour Blocks + Groups</button>
+  </div>
+
+  <!-- VARIANT A: Compact rows -->
+  <div id="variant-a" class="variant active variant-a">
+    <div class="planner-shell">
+      <div class="planner-main">
+        <div class="planner-header">
+          <div class="day-nav">
+            <button>‹</button>
+            <button>›</button>
+          </div>
+          <span class="planner-date">Monday, May 26</span>
+          <span class="today-label">Today</span>
+        </div>
+        <div class="grid-scroll" id="grid-a">
+          <div class="time-grid" id="time-grid-a"></div>
+        </div>
+      </div>
+      <div class="planner-rail" id="rail-a"></div>
+    </div>
+  </div>
+
+  <!-- VARIANT B: Standard rows -->
+  <div id="variant-b" class="variant variant-b" style="display:none">
+    <div class="planner-shell">
+      <div class="planner-main">
+        <div class="planner-header">
+          <div class="day-nav">
+            <button>‹</button>
+            <button>›</button>
+          </div>
+          <span class="planner-date">Monday, May 26</span>
+          <span class="today-label">Today</span>
+        </div>
+        <div class="grid-scroll" id="grid-b">
+          <div class="time-grid" id="time-grid-b"></div>
+        </div>
+      </div>
+      <div class="planner-rail" id="rail-b"></div>
+    </div>
+  </div>
+
+  <!-- VARIANT C: Hour block groups -->
+  <div id="variant-c" class="variant variant-c" style="display:none">
+    <div class="planner-shell">
+      <div class="planner-main">
+        <div class="planner-header">
+          <div class="day-nav">
+            <button>‹</button>
+            <button>›</button>
+          </div>
+          <span class="planner-date">Monday, May 26</span>
+          <span class="today-label">Today</span>
+        </div>
+        <div class="grid-scroll" id="grid-c">
+          <div class="time-grid" id="time-grid-c"></div>
+        </div>
+      </div>
+      <div class="planner-rail" id="rail-c"></div>
+    </div>
+  </div>
+
+  <!-- Sketch toolbar -->
+  <div id="sketch-tools" onmouseenter="this.style.opacity='1'" onmouseleave="this.style.opacity='0.4'">
+    <select onchange="document.querySelector('link[href*=themes]').href='../themes/'+this.value+'.css'">
+      <option value="default">Default</option>
+    </select>
+    <button onclick="setViewport(375)" style="background:none;border:1px solid rgba(255,255,255,0.2);color:#faf7f2;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer;">375</button>
+    <button onclick="setViewport(768)" style="background:none;border:1px solid rgba(255,255,255,0.2);color:#faf7f2;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer;">768</button>
+    <button onclick="setViewport(null)" style="background:none;border:1px solid rgba(255,255,255,0.2);color:#faf7f2;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer;">Full</button>
+  </div>
+
+  <script>
+    // ─── Data ───────────────────────────────────────────────────────
+    const HOUR_START = 8;
+    const HOUR_END = 22;
+    const NOW_HOUR = 10.5; // 10:30am
+
+    const scheduledBlocks = [
+      { title: "Deep work: Auth refactor", start: 9, duration: 1.5, type: "task" },
+      { title: "Team standup", start: 11, duration: 0.5, type: "gcal" },
+      { title: "Lunch", start: 12, duration: 1, type: "gcal" },
+      { title: "Review PRs", start: 14, duration: 1, type: "task" },
+      { title: "1:1 with Sarah", start: 15.5, duration: 0.5, type: "gcal" },
+      { title: "Write API tests", start: 16, duration: 1.5, type: "task" },
+    ];
+
+    const unscheduledTasks = [
+      { title: "Fix pagination bug", priority: 1, estimated: 30, overdue: true },
+      { title: "Update CI pipeline", priority: 2, estimated: 45, overdue: false },
+      { title: "Design review notes", priority: 3, estimated: 20, overdue: false },
+      { title: "Respond to Slack threads", priority: 4, estimated: 15, overdue: false },
+      { title: "Clean up feature flags", priority: 5, estimated: 60, overdue: false },
+    ];
+
+    const guidelines = [
+      { name: "Deep work", current: 1.5, target: 4, unit: "h" },
+      { name: "Meetings", current: 1, target: 2, unit: "h", isMax: true },
+      { name: "No meetings before 10", violated: false },
+    ];
+
+    const hourGroups = [
+      { label: "Morning Focus", start: 8, end: 12 },
+      { label: "Midday", start: 12, end: 14 },
+      { label: "Afternoon", start: 14, end: 18 },
+      { label: "Evening", start: 18, end: 22 },
+    ];
+
+    // ─── Rendering ─────────────────────────────────────────────────
+    function buildGrid(containerId, rowHeight, useGroups) {
+      const container = document.getElementById(containerId);
+      let html = '';
+
+      if (useGroups) {
+        for (const group of hourGroups) {
+          html += `<div class="hour-group-label">${group.label} · ${formatHour(group.start)}–${formatHour(group.end)}</div>`;
+          for (let h = group.start; h < group.end; h++) {
+            html += buildHourRow(h);
+          }
+        }
+      } else {
+        for (let h = HOUR_START; h < HOUR_END; h++) {
+          html += buildHourRow(h);
+        }
+      }
+
+      container.innerHTML = html;
+
+      // Place blocks
+      for (const block of scheduledBlocks) {
+        const topPx = (block.start - HOUR_START) * rowHeight;
+        const heightPx = block.duration * rowHeight;
+        const typeClass = block.type === 'gcal' ? 'grid-block-gcal' : 'grid-block-task';
+        const blockEl = document.createElement('div');
+        blockEl.className = `grid-block ${typeClass}`;
+        blockEl.style.top = topPx + 'px';
+        blockEl.style.height = heightPx + 'px';
+        blockEl.innerHTML = `<div>${block.title}</div><div class="grid-block-time">${formatHour(block.start)} – ${formatHour(block.start + block.duration)}</div>`;
+
+        // Find the hour-cells container
+        const cells = container.querySelectorAll('.hour-cells');
+        if (cells.length > 0) {
+          cells[0].parentElement.parentElement.style.position = 'relative';
+          // Use absolute positioning on the grid-level
+          const gridEl = container;
+          gridEl.style.position = 'relative';
+          blockEl.style.position = 'absolute';
+          blockEl.style.left = '60px';
+          blockEl.style.right = '8px';
+          gridEl.appendChild(blockEl);
+        }
+      }
+
+      // Now-line
+      const nowTop = (NOW_HOUR - HOUR_START) * rowHeight;
+      const nowLine = document.createElement('div');
+      nowLine.className = 'now-line';
+      nowLine.style.top = nowTop + 'px';
+      container.appendChild(nowLine);
+      const nowDot = document.createElement('div');
+      nowDot.className = 'now-dot';
+      nowDot.style.top = nowTop + 'px';
+      container.appendChild(nowDot);
+
+      // Scroll to now
+      const scrollContainer = container.parentElement;
+      setTimeout(() => {
+        scrollContainer.scrollTop = Math.max(0, nowTop - 100);
+      }, 100);
+    }
+
+    function buildHourRow(h) {
+      return `
+        <div class="hour-row">
+          <div class="hour-label">${formatHour(h)}</div>
+          <div class="hour-cells">
+            <div class="half-hour-line"></div>
+          </div>
+        </div>`;
+    }
+
+    function formatHour(h) {
+      const hours = Math.floor(h);
+      const mins = (h % 1) * 60;
+      const ampm = hours >= 12 ? 'pm' : 'am';
+      const display = hours > 12 ? hours - 12 : hours === 0 ? 12 : hours;
+      return mins > 0 ? `${display}:${String(Math.round(mins)).padStart(2,'0')}${ampm}` : `${display}${ampm}`;
+    }
+
+    function buildRail(containerId) {
+      const container = document.getElementById(containerId);
+      let html = '<p class="rail-section-title">Unscheduled</p>';
+
+      for (const task of unscheduledTasks) {
+        const colors = ['#c25a3e','#d97706','#c89b63','#6b655c','#c4beb4'];
+        html += `
+          <div class="rail-chip ${task.overdue ? 'overdue' : ''}">
+            <span class="rail-chip-priority" style="background:${colors[task.priority-1]}"></span>
+            <span>${task.title}</span>
+            <span class="rail-chip-time">${task.estimated}m</span>
+          </div>`;
+      }
+
+      html += '<div class="rail-guidelines"><p class="rail-section-title">Guidelines</p>';
+      for (const g of guidelines) {
+        if (g.violated !== undefined) {
+          html += `<div class="guideline-row">
+            <span style="font-size:10px;">${g.violated ? '✗' : '✓'}</span>
+            <span>${g.name}</span>
+          </div>`;
+        } else {
+          const pct = Math.min(100, (g.current / g.target) * 100);
+          const over = g.isMax && g.current > g.target;
+          html += `<div class="guideline-row">
+            <span style="min-width:80px;">${g.name}</span>
+            <div class="guideline-bar"><div class="guideline-bar-fill ${over ? 'over' : ''}" style="width:${pct}%"></div></div>
+            <span style="font-size:10px;color:var(--color-text-dim);white-space:nowrap;">${g.current}/${g.target}${g.unit}</span>
+          </div>`;
+        }
+      }
+      html += '</div>';
+
+      container.innerHTML = html;
+    }
+
+    // ─── Initialize ─────────────────────────────────────────────────
+    buildGrid('time-grid-a', 48, false);
+    buildGrid('time-grid-b', 64, false);
+    buildGrid('time-grid-c', 80, true);
+
+    buildRail('rail-a');
+    buildRail('rail-b');
+    buildRail('rail-c');
+
+    // ─── Variant switching ──────────────────────────────────────────
+    function showVariant(id) {
+      document.querySelectorAll('.variant').forEach(v => v.style.display = 'none');
+      document.querySelectorAll('.variant-tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('variant-' + id).style.display = 'block';
+      event.target.classList.add('active');
+    }
+
+    // ─── Viewport ───────────────────────────────────────────────────
+    function setViewport(width) {
+      const variants = document.querySelectorAll('.variant');
+      variants.forEach(v => {
+        v.style.maxWidth = width ? width + 'px' : '';
+        v.style.margin = width ? '0 auto' : '';
+      });
+    }
+  </script>
+</body>
+</html>
