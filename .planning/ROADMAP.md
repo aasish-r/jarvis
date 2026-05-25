@@ -21,7 +21,7 @@
 ### v2.0a Daily Planner — Planning Layer
 
 - [x] **Phase 5: Timezone Foundation** — Add `users.timezone`, canonical `today(user_id)` helper, audit wellbeing rollups (completed 2026-05-21)
-- [ ] **Phase 6: Tasks UI (Board + List)** — Render board + list views over existing tasks backend with priority, scheduling, inline edit
+- [x] **Phase 6: Tasks UI (Board + List)** — Render board + list views over existing tasks backend with priority, scheduling, inline edit (completed 2026-05-23)
 - [x] **Phase 7: Guidelines Domain** — `guidelines/` domain (time budgets + rules, soft/hard) + management UI (completed 2026-05-22)
 - [x] **Phase 8: Google Calendar OAuth (Read-Only)** — OAuth connect, multi-calendar picker, refresh + reauth UX (completed 2026-05-22)
 - [ ] **Phase 9: Planner Models + compute_day Boundary** — `time_blocks` table, `planner.compute_day()` single-boundary contract, manual slot CRUD
@@ -152,7 +152,16 @@ Plans:
   2. `planner.compute_day(user_id, date)` returns a `DayPlan` dict that merges scheduled blocks, GCal events (read-only), Guidelines progress, and unscheduled tasks — mirroring v1.5 `wellbeing.summary()` boundary contract.
   3. Manual slot CRUD endpoints (`create_slot`, `update_slot`, `delete_slot`) write only to `time_blocks` and call `tasks.service.schedule_task(...)` for any task-domain mirror — no cross-domain writes.
 
-**Plans**: 1-2
+**Plans**: 2 plans
+Plans:
+**Wave 1**
+
+- [ ] 09-01-PLAN.md — Foundation: migration, models, schemas, slot CRUD service + router, week_bounds, has_committed_block, tests (PLAN-09)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 09-02-PLAN.md — compute_day boundary function + GET /api/planner/day endpoint + comprehensive tests (PLAN-09)
+
 **UI hint**: no
 **Needs research**: no
 **Notes**: Single-boundary contract is the keystone architectural decision (mirrors wellbeing.summary()). No frontend work in this phase.
@@ -223,7 +232,7 @@ Plans:
 | 6. Tasks UI (Board + List) | v2.0a | 2/3 | In Progress|  |
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
-| 9. Planner Models + compute_day Boundary | v2.0a | 0/? | Not started | — |
+| 9. Planner Models + compute_day Boundary | v2.0a | 0/2 | Not started | — |
 | 10. Planner Page UI (Manual Mode) | v2.0a | 0/? | Not started | — |
 | 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
