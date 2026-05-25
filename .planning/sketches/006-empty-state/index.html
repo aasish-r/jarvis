@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sketch 006: Planner Empty State</title>
+  <link rel="stylesheet" href="../themes/default.css">
+  <style>
+    body { padding-top: 56px; padding-left: 0; padding-right: 0; padding-bottom: 48px; }
+
+    /* Shared layout for all variants */
+    .planner-shell {
+      display: flex;
+      height: calc(100vh - 56px);
+      overflow: hidden;
+    }
+    .planner-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .planner-rail {
+      width: 260px;
+      min-width: 260px;
+      border-left: 1px solid var(--color-border-default);
+      background: var(--color-bg-rail);
+      overflow-y: auto;
+      padding: 16px;
+    }
+    .planner-header {
+      padding: 16px 24px 12px;
+      border-bottom: 1px solid var(--color-border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: var(--color-bg-page);
+    }
+    .planner-date {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 400;
+      color: var(--color-text-primary);
+    }
+    .day-nav { display: flex; gap: 4px; }
+    .day-nav button {
+      width: 28px; height: 28px;
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-md);
+      background: var(--color-bg-card);
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--color-text-muted);
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .day-nav button:hover { border-color: var(--color-accent-gold); color: var(--color-accent-gold); }
+
+    .grid-area {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+      position: relative;
+    }
+    /* Faded grid background for context */
+    .faded-grid {
+      position: absolute;
+      inset: 0;
+      opacity: 0.3;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .faded-row {
+      height: 64px;
+      border-bottom: 1px solid var(--color-border-subtle);
+      display: flex;
+    }
+    .faded-label {
+      width: 56px;
+      padding: 4px 8px;
+      font-size: 10px;
+      color: var(--color-text-dim);
+      text-align: right;
+    }
+
+    /* ─── Variant A: Checklist Card ──────────────────────── */
+    .empty-card {
+      background: var(--color-bg-card);
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      max-width: 380px;
+      width: 100%;
+      box-shadow: var(--shadow-md);
+      position: relative;
+      z-index: 1;
+    }
+    .empty-card h3 {
+      font-family: var(--font-serif);
+      font-size: 18px;
+      font-weight: 400;
+      margin: 0 0 4px;
+      color: var(--color-text-primary);
+    }
+    .empty-card .subtitle {
+      font-size: 12px;
+      color: var(--color-text-muted);
+      margin: 0 0 24px;
+    }
+    .checklist-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--color-border-subtle);
+    }
+    .checklist-item:last-child { border-bottom: none; }
+    .check-icon {
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+    .check-done {
+      background: var(--color-accent-gold);
+      color: white;
+    }
+    .check-pending {
+      border: 1.5px solid var(--color-border-default);
+      background: var(--color-bg-card);
+      color: var(--color-text-disabled);
+    }
+    .checklist-label {
+      flex: 1;
+      font-size: 13px;
+      color: var(--color-text-primary);
+    }
+    .checklist-label.done {
+      color: var(--color-text-muted);
+      text-decoration: line-through;
+      text-decoration-color: var(--color-border-default);
+    }
+    .checklist-cta {
+      font-size: 11px;
+      padding: 4px 10px;
+      border: 1px solid var(--color-accent-gold-pale);
+      border-radius: var(--radius-md);
+      background: transparent;
+      color: var(--color-accent-gold);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .checklist-cta:hover { background: var(--color-accent-gold); color: white; border-color: var(--color-accent-gold); }
+
+    /* ─── Variant B: Setup Steps ─────────────────────────── */
+    .steps-card {
+      background: var(--color-bg-card);
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      max-width: 420px;
+      width: 100%;
+      box-shadow: var(--shadow-md);
+      position: relative;
+      z-index: 1;
+    }
+    .steps-card h3 {
+      font-family: var(--font-serif);
+      font-size: 18px;
+      font-weight: 400;
+      margin: 0 0 4px;
+      color: var(--color-text-primary);
+    }
+    .steps-card .subtitle {
+      font-size: 12px;
+      color: var(--color-text-muted);
+      margin: 0 0 24px;
+    }
+    .step-row {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 16px;
+      align-items: flex-start;
+    }
+    .step-number {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .step-number.active {
+      background: var(--color-accent-gold);
+      color: white;
+    }
+    .step-number.done {
+      background: var(--color-bg-chip);
+      color: var(--color-accent-gold);
+    }
+    .step-number.pending {
+      background: var(--color-bg-chip);
+      color: var(--color-text-disabled);
+    }
+    .step-content {
+      flex: 1;
+      padding-top: 4px;
+    }
+    .step-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--color-text-primary);
+      margin: 0 0 4px;
+    }
+    .step-desc {
+      font-size: 11px;
+      color: var(--color-text-muted);
+      margin: 0 0 8px;
+    }
+    .step-action {
+      font-size: 11px;
+      padding: 5px 12px;
+      border: none;
+      border-radius: var(--radius-md);
+      background: var(--color-bg-button-primary);
+      color: var(--color-text-oncard-dark);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .step-action:hover { background: var(--color-bg-button-primary-hover); }
+    .step-connector {
+      width: 1px;
+      height: 12px;
+      margin-left: 14px;
+      background: var(--color-border-default);
+    }
+
+    /* ─── Variant C: Minimal Inline ──────────────────────── */
+    .inline-empty {
+      text-align: center;
+      max-width: 320px;
+      position: relative;
+      z-index: 1;
+    }
+    .inline-empty-icon {
+      width: 48px; height: 48px;
+      margin: 0 auto 16px;
+      border-radius: 50%;
+      background: var(--color-bg-chip);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      color: var(--color-accent-gold);
+    }
+    .inline-empty h3 {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 400;
+      margin: 0 0 6px;
+      color: var(--color-text-primary);
+    }
+    .inline-empty p {
+      font-size: 12px;
+      color: var(--color-text-muted);
+      margin: 0 0 20px;
+      line-height: 1.5;
+    }
+    .inline-hints {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .inline-hint {
+      font-size: 11px;
+      padding: 6px 12px;
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-full);
+      background: var(--color-bg-card);
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .inline-hint:hover { border-color: var(--color-accent-gold); color: var(--color-accent-gold); }
+    .inline-hint-icon { font-size: 12px; }
+
+    /* Rail empty state */
+    .rail-empty {
+      text-align: center;
+      padding: 32px 16px;
+    }
+    .rail-empty p {
+      font-size: 12px;
+      color: var(--color-text-muted);
+      margin: 0 0 12px;
+    }
+    .rail-empty .checklist-cta {
+      display: inline-block;
+    }
+  </style>
+</head>
+<body>
+  <!-- Variant Navigation -->
+  <div id="variant-nav">
+    <button class="variant-tab active" onclick="showVariant('a')">A: Checklist Card</button>
+    <button class="variant-tab" onclick="showVariant('b')">B: Setup Steps</button>
+    <button class="variant-tab" onclick="showVariant('c')">C: Minimal Inline</button>
+  </div>
+
+  <!-- VARIANT A: Checklist Card -->
+  <div id="variant-a" class="variant active">
+    <div class="planner-shell">
+      <div class="planner-main">
+        <div class="planner-header">
+          <div class="day-nav"><button>‹</button><button>›</button></div>
+          <span class="planner-date">Monday, May 26</span>
+        </div>
+        <div class="grid-area">
+          <div class="faded-grid" id="faded-a"></div>
+          <div class="empty-card">
+            <h3>Plan your day</h3>
+            <p class="subtitle">Complete these steps to get your planner working</p>
+            <div class="checklist-item">
+              <span class="check-icon check-done">✓</span>
+              <span class="checklist-label done">Create an account</span>
+            </div>
+            <div class="checklist-item" id="cl-gcal">
+              <span class="check-icon check-pending">○</span>
+              <span class="checklist-label">Connect Google Calendar</span>
+              <button class="checklist-cta" onclick="toggleCheck('cl-gcal')">Connect</button>
+            </div>
+            <div class="checklist-item" id="cl-tasks">
+              <span class="check-icon check-pending">○</span>
+              <span class="checklist-label">Add some tasks</span>
+              <button class="checklist-cta" onclick="toggleCheck('cl-tasks')">Add task</button>
+            </div>
+            <div class="checklist-item" id="cl-guide">
+              <span class="check-icon check-pending">○</span>
+              <span class="checklist-label">Set up guidelines</span>
+              <button class="checklist-cta" onclick="toggleCheck('cl-guide')">Create</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="planner-rail">
+        <div class="rail-empty">
+          <p>No tasks to schedule yet.</p>
+          <button class="checklist-cta">+ Add a task</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VARIANT B: Setup Steps -->
+  <div id="variant-b" class="variant" style="display:none">
+    <div class="planner-shell">
+      <div class="planner-main">
+        <div class="planner-header">
+          <div class="day-nav"><button>‹</button><button>›</button></div>
+          <span class="planner-date">Monday, May 26</span>
+        </div>
+        <div class="grid-area">
+          <div class="faded-grid" id="faded-b"></div>
+          <div class="steps-card">
+            <h3>Get started with your planner</h3>
+            <p class="subtitle">Three quick steps and you're ready to schedule</p>
+
+            <div class="step-row">
+              <span class="step-number done">✓</span>
+              <div class="step-content">
+                <p class="step-title" style="color:var(--color-text-muted);text-decoration:line-through;text-decoration-color:var(--color-border-default);">Create your account</p>
+              </div>
+            </div>
+            <div class="step-connector"></div>
+
+            <div class="step-row">
+              <span class="step-number active">1</span>
+              <div class="step-content">
+                <p class="step-title">Connect Google Calendar</p>
+                <p class="step-desc">See your existing events as read-only blocks so you can plan around them.</p>
+                <button class="step-action">Connect GCal</button>
+              </div>
+            </div>
+            <div class="step-connector"></div>
+
+            <div class="step-row">
+              <span class="step-number pending">2</span>
+              <div class="step-content">
+                <p class="step-title">Schedule your first task</p>
+                <p class="step-desc">Drag a task from the right rail onto a time slot.</p>
+              </div>
+            </div>
+            <div class="step-connector"></div>
+
+            <div class="step-row">
+              <span class="step-number pending">3</span>
+              <div class="step-content">
+                <p class="step-title">Set up guidelines</p>
+                <p class="step-desc">Define time budgets and rules — Jarvis will track them as you plan.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="planner-rail">
+        <div class="rail-empty">
+          <p>Your tasks will appear here once you add some.</p>
+          <button class="checklist-cta">+ New task</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VARIANT C: Minimal Inline -->
+  <div id="variant-c" class="variant" style="display:none">
+    <div class="planner-shell">
+      <div class="planner-main">
+        <div class="planner-header">
+          <div class="day-nav"><button>‹</button><button>›</button></div>
+          <span class="planner-date">Monday, May 26</span>
+        </div>
+        <div class="grid-area">
+          <div class="faded-grid" id="faded-c"></div>
+          <div class="inline-empty">
+            <div class="inline-empty-icon">📋</div>
+            <h3>Your day is wide open</h3>
+            <p>Connect your calendar, add tasks, or set up guidelines to start planning your time.</p>
+            <div class="inline-hints">
+              <button class="inline-hint"><span class="inline-hint-icon">📅</span> Connect GCal</button>
+              <button class="inline-hint"><span class="inline-hint-icon">✓</span> Add tasks</button>
+              <button class="inline-hint"><span class="inline-hint-icon">⚖</span> Guidelines</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="planner-rail">
+        <div class="rail-empty">
+          <p>Drag tasks here to schedule them on the grid.</p>
+          <button class="checklist-cta">+ New task</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sketch toolbar -->
+  <div id="sketch-tools" onmouseenter="this.style.opacity='1'" onmouseleave="this.style.opacity='0.4'">
+    <select onchange="document.querySelector('link[href*=themes]').href='../themes/'+this.value+'.css'">
+      <option value="default">Default</option>
+    </select>
+  </div>
+
+  <script>
+    // Build faded grid backgrounds
+    function buildFadedGrid(containerId) {
+      const container = document.getElementById(containerId);
+      let html = '';
+      for (let h = 8; h < 22; h++) {
+        const ampm = h >= 12 ? 'pm' : 'am';
+        const display = h > 12 ? h - 12 : h;
+        html += `<div class="faded-row"><span class="faded-label">${display}${ampm}</span></div>`;
+      }
+      container.innerHTML = html;
+    }
+    buildFadedGrid('faded-a');
+    buildFadedGrid('faded-b');
+    buildFadedGrid('faded-c');
+
+    // Interactive checklist (Variant A)
+    function toggleCheck(id) {
+      const item = document.getElementById(id);
+      const icon = item.querySelector('.check-icon');
+      const label = item.querySelector('.checklist-label');
+      const cta = item.querySelector('.checklist-cta');
+
+      icon.className = 'check-icon check-done';
+      icon.textContent = '✓';
+      label.classList.add('done');
+      cta.style.display = 'none';
+
+      // Check if all done
+      const allDone = document.querySelectorAll('#variant-a .check-pending').length === 0;
+      if (allDone) {
+        setTimeout(() => {
+          document.querySelector('#variant-a .empty-card').style.opacity = '0';
+          document.querySelector('#variant-a .empty-card').style.transform = 'scale(0.95)';
+          document.querySelector('#variant-a .empty-card').style.transition = 'all 0.3s ease';
+        }, 400);
+      }
+    }
+
+    // Variant switching
+    function showVariant(id) {
+      document.querySelectorAll('.variant').forEach(v => v.style.display = 'none');
+      document.querySelectorAll('.variant-tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('variant-' + id).style.display = 'block';
+      event.target.classList.add('active');
+    }
+  </script>
+</body>
+</html>

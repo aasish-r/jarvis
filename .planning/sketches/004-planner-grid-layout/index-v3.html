@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sketch 004v3: Final Layout — Urgency Tiers + Time Budget</title>
+  <link rel="stylesheet" href="../themes/default.css">
+  <style>
+    body { padding-top: 56px; padding-bottom: 48px; padding-left: 0; padding-right: 0; }
+
+    /* Three-column layout: Left Tasks | Center Grid | Right Reasoning */
+    .planner-shell { display: flex; height: calc(100vh - 56px); overflow: hidden; }
+
+    .rail-left {
+      width: 240px; min-width: 240px;
+      border-right: 1px solid var(--color-border-default);
+      background: var(--color-bg-rail);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .planner-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .rail-right {
+      width: 260px; min-width: 260px;
+      border-left: 1px solid var(--color-border-default);
+      background: var(--color-bg-rail);
+      padding: 12px;
+      display: flex; flex-direction: column;
+      overflow-y: auto;
+    }
+
+    /* Header */
+    .planner-header {
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--color-border-subtle);
+      display: flex; align-items: center; gap: 16px;
+      background: var(--color-bg-page);
+    }
+    .planner-date { font-family: var(--font-serif); font-size: 20px; font-weight: 400; color: var(--color-text-primary); }
+    .day-nav { display: flex; gap: 4px; }
+    .day-nav button {
+      width: 28px; height: 28px;
+      border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+      background: var(--color-bg-card); cursor: pointer; font-size: 12px;
+      color: var(--color-text-muted); display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .day-nav button:hover { border-color: var(--color-accent-gold); color: var(--color-accent-gold); }
+    .today-pill {
+      font-size: 10px; padding: 3px 8px;
+      background: var(--color-accent-gold); color: white;
+      border-radius: var(--radius-full); font-weight: 500;
+    }
+
+    /* ─── Time Budget Bar ────────────────────────────────── */
+    .time-budget {
+      padding: 12px 12px 10px;
+      border-bottom: 1px solid var(--color-border-subtle);
+    }
+    .budget-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 6px;
+    }
+    .budget-label { font-size: 10px; color: var(--color-text-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+    .budget-value { font-size: 11px; color: var(--color-text-secondary); font-weight: 500; }
+    .budget-bar {
+      height: 4px; background: var(--color-border-subtle);
+      border-radius: 2px; overflow: hidden;
+    }
+    .budget-fill {
+      height: 100%; border-radius: 2px;
+      transition: width 0.3s ease, background 0.3s ease;
+    }
+    .budget-fill.ok { background: var(--color-accent-gold); }
+    .budget-fill.warning { background: #d97706; }
+    .budget-fill.over { background: var(--color-accent-red); }
+
+    /* ─── Left Rail Sections ─────────────────────────────── */
+    .rail-scroll { flex: 1; overflow-y: auto; padding: 8px 10px; }
+
+    .task-section { margin-bottom: 12px; }
+    .section-header {
+      display: flex; align-items: center; gap: 6px;
+      padding: 4px 4px; margin-bottom: 6px;
+      cursor: pointer; user-select: none;
+      border-radius: var(--radius-sm);
+      transition: background 0.15s ease;
+    }
+    .section-header:hover { background: rgba(200,155,99,0.06); }
+    .section-chevron {
+      font-size: 9px; color: var(--color-text-dim);
+      transition: transform 0.2s ease;
+      width: 12px; text-align: center;
+    }
+    .section-chevron.collapsed { transform: rotate(-90deg); }
+    .section-label {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+    .section-label.overdue { color: var(--color-accent-red); }
+    .section-label.today { color: var(--color-accent-gold); }
+    .section-label.upcoming { color: var(--color-text-dim); }
+    .section-count {
+      font-size: 9px; padding: 1px 5px;
+      border-radius: var(--radius-full);
+      background: var(--color-bg-chip);
+      color: var(--color-text-dim);
+      margin-left: auto;
+    }
+    .section-time {
+      font-size: 9px; color: var(--color-text-dim);
+    }
+
+    .section-items { }
+    .section-items.hidden { display: none; }
+
+    /* ─── Task Chips (enriched) ──────────────────────────── */
+    .task-chip {
+      background: var(--color-bg-card); border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-md); padding: 8px 10px; margin-bottom: 5px;
+      cursor: grab; transition: all 0.15s ease;
+      position: relative;
+    }
+    .task-chip:hover { border-color: var(--color-accent-gold-soft); box-shadow: var(--shadow-sm); }
+    .task-chip:active { cursor: grabbing; opacity: 0.7; }
+    .task-chip.overdue { border-left: 2.5px solid var(--color-accent-red); }
+    .task-chip.today-due { border-left: 2.5px solid var(--color-accent-gold); }
+
+    .chip-row-1 { display: flex; align-items: center; gap: 6px; }
+    .priority-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .chip-title {
+      flex: 1; min-width: 0; font-size: 11px; font-weight: 500;
+      color: var(--color-text-primary);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .chip-est {
+      font-size: 9px; padding: 2px 5px;
+      background: var(--color-bg-chip); border-radius: var(--radius-full);
+      color: var(--color-text-dim); flex-shrink: 0; font-weight: 500;
+    }
+
+    .chip-row-2 {
+      display: flex; align-items: center; gap: 6px;
+      margin-top: 3px; padding-left: 12px;
+    }
+    .chip-meta { font-size: 9px; color: var(--color-text-dim); }
+    .chip-effort {
+      font-size: 9px; padding: 1px 5px;
+      border-radius: var(--radius-full);
+      border: 1px solid var(--color-border-subtle);
+      color: var(--color-text-dim);
+    }
+    .chip-due {
+      font-size: 9px; padding: 1px 5px;
+      border-radius: var(--radius-full);
+      font-weight: 500;
+    }
+    .chip-due.overdue { background: rgba(194,90,62,0.1); color: var(--color-accent-red); }
+    .chip-due.due-today { background: rgba(200,155,99,0.15); color: var(--color-accent-gold); }
+    .chip-due.due-soon { background: var(--color-bg-chip); color: var(--color-text-dim); }
+
+    /* Drag handle dots */
+    .drag-dots {
+      position: absolute; left: 3px; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 2px;
+      opacity: 0; transition: opacity 0.15s ease;
+    }
+    .task-chip:hover .drag-dots { opacity: 1; }
+    .drag-dots span {
+      width: 3px; height: 3px; border-radius: 50%;
+      background: var(--color-text-disabled);
+    }
+
+    /* ─── Time Grid ──────────────────────────────────────── */
+    .grid-scroll { flex: 1; overflow-y: auto; position: relative; }
+    .time-grid { position: relative; min-height: 100%; }
+    .hour-row { display: flex; height: 48px; border-bottom: 1px solid var(--color-border-subtle); position: relative; }
+    .hour-label { width: 48px; min-width: 48px; padding: 3px 6px 0; font-size: 10px; color: var(--color-text-dim); text-align: right; user-select: none; }
+    .hour-cells { flex: 1; position: relative; }
+    .half-hour-line { position: absolute; top: 50%; left: 0; right: 0; border-top: 1px dashed rgba(228,221,209,0.4); }
+
+    .now-line { position: absolute; left: 48px; right: 0; height: 2px; background: var(--color-accent-red); z-index: 10; pointer-events: none; }
+    .now-dot { position: absolute; left: 42px; width: 10px; height: 10px; border-radius: 50%; background: var(--color-accent-red); transform: translateY(-4px); z-index: 11; }
+
+    /* Grid blocks (card style winner) */
+    .grid-block {
+      position: absolute; left: 52px; right: 8px;
+      border-radius: var(--radius-md); padding: 6px 10px;
+      font-size: 11px; overflow: hidden;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .grid-block:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); }
+    .grid-block-task { background: var(--color-bg-card); border: 1px solid var(--color-accent-gold-pale); border-left: 3px solid var(--color-accent-gold); }
+    .grid-block-gcal { background: #f8f8f8; border: 1px solid #e8e8e8; border-left: 3px solid #bdbdbd; }
+    .block-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .grid-block-gcal .block-title { color: var(--color-text-muted); font-weight: 400; }
+    .block-time { font-size: 9px; color: var(--color-text-dim); margin-top: 1px; }
+    .resize-handle { position: absolute; bottom: 0; left: 12px; right: 12px; height: 5px; cursor: ns-resize; display: flex; align-items: center; justify-content: center; }
+    .resize-handle::after { content: ''; width: 20px; height: 2px; border-radius: 1px; background: var(--color-border-default); }
+    .grid-block:hover .resize-handle::after { background: var(--color-accent-gold); }
+
+    /* ─── Right Rail: Reasoning ──────────────────────────── */
+    .rail-title {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--color-text-dim); margin: 0 0 10px; padding: 0 4px;
+    }
+    .reasoning-card {
+      background: var(--color-bg-card); border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-md); padding: 12px; margin-bottom: 8px;
+    }
+    .reasoning-label {
+      font-size: 9px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--color-accent-gold); margin-bottom: 5px; font-weight: 500;
+    }
+    .reasoning-text { font-size: 11px; color: var(--color-text-secondary); line-height: 1.5; }
+    .reasoning-tasks {
+      margin-top: 6px; padding-top: 6px;
+      border-top: 1px solid var(--color-border-subtle);
+      font-size: 10px; color: var(--color-text-dim);
+    }
+
+    /* Guidelines */
+    .guidelines-section {
+      margin-top: auto; padding-top: 12px;
+      border-top: 1px solid var(--color-border-subtle);
+    }
+    .guideline-row {
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 6px; font-size: 10px; color: var(--color-text-secondary);
+    }
+    .guideline-bar { flex: 1; height: 3px; background: var(--color-border-subtle); border-radius: 2px; overflow: hidden; }
+    .guideline-fill { height: 100%; border-radius: 2px; background: var(--color-accent-gold); }
+    .guideline-fill.over { background: var(--color-accent-red); }
+  </style>
+</head>
+<body>
+  <!-- Single variant — this is the final synthesized layout -->
+  <div id="variant-nav">
+    <button class="variant-tab active">Final: 3-Column + Urgency Tiers + Time Budget</button>
+  </div>
+
+  <div class="planner-shell">
+    <!-- ═══ LEFT RAIL: Task Source ═══ -->
+    <div class="rail-left">
+      <!-- Time Budget -->
+      <div class="time-budget">
+        <div class="budget-header">
+          <span class="budget-label">Today's capacity</span>
+          <span class="budget-value">4h 15m / 6h</span>
+        </div>
+        <div class="budget-bar">
+          <div class="budget-fill ok" style="width: 71%;"></div>
+        </div>
+      </div>
+
+      <!-- Scrollable task sections -->
+      <div class="rail-scroll" id="task-rail"></div>
+    </div>
+
+    <!-- ═══ CENTER: Time Grid ═══ -->
+    <div class="planner-main">
+      <div class="planner-header">
+        <div class="day-nav"><button>‹</button><button>›</button></div>
+        <span class="planner-date">Monday, May 26</span>
+        <span class="today-pill">Today</span>
+      </div>
+      <div class="grid-scroll">
+        <div class="time-grid" id="time-grid"></div>
+      </div>
+    </div>
+
+    <!-- ═══ RIGHT RAIL: Reasoning + Guidelines ═══ -->
+    <div class="rail-right">
+      <div class="rail-title">Jarvis's reasoning</div>
+
+      <div class="reasoning-card">
+        <div class="reasoning-label">Day Strategy</div>
+        <div class="reasoning-text">
+          Deep work first (9–10:30) while energy is high. PR review after lunch aligns with team's async window. API tests in the afternoon for more mechanical work.
+        </div>
+      </div>
+
+      <div class="reasoning-card">
+        <div class="reasoning-label">Urgent</div>
+        <div class="reasoning-text">
+          Pagination bug is P1, 2 days overdue. Schedule it next open 30-min slot (10:30am after standup).
+        </div>
+        <div class="reasoning-tasks">→ Fix pagination bug · 30m</div>
+      </div>
+
+      <div class="reasoning-card">
+        <div class="reasoning-label">Blocking</div>
+        <div class="reasoning-text">
+          CI pipeline update is blocking the team's deploy. Needs to land before merge freeze tomorrow.
+        </div>
+        <div class="reasoning-tasks">→ Update CI pipeline · 45m</div>
+      </div>
+
+      <div class="reasoning-card">
+        <div class="reasoning-label">Capacity note</div>
+        <div class="reasoning-text">
+          You have 1h 45m unscheduled. Feature flags cleanup (60m) fits; onboarding checklist (20m) fits. Both won't leave buffer — consider deferring one.
+        </div>
+      </div>
+
+      <!-- Guidelines -->
+      <div class="guidelines-section">
+        <div class="rail-title">Guidelines</div>
+        <div id="guidelines"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sketch toolbar -->
+  <div id="sketch-tools" onmouseenter="this.style.opacity='1'" onmouseleave="this.style.opacity='0.4'">
+    <select onchange="document.querySelector('link[href*=themes]').href='../themes/'+this.value+'.css'">
+      <option value="default">Default</option>
+    </select>
+    <button onclick="setViewport(1280)" style="background:none;border:1px solid rgba(255,255,255,0.2);color:#faf7f2;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer;">1280</button>
+    <button onclick="setViewport(1440)" style="background:none;border:1px solid rgba(255,255,255,0.2);color:#faf7f2;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer;">1440</button>
+    <button onclick="setViewport(null)" style="background:none;border:1px solid rgba(255,255,255,0.2);color:#faf7f2;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer;">Full</button>
+  </div>
+
+  <script>
+    // ─── Data ───────────────────────────────────────────────────────
+    const HOUR_START = 8;
+    const HOUR_END = 22;
+    const NOW_HOUR = 10.5;
+    const priorityColors = ['#c25a3e','#d97706','#c89b63','#6b655c','#c4beb4'];
+
+    const scheduledBlocks = [
+      { title: "Deep work: Auth refactor", start: 9, duration: 1.5, type: "task" },
+      { title: "Team standup", start: 11, duration: 0.5, type: "gcal" },
+      { title: "Lunch", start: 12, duration: 1, type: "gcal" },
+      { title: "Review PRs", start: 14, duration: 1, type: "task" },
+      { title: "1:1 with Sarah", start: 15.5, duration: 0.5, type: "gcal" },
+      { title: "Write API tests", start: 16, duration: 1.5, type: "task" },
+    ];
+
+    const taskSections = [
+      {
+        id: "overdue",
+        label: "Overdue",
+        labelClass: "overdue",
+        tasks: [
+          { title: "Fix pagination bug", priority: 1, est: 30, due: "2d overdue", dueClass: "overdue", effort: "deep" },
+          { title: "Respond to legal review", priority: 2, est: 20, due: "1d overdue", dueClass: "overdue", effort: "admin" },
+        ]
+      },
+      {
+        id: "today",
+        label: "Due Today",
+        labelClass: "today",
+        tasks: [
+          { title: "Update CI pipeline", priority: 2, est: 45, due: "today", dueClass: "due-today", effort: "shallow" },
+          { title: "Onboarding checklist for Jin", priority: 3, est: 20, due: "today", dueClass: "due-today", effort: "admin" },
+          { title: "Ship notification emails", priority: 2, est: 60, due: "today", dueClass: "due-today", effort: "deep" },
+        ]
+      },
+      {
+        id: "upcoming",
+        label: "Upcoming",
+        labelClass: "upcoming",
+        tasks: [
+          { title: "Design review notes", priority: 3, est: 20, due: "Wed", dueClass: "due-soon", effort: "shallow" },
+          { title: "Clean up feature flags", priority: 5, est: 60, due: "Fri", dueClass: "due-soon", effort: "deep" },
+          { title: "Write migration script", priority: 2, est: 90, due: "Thu", dueClass: "due-soon", effort: "deep" },
+          { title: "Update API docs", priority: 4, est: 30, due: "next week", dueClass: "due-soon", effort: "shallow" },
+          { title: "Respond to Slack threads", priority: 4, est: 15, due: "—", dueClass: "", effort: "admin" },
+          { title: "Research caching strategy", priority: 3, est: 45, due: "next week", dueClass: "due-soon", effort: "deep" },
+        ]
+      }
+    ];
+
+    const guidelines = [
+      { name: "Deep work", current: 1.5, target: 4, unit: "h" },
+      { name: "Meetings", current: 1, target: 2, unit: "h", isMax: true },
+      { name: "No mtgs before 10", ok: true },
+    ];
+
+    // ─── Build Task Rail ────────────────────────────────────────────
+    function buildTaskRail() {
+      const container = document.getElementById('task-rail');
+      let html = '';
+
+      for (const section of taskSections) {
+        const totalMin = section.tasks.reduce((sum, t) => sum + t.est, 0);
+        const timeStr = totalMin >= 60 ? `${Math.floor(totalMin/60)}h ${totalMin%60 ? totalMin%60+'m' : ''}` : `${totalMin}m`;
+
+        html += `<div class="task-section">`;
+        html += `<div class="section-header" onclick="toggleSection('${section.id}')">
+          <span class="section-chevron" id="chev-${section.id}">▾</span>
+          <span class="section-label ${section.labelClass}">${section.label}</span>
+          <span class="section-time">${timeStr}</span>
+          <span class="section-count">${section.tasks.length}</span>
+        </div>`;
+        html += `<div class="section-items" id="items-${section.id}">`;
+
+        for (const t of section.tasks) {
+          const chipClass = t.dueClass === 'overdue' ? 'overdue' : t.dueClass === 'due-today' ? 'today-due' : '';
+          html += `
+            <div class="task-chip ${chipClass}">
+              <div class="drag-dots"><span></span><span></span><span></span></div>
+              <div class="chip-row-1">
+                <span class="priority-dot" style="background:${priorityColors[t.priority-1]}"></span>
+                <span class="chip-title">${t.title}</span>
+                <span class="chip-est">${t.est}m</span>
+              </div>
+              <div class="chip-row-2">
+                <span class="chip-effort">${t.effort}</span>
+                ${t.due && t.due !== '—' ? `<span class="chip-due ${t.dueClass}">${t.due}</span>` : ''}
+              </div>
+            </div>`;
+        }
+
+        html += `</div></div>`;
+      }
+
+      container.innerHTML = html;
+    }
+
+    function toggleSection(id) {
+      const items = document.getElementById('items-' + id);
+      const chev = document.getElementById('chev-' + id);
+      if (items.classList.contains('hidden')) {
+        items.classList.remove('hidden');
+        chev.classList.remove('collapsed');
+      } else {
+        items.classList.add('hidden');
+        chev.classList.add('collapsed');
+      }
+    }
+
+    // ─── Build Time Grid ────────────────────────────────────────────
+    function buildGrid() {
+      const container = document.getElementById('time-grid');
+      let html = '';
+      const ROW_H = 48;
+
+      for (let h = HOUR_START; h < HOUR_END; h++) {
+        html += `<div class="hour-row"><div class="hour-label">${formatHour(h)}</div><div class="hour-cells"><div class="half-hour-line"></div></div></div>`;
+      }
+      container.innerHTML = html;
+
+      for (const block of scheduledBlocks) {
+        const topPx = (block.start - HOUR_START) * ROW_H;
+        const heightPx = block.duration * ROW_H;
+        const cls = block.type === 'gcal' ? 'grid-block-gcal' : 'grid-block-task';
+        const el = document.createElement('div');
+        el.className = `grid-block ${cls}`;
+        el.style.cssText = `top:${topPx}px;height:${heightPx}px;`;
+        el.innerHTML = `<div class="block-title">${block.title}</div><div class="block-time">${formatHour(block.start)} – ${formatHour(block.start + block.duration)}</div>${block.type === 'task' ? '<div class="resize-handle"></div>' : ''}`;
+        container.appendChild(el);
+      }
+
+      // Now line
+      const nowTop = (NOW_HOUR - HOUR_START) * ROW_H;
+      container.innerHTML += `<div class="now-line" style="top:${nowTop}px;"></div><div class="now-dot" style="top:${nowTop}px;"></div>`;
+      setTimeout(() => { container.parentElement.scrollTop = Math.max(0, nowTop - 80); }, 50);
+    }
+
+    function formatHour(h) {
+      const hours = Math.floor(h);
+      const mins = (h % 1) * 60;
+      const ampm = hours >= 12 ? 'pm' : 'am';
+      const display = hours > 12 ? hours - 12 : hours === 0 ? 12 : hours;
+      return mins > 0 ? `${display}:${String(Math.round(mins)).padStart(2,'0')}${ampm}` : `${display}${ampm}`;
+    }
+
+    // ─── Build Guidelines ───────────────────────────────────────────
+    function buildGuidelines() {
+      const container = document.getElementById('guidelines');
+      let html = '';
+      for (const g of guidelines) {
+        if (g.ok !== undefined) {
+          html += `<div class="guideline-row"><span style="font-size:10px;color:var(--color-accent-gold);">✓</span><span>${g.name}</span></div>`;
+        } else {
+          const pct = Math.min(100, (g.current / g.target) * 100);
+          const over = g.isMax && g.current > g.target;
+          html += `<div class="guideline-row">
+            <span style="min-width:70px;">${g.name}</span>
+            <div class="guideline-bar"><div class="guideline-fill ${over?'over':''}" style="width:${pct}%"></div></div>
+            <span style="font-size:9px;white-space:nowrap;">${g.current}/${g.target}${g.unit}</span>
+          </div>`;
+        }
+      }
+      container.innerHTML = html;
+    }
+
+    // ─── Initialize ─────────────────────────────────────────────────
+    buildTaskRail();
+    buildGrid();
+    buildGuidelines();
+
+    // ─── Viewport ───────────────────────────────────────────────────
+    function setViewport(width) {
+      const shell = document.querySelector('.planner-shell');
+      shell.style.maxWidth = width ? width + 'px' : '';
+      shell.style.margin = width ? '0 auto' : '';
+      shell.style.borderLeft = width ? '1px solid var(--color-border-default)' : '';
+      shell.style.borderRight = width ? '1px solid var(--color-border-default)' : '';
+    }
+  </script>
+</body>
+</html>

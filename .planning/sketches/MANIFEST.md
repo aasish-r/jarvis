@@ -34,6 +34,40 @@ translation.
 - **Card (A):** Two-line card. Title + summary on the left; dow-chips + soft/hard pill clustered on the right; overflow `⋯` on the far right. Hard guidelines get a 3px `accent-red` left border.
 - **Modal (C):** Single-screen split-grid. Field-list ("⏱ What / 📅 When / ⚖ Strictness") on the left, fields on the right. 640px wide. Opens kind-locked per CONTEXT.md D-11.
 
+---
+
+## Phase 10: Planner Page UI (Manual Mode)
+
+### Design Direction
+
+Focused workbench — dense with useful info, ready for action. GCal's clean time grid familiarity meets Sunsama's warm day-planner approach. Scan and schedule as equal citizens; the page must read well AND invite drag interaction without mode-switching.
+
+### Reference Points
+
+- Google Calendar — time grid, event blocks, drag-to-create/resize
+- Sunsama / Akiflow — day-planner sidebar, warm/minimal, task scheduling workflow
+- `frontend/src/components/DraggableTaskChip.tsx` — existing task chip with `@dnd-kit/core`
+- `frontend/src/components/AppShell.tsx` — DndContext wrapper, CompanionRail layout
+- `.planning/phases/10-planner-page-ui-manual-mode/10-CONTEXT.md` — locked decisions
+
+### Sketches
+
+| #   | Name | Design Question | Winner | Tags |
+|-----|------|----------------|--------|------|
+| 004 | planner-grid-layout | How does the time grid + rail layout feel at full width? Row density for focused workbench. | **v3: 3-column + urgency tiers + time budget** | layout, planner, page-structure |
+| 005 | block-styles | What do task blocks and GCal events look like? How do they differentiate? | **A · Card Style** | blocks, components, interaction |
+| 006 | empty-state | What does the planner look like for a new user? 3-item setup flow. | **B (v2) · Setup Steps + dismiss-all** | empty-state, onboarding, planner |
+
+### Winners — summary
+
+- **Layout (v3):** Three-column: left task rail (240px) + center time grid (48px rows, flex) + right reasoning rail (260px). Breaks existing single-rail AppShell pattern — planner gets a custom layout variant.
+- **Left rail:** Time budget bar at top ("Xh Ym / 6h"), then urgency-tiered collapsible sections: Overdue (red) → Due Today (gold) → Upcoming (neutral). Task chips show priority dot, title, time estimate pill, effort category, due badge. Drag-handle dots on hover.
+- **Blocks (A):** White cards with gold left-border for task blocks, gray left-border for GCal. Shadow + lift on hover. Resize handle bar at bottom. Drop target = dashed gold outline.
+- **Right rail:** AI reasoning cards (day strategy, per-task rationale, capacity notes). Guidelines progress at bottom.
+- **Empty state (B v2):** Numbered setup steps (GCal / Schedule task / Guidelines) with single footer "I'll set this up later — show me the planner" dismiss. Not all steps mandatory.
+
+---
+
 ## Future target — backlogged
 
 001-D (page-level AI prompt with extracted-preview flow) and 003-D (AI as primary modal entry, C split-grid as manual fallback) capture a future capability: free-text guideline entry like "4h deep work weekdays, no meetings before 10am" → Jarvis extracts N `pending_review` guidelines → user confirms each.
