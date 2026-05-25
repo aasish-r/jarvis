@@ -27,3 +27,16 @@ async def day_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime,
     local_start = datetime.combine(d, time(0, 0, 0), tzinfo=tz)
     local_end = local_start + timedelta(days=1)
     return (local_start.astimezone(UTC), local_end.astimezone(UTC))
+
+
+async def week_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime, datetime]:
+    """Return Monday-anchored 7-day UTC window for the week containing `d` in user tz (D-29).
+
+    Returns (monday_00:00_utc, next_monday_00:00_utc) as tz-aware UTC datetimes.
+    Monday-anchored per ISO 8601 (weekday() == 0 is Monday).
+    """
+    tz = await _user_tz(db, user_id)
+    monday = d - timedelta(days=d.weekday())
+    local_start = datetime.combine(monday, time(0, 0, 0), tzinfo=tz)
+    local_end = local_start + timedelta(days=7)
+    return (local_start.astimezone(UTC), local_end.astimezone(UTC))

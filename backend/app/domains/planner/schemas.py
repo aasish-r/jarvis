@@ -1,0 +1,111 @@
+"""Pydantic schemas for the planner domain.
+
+Defines request/response models for slot CRUD (Plan 01) and the DayPlan boundary
+output (consumed by Plan 02's compute_day, Phase 10 UI, Phase 11 LLM, Phase 12 Telegram).
+"""
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+# --- Response schemas ---
+
+
+class TaskSummaryOut(BaseModel):
+    id: str
+    title: str
+    priority: int
+    effort_category: str | None
+    goal_id: str | None
+    estimated_minutes: int | None
+    completed_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TimeBlockOut(BaseModel):
+    id: str
+    starts_at: datetime
+    ends_at: datetime
+    block_type: Literal["task", "focus", "break", "personal"]
+    source: Literal["manual", "ai", "telegram"]
+    status: Literal["planned", "cancelled"]
+    effort_category: str | None
+    notes: str | None
+    tasks: list[TaskSummaryOut]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Request schemas ---
+
+
+class SlotCreateRequest(BaseModel):
+    block_type: Literal["task", "focus", "break", "personal"]
+    source: Literal["manual", "ai", "telegram"] = "manual"
+    starts_at: datetime
+    ends_at: datetime
+    effort_category: (
+        Literal["deep_work", "errand", "admin", "creative", "social", "exercise"] | None
+    ) = None
+    notes: str | None = None
+    task_ids: list[str] = Field(default_factory=list)
+
+
+class SlotUpdateRequest(BaseModel):
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    block_type: Literal["task", "focus", "break", "personal"] | None = None
+    effort_category: (
+        Literal["deep_work", "errand", "admin", "creative", "social", "exercise"] | None
+    ) = None
+    notes: str | None = None
+    task_ids: list[str] | None = None
+
+
+# --- Guideline progress schemas (consumed by compute_day in Plan 02) ---
+
+
+class TimeBudgetProgress(BaseModel):
+    category: str
+    target_minutes: int
+    period: Literal["daily", "weekly"]
+    current_minutes: float
+    week_start: date | None = None
+    days_elapsed: int | None = None
+    days_remaining: int | None = None
+
+
+class RuleProgress(BaseModel):
+    type: Literal["no_meetings_before", "no_meetings_after", "protect_block"]
+    start_time: str | None = None
+    end_time: str | None = None
+
+
+class RuleViolation(BaseModel):
+    gcal_event_id: str | None = None
+    time_block_id: str | None = None
+    summary: str
+    reason: str
+
+
+class GuidelineProgressOut(BaseModel):
+    guideline_id: str
+    kind: Literal["time_budget", "rule"]
+    is_hard: bool
+    dow_applies_today: bool
+    time_budget: TimeBudgetProgress | None = None
+    rule: RuleProgress | None = None
+    rule_violations: list[RuleViolation] = Field(default_factory=list)
+
+
+# --- DayPlan boundary output (D-01, D-02) ---
+
+
+class DayPlan(BaseModel):
+    date: date
+    scheduled_blocks: list[TimeBlockOut]
+    gcal_events: list[dict]
+    unscheduled_tasks: list[TaskSummaryOut]
+    guidelines: list[GuidelineProgressOut]
