@@ -1,0 +1,251 @@
+"""End-to-end tests for the planner slot CRUD (Phase 9 Plan 01 Task 2).
+
+Tests slot lifecycle: create, update (time + tasks), cancel, 404 guards, and
+user isolation. Verifies task-date mirroring (D-14/D-15/D-16).
+"""
+
+import pytest
+
+_TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
+
+
+@pytest.fixture
+async def auth_and_user(client):
+    res = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "planner@example.com",
+            "password": _TEST_PASSWORD,
+            "name": "Planner User",
+        },
+    )
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
+
+
+@pytest.fixture
+async def task_id(client, auth_and_user):
+    """Create a task and return its id."""
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Sample task", "priority": 2},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()["id"]
+
+
+# ---- Basic slot creation ----
+
+
+async def test_create_slot_basic(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["block_type"] == "focus"
+    assert body["source"] == "manual"
+    assert body["status"] == "planned"
+    assert body["tasks"] == []
+    assert "id" in body
+
+
+# ---- Slot with task_ids + date mirror ----
+
+
+async def test_create_slot_with_tasks_mirrors_date(client, auth_and_user, task_id):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-05-27T14:00:00",
+            "ends_at": "2026-05-27T15:00:00",
+            "task_ids": [task_id],
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert len(body["tasks"]) == 1
+    assert body["tasks"][0]["id"] == task_id
+
+    # Verify task's scheduled_date was mirrored.
+    task_res = await client.get(f"/api/tasks/{task_id}", headers=headers)
+    assert task_res.status_code == 200, task_res.text
+    assert task_res.json()["scheduled_date"] == "2026-05-27"
+
+
+# ---- Update slot time mirrors new date to linked tasks ----
+
+
+async def test_update_slot_time_mirrors_date(client, auth_and_user, task_id):
+    headers, _ = auth_and_user
+    # Create slot on May 27.
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-05-27T14:00:00",
+            "ends_at": "2026-05-27T15:00:00",
+            "task_ids": [task_id],
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    # Move slot to May 28.
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers,
+        json={"starts_at": "2026-05-28T10:00:00", "ends_at": "2026-05-28T11:00:00"},
+    )
+    assert patch_res.status_code == 200, patch_res.text
+
+    # Task's scheduled_date should now be May 28.
+    task_res = await client.get(f"/api/tasks/{task_id}", headers=headers)
+    assert task_res.status_code == 200, task_res.text
+    assert task_res.json()["scheduled_date"] == "2026-05-28"
+
+
+# ---- Update slot task_ids (remove one, add another) ----
+
+
+async def test_update_slot_task_ids(client, auth_and_user, task_id):
+    headers, _ = auth_and_user
+    # Create a second task.
+    res2 = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Task B", "priority": 3},
+    )
+    assert res2.status_code == 200, res2.text
+    task_b_id = res2.json()["id"]
+
+    # Create slot with first task.
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-05-27T09:00:00",
+            "ends_at": "2026-05-27T10:00:00",
+            "task_ids": [task_id],
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    # PATCH to replace with second task only.
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers,
+        json={"task_ids": [task_b_id]},
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    body = patch_res.json()
+    assert len(body["tasks"]) == 1
+    assert body["tasks"][0]["id"] == task_b_id
+
+
+# ---- Cancel slot (soft) ----
+
+
+async def test_cancel_slot_soft(client, auth_and_user, task_id):
+    headers, _ = auth_and_user
+    # Create slot with task.
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-05-27T14:00:00",
+            "ends_at": "2026-05-27T15:00:00",
+            "task_ids": [task_id],
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    # Cancel the slot.
+    del_res = await client.delete(f"/api/planner/slots/{slot_id}", headers=headers)
+    assert del_res.status_code == 200
+    assert del_res.json() == {"ok": True}
+
+    # Task's scheduled_date should be unchanged (D-16).
+    task_res = await client.get(f"/api/tasks/{task_id}", headers=headers)
+    assert task_res.status_code == 200, task_res.text
+    assert task_res.json()["scheduled_date"] == "2026-05-27"
+
+
+# ---- 404 on missing slot ----
+
+
+async def test_patch_nonexistent_slot_returns_404(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.patch(
+        "/api/planner/slots/nonexistent-id",
+        headers=headers,
+        json={"notes": "updated"},
+    )
+    assert res.status_code == 404
+
+
+async def test_delete_nonexistent_slot_returns_404(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.delete("/api/planner/slots/nonexistent-id", headers=headers)
+    assert res.status_code == 404
+
+
+# ---- User isolation ----
+
+
+async def test_user_isolation(client, auth_and_user):
+    headers_a, _ = auth_and_user
+
+    # User A creates a slot.
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers_a,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    # Register user B.
+    res_b = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "planner_b@example.com",
+            "password": _TEST_PASSWORD,
+            "name": "B",
+        },
+    )
+    assert res_b.status_code == 200, res_b.text
+    headers_b = {"Authorization": f"Bearer {res_b.json()['token']}"}
+
+    # User B cannot PATCH user A's slot.
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers_b,
+        json={"notes": "hacked"},
+    )
+    assert patch_res.status_code == 404
+
+    # User B cannot DELETE user A's slot.
+    del_res = await client.delete(f"/api/planner/slots/{slot_id}", headers=headers_b)
+    assert del_res.status_code == 404
