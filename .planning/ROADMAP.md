@@ -156,11 +156,11 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 09-01-PLAN.md — Foundation: migration, models, schemas, slot CRUD service + router, week_bounds, has_committed_block, tests (PLAN-09)
+- [x] 09-01-PLAN.md — Foundation: migration, models, schemas, slot CRUD service + router, week_bounds, has_committed_block, tests (PLAN-09)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 09-02-PLAN.md — compute_day boundary function + GET /api/planner/day endpoint + comprehensive tests (PLAN-09)
+- [x] 09-02-PLAN.md — compute_day boundary function + GET /api/planner/day endpoint + comprehensive tests (PLAN-09)
 
 **UI hint**: no
 **Needs research**: no
