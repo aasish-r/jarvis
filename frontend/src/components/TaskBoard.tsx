@@ -7,6 +7,7 @@ import {
 } from "@dnd-kit/core";
 import { useCallback, useEffect, useState } from "react";
 import { scheduleTask, skipTask, updateTask } from "../api/tasks";
+import { todayLocalIso } from "../lib/dates";
 import { tasksPageStore } from "../stores/tasksPageStore";
 import type { BoardStatus, BoardTasks, Task } from "../types/api";
 import { BoardCard } from "./BoardCard";
@@ -32,7 +33,7 @@ const COLUMN_ORDER: { status: BoardStatus; label: string }[] = [
 ];
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function sortFor(status: BoardStatus, tasks: Task[]): Task[] {

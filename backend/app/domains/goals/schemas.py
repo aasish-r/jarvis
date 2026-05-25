@@ -1,11 +1,11 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class GoalCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=200)
     description: str = ""
     why: str = ""
     category: str = "general"
@@ -15,7 +15,7 @@ class GoalCreate(BaseModel):
 
 
 class GoalUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     why: str | None = None
     category: str | None = None

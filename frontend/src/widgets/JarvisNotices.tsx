@@ -1,9 +1,10 @@
 import { useFitnessDashboard } from "../hooks/useFitnessDashboard";
 import { useProfile } from "../hooks/useProfile";
+import { todayLocalIso } from "../lib/dates";
 import { pickNotice } from "../lib/jarvisNotices";
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 export function JarvisNotices() {

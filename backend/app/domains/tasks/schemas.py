@@ -4,9 +4,9 @@ from pydantic import BaseModel, Field
 
 
 class TaskCreate(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=500)
     description: str | None = None
-    priority: int = 3
+    priority: int = Field(default=3, ge=1, le=5)
     status: str | None = None
     due_date: date | None = None
     goal_id: str | None = None
@@ -20,9 +20,9 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    title: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = None
-    priority: int | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
     status: str | None = None
     due_date: date | None = None
     goal_id: str | None = None
