@@ -31,7 +31,7 @@ from app.core.db import get_db
 from app.core.models import User
 from app.domains.wellbeing import linking
 from app.domains.wellbeing.auth import get_device_from_token
-from app.domains.wellbeing.classifier import categorize
+from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.ingest import ingest_events
 from app.domains.wellbeing.models import (
     WellbeingDevice,
@@ -128,12 +128,13 @@ async def revoke_device_route(
 async def list_domains_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    kind: str | None = Query(default=None, description="Filter by kind: 'web' or 'android'"),
 ):
-    result = await db.execute(
-        select(WellbeingTrackedDomain)
-        .where(WellbeingTrackedDomain.user_id == current_user.id)
-        .order_by(WellbeingTrackedDomain.domain.asc())
-    )
+    stmt = select(WellbeingTrackedDomain).where(WellbeingTrackedDomain.user_id == current_user.id)
+    if kind is not None:
+        stmt = stmt.where(WellbeingTrackedDomain.kind == kind)
+    stmt = stmt.order_by(WellbeingTrackedDomain.domain.asc())
+    result = await db.execute(stmt)
     return [TrackedDomainResponse.model_validate(d) for d in result.scalars().all()]
 
 
@@ -143,32 +144,70 @@ async def upsert_domain_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    domain = payload.domain.strip().lower()
-    if not domain:
-        raise HTTPException(status_code=400, detail="domain required")
-    result = await db.execute(
-        select(WellbeingTrackedDomain).where(
-            WellbeingTrackedDomain.user_id == current_user.id,
-            WellbeingTrackedDomain.domain == domain,
+    if payload.app_package is not None:
+        # Android package upsert: lookup by (user_id, kind='android', app_package)
+        app_pkg = payload.app_package.strip().lower()
+        if not app_pkg:
+            raise HTTPException(status_code=400, detail="app_package required")
+        result = await db.execute(
+            select(WellbeingTrackedDomain).where(
+                WellbeingTrackedDomain.user_id == current_user.id,
+                WellbeingTrackedDomain.kind == "android",
+                WellbeingTrackedDomain.app_package == app_pkg,
+            )
         )
-    )
-    row = result.scalar_one_or_none()
-    if row is None:
-        row = WellbeingTrackedDomain(
-            user_id=current_user.id,
-            domain=domain,
-            category=payload.category or categorize(domain),
-            enabled=payload.enabled if payload.enabled is not None else True,
-            capture_titles=(payload.capture_titles if payload.capture_titles is not None else True),
-        )
-        db.add(row)
+        row = result.scalar_one_or_none()
+        if row is None:
+            row = WellbeingTrackedDomain(
+                user_id=current_user.id,
+                kind="android",
+                app_package=app_pkg,
+                category=payload.category or classify(app_package=app_pkg),
+                enabled=payload.enabled if payload.enabled is not None else True,
+                capture_titles=(
+                    payload.capture_titles if payload.capture_titles is not None else False
+                ),
+            )
+            db.add(row)
+        else:
+            if payload.category is not None:
+                row.category = payload.category
+            if payload.enabled is not None:
+                row.enabled = payload.enabled
+            if payload.capture_titles is not None:
+                row.capture_titles = payload.capture_titles
     else:
-        if payload.category is not None:
-            row.category = payload.category
-        if payload.enabled is not None:
-            row.enabled = payload.enabled
-        if payload.capture_titles is not None:
-            row.capture_titles = payload.capture_titles
+        # Web domain upsert: lookup by (user_id, kind='web', domain)
+        domain = payload.domain.strip().lower()
+        if not domain:
+            raise HTTPException(status_code=400, detail="domain required")
+        result = await db.execute(
+            select(WellbeingTrackedDomain).where(
+                WellbeingTrackedDomain.user_id == current_user.id,
+                WellbeingTrackedDomain.kind == "web",
+                WellbeingTrackedDomain.domain == domain,
+            )
+        )
+        row = result.scalar_one_or_none()
+        if row is None:
+            row = WellbeingTrackedDomain(
+                user_id=current_user.id,
+                kind="web",
+                domain=domain,
+                category=payload.category or categorize(domain),
+                enabled=payload.enabled if payload.enabled is not None else True,
+                capture_titles=(
+                    payload.capture_titles if payload.capture_titles is not None else True
+                ),
+            )
+            db.add(row)
+        else:
+            if payload.category is not None:
+                row.category = payload.category
+            if payload.enabled is not None:
+                row.enabled = payload.enabled
+            if payload.capture_titles is not None:
+                row.capture_titles = payload.capture_titles
     await db.flush()
     await db.refresh(row)
     return TrackedDomainResponse.model_validate(row)
@@ -204,7 +243,7 @@ async def ingest_events_route(
     device: WellbeingDevice = Depends(get_device_from_token),
     db: AsyncSession = Depends(get_db),
 ):
-    counts, dates_touched = await ingest_events(db, device, batch.events)
+    counts, dates_touched = await ingest_events(db, device, batch.events, platform=batch.platform)
     if dates_touched:
         await recompute_rollups_for_dates(db, device.user_id, dates_touched)
     return IngestResponse(**counts)
@@ -219,9 +258,10 @@ async def get_config_route(
         select(WellbeingTrackedDomain).where(
             WellbeingTrackedDomain.user_id == device.user_id,
             WellbeingTrackedDomain.enabled.is_(True),
+            WellbeingTrackedDomain.kind == "web",
         )
     )
-    domains = [r.domain for r in result.scalars().all()]
+    domains = [r.domain for r in result.scalars().all() if r.domain]
     return ConfigResponse(
         tracked_domains=domains,
         flush_interval_seconds=900,

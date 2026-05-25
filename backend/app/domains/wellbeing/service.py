@@ -27,6 +27,8 @@ from app.domains.wellbeing.models import (
 )
 from app.domains.wellbeing.rollups import (
     ACTIVITY_EVENTS,
+    ANDROID_BLUR_EVENT,
+    ANDROID_FOCUS_EVENT,
     MAX_SESSION_SECONDS,
     TERMINATOR_EVENTS,
     UNTERMINATED_GRACE_SECONDS,
@@ -51,7 +53,11 @@ async def _by_hour_from_events(
     db: AsyncSession, user_id: str, start_dt: datetime, end_dt: datetime
 ) -> list[dict]:
     """Compute per-hour active_seconds by rerunning session pairing on raw events,
-    bucketed by the hour the focus session started (UTC for V1)."""
+    bucketed by the hour the focus session started (UTC for V1).
+
+    Handles both web (tab_focused/tab_blurred) and Android (app_focused/app_blurred)
+    events, grouping by (device_id, domain_or_app_package).
+    """
     result = await db.execute(
         select(WellbeingEvent)
         .where(
@@ -63,13 +69,18 @@ async def _by_hour_from_events(
     )
     events = list(result.scalars().all())
 
-    # Bucket by (device, domain) — same logic as rollups but emit per-hour seconds.
+    # Bucket by (device, domain_or_app_package) — separate web and android streams.
     sessions_by_hour: dict[int, int] = defaultdict(int)
-    by_key: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
+    web_by_key: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
+    android_by_key: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
     for ev in events:
-        by_key[(ev.device_id, ev.domain.lower())].append(ev)
+        if ev.app_package:
+            android_by_key[(ev.device_id, ev.app_package.lower())].append(ev)
+        elif ev.domain:
+            web_by_key[(ev.device_id, ev.domain.lower())].append(ev)
 
-    for evs in by_key.values():
+    # --- Web session pairing (existing logic) ---
+    for evs in web_by_key.values():
         evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
         open_at: datetime | None = None
         last_activity: datetime | None = None
@@ -96,6 +107,31 @@ async def _by_hour_from_events(
                 last_activity = ts
         if open_at is not None:
             end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+            end_ts = min(end_ts, end_dt)
+            seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
+            sessions_by_hour[open_at.hour] += seconds
+
+    # --- Android session pairing (app_focused → app_blurred) ---
+    for evs in android_by_key.values():
+        evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
+        open_at = None
+        for ev in evs:
+            ts = _ensure_utc(ev.occurred_at)
+            if ev.event_type == ANDROID_FOCUS_EVENT:
+                if open_at is not None:
+                    end_ts = open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+                    end_ts = min(end_ts, ts)
+                    seconds = min(
+                        MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds()))
+                    )
+                    sessions_by_hour[open_at.hour] += seconds
+                open_at = ts
+            elif ev.event_type == ANDROID_BLUR_EVENT and open_at is not None:
+                seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
+                sessions_by_hour[open_at.hour] += seconds
+                open_at = None
+        if open_at is not None:
+            end_ts = open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
             end_ts = min(end_ts, end_dt)
             seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
             sessions_by_hour[open_at.hour] += seconds
@@ -196,22 +232,26 @@ async def summary(
     )
     rollups = list(rollups_result.scalars().all())
 
-    by_domain: dict[str, dict] = defaultdict(
-        lambda: {
-            "domain": "",
-            "category": "other",
-            "active_seconds": 0,
-            "opens": 0,
-            "scroll_bursts": 0,
-        }
-    )
+    by_domain: dict[tuple[str | None, str | None, str | None], dict] = {}
     by_category: dict[str, dict] = defaultdict(
         lambda: {"category": "other", "active_seconds": 0, "opens": 0}
     )
 
     for r in rollups:
-        d = by_domain[r.domain]
-        d["domain"] = r.domain
+        # Key: (platform, domain, app_package) — ensures web x.com and android
+        # com.twitter.android are separate entries.
+        key = (r.platform, r.domain, r.app_package)
+        if key not in by_domain:
+            by_domain[key] = {
+                "domain": r.domain,
+                "platform": r.platform,
+                "app_package": r.app_package,
+                "category": r.category,
+                "active_seconds": 0,
+                "opens": 0,
+                "scroll_bursts": 0,
+            }
+        d = by_domain[key]
         d["category"] = r.category
         d["active_seconds"] += r.active_seconds
         d["opens"] += r.opens_count
@@ -235,10 +275,16 @@ async def summary(
 
     top_distractions: list[dict] = []
     for d in by_domain_list[:TOP_DISTRACTIONS_LIMIT]:
-        titles = await _top_titles(db, user_id, d["domain"], start_dt, end_dt)
+        # Android entries have no page titles — skip _top_titles query.
+        if d.get("platform") == "android" or not d.get("domain"):
+            titles: list[str] = []
+        else:
+            titles = await _top_titles(db, user_id, d["domain"], start_dt, end_dt)
         top_distractions.append(
             {
                 "domain": d["domain"],
+                "platform": d.get("platform"),
+                "app_package": d.get("app_package"),
                 "active_seconds": d["active_seconds"],
                 "top_titles": titles,
             }

@@ -38,7 +38,9 @@ class WellbeingEvent(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     device_id: Mapped[str] = mapped_column(ForeignKey("wellbeing_devices.id"), nullable=False)
     event_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    platform: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    app_package: Mapped[str | None] = mapped_column(String(255), nullable=True)
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     ingested_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -47,6 +49,7 @@ class WellbeingEvent(Base):
     __table_args__ = (
         Index("ix_wellbeing_events_user_occurred", "user_id", "occurred_at"),
         Index("ix_wellbeing_events_user_domain_occurred", "user_id", "domain", "occurred_at"),
+        Index("ix_wellbeing_events_user_app_pkg_occurred", "user_id", "app_package", "occurred_at"),
     )
 
 
@@ -56,7 +59,9 @@ class WellbeingDailyRollup(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     date: Mapped[date] = mapped_column(Date, nullable=False)
-    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    platform: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    app_package: Mapped[str | None] = mapped_column(String(255), nullable=True)
     category: Mapped[str] = mapped_column(String(50), nullable=False)
     opens_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     active_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -70,7 +75,9 @@ class WellbeingDailyRollup(Base):
             "ix_wellbeing_daily_rollups_user_date_domain",
             "user_id",
             "date",
+            "platform",
             "domain",
+            "app_package",
             unique=True,
         ),
     )
@@ -81,7 +88,9 @@ class WellbeingTrackedDomain(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
-    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, server_default="web")
+    domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    app_package: Mapped[str | None] = mapped_column(String(255), nullable=True)
     category: Mapped[str] = mapped_column(String(50), nullable=False, default="other")
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     capture_titles: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -91,7 +100,9 @@ class WellbeingTrackedDomain(Base):
         Index(
             "ix_wellbeing_tracked_domains_user_domain",
             "user_id",
+            "kind",
             "domain",
+            "app_package",
             unique=True,
         ),
     )

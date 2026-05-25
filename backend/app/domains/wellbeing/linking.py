@@ -20,7 +20,12 @@ import bcrypt
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.wellbeing.classifier import SEED_DOMAINS, categorize
+from app.domains.wellbeing.classifier import (
+    ANDROID_SEED_PACKAGES,
+    SEED_DOMAINS,
+    categorize,
+    classify,
+)
 from app.domains.wellbeing.models import (
     WellbeingDevice,
     WellbeingLinkToken,
@@ -73,7 +78,12 @@ async def generate_link_code(db: AsyncSession, user_id: str) -> WellbeingLinkTok
 
 async def _seed_tracked_domains_if_needed(db: AsyncSession, user_id: str) -> None:
     existing = await db.execute(
-        select(WellbeingTrackedDomain).where(WellbeingTrackedDomain.user_id == user_id).limit(1)
+        select(WellbeingTrackedDomain)
+        .where(
+            WellbeingTrackedDomain.user_id == user_id,
+            WellbeingTrackedDomain.kind == "web",
+        )
+        .limit(1)
     )
     if existing.scalar_one_or_none() is not None:
         return
@@ -81,6 +91,7 @@ async def _seed_tracked_domains_if_needed(db: AsyncSession, user_id: str) -> Non
         db.add(
             WellbeingTrackedDomain(
                 user_id=user_id,
+                kind="web",
                 domain=domain,
                 category=categorize(domain),
                 enabled=True,
@@ -89,6 +100,35 @@ async def _seed_tracked_domains_if_needed(db: AsyncSession, user_id: str) -> Non
         )
     await db.flush()
     logger.info("Wellbeing tracked-domains seeded user=%s count=%d", user_id, len(SEED_DOMAINS))
+
+
+async def _seed_android_packages_if_needed(db: AsyncSession, user_id: str) -> None:
+    """Seed default Android tracked packages on first pairing (if none exist yet)."""
+    existing = await db.execute(
+        select(WellbeingTrackedDomain)
+        .where(
+            WellbeingTrackedDomain.user_id == user_id,
+            WellbeingTrackedDomain.kind == "android",
+        )
+        .limit(1)
+    )
+    if existing.scalar_one_or_none() is not None:
+        return
+    for pkg in ANDROID_SEED_PACKAGES:
+        db.add(
+            WellbeingTrackedDomain(
+                user_id=user_id,
+                kind="android",
+                app_package=pkg,
+                category=classify(app_package=pkg),
+                enabled=True,
+                capture_titles=False,
+            )
+        )
+    await db.flush()
+    logger.info(
+        "Wellbeing android packages seeded user=%s count=%d", user_id, len(ANDROID_SEED_PACKAGES)
+    )
 
 
 async def exchange_code(
@@ -134,6 +174,7 @@ async def exchange_code(
     await db.flush()
 
     await _seed_tracked_domains_if_needed(db, link.user_id)
+    await _seed_android_packages_if_needed(db, link.user_id)
 
     raw_token = f"{device.id}.{secret}"
     logger.info("Wellbeing device linked user=%s device_id=%s", link.user_id, device.id)

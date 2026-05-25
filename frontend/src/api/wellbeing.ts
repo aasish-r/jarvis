@@ -9,7 +9,9 @@ export interface WellbeingDevice {
 }
 
 export interface WellbeingTrackedDomain {
-  domain: string;
+  domain: string | null;
+  kind: string;
+  app_package: string | null;
   category: string;
   enabled: boolean;
   capture_titles: boolean;
@@ -21,7 +23,9 @@ export interface WellbeingLinkResponse {
 }
 
 export interface WellbeingSummaryDomain {
-  domain: string;
+  domain: string | null;
+  platform: string | null;
+  app_package: string | null;
   category: string;
   active_seconds: number;
   opens: number;
@@ -45,7 +49,13 @@ export interface WellbeingSummary {
   by_domain: WellbeingSummaryDomain[];
   by_category: WellbeingSummaryCategory[];
   by_hour: WellbeingSummaryHour[];
-  top_distractions: { domain: string; active_seconds: number; top_titles: string[] }[];
+  top_distractions: {
+    domain: string | null;
+    platform: string | null;
+    app_package: string | null;
+    active_seconds: number;
+    top_titles: string[];
+  }[];
 }
 
 export async function generateLinkCode(): Promise<WellbeingLinkResponse> {
@@ -62,13 +72,26 @@ export async function revokeDevice(id: string): Promise<void> {
   await api.delete(`/wellbeing/devices/${id}`);
 }
 
-export async function listDomains(): Promise<WellbeingTrackedDomain[]> {
-  const res = await api.get<WellbeingTrackedDomain[]>("/wellbeing/domains");
+export async function listDomains(
+  kind?: "web" | "android",
+): Promise<WellbeingTrackedDomain[]> {
+  const res = await api.get<WellbeingTrackedDomain[]>("/wellbeing/domains", {
+    params: kind ? { kind } : undefined,
+  });
   return res.data;
 }
 
+export interface UpsertDomainPayload {
+  domain?: string | null;
+  kind?: string;
+  app_package?: string | null;
+  category?: string;
+  enabled?: boolean;
+  capture_titles?: boolean;
+}
+
 export async function upsertDomain(
-  payload: WellbeingTrackedDomain,
+  payload: UpsertDomainPayload,
 ): Promise<WellbeingTrackedDomain> {
   const res = await api.post<WellbeingTrackedDomain>("/wellbeing/domains", payload);
   return res.data;
@@ -90,7 +113,9 @@ export async function getSummary(
 }
 
 export interface WellbeingTodayWidgetDomain {
-  domain: string;
+  domain: string | null;
+  platform?: string | null;
+  app_package?: string | null;
   category: string;
   active_seconds: number;
 }
