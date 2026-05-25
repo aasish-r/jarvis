@@ -188,8 +188,8 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 10-02-PLAN.md — Center column: TimeGrid (48 rows, hour labels, now-line, auto-scroll), TimeSlot droppables, GridBlock (task vs GCal differentiation), PlannerHeader with DateStrip (PLAN-01, PLAN-02, PLAN-07)
-- [ ] 10-03-PLAN.md — Side rails: TaskRail (urgency-tiered draggable chips, TimeBudgetBar), ReasoningRail (AI placeholder, GuidelinesProgress pinned at bottom) (PLAN-03, GUIDE-05)
+- [x] 10-02-PLAN.md — Center column: TimeGrid (48 rows, hour labels, now-line, auto-scroll), TimeSlot droppables, GridBlock (task vs GCal differentiation), PlannerHeader with DateStrip (PLAN-01, PLAN-02, PLAN-07)
+- [x] 10-03-PLAN.md — Side rails: TaskRail (urgency-tiered draggable chips, TimeBudgetBar), ReasoningRail (AI placeholder, GuidelinesProgress pinned at bottom) (PLAN-03, GUIDE-05)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -248,7 +248,7 @@ Plans:
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 2/2 | Complete | 2026-05-25 |
-| 10. Planner Page UI (Manual Mode) | v2.0a | 1/6 | In Progress|  |
+| 10. Planner Page UI (Manual Mode) | v2.0a | 3/6 | In Progress|  |
 | 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
 
