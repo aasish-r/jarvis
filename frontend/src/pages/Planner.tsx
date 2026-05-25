@@ -1,11 +1,13 @@
 import type { DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useState } from "react";
 import { PlannerHeader } from "../components/PlannerHeader";
+import { PlannerSetupCard } from "../components/PlannerSetupCard";
 import { ReasoningRail } from "../components/ReasoningRail";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
+import { useSettings } from "../hooks/useSettings";
 import { plannerPageStore } from "../stores/plannerPageStore";
 import type {
   PlannerTaskSummary,
@@ -21,6 +23,9 @@ export function Planner() {
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
   const { createSlot, updateSlot, deleteSlot } =
     usePlannerSlots(selectedDate);
+  const { settings, update: updateSettings } = useSettings();
+
+  const showSetupCard = settings?.show_planner_setup !== false;
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -97,66 +102,85 @@ export function Planner() {
     );
   }
 
-  return (
-    <div className="flex h-[calc(100vh-56px)]">
-      {/* Left: Task Rail */}
-      <TaskRail
-        unscheduledTasks={dayPlan.unscheduled_tasks}
-        guidelines={dayPlan.guidelines}
-        selectedDate={selectedDate}
-      />
+  const handleDismissSetup = () => {
+    updateSettings({ show_planner_setup: false });
+  };
 
-      {/* Center: Time Grid */}
-      <div className="flex-1 min-w-0 bg-bg-page flex flex-col">
-        <PlannerHeader
+  return (
+    <div className="relative h-[calc(100vh-56px)]">
+      {/* Main planner layout */}
+      <div
+        className={`flex h-full ${showSetupCard ? "opacity-25" : "opacity-100"} transition-opacity duration-300`}
+      >
+        {/* Left: Task Rail */}
+        <TaskRail
+          unscheduledTasks={dayPlan.unscheduled_tasks}
+          guidelines={dayPlan.guidelines}
           selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
         />
 
-        {/* Loading state */}
-        {loading && (
-          <div className="flex-1 flex items-center justify-center">
-            <p className="text-[11px] text-text-muted">Loading...</p>
-          </div>
-        )}
-
-        {/* Error state */}
-        {!loading && error && (
-          <div className="flex-1 flex items-center justify-center px-6">
-            <div className="bg-bg-card border border-border-default rounded-md p-4 max-w-sm">
-              <h2 className="text-accent-red font-medium text-sm">
-                Couldn&apos;t load your plan
-              </h2>
-              <p className="text-sm text-text-muted mt-1">
-                Check your connection and try again.
-              </p>
-              <button
-                type="button"
-                onClick={() => refetch()}
-                className="text-xs text-accent-gold hover:underline mt-2"
-              >
-                Retry
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Time grid with data */}
-        {!loading && !error && (
-          <TimeGrid
-            scheduledBlocks={dayPlan?.scheduled_blocks ?? []}
-            gcalEvents={dayPlan?.gcal_events ?? []}
+        {/* Center: Time Grid */}
+        <div className="flex-1 min-w-0 bg-bg-page flex flex-col">
+          <PlannerHeader
             selectedDate={selectedDate}
-            onDeleteBlock={deleteSlot}
-            onResizeBlock={(id, newEndsAt) =>
-              updateSlot({ id, data: { ends_at: newEndsAt } })
-            }
+            onSelectDate={setSelectedDate}
           />
-        )}
+
+          {/* Loading state */}
+          {loading && (
+            <div className="flex-1 flex items-center justify-center">
+              <p className="text-[11px] text-text-muted">Loading...</p>
+            </div>
+          )}
+
+          {/* Error state */}
+          {!loading && error && (
+            <div className="flex-1 flex items-center justify-center px-6">
+              <div className="bg-bg-card border border-border-default rounded-md p-4 max-w-sm">
+                <h2 className="text-accent-red font-medium text-sm">
+                  Couldn&apos;t load your plan
+                </h2>
+                <p className="text-sm text-text-muted mt-1">
+                  Check your connection and try again.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => refetch()}
+                  className="text-xs text-accent-gold hover:underline mt-2"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Time grid with data */}
+          {!loading && !error && (
+            <TimeGrid
+              scheduledBlocks={dayPlan?.scheduled_blocks ?? []}
+              gcalEvents={dayPlan?.gcal_events ?? []}
+              selectedDate={selectedDate}
+              onDeleteBlock={deleteSlot}
+              onResizeBlock={(id, newEndsAt) =>
+                updateSlot({ id, data: { ends_at: newEndsAt } })
+              }
+            />
+          )}
+        </div>
+
+        {/* Right: Reasoning Rail */}
+        <ReasoningRail guidelines={dayPlan.guidelines} />
       </div>
 
-      {/* Right: Reasoning Rail */}
-      <ReasoningRail guidelines={dayPlan.guidelines} />
+      {/* Setup card overlay */}
+      {showSetupCard && (
+        <div className="absolute inset-0 flex items-center justify-center z-20">
+          <PlannerSetupCard
+            hasScheduledBlocks={(dayPlan?.scheduled_blocks ?? []).length > 0}
+            onDismiss={handleDismissSetup}
+          />
+        </div>
+      )}
     </div>
   );
 }
