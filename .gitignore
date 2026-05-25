@@ -65,3 +65,9 @@ deploy/terraform/*.tfvars.json
 
 # Deploy-local artifacts
 data/prod-snapshot.db
+
+# Local SPA build output (populated by frontend build / spa_fallback test)
+backend/static/
+
+# IDE HTTP client local env
+http-client.env.json
