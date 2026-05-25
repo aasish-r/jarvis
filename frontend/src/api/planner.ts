@@ -1,0 +1,31 @@
+import type {
+  DayPlan,
+  PlannerTimeBlock,
+  SlotCreateRequest,
+  SlotUpdateRequest,
+} from "../types/api";
+import api from "./client";
+
+export async function fetchDayPlan(date: string): Promise<DayPlan> {
+  const res = await api.get<DayPlan>("/planner/day", { params: { date } });
+  return res.data;
+}
+
+export async function createSlot(
+  data: SlotCreateRequest,
+): Promise<PlannerTimeBlock> {
+  const res = await api.post<PlannerTimeBlock>("/planner/slots", data);
+  return res.data;
+}
+
+export async function updateSlot(
+  id: string,
+  data: SlotUpdateRequest,
+): Promise<PlannerTimeBlock> {
+  const res = await api.patch<PlannerTimeBlock>(`/planner/slots/${id}`, data);
+  return res.data;
+}
+
+export async function deleteSlot(id: string): Promise<void> {
+  await api.delete(`/planner/slots/${id}`);
+}

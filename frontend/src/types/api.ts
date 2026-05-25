@@ -217,7 +217,8 @@ export type PageId =
   | "weekly_summary"
   | "tasks"
   | "settings"
-  | "fitness";
+  | "fitness"
+  | "planner";
 
 // ---- Fitness API types (spec §4) ----
 
@@ -606,4 +607,105 @@ export interface GuidelinePatch {
   is_hard?: boolean;
   dow_mask?: string;
   status?: GuidelineStatus;
+}
+
+// ---- Planner API types (Phase 10 — DayPlan boundary) ----
+
+export interface PlannerTaskSummary {
+  id: string;
+  title: string;
+  priority: number;
+  effort_category: string | null;
+  goal_id: string | null;
+  due_date: string | null;
+  estimated_minutes: number | null;
+  completed_at: string | null;
+}
+
+export interface PlannerTimeBlock {
+  id: string;
+  starts_at: string;
+  ends_at: string;
+  block_type: "task" | "focus" | "break" | "personal";
+  source: "manual" | "ai" | "telegram";
+  status: "planned" | "cancelled";
+  effort_category: string | null;
+  notes: string | null;
+  tasks: PlannerTaskSummary[];
+}
+
+export interface TimeBudgetProgress {
+  category: string;
+  target_minutes: number;
+  period: "daily" | "weekly";
+  current_minutes: number;
+  week_start: string | null;
+  days_elapsed: number | null;
+  days_remaining: number | null;
+}
+
+export interface RuleProgress {
+  type: "no_meetings_before" | "no_meetings_after" | "protect_block";
+  start_time: string | null;
+  end_time: string | null;
+}
+
+export interface RuleViolation {
+  gcal_event_id: string | null;
+  time_block_id: string | null;
+  summary: string;
+  reason: string;
+}
+
+export interface GuidelineProgress {
+  guideline_id: string;
+  kind: "time_budget" | "rule";
+  is_hard: boolean;
+  dow_applies_today: boolean;
+  time_budget: TimeBudgetProgress | null;
+  rule: RuleProgress | null;
+  rule_violations: RuleViolation[];
+}
+
+export type GCalEvent = Record<string, unknown>;
+
+export interface DayPlan {
+  date: string;
+  scheduled_blocks: PlannerTimeBlock[];
+  gcal_events: GCalEvent[];
+  unscheduled_tasks: PlannerTaskSummary[];
+  guidelines: GuidelineProgress[];
+}
+
+export interface SlotCreateRequest {
+  block_type: "task" | "focus" | "break" | "personal";
+  source?: "manual" | "ai" | "telegram";
+  starts_at: string;
+  ends_at: string;
+  effort_category?:
+    | "deep_work"
+    | "errand"
+    | "admin"
+    | "creative"
+    | "social"
+    | "exercise"
+    | null;
+  notes?: string | null;
+  task_ids?: string[];
+}
+
+export interface SlotUpdateRequest {
+  starts_at?: string | null;
+  ends_at?: string | null;
+  block_type?: "task" | "focus" | "break" | "personal" | null;
+  effort_category?:
+    | "deep_work"
+    | "errand"
+    | "admin"
+    | "creative"
+    | "social"
+    | "exercise"
+    | null;
+  notes?: string | null;
+  task_ids?: string[] | null;
 }
