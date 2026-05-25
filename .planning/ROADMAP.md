@@ -180,10 +180,25 @@ Plans:
   5. When the planner page is empty, it shows three explicit empty states with CTAs: "Connect Google Calendar", "Schedule a task", and "Set up Guidelines" — never a sad blank grid.
   6. Planner UI is verified against paper.design tokens via Paper MCP, with mockups for the three empty states reviewed before code lands.
 
-**Plans**: 2-3
+**Plans**: 5 plans
+Plans:
+**Wave 1**
+
+- [ ] 10-01-PLAN.md — Data layer foundation: DayPlan types, API module, useDayPlan/usePlannerSlots hooks, plannerPageStore, route wiring, AppShell conditional layout (PLAN-01, PLAN-07, PLAN-10)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 10-02-PLAN.md — Center column: TimeGrid (48 rows, hour labels, now-line, auto-scroll), TimeSlot droppables, GridBlock (task vs GCal differentiation), PlannerHeader with DateStrip (PLAN-01, PLAN-02, PLAN-07)
+- [ ] 10-03-PLAN.md — Side rails: TaskRail (urgency-tiered draggable chips, TimeBudgetBar), ReasoningRail (AI placeholder, GuidelinesProgress pinned at bottom) (PLAN-03, GUIDE-05)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 10-04-PLAN.md — Drag interactions: handleDragEnd (rail-to-grid create, grid-to-grid move), ResizeHandle (30-min snap), block delete with fly-back animation (PLAN-03, PLAN-04, PLAN-05, PLAN-06)
+- [ ] 10-05-PLAN.md — Empty states + backend extension: PlannerSetupCard (4-step checklist overlay), due_date on TaskSummaryOut, show_planner_setup setting, BLOCKING UAT (PLAN-08, PLAN-10)
+
 **UI hint**: yes
-**Needs research**: yes
-**Notes**: New layout pattern (vertical day rail / time-grid). PITFALLS #6 (empty cold-start) is addressed via the three-empty-states success criterion. paper.design via Paper MCP must be consulted before coding — including the empty states first, full state second.
+**Needs research**: yes (completed — UI-SPEC + PATTERNS.md + sketch-findings-jarvis SKILL)
+**Notes**: New layout pattern (vertical day rail / time-grid). PITFALLS #6 (empty cold-start) is addressed via the three-empty-states success criterion. paper.design via Paper MCP consulted via sketch sessions (004-006). UI-SPEC approved.
 
 ### Phase 11: AI Day Planner + Validator + Proposal UI
 
@@ -229,14 +244,14 @@ Plans:
 | 3. AI Extraction Integration | v1.0 | 1/1 | Complete | 2026-05-19 |
 | 4. Portion Math | v1.0 | 5/5 | Complete | 2026-05-20 |
 | 5. Timezone Foundation | v2.0a | 3/3 | Complete   | 2026-05-21 |
-| 6. Tasks UI (Board + List) | v2.0a | 2/3 | In Progress|  |
+| 6. Tasks UI (Board + List) | v2.0a | 3/3 | Complete | 2026-05-23 |
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
-| 9. Planner Models + compute_day Boundary | v2.0a | 0/2 | Not started | — |
-| 10. Planner Page UI (Manual Mode) | v2.0a | 0/? | Not started | — |
+| 9. Planner Models + compute_day Boundary | v2.0a | 2/2 | Complete | 2026-05-25 |
+| 10. Planner Page UI (Manual Mode) | v2.0a | 0/5 | Not started | — |
 | 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-23 — Phase 6 plans created (3 plans, 3 waves)*
+*Last updated: 2026-05-26 — Phase 10 plans created (5 plans, 3 waves)*
