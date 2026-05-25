@@ -1,0 +1,49 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Table, Text, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.models import Base
+
+# M:N junction table — no payload columns (D-08).
+time_block_tasks = Table(
+    "time_block_tasks",
+    Base.metadata,
+    Column(
+        "time_block_id",
+        String(36),
+        ForeignKey("time_blocks.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "task_id",
+        String(36),
+        ForeignKey("tasks.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Index("ix_time_block_tasks_task_id", "task_id"),
+)
+
+
+class TimeBlock(Base):
+    __tablename__ = "time_blocks"
+    __table_args__ = (Index("ix_time_blocks_user_starts", "user_id", "starts_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    block_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    source: Mapped[str] = mapped_column(String(50), nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="planned")
+    effort_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )
+
+    tasks: Mapped[list["app.domains.tasks.models.Task"]] = relationship(  # noqa: F821
+        "Task", secondary=time_block_tasks, lazy="selectin"
+    )
