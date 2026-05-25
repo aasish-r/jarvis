@@ -1,7 +1,8 @@
+import re
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # --- Linking ---
 
@@ -39,7 +40,9 @@ class DeviceResponse(BaseModel):
 
 class TrackedDomainResponse(BaseModel):
     id: str
-    domain: str
+    domain: str | None
+    kind: str
+    app_package: str | None
     category: str
     enabled: bool
     capture_titles: bool
@@ -49,25 +52,77 @@ class TrackedDomainResponse(BaseModel):
 
 
 class TrackedDomainUpsert(BaseModel):
-    domain: str = Field(min_length=1, max_length=255)
+    domain: str | None = Field(default=None, min_length=1, max_length=255)
+    kind: str | None = None
+    app_package: str | None = None
     category: str | None = None
     enabled: bool | None = None
     capture_titles: bool | None = None
 
+    @model_validator(mode="after")
+    def require_domain_or_app_package(self) -> "TrackedDomainUpsert":
+        has_domain = self.domain is not None
+        has_app = self.app_package is not None
+        if not has_domain and not has_app:
+            raise ValueError("Either 'domain' or 'app_package' must be provided")
+        if has_domain and has_app:
+            raise ValueError("Provide only one of 'domain' or 'app_package', not both")
+        return self
+
 
 # --- Ingest / config (device-token plane) ---
+
+_APP_PACKAGE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_.]+$")
 
 
 class IngestEvent(BaseModel):
     event_type: str
-    domain: str
+    domain: str | None = None
     title: str | None = None
+    app_package: str | None = None
     occurred_at: datetime
     data: dict[str, Any] | None = None
+
+    @field_validator("app_package")
+    @classmethod
+    def validate_app_package(cls, v: str | None) -> str | None:
+        if v is not None:
+            if len(v) > 255:
+                raise ValueError("app_package must be at most 255 characters")
+            if not _APP_PACKAGE_RE.match(v):
+                raise ValueError("app_package must match ^[a-zA-Z][a-zA-Z0-9_.]+$")
+        return v
 
 
 class IngestBatch(BaseModel):
     events: list[IngestEvent]
+    platform: Literal["web", "android"] | None = None
+
+    @model_validator(mode="after")
+    def validate_platform_events(self) -> "IngestBatch":
+        platform = self.platform
+
+        if platform == "android":
+            for i, event in enumerate(self.events):
+                if not event.app_package:
+                    raise ValueError(
+                        f"events[{i}]: 'app_package' is required when platform='android'"
+                    )
+                if event.domain is not None:
+                    raise ValueError(
+                        f"events[{i}]: 'domain' must not be set when platform='android'"
+                    )
+                if event.title is not None:
+                    raise ValueError(
+                        f"events[{i}]: 'title' must not be set when platform='android'"
+                    )
+        else:
+            # platform is "web" or None (defaults to web behavior)
+            for i, event in enumerate(self.events):
+                if not event.domain:
+                    raise ValueError(f"events[{i}]: 'domain' is required when platform='web'")
+
+        return self
 
 
 class IngestResponse(BaseModel):
@@ -97,8 +152,10 @@ class SummaryTotals(BaseModel):
 
 
 class SummaryByDomain(BaseModel):
-    domain: str
+    domain: str | None = None
     category: str
+    platform: str | None = None
+    app_package: str | None = None
     active_seconds: int
     opens: int
     scroll_bursts: int
@@ -116,7 +173,9 @@ class SummaryByHour(BaseModel):
 
 
 class TopDistraction(BaseModel):
-    domain: str
+    domain: str | None = None
+    platform: str | None = None
+    app_package: str | None = None
     active_seconds: int
     top_titles: list[str]
 

@@ -42,7 +42,14 @@ describe("WellbeingPanel", () => {
       code: "F7K3M9",
       expires_at: new Date(Date.now() + 600_000).toISOString(),
     });
-    vi.mocked(upsertDomain).mockImplementation(async (d) => d);
+    vi.mocked(upsertDomain).mockImplementation(async (d) => ({
+      domain: d.domain ?? null,
+      kind: d.kind ?? "web",
+      app_package: d.app_package ?? null,
+      category: d.category ?? "other",
+      enabled: d.enabled ?? true,
+      capture_titles: d.capture_titles ?? true,
+    }));
     vi.mocked(wipeAllData).mockResolvedValue({
       deleted: {
         events: 47,

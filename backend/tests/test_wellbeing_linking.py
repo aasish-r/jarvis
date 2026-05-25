@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from app.domains.wellbeing.classifier import SEED_DOMAINS
+from app.domains.wellbeing.classifier import ANDROID_SEED_PACKAGES, SEED_DOMAINS
 from app.domains.wellbeing.linking import exchange_code, generate_link_code
 from app.domains.wellbeing.models import (
     WellbeingDevice,
@@ -63,7 +63,7 @@ async def test_exchange_code_issues_device_and_seeds_domains(db, sample_user):
     assert device.user_id == sample_user.id
     assert device.name == "Chrome on Mac"
     assert raw_token.startswith(f"{device.id}.")
-    # Seeded allowlist
+    # Seeded web allowlist
     rows = (
         (
             await db.execute(
@@ -75,7 +75,10 @@ async def test_exchange_code_issues_device_and_seeds_domains(db, sample_user):
         .scalars()
         .all()
     )
-    assert {r.domain for r in rows} == set(SEED_DOMAINS)
+    web_rows = [r for r in rows if r.kind == "web"]
+    android_rows = [r for r in rows if r.kind == "android"]
+    assert {r.domain for r in web_rows} == set(SEED_DOMAINS)
+    assert {r.app_package for r in android_rows} == set(ANDROID_SEED_PACKAGES)
 
 
 @pytest.mark.asyncio
@@ -104,13 +107,26 @@ async def test_exchange_code_expired_returns_none(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_exchange_code_does_not_reseed_if_user_has_domains(db, sample_user):
+    # Pre-existing web domain prevents web re-seeding
     db.add(
         WellbeingTrackedDomain(
             user_id=sample_user.id,
+            kind="web",
             domain="example.com",
             category="other",
             enabled=True,
             capture_titles=True,
+        )
+    )
+    # Pre-existing android entry prevents android re-seeding
+    db.add(
+        WellbeingTrackedDomain(
+            user_id=sample_user.id,
+            kind="android",
+            app_package="com.example.app",
+            category="other",
+            enabled=True,
+            capture_titles=False,
         )
     )
     await db.flush()
@@ -127,8 +143,11 @@ async def test_exchange_code_does_not_reseed_if_user_has_domains(db, sample_user
         .scalars()
         .all()
     )
-    # Untouched: only the pre-existing example.com row.
-    assert {r.domain for r in rows} == {"example.com"}
+    web_rows = [r for r in rows if r.kind == "web"]
+    android_rows = [r for r in rows if r.kind == "android"]
+    # Untouched: only the pre-existing entries remain.
+    assert {r.domain for r in web_rows} == {"example.com"}
+    assert {r.app_package for r in android_rows} == {"com.example.app"}
 
 
 # --- Endpoint-level happy paths ---
