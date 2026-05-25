@@ -18,17 +18,22 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def create_token(user_id: str) -> str:
+    now = datetime.now(UTC)
     payload = {
         "sub": user_id,
-        "exp": datetime.now(UTC) + timedelta(days=settings.jwt_expiry_days),
+        "iat": int(now.timestamp()),
+        "exp": now + timedelta(days=settings.jwt_expiry_days),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
-def decode_token(token: str) -> str | None:
+def decode_token(token: str) -> dict | None:
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
-        return payload.get("sub")
+        user_id = payload.get("sub")
+        if not user_id:
+            return None
+        return {"sub": user_id, "iat": payload.get("iat")}
     except jwt.PyJWTError:
         return None
 
@@ -41,6 +46,12 @@ async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
 async def get_user_by_id(db: AsyncSession, user_id: str) -> User | None:
     result = await db.execute(select(User).where(User.id == user_id))
     return result.scalar_one_or_none()
+
+
+async def change_user_password(db: AsyncSession, user: User, new_password: str) -> None:
+    user.password_hash = hash_password(new_password)
+    user.password_changed_at = datetime.now(UTC)
+    await db.flush()
 
 
 async def create_user(db: AsyncSession, email: str, password: str, name: str) -> User:

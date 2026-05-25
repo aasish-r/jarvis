@@ -22,6 +22,7 @@ class User(Base):
     height_cm: Mapped[float | None] = mapped_column(nullable=True)
     profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     timezone: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
