@@ -1,13 +1,16 @@
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
+import { useCallback, useState } from "react";
 import { timeToPixel } from "../lib/timeGrid";
 import type { GCalEvent, PlannerTimeBlock } from "../types/api";
+import { ResizeHandle } from "./ResizeHandle";
 
 interface Props {
   block: PlannerTimeBlock | GCalEvent;
   type: "task" | "gcal";
   gridStartHour?: number;
   onDelete?: (id: string) => void;
+  onResize?: (id: string, newEndsAt: string) => void;
 }
 
 function getBlockTimes(
@@ -58,7 +61,7 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${formatTime(startsAt)} - ${formatTime(endsAt)}`;
 }
 
-export function GridBlock({ block, type, onDelete }: Props) {
+export function GridBlock({ block, type, onDelete, onResize }: Props) {
   const { startsAt, endsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
   const title = getBlockTitle(block, type);
@@ -68,6 +71,8 @@ export function GridBlock({ block, type, onDelete }: Props) {
   const heightPx = Math.max(bottomPx - topPx, 48); // min 1 slot height
 
   const isTask = type === "task";
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFlyingBack, setIsFlyingBack] = useState(false);
 
   // Only task blocks are draggable
   const { attributes, listeners, setNodeRef, transform, isDragging } =
@@ -81,12 +86,34 @@ export function GridBlock({ block, type, onDelete }: Props) {
     ? { transform: CSS.Translate.toString(transform) }
     : undefined;
 
-  // Suppress onDelete usage — prop exists for Plan 10-04 wiring
-  void onDelete;
-
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const handleDelete = useCallback(() => {
+    if (!onDelete) return;
+
+    if (prefersReducedMotion) {
+      // Skip animation, delete immediately
+      onDelete(blockId);
+      return;
+    }
+
+    // Play fly-back animation then delete
+    setIsFlyingBack(true);
+    setTimeout(() => {
+      onDelete(blockId);
+    }, 200);
+  }, [onDelete, blockId, prefersReducedMotion]);
+
+  const handleResize = useCallback(
+    (id: string, newEndsAt: string) => {
+      if (onResize) {
+        onResize(id, newEndsAt);
+      }
+    },
+    [onResize],
+  );
 
   return (
     <div
@@ -97,7 +124,7 @@ export function GridBlock({ block, type, onDelete }: Props) {
         isTask
           ? "bg-bg-card border border-accent-gold-pale cursor-pointer group"
           : "bg-[#f8f8f8] border border-[#e8e8e8] cursor-default"
-      } ${isDragging ? "opacity-50" : ""}`}
+      } ${isDragging ? "opacity-50" : ""} ${isFlyingBack ? "animate-flyback" : ""}`}
       style={{
         top: topPx,
         height: heightPx,
@@ -113,16 +140,25 @@ export function GridBlock({ block, type, onDelete }: Props) {
       }}
       role="gridcell"
       aria-label={`${title}, ${formatTimeRange(startsAt, endsAt)}`}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Hover shadow for task blocks */}
+      {/* Fly-back animation keyframes */}
       <style>{`
+        @keyframes flyback {
+          from { opacity: 1; transform: translateX(0) scale(1); }
+          to { opacity: 0; transform: translateX(-100px) scale(0.8); }
+        }
+        .animate-flyback {
+          animation: flyback 200ms ease-out forwards;
+        }
         .group:hover {
           box-shadow: 0 4px 12px rgba(45, 42, 38, 0.08);
           transform: ${prefersReducedMotion ? "none" : "translateY(-1px)"};
         }
       `}</style>
 
-      <div className="p-1.5 h-full flex flex-col justify-center">
+      <div className="p-1.5 h-full flex flex-col justify-center relative">
         <span
           className={`text-[11px] leading-tight truncate ${
             isTask
@@ -135,7 +171,43 @@ export function GridBlock({ block, type, onDelete }: Props) {
         <span className="text-[10px] text-text-dim mt-0.5">
           {formatTimeRange(startsAt, endsAt)}
         </span>
+
+        {/* Delete icon — visible on hover, task blocks only */}
+        {isTask && isHovered && !isFlyingBack && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDelete();
+            }}
+            className="absolute top-1 right-1 w-4 h-4 flex items-center justify-center rounded text-text-dim hover:text-accent-red transition-colors"
+            aria-label="Remove from schedule"
+          >
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
+              <line x1="2" y1="2" x2="8" y2="8" />
+              <line x1="8" y1="2" x2="2" y2="8" />
+            </svg>
+          </button>
+        )}
       </div>
+
+      {/* Resize handle — task blocks only */}
+      {isTask && (
+        <ResizeHandle
+          blockId={blockId}
+          currentEndsAt={endsAt}
+          startsAt={startsAt}
+          onResize={handleResize}
+        />
+      )}
     </div>
   );
 }

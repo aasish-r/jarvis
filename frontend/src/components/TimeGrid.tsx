@@ -9,6 +9,7 @@ interface Props {
   gcalEvents: GCalEvent[];
   selectedDate: string;
   onDeleteBlock?: (id: string) => void;
+  onResizeBlock?: (id: string, newEndsAt: string) => void;
 }
 
 function todayStr(): string {
@@ -25,6 +26,7 @@ export function TimeGrid({
   gcalEvents,
   selectedDate,
   onDeleteBlock,
+  onResizeBlock,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const slots = useMemo(() => {
@@ -101,6 +103,7 @@ export function TimeGrid({
             block={block}
             type="task"
             onDelete={onDeleteBlock}
+            onResize={onResizeBlock}
           />
         ))}
 
