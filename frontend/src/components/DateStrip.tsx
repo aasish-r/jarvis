@@ -4,6 +4,8 @@ interface Props {
   entryDates: Set<string>;
   selectedDate: string;
   onSelect: (date: string) => void;
+  /** When true, all dates are clickable regardless of entryDates */
+  allNavigable?: boolean;
 }
 
 function todayDate(): string {
@@ -35,7 +37,7 @@ function dayOfMonth(dateStr: string): number {
   return new Date(dateStr + "T12:00:00").getDate();
 }
 
-export function DateStrip({ entryDates, selectedDate, onSelect }: Props) {
+export function DateStrip({ entryDates, selectedDate, onSelect, allNavigable = false }: Props) {
   const today = todayDate();
   const [weekCenter, setWeekCenter] = useState(today);
   const weekDates = getWeekDates(weekCenter);
@@ -43,13 +45,14 @@ export function DateStrip({ entryDates, selectedDate, onSelect }: Props) {
   function handleClick(date: string) {
     const hasEntry = entryDates.has(date);
     const isToday = date === today;
+    const isClickable = allNavigable || isToday || hasEntry;
 
     if (date === selectedDate && date !== today) {
       onSelect(today);
       return;
     }
 
-    if (isToday || hasEntry) {
+    if (isClickable) {
       onSelect(date);
     }
   }
@@ -58,7 +61,7 @@ export function DateStrip({ entryDates, selectedDate, onSelect }: Props) {
     const isToday = date === today;
     const isSelected = date === selectedDate;
     const hasEntry = entryDates.has(date);
-    const isClickable = isToday || hasEntry;
+    const isClickable = allNavigable || isToday || hasEntry;
 
     const base =
       "w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] transition-colors duration-120";
