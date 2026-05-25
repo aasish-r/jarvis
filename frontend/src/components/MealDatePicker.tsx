@@ -6,10 +6,12 @@ interface Props {
   onSelect: (isoDate: string) => void;
 }
 
+import { formatLocalDate } from "../lib/dates";
+
 function shiftDays(isoDate: string, days: number): string {
   const d = new Date(isoDate + "T12:00:00");
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return formatLocalDate(d);
 }
 
 export function MealDatePicker({ selectedDate, today, onSelect }: Props) {

@@ -1,7 +1,8 @@
 import { useFitnessDashboard } from "../hooks/useFitnessDashboard";
+import { todayLocalIso } from "../lib/dates";
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function Dots({ used, limit }: { used: number; limit: number }) {

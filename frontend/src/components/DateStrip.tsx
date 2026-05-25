@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatLocalDate, todayLocalIso } from "../lib/dates";
 
 interface Props {
   entryDates: Set<string>;
@@ -7,7 +8,7 @@ interface Props {
 }
 
 function todayDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function getWeekDates(centerDate: string): string[] {
@@ -20,7 +21,7 @@ function getWeekDates(centerDate: string): string[] {
   for (let i = 0; i < 7; i++) {
     const d = new Date(monday);
     d.setDate(monday.getDate() + i);
-    dates.push(d.toISOString().slice(0, 10));
+    dates.push(formatLocalDate(d));
   }
   return dates;
 }
@@ -28,7 +29,7 @@ function getWeekDates(centerDate: string): string[] {
 function shiftWeek(centerDate: string, direction: number): string {
   const d = new Date(centerDate + "T12:00:00");
   d.setDate(d.getDate() + direction * 7);
-  return d.toISOString().slice(0, 10);
+  return formatLocalDate(d);
 }
 
 function dayOfMonth(dateStr: string): number {
