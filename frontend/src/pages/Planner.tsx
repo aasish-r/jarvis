@@ -5,7 +5,13 @@ import { ReasoningRail } from "../components/ReasoningRail";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { useDayPlan } from "../hooks/useDayPlan";
+import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { plannerPageStore } from "../stores/plannerPageStore";
+import type {
+  PlannerTaskSummary,
+  PlannerTimeBlock,
+  SlotCreateRequest,
+} from "../types/api";
 
 export function Planner() {
   const [selectedDate, setSelectedDate] = useState(
@@ -13,11 +19,70 @@ export function Planner() {
   );
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
+  const { createSlot, updateSlot, deleteSlot } =
+    usePlannerSlots(selectedDate);
 
-  const handleDragEnd = useCallback((event: DragEndEvent) => {
-    // Stub: drag-end handling will be implemented in Plan 10-04
-    void event;
-  }, []);
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const source = event.active.data.current as
+        | Record<string, unknown>
+        | undefined;
+      const target = event.over?.data.current as
+        | Record<string, unknown>
+        | undefined;
+
+      if (!source || !target) return;
+
+      // CASE 1: Rail-to-grid (create slot)
+      if (source.type === "backlog" && target.zone === "grid-slot") {
+        const task = source.task as PlannerTaskSummary;
+        const startsAt = target.startsAt as string; // e.g. "09:00"
+        const starts_at = `${selectedDate}T${startsAt}:00`;
+        const durationMin = task.estimated_minutes || 30;
+        const startDate = new Date(starts_at);
+        const endDate = new Date(
+          startDate.getTime() + durationMin * 60 * 1000,
+        );
+        const ends_at = endDate.toISOString().slice(0, 19);
+
+        createSlot({
+          block_type: "task",
+          source: "manual",
+          starts_at,
+          ends_at,
+          task_ids: [task.id],
+          effort_category: task.effort_category as SlotCreateRequest["effort_category"],
+        });
+        return;
+      }
+
+      // CASE 2: Grid-to-grid (move block)
+      if (
+        source.zone === "grid-block" &&
+        source.type === "scheduled" &&
+        target.zone === "grid-slot"
+      ) {
+        const block = source.block as PlannerTimeBlock;
+        const newStartsAt = target.startsAt as string; // e.g. "11:00"
+        const newStartsAtIso = `${selectedDate}T${newStartsAt}:00`;
+
+        // Preserve original duration
+        const origStart = new Date(block.starts_at);
+        const origEnd = new Date(block.ends_at);
+        const durationMs = origEnd.getTime() - origStart.getTime();
+        const newStart = new Date(newStartsAtIso);
+        const newEnd = new Date(newStart.getTime() + durationMs);
+        const newEndsAtIso = newEnd.toISOString().slice(0, 19);
+
+        updateSlot({
+          id: block.id,
+          data: { starts_at: newStartsAtIso, ends_at: newEndsAtIso },
+        });
+        return;
+      }
+    },
+    [selectedDate, createSlot, updateSlot],
+  );
 
   useEffect(() => {
     plannerPageStore.register({ onDragEnd: handleDragEnd });
@@ -82,6 +147,7 @@ export function Planner() {
             scheduledBlocks={dayPlan?.scheduled_blocks ?? []}
             gcalEvents={dayPlan?.gcal_events ?? []}
             selectedDate={selectedDate}
+            onDeleteBlock={deleteSlot}
           />
         )}
       </div>
