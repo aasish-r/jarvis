@@ -9,6 +9,7 @@ import { Goals } from "./pages/Goals";
 import { Guidelines } from "./pages/Guidelines";
 import { Journal } from "./pages/Journal";
 import { Login } from "./pages/Login";
+import { Planner } from "./pages/Planner";
 import { Progress } from "./pages/Progress";
 import { Register } from "./pages/Register";
 import { Today } from "./pages/Today";
@@ -53,6 +54,7 @@ function App() {
             <Route path="/progress" element={<Progress />} />
             <Route path="/weekly-summary" element={<WeeklySummary />} />
             <Route path="/tasks" element={<Tasks />} />
+            <Route path="/planner" element={<Planner />} />
             <Route path="/fitness" element={<Fitness />} />
             <Route path="/settings" element={<Settings />} />
           </Route>

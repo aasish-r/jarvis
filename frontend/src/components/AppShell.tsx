@@ -10,6 +10,7 @@ import {
 import { useCallback, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useSettings } from "../hooks/useSettings";
+import { usePlannerPageStore } from "../stores/plannerPageStore";
 import { useTasksPageStore } from "../stores/tasksPageStore";
 import type { PageId, Task } from "../types/api";
 import { BellDropdown } from "./BellDropdown";
@@ -24,6 +25,7 @@ const PATH_TO_PAGE: Record<string, PageId> = {
   "/progress": "progress",
   "/weekly-summary": "weekly_summary",
   "/tasks": "tasks",
+  "/planner": "planner",
   "/settings": "settings",
 };
 
@@ -34,6 +36,7 @@ interface Props {
 
 export function AppShell({ userName, onLogout }: Props) {
   const { onDragEnd } = useTasksPageStore();
+  const { onDragEnd: plannerOnDragEnd } = usePlannerPageStore();
   const location = useLocation();
   const pageId = PATH_TO_PAGE[location.pathname] ?? "today";
   const { settings, update } = useSettings();
@@ -60,6 +63,7 @@ export function AppShell({ userName, onLogout }: Props) {
   function handleDragEnd(event: DragEndEvent) {
     setActiveDragData(null);
     onDragEnd?.(event);
+    plannerOnDragEnd?.(event);
   }
 
   const dragTask = activeDragData?.task as Task | undefined;
@@ -82,12 +86,16 @@ export function AppShell({ userName, onLogout }: Props) {
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex flex-col md:flex-row flex-1">
-          <main className="flex-1 min-w-0 px-6 py-8 md:px-12 md:py-10">
-            <Outlet />
-          </main>
-          <CompanionRail />
-        </div>
+        {location.pathname === "/planner" ? (
+          <Outlet />
+        ) : (
+          <div className="flex flex-col md:flex-row flex-1">
+            <main className="flex-1 min-w-0 px-6 py-8 md:px-12 md:py-10">
+              <Outlet />
+            </main>
+            <CompanionRail />
+          </div>
+        )}
         <DragOverlay>
           {dragTask && (
             <div className="rotate-2 shadow-lg">
