@@ -1,8 +1,17 @@
 import type { DragEndEvent } from "@dnd-kit/core";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { PlannerHeader } from "../components/PlannerHeader";
+import { TimeGrid } from "../components/TimeGrid";
+import { useDayPlan } from "../hooks/useDayPlan";
 import { plannerPageStore } from "../stores/plannerPageStore";
 
 export function Planner() {
+  const [selectedDate, setSelectedDate] = useState(
+    () => new Date().toISOString().slice(0, 10),
+  );
+
+  const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
+
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     // Stub: drag-end handling will be implemented in Plan 10-04
     void event;
@@ -21,8 +30,48 @@ export function Planner() {
       </div>
 
       {/* Center: Time Grid */}
-      <div className="flex-1 min-w-0 bg-bg-page">
-        <div className="p-4 text-xs text-text-muted">Time Grid</div>
+      <div className="flex-1 min-w-0 bg-bg-page flex flex-col">
+        <PlannerHeader
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+        />
+
+        {/* Loading state */}
+        {loading && (
+          <div className="flex-1 flex items-center justify-center">
+            <p className="text-[11px] text-text-muted">Loading...</p>
+          </div>
+        )}
+
+        {/* Error state */}
+        {!loading && error && (
+          <div className="flex-1 flex items-center justify-center px-6">
+            <div className="bg-bg-card border border-border-default rounded-md p-4 max-w-sm">
+              <h2 className="text-accent-red font-medium text-sm">
+                Couldn&apos;t load your plan
+              </h2>
+              <p className="text-sm text-text-muted mt-1">
+                Check your connection and try again.
+              </p>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="text-xs text-accent-gold hover:underline mt-2"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Time grid with data */}
+        {!loading && !error && (
+          <TimeGrid
+            scheduledBlocks={dayPlan?.scheduled_blocks ?? []}
+            gcalEvents={dayPlan?.gcal_events ?? []}
+            selectedDate={selectedDate}
+          />
+        )}
       </div>
 
       {/* Right: Reasoning Rail */}
