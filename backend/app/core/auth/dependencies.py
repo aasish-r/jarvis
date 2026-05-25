@@ -17,12 +17,22 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    user_id = decode_token(credentials.credentials)
-    if user_id is None:
+    token_data = decode_token(credentials.credentials)
+    if token_data is None:
         logger.warning("Auth failed: invalid token")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-    user = await get_user_by_id(db, user_id)
+    user = await get_user_by_id(db, token_data["sub"])
     if user is None:
-        logger.warning("Auth failed: user not found id=%s", user_id)
+        logger.warning("Auth failed: user not found id=%s", token_data["sub"])
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if (
+        user.password_changed_at
+        and token_data.get("iat")
+        and token_data["iat"] < int(user.password_changed_at.timestamp())
+    ):
+        logger.warning("Auth failed: token issued before password change user=%s", user.id)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Password changed, please log in again",
+        )
     return user
