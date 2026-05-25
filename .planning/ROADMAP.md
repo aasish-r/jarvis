@@ -193,8 +193,8 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 10-04-PLAN.md — Drag interactions: handleDragEnd (rail-to-grid create, grid-to-grid move), ResizeHandle (30-min snap), block delete with fly-back animation (PLAN-03, PLAN-04, PLAN-05, PLAN-06)
-- [ ] 10-05-PLAN.md — Empty states + backend extension: PlannerSetupCard (4-step checklist overlay), due_date on TaskSummaryOut, show_planner_setup setting, BLOCKING UAT (PLAN-08, PLAN-10)
+- [x] 10-04-PLAN.md — Drag interactions: handleDragEnd (rail-to-grid create, grid-to-grid move), ResizeHandle (30-min snap), block delete with fly-back animation (PLAN-03, PLAN-04, PLAN-05, PLAN-06)
+- [x] 10-05-PLAN.md — Empty states + backend extension: PlannerSetupCard (4-step checklist overlay), due_date on TaskSummaryOut, show_planner_setup setting, BLOCKING UAT (PLAN-08, PLAN-10)
 
 **UI hint**: yes
 **Needs research**: yes (completed — UI-SPEC + PATTERNS.md + sketch-findings-jarvis SKILL)
@@ -248,7 +248,7 @@ Plans:
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 2/2 | Complete | 2026-05-25 |
-| 10. Planner Page UI (Manual Mode) | v2.0a | 3/6 | In Progress|  |
+| 10. Planner Page UI (Manual Mode) | v2.0a | 5/6 | In Progress|  |
 | 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
 
