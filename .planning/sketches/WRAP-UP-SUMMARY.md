@@ -43,8 +43,37 @@ AI prompt entry becomes the primary surface. This is deferred per CONTEXT.md D-1
 canonical design is already validated and lives in this skill's `sources/` for whenever
 the backlog item is promoted.
 
-## Next Steps
+## Next Steps (Phase 7)
 
 - `/gsd:ui-phase 7` — generates `07-UI-SPEC.md`. The `sketch-findings-jarvis` skill
   will auto-load and supply the validated design direction.
 - `/gsd:plan-phase 7` — once UI-SPEC is in place.
+
+---
+
+## Phase 10 Wrap-Up (appended 2026-05-26)
+
+**Sketches processed:** 3 (004, 005, 006)
+**Design areas added:** Planner Layout · Planner Blocks · Planner Onboarding
+
+### Included Sketches
+
+| # | Name | Winner | Design Area |
+|---|------|--------|-------------|
+| 004 | planner-grid-layout | v3 · 3-column + urgency tiers + time budget | Planner Layout |
+| 005 | block-styles | A · Card Style | Planner Blocks |
+| 006 | empty-state | B v2 · Setup Steps + dismiss-all | Planner Onboarding |
+
+### Key Decisions (Phase 10)
+
+- **Layout:** Three-column (left 240px tasks + center flex grid + right 260px reasoning). Custom AppShell variant for `/planner` only.
+- **Left rail:** Time budget capacity bar + Overdue/Today/Upcoming collapsible urgency sections. Task chips with priority, est. time, effort, due badges.
+- **Grid:** 48px compact rows, 8am–10pm, 30-min snap, red now-line.
+- **Blocks:** Card style — gold left-border tasks, gray GCal. Hover lift + shadow. Resize handle gold on hover. Dashed gold drop target.
+- **Right rail:** AI reasoning cards (day strategy, task rationale, capacity notes). Guidelines progress pinned bottom.
+- **Empty state:** Numbered setup steps with dismiss-all footer over faded grid. Non-mandatory.
+
+### Next Steps (Phase 10)
+
+- `/gsd:plan-phase 10` — create PLAN.md using these sketch findings as design contract
+- `/gsd:ui-phase 10` — generate UI-SPEC.md (sketch-findings-jarvis skill auto-loads)
