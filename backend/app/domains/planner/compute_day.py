@@ -264,7 +264,7 @@ def _check_rule_violations(
     violations: list[RuleViolation] = []
 
     if rule_type == "no_meetings_before":
-        boundary_str = rule_params.get("start_time", "")
+        boundary_str = rule_params.get("end_time") or rule_params.get("start_time", "")
         if not boundary_str:
             return violations
         boundary_time = _parse_time(boundary_str)
@@ -306,7 +306,7 @@ def _check_rule_violations(
                 )
 
     elif rule_type == "no_meetings_after":
-        boundary_str = rule_params.get("end_time", "")
+        boundary_str = rule_params.get("start_time") or rule_params.get("end_time", "")
         if not boundary_str:
             return violations
         boundary_time = _parse_time(boundary_str)

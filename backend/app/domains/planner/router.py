@@ -1,17 +1,21 @@
-"""Planner domain router — slot CRUD endpoints (D-28).
+"""Planner domain router — slot CRUD + compute_day endpoint (D-28).
 
 Mounts at /api/planner. All endpoints require JWT auth.
 """
 
 import logging
+from datetime import date as date_type
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.core.time import today
+from app.domains.planner.compute_day import compute_day
 from app.domains.planner.schemas import (
+    DayPlan,
     SlotCreateRequest,
     SlotUpdateRequest,
     TimeBlockOut,
@@ -21,6 +25,27 @@ from app.domains.planner.service import cancel_slot, create_slot, get_slot, upda
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/planner", tags=["planner"])
+
+
+@router.get("/day", response_model=DayPlan)
+async def get_day_plan(
+    date: str | None = Query(default=None, description="YYYY-MM-DD format"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the full DayPlan for the given date (or user's today if omitted)."""
+    if date is not None:
+        try:
+            d = date_type.fromisoformat(date)
+        except ValueError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid date format. Use YYYY-MM-DD.",
+            ) from e
+    else:
+        d = await today(db, current_user.id)
+
+    return await compute_day(db, current_user.id, d)
 
 
 @router.post("/slots", response_model=TimeBlockOut)
