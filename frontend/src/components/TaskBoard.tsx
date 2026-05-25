@@ -51,8 +51,10 @@ function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
         if (t.scheduled_date && t.scheduled_date < today) overdue.push(t);
         else upcoming.push(t);
       }
-      overdue.sort((a, b) =>
-        (a.scheduled_date ?? "").localeCompare(b.scheduled_date ?? ""),
+      overdue.sort(
+        (a, b) =>
+          (a.scheduled_date ?? "").localeCompare(b.scheduled_date ?? "") ||
+          a.priority - b.priority,
       );
       upcoming.sort((a, b) => {
         // priority first per D-03

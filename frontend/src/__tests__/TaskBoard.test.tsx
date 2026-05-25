@@ -254,4 +254,35 @@ describe("TaskBoard", () => {
       "UPCOMING_P3_EARLIER",
     ]);
   });
+
+  it("overdue tasks on the same date are tiebroken by priority asc", () => {
+    const overdueP4 = makeTask({
+      title: "OVERDUE_P4",
+      status: "scheduled",
+      priority: 4,
+      scheduled_date: "2000-05-04",
+    });
+    const overdueP3 = makeTask({
+      title: "OVERDUE_P3",
+      status: "scheduled",
+      priority: 3,
+      scheduled_date: "2000-05-04",
+    });
+    const overdueP1Later = makeTask({
+      title: "OVERDUE_P1_LATER",
+      status: "scheduled",
+      priority: 1,
+      scheduled_date: "2000-05-05",
+    });
+    renderBoard({
+      ...emptyBoard,
+      scheduled: [overdueP4, overdueP1Later, overdueP3],
+    });
+    const rows = screen.getAllByText(/OVERDUE_P[134](_LATER)?/);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "OVERDUE_P3",
+      "OVERDUE_P4",
+      "OVERDUE_P1_LATER",
+    ]);
+  });
 });
