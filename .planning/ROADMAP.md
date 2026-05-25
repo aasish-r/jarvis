@@ -184,7 +184,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 10-01-PLAN.md — Data layer foundation: DayPlan types, API module, useDayPlan/usePlannerSlots hooks, plannerPageStore, route wiring, AppShell conditional layout (PLAN-01, PLAN-07, PLAN-10)
+- [x] 10-01-PLAN.md — Data layer foundation: DayPlan types, API module, useDayPlan/usePlannerSlots hooks, plannerPageStore, route wiring, AppShell conditional layout (PLAN-01, PLAN-07, PLAN-10)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -248,7 +248,7 @@ Plans:
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 2/2 | Complete | 2026-05-25 |
-| 10. Planner Page UI (Manual Mode) | v2.0a | 0/5 | Not started | — |
+| 10. Planner Page UI (Manual Mode) | v2.0a | 1/6 | In Progress|  |
 | 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
 
