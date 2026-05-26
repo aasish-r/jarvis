@@ -25,7 +25,7 @@ export function PlannerSetupCard({
   const [fading, setFading] = useState(false);
   const autoDismissRef = useRef(false);
 
-  const isGCalConnected = gcalConnection.data?.status === "connected";
+  const isGCalConnected = gcalConnection.data?.status === "active";
   const hasGuidelines = guidelines.length > 0;
 
   const stepComplete = [

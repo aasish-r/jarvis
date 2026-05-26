@@ -73,20 +73,20 @@ export function usePlannerSlots(date: string) {
           ...old,
           scheduled_blocks: old.scheduled_blocks.map((block) =>
             block.id === id
-              ? {
+              ? ({
                   ...block,
-                  ...(data.starts_at !== undefined && {
+                  ...(data.starts_at != null && {
                     starts_at: data.starts_at,
                   }),
-                  ...(data.ends_at !== undefined && { ends_at: data.ends_at }),
-                  ...(data.block_type !== undefined && {
+                  ...(data.ends_at != null && { ends_at: data.ends_at }),
+                  ...(data.block_type != null && {
                     block_type: data.block_type,
                   }),
                   ...(data.effort_category !== undefined && {
                     effort_category: data.effort_category,
                   }),
                   ...(data.notes !== undefined && { notes: data.notes }),
-                }
+                } as PlannerTimeBlock)
               : block,
           ),
         };
