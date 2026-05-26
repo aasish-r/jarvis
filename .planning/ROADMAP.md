@@ -213,10 +213,27 @@ Plans:
   4. Each AI-generated block surfaces its reasoning ("Scheduled deep work 9-11am because you slept 8h and your morning is your best focus window per past plans").
   5. Plan-generation failures (validator-fail after 2 retries, LLM error) surface to the user with a clear actionable error rather than silently failing, and every plan-generation event is logged to `ai_audit_logs`.
 
-**Plans**: 2-3
+**Plans**: 4 plans
+Plans:
+**Wave 1**
+
+- [ ] 11-01-PLAN.md — Backend AI: ProposedDayPlan schemas + deterministic validator + DayPlanner class with LLM context assembly + retry loop + audit logging (AIPLAN-01, AIPLAN-02, AIPLAN-03, AIPLAN-08)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 11-02-PLAN.md — Router + frontend wiring: POST /ai-plan and /ai-plan/feedback endpoints + frontend API functions + useAiPlan hook + proposalStore with localStorage persistence (AIPLAN-05, AIPLAN-07)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 11-03-PLAN.md — Proposal grid UI: ProposedBlock (striped overlay + AI badge), AcceptRejectControls, BulkApproveBar, PlanMyDayButton, PlanLoadingOverlay, PlanErrorCard + TimeGrid/Planner.tsx integration (AIPLAN-01, AIPLAN-04, AIPLAN-07)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 11-04-PLAN.md — Reasoning rail: StrategyCard, ReasoningTimeline, TimelineItem, SkippedTasksSection, GuidelinesProjection + FeedbackModal + ReasoningRail transformation + bidirectional highlighting (AIPLAN-04, AIPLAN-06)
+
 **UI hint**: yes
-**Needs research**: yes
-**Notes**: PITFALLS #3 (AI hallucinating overlapping slots) is the project-killer mitigation — validator post-pass is non-negotiable, encoded as success criterion #2. paper.design via Paper MCP must be consulted for the diff/proposal UI before coding.
+**Needs research**: yes (completed — UI-SPEC + PATTERNS.md + sketch-findings-jarvis SKILL)
+**Notes**: PITFALLS #3 (AI hallucinating overlapping slots) is the project-killer mitigation — validator post-pass is non-negotiable, encoded as success criterion #2. paper.design consulted via sketch sessions (007-010). UI-SPEC approved.
 
 ### Phase 12: Telegram Day-Replan (Triage + Dispatcher)
 
@@ -249,9 +266,9 @@ Plans:
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 2/2 | Complete | 2026-05-25 |
 | 10. Planner Page UI (Manual Mode) | v2.0a | 6/6 | Complete    | 2026-05-26 |
-| 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
+| 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/4 | Not started | — |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
 
 ---
 *Roadmap created: 2026-05-19*
-*Last updated: 2026-05-26 — Phase 10 plans created (5 plans, 3 waves)*
+*Last updated: 2026-05-26 — Phase 11 plans created (4 plans, 4 waves)*
