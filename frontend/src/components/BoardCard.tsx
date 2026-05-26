@@ -1,5 +1,6 @@
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
+import { todayLocalIso } from "../lib/dates";
 import type { BoardStatus, Task } from "../types/api";
 
 interface Props {
@@ -31,7 +32,7 @@ export function BoardCard({
       data: { task, fromColumn: column },
     });
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocalIso();
   const isOverdue =
     column === "scheduled" &&
     task.scheduled_date !== null &&
