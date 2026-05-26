@@ -44,11 +44,12 @@ export function Planner() {
         const startsAt = target.startsAt as string; // e.g. "09:00"
         const starts_at = `${selectedDate}T${startsAt}:00`;
         const durationMin = task.estimated_minutes || 30;
-        const startDate = new Date(starts_at);
-        const endDate = new Date(
-          startDate.getTime() + durationMin * 60 * 1000,
-        );
-        const ends_at = endDate.toISOString().slice(0, 19);
+        // Compute ends_at using string math to avoid timezone conversion
+        const [startH, startM] = startsAt.split(":").map(Number);
+        const totalMin = startH * 60 + startM + durationMin;
+        const endH = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
+        const endM = String(totalMin % 60).padStart(2, "0");
+        const ends_at = `${selectedDate}T${endH}:${endM}:00`;
 
         createSlot({
           block_type: "task",
@@ -71,13 +72,22 @@ export function Planner() {
         const newStartsAt = target.startsAt as string; // e.g. "11:00"
         const newStartsAtIso = `${selectedDate}T${newStartsAt}:00`;
 
-        // Preserve original duration
-        const origStart = new Date(block.starts_at);
-        const origEnd = new Date(block.ends_at);
-        const durationMs = origEnd.getTime() - origStart.getTime();
-        const newStart = new Date(newStartsAtIso);
-        const newEnd = new Date(newStart.getTime() + durationMs);
-        const newEndsAtIso = newEnd.toISOString().slice(0, 19);
+        // Preserve original duration using string math (avoid UTC conversion)
+        const origStartTime = block.starts_at.includes("T")
+          ? block.starts_at.split("T")[1].slice(0, 5)
+          : block.starts_at.slice(0, 5);
+        const origEndTime = block.ends_at.includes("T")
+          ? block.ends_at.split("T")[1].slice(0, 5)
+          : block.ends_at.slice(0, 5);
+        const [osH, osM] = origStartTime.split(":").map(Number);
+        const [oeH, oeM] = origEndTime.split(":").map(Number);
+        const durationMin = (oeH * 60 + oeM) - (osH * 60 + osM);
+
+        const [nsH, nsM] = newStartsAt.split(":").map(Number);
+        const totalMin = nsH * 60 + nsM + durationMin;
+        const endH = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
+        const endM = String(totalMin % 60).padStart(2, "0");
+        const newEndsAtIso = `${selectedDate}T${endH}:${endM}:00`;
 
         updateSlot({
           id: block.id,

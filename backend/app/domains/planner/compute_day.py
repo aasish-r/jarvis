@@ -79,7 +79,7 @@ async def _load_unscheduled_tasks(
 ) -> list[TaskSummaryOut]:
     """Query plannable tasks for the left rail (D-04).
 
-    Four pools:
+    Four pools (MINUS tasks already placed on today's grid):
     1. Truly unscheduled: no scheduled_date, pending/confirmed status
     2. Overdue by due_date: due_date < today, not completed
     3. Stale scheduled: scheduled_date < today, never completed
@@ -87,8 +87,25 @@ async def _load_unscheduled_tasks(
     """
     from sqlalchemy import or_
 
+    from app.domains.planner.models import TimeBlock, time_block_tasks
+
     if today is None:
         today = date.today()
+
+    # Find task IDs already assigned to today's time blocks
+    start_utc, end_utc = await day_bounds(db, user_id, today)
+    scheduled_task_ids_stmt = (
+        select(time_block_tasks.c.task_id)
+        .join(TimeBlock, TimeBlock.id == time_block_tasks.c.time_block_id)
+        .where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.status == "planned",
+            TimeBlock.starts_at >= start_utc,
+            TimeBlock.starts_at < end_utc,
+        )
+    )
+    result = await db.execute(scheduled_task_ids_stmt)
+    already_on_grid = {row[0] for row in result.fetchall()}
 
     stmt = (
         select(Task)
@@ -111,6 +128,9 @@ async def _load_unscheduled_tasks(
     )
     result = await db.execute(stmt)
     tasks = list(result.scalars().all())
+    # Exclude tasks already placed on today's grid
+    if already_on_grid:
+        tasks = [t for t in tasks if t.id not in already_on_grid]
     return [TaskSummaryOut.model_validate(t) for t in tasks]
 
 

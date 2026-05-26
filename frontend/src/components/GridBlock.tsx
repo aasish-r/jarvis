@@ -1,6 +1,7 @@
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { timeToPixel } from "../lib/timeGrid";
 import type { GCalEvent, PlannerTimeBlock } from "../types/api";
 import { ResizeHandle } from "./ResizeHandle";
@@ -137,12 +138,13 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
       const dy = e.clientY - pointerDownPos.current.y;
       if (Math.sqrt(dx * dx + dy * dy) > 6) return;
     }
-    // Position the editor below the block
+    // Position the editor below the block using fixed screen coordinates
     if (blockRef.current) {
+      const rect = blockRef.current.getBoundingClientRect();
       setEditorRect({
-        top: topPx + heightPx + 4,
-        left: 52,
-        width: blockRef.current.getBoundingClientRect().width,
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: rect.width,
       });
       setShowEditor(true);
     }
@@ -254,15 +256,19 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
         />
       )}
 
-      {/* Slot duration editor popover — task blocks only */}
-      {isTask && showEditor && editorRect && (
-        <SlotEditor
-          block={block as PlannerTimeBlock}
-          anchorRect={editorRect}
-          onUpdateDuration={handleEditorUpdateDuration}
-          onClose={() => setShowEditor(false)}
-        />
-      )}
+      {/* Slot duration editor popover — rendered via portal to escape overflow-hidden */}
+      {isTask &&
+        showEditor &&
+        editorRect &&
+        createPortal(
+          <SlotEditor
+            block={block as PlannerTimeBlock}
+            anchorRect={editorRect}
+            onUpdateDuration={handleEditorUpdateDuration}
+            onClose={() => setShowEditor(false)}
+          />,
+          document.body,
+        )}
     </div>
   );
 }
