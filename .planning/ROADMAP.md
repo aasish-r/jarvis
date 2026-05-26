@@ -231,6 +231,10 @@ Plans:
 
 - [x] 11-04-PLAN.md — Reasoning rail: StrategyCard, ReasoningTimeline, TimelineItem, SkippedTasksSection, GuidelinesProjection + FeedbackModal + ReasoningRail transformation + bidirectional highlighting (AIPLAN-04, AIPLAN-06) — completed 2026-05-26
 
+**Gap Closure**
+
+- [x] 11-05-PLAN.md — ProposedBlock title resolution: extract resolveBlockTitle shared utility, thread taskMap from Planner→TimeGrid→ProposedBlock (gap closure) — completed 2026-05-26
+
 **UI hint**: yes
 **Needs research**: yes (completed — UI-SPEC + PATTERNS.md + sketch-findings-jarvis SKILL)
 **Notes**: PITFALLS #3 (AI hallucinating overlapping slots) is the project-killer mitigation — validator post-pass is non-negotiable, encoded as success criterion #2. paper.design consulted via sketch sessions (007-010). UI-SPEC approved.
@@ -266,7 +270,7 @@ Plans:
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 2/2 | Complete | 2026-05-25 |
 | 10. Planner Page UI (Manual Mode) | v2.0a | 6/6 | Complete    | 2026-05-26 |
-| 11. AI Day Planner + Validator + Proposal UI | v2.0a | 4/4 | Complete | 2026-05-26 |
+| 11. AI Day Planner + Validator + Proposal UI | v2.0a | 5/5 | Complete | 2026-05-26 |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
 
 ---
