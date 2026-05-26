@@ -711,3 +711,45 @@ export interface SlotUpdateRequest {
   notes?: string | null;
   task_ids?: string[] | null;
 }
+
+// ---- AI Day Planner types (Phase 11) ----
+
+export interface ProposedBlock {
+  starts_at: string;
+  ends_at: string;
+  block_type: string;
+  effort_category: string | null;
+  task_ids: string[];
+  reasoning: string;
+  is_existing_move: boolean;
+}
+
+export interface SkippedTask {
+  task_id: string;
+  reasoning: string;
+}
+
+export interface ProposedDayPlan {
+  blocks: ProposedBlock[];
+  skipped_tasks: SkippedTask[];
+  plan_summary: string;
+}
+
+export interface AiPlanResponse {
+  error: boolean;
+  proposal?: ProposedDayPlan;
+  violations?: Array<{
+    block_index: number;
+    constraint: string;
+    detail: string;
+  }>;
+  attempts: number;
+  message?: string;
+}
+
+export interface AiPlanFeedback {
+  action: "accept" | "reject" | "modify";
+  block_index: number;
+  reason?: string;
+  date: string;
+}

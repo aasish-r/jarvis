@@ -1,4 +1,6 @@
 import type {
+  AiPlanFeedback,
+  AiPlanResponse,
   DayPlan,
   PlannerTimeBlock,
   SlotCreateRequest,
@@ -28,4 +30,17 @@ export async function updateSlot(
 
 export async function deleteSlot(id: string): Promise<void> {
   await api.delete(`/planner/slots/${id}`);
+}
+
+// ---- AI Day Plan endpoints (Phase 11) ----
+
+export async function generateAiPlan(date: string): Promise<AiPlanResponse> {
+  const res = await api.post<AiPlanResponse>("/planner/ai-plan", { date });
+  return res.data;
+}
+
+export async function submitAiPlanFeedback(
+  data: AiPlanFeedback,
+): Promise<void> {
+  await api.post("/planner/ai-plan/feedback", data);
 }
