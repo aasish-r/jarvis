@@ -77,13 +77,13 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
 async def _load_unscheduled_tasks(
     db: AsyncSession, user_id: str, today: date | None = None
 ) -> list[TaskSummaryOut]:
-    """Query plannable tasks: unscheduled OR stale, not completed (D-04).
+    """Query plannable tasks for the left rail (D-04).
 
-    Three pools feed the left rail:
+    Four pools:
     1. Truly unscheduled: no scheduled_date, pending/confirmed status
     2. Overdue by due_date: due_date < today, not completed
-    3. Stale scheduled: scheduled_date < today, not completed
-       These were planned for a past day but never done — need re-scheduling.
+    3. Stale scheduled: scheduled_date < today, never completed
+    4. Today's tasks: scheduled_date == today, not yet on the grid
     """
     from sqlalchemy import or_
 
@@ -103,6 +103,8 @@ async def _load_unscheduled_tasks(
                 Task.due_date < today,
                 # Pool 3: stale — scheduled for a past day, never completed
                 Task.scheduled_date < today,
+                # Pool 4: today's tasks — scheduled for today, need grid placement
+                Task.scheduled_date == today,
             ),
         )
         .order_by(Task.priority.asc(), Task.due_date.asc().nulls_last())
