@@ -217,7 +217,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 11-01-PLAN.md — Backend AI: ProposedDayPlan schemas + deterministic validator + DayPlanner class with LLM context assembly + retry loop + audit logging (AIPLAN-01, AIPLAN-02, AIPLAN-03, AIPLAN-08)
+- [x] 11-01-PLAN.md — Backend AI: ProposedDayPlan schemas + deterministic validator + DayPlanner class with LLM context assembly + retry loop + audit logging (AIPLAN-01, AIPLAN-02, AIPLAN-03, AIPLAN-08) — completed 2026-05-26
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
