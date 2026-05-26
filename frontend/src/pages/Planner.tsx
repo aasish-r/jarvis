@@ -1,5 +1,5 @@
 import type { DragEndEvent } from "@dnd-kit/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
 import { PlanErrorCard } from "../components/PlanErrorCard";
@@ -14,6 +14,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { useSettings } from "../hooks/useSettings";
+import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { plannerPageStore } from "../stores/plannerPageStore";
 import type {
   AiPlanResponse,
@@ -46,6 +47,12 @@ export function Planner() {
     approveAll,
     rejectAll,
   } = useAiPlan(selectedDate, user?.id ?? "");
+
+  // Build id-to-title map for proposed block title resolution
+  const taskMap = useMemo(
+    () => buildTaskMap(dayPlan?.unscheduled_tasks ?? []),
+    [dayPlan?.unscheduled_tasks],
+  );
 
   const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<number | null>(null);
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
@@ -249,6 +256,7 @@ export function Planner() {
               onRejectBlock={(index) => setFeedbackTarget(index)}
               onHoverProposedBlock={setHighlightedBlockIndex}
               highlightedBlockIndex={highlightedBlockIndex}
+              taskMap={taskMap}
             />
           )}
 
