@@ -68,6 +68,37 @@ Focused workbench — dense with useful info, ready for action. GCal's clean tim
 
 ---
 
+## Phase 11: AI Day Planner + Validator + Proposal UI
+
+### Design Direction
+
+Smart autopilot — decisive, clean, efficient. The AI proposes a complete day plan with confidence; you approve or tweak. The interaction assumes the plan is good until you object. Grid blocks show the plan, reasoning rail explains it, controls appear on demand.
+
+### Reference Points
+
+- Linear's opinionated project boards — confident AI-authored suggestions
+- Superhuman's AI triage — pre-fills intelligently, easy override
+- Existing Planner page (Phase 10) — three-column layout, gold task blocks, gray GCal blocks
+- `.planning/phases/11-ai-day-planner-validator-proposal-ui/11-CONTEXT.md` — locked decisions D-01…D-16
+
+### Sketches
+
+| #   | Name | Design Question | Winner | Tags |
+|-----|------|----------------|--------|------|
+| 007 | proposal-overlay | How do AI-proposed blocks visually distinguish from committed blocks on the grid? | **B · Striped + Badge** | overlay, blocks, phase-11 |
+| 008 | plan-my-day-flow | What does the Plan my day trigger-to-result flow feel like? | **A · Rail CTA + Overlay Loading** | cta, loading, flow, phase-11 |
+| 009 | accept-reject-ui | How do per-block accept/reject and bulk approval interact? | **B · Hover Icons (Compact)** | interaction, accept-reject, phase-11 |
+| 010 | reasoning-rail-active | How does the reasoning rail look when a proposal is active? | **C · Timeline Dots** | reasoning, rail, phase-11 |
+
+### Winners — summary
+
+- **Overlay (B):** Diagonal stripe pattern + floating "AI" gold pill badge above proposed blocks. Stripe = "not committed yet" signal. Same gold left-border as committed blocks.
+- **CTA + Loading (A):** Gold "Plan my day" button at top of reasoning rail (most prominent). Loading = centered overlay card with spinner + message. Button becomes "Replan" outline after first generation.
+- **Accept/Reject (B):** Compact circular ✓/✕ icons appear on hover (right side of block). Clean idle state — controls appear on demand. Bulk "Approve All" bar with counter at top of grid. Optional "why?" feedback modal on reject.
+- **Reasoning Rail (C):** Strategy card at top + vertical timeline with gold dots connecting time-ordered reasoning entries. "Not scheduled" section explains skipped tasks. "Guidelines (if accepted)" pinned at bottom shows projected progress.
+
+---
+
 ## Future target — backlogged
 
 001-D (page-level AI prompt with extracted-preview flow) and 003-D (AI as primary modal entry, C split-grid as manual fallback) capture a future capability: free-text guideline entry like "4h deep work weekdays, no meetings before 10am" → Jarvis extracts N `pending_review` guidelines → user confirms each.
