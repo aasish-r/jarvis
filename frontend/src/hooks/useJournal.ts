@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { extractEntry, getEntry, saveEntry } from "../api/journal";
+import { todayLocalIso } from "../lib/dates";
 
 function todayDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 export function useJournal(selectedDate?: string) {

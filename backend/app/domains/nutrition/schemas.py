@@ -2,7 +2,7 @@ from datetime import date as Date
 from datetime import datetime, time
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class NutritionCreate(BaseModel):
@@ -11,12 +11,12 @@ class NutritionCreate(BaseModel):
     description: str
     meal_name: str | None = None
     consumed_at_time: time | None = None
-    total_kcal: float | None = None
-    total_protein_g: float | None = None
-    total_carbs_g: float | None = None
-    total_fat_g: float | None = None
-    total_fiber_g: float | None = None
-    water_ml: int | None = None
+    total_kcal: float | None = Field(default=None, ge=0)
+    total_protein_g: float | None = Field(default=None, ge=0)
+    total_carbs_g: float | None = Field(default=None, ge=0)
+    total_fat_g: float | None = Field(default=None, ge=0)
+    total_fiber_g: float | None = Field(default=None, ge=0)
+    water_ml: int | None = Field(default=None, ge=0)
     is_cheat_meal: bool = False
     notes: str | None = None
     source_id: str | None = None
@@ -36,12 +36,12 @@ class NutritionUpdate(BaseModel):
     description: str | None = None
     meal_name: str | None = None
     consumed_at_time: time | None = None
-    total_kcal: float | None = None
-    total_protein_g: float | None = None
-    total_carbs_g: float | None = None
-    total_fat_g: float | None = None
-    total_fiber_g: float | None = None
-    water_ml: int | None = None
+    total_kcal: float | None = Field(default=None, ge=0)
+    total_protein_g: float | None = Field(default=None, ge=0)
+    total_carbs_g: float | None = Field(default=None, ge=0)
+    total_fat_g: float | None = Field(default=None, ge=0)
+    total_fiber_g: float | None = Field(default=None, ge=0)
+    water_ml: int | None = Field(default=None, ge=0)
     is_cheat_meal: bool | None = None
     notes: str | None = None
     source_id: str | None = None

@@ -19,10 +19,11 @@ import { useMealsByDate } from "../hooks/useMealsByDate";
 import { useProfile } from "../hooks/useProfile";
 import { useUpdateSuggestion } from "../hooks/useUpdateSuggestion";
 import api from "../api/client";
+import { todayLocalIso } from "../lib/dates";
 import type { Suggestion } from "../types/api";
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function isValidIsoDate(value: string): boolean {

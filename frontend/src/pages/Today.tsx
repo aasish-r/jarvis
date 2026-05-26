@@ -2,6 +2,15 @@ import { Link } from "react-router-dom";
 import { GCalReauthBanner } from "../components/GCalReauthBanner";
 import { useNarration } from "../hooks/useNarration";
 
+function timeOfDayGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 5) return "Late night, friend.";
+  if (h < 12) return "Good morning.";
+  if (h < 17) return "Good afternoon.";
+  if (h < 22) return "Good evening.";
+  return "Late night, friend.";
+}
+
 // TODO Phase 10: also mount GCalReauthBanner at top of Planner page
 export function Today() {
   const { narration, loading, error } = useNarration();
@@ -14,6 +23,7 @@ export function Today() {
       day: "numeric",
     })
     .toUpperCase();
+  const fallbackGreeting = timeOfDayGreeting();
 
   return (
     <div className="max-w-[640px] mx-auto">
@@ -24,14 +34,14 @@ export function Today() {
 
       {loading && (
         <p className="font-serif text-2xl text-text-primary leading-snug">
-          Good evening.
+          {fallbackGreeting}
         </p>
       )}
 
       {error && (
         <div>
           <p className="font-serif text-2xl text-text-primary leading-snug mb-4">
-            Good evening.
+            {fallbackGreeting}
           </p>
           <p className="font-serif text-sm text-text-secondary leading-relaxed">
             Jarvis is still waking up. Check back shortly.

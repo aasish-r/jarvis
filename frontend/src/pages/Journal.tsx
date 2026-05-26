@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { DateStrip } from "../components/DateStrip";
 import { useEntryDates } from "../hooks/useEntryDates";
 import { useJournal } from "../hooks/useJournal";
+import { formatLocalDate, todayLocalIso } from "../lib/dates";
 
 function todayDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function weekRange(centerDate: string): { from: string; to: string } {
@@ -14,8 +15,8 @@ function weekRange(centerDate: string): { from: string; to: string } {
   const to = new Date(center);
   to.setDate(center.getDate() + 7);
   return {
-    from: from.toISOString().slice(0, 10),
-    to: to.toISOString().slice(0, 10),
+    from: formatLocalDate(from),
+    to: formatLocalDate(to),
   };
 }
 

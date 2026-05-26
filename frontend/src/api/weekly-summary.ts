@@ -2,13 +2,13 @@ import type { WeeklySummary } from "../types/api";
 import api from "./client";
 
 export async function getLatest(): Promise<WeeklySummary> {
-  const res = await api.get<WeeklySummary>("/weekly-summaries/latest");
+  const res = await api.get<WeeklySummary>("/weekly-summary/latest");
   return res.data;
 }
 
 export async function getByWeek(weekStart: string): Promise<WeeklySummary> {
   const res = await api.get<WeeklySummary>(
-    `/weekly-summaries?week=${weekStart}`,
+    `/weekly-summary?week=${weekStart}`,
   );
   return res.data;
 }

@@ -15,6 +15,7 @@ import type {
   NutritionLogWithIngredients,
   PatchMealRequest,
 } from "../types/api";
+import { formatLocalDate, todayLocalIso } from "../lib/dates";
 import { IngredientEditor } from "./IngredientEditor";
 
 interface Props {
@@ -45,14 +46,14 @@ function capitalize(s: string): string {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function formatRelativeOrShort(selected: string, today: string): string {
   if (selected === today) return "Today's meals";
   const yesterday = new Date(today + "T12:00:00");
   yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayIso = yesterday.toISOString().slice(0, 10);
+  const yesterdayIso = formatLocalDate(yesterday);
   if (selected === yesterdayIso) return "Meals · Yesterday";
   const d = new Date(selected + "T12:00:00");
   const label = d.toLocaleDateString("en-US", {
