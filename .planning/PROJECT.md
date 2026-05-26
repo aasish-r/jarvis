@@ -33,7 +33,7 @@ The user can see *why* their day went the way it did — across food, training, 
 - `audit/` — AI audit logs
 - `weekly_summaries/` — composite weekly view
 
-**Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals, Guidelines — **no Mental page**.
+**Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals, Guidelines, Planner — **no Mental page**.
 
 ## Current Milestone: v2.0a — Daily Planner (Planning Layer)
 
