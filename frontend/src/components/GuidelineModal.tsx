@@ -246,6 +246,22 @@ function GuidelineModalInner({
       ? "Add guideline"
       : "Save changes";
 
+  const hasErrors = Object.keys(errors).length > 0;
+
+  // Tailwind JIT requires fully-literal class strings — branch with a ternary
+  // returning one of two complete strings rather than interpolating tokens.
+  function timeInputClass(hasError: boolean): string {
+    return hasError
+      ? "border border-accent-red rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-accent-red"
+      : "border border-border-default rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus";
+  }
+
+  function targetInputClass(hasError: boolean): string {
+    return hasError
+      ? "border border-accent-red rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-accent-red w-24"
+      : "border border-border-default rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus w-24";
+  }
+
   return (
     <div
       className="fixed inset-0 bg-black/35 flex items-center justify-center z-50"
@@ -370,7 +386,7 @@ function GuidelineModalInner({
                     aria-describedby={
                       errors.target ? "gm-target-error" : undefined
                     }
-                    className="border border-border-default rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus w-24"
+                    className={targetInputClass(Boolean(errors.target))}
                   />
                   <span className="text-[12px] text-text-muted">
                     hours per {period === "daily" ? "day" : "week"}
@@ -427,7 +443,7 @@ function GuidelineModalInner({
                     aria-describedby={
                       errors.time ? "gm-time-error" : "gm-time-helper"
                     }
-                    className="border border-border-default rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus"
+                    className={timeInputClass(Boolean(errors.time))}
                   />
                   <p
                     id="gm-time-helper"
@@ -461,7 +477,7 @@ function GuidelineModalInner({
                     aria-describedby={
                       errors.time ? "gm-time-error" : "gm-time-helper"
                     }
-                    className="border border-border-default rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus"
+                    className={timeInputClass(Boolean(errors.time))}
                   />
                   <p
                     id="gm-time-helper"
@@ -500,7 +516,7 @@ function GuidelineModalInner({
                         aria-describedby={
                           errors.time ? "gm-time-error" : "gm-time-helper"
                         }
-                        className="border border-border-default rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus"
+                        className={timeInputClass(Boolean(errors.time))}
                       />
                     </div>
                     <div>
@@ -518,7 +534,7 @@ function GuidelineModalInner({
                         aria-describedby={
                           errors.time ? "gm-time-error" : "gm-time-helper"
                         }
-                        className="border border-border-default rounded px-2 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus"
+                        className={timeInputClass(Boolean(errors.time))}
                       />
                     </div>
                   </div>
@@ -585,6 +601,15 @@ function GuidelineModalInner({
             </button>
           </div>
         </div>
+
+        {hasErrors && (
+          <div
+            role="alert"
+            className="bg-accent-red/10 text-accent-red border border-accent-red/30 rounded-md px-3 py-2 text-[12px] mt-4"
+          >
+            Couldn’t save — fix the highlighted fields.
+          </div>
+        )}
 
         {/* Footer */}
         <div className="flex justify-end gap-2 mt-6 pt-3 border-t border-border-subtle">
