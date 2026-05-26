@@ -102,6 +102,109 @@ describe("GuidelineModal", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it("shows error banner and red input border when Rule cutoff is empty", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <GuidelineModal
+        open={true}
+        mode="create"
+        kind="rule"
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    // Default rule type is no_meetings_before; endTime defaults to "".
+    fireEvent.click(screen.getByRole("button", { name: /Add guideline/i }));
+
+    // Banner appears with role="alert" and the louder copy.
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn’t save/i);
+
+    // Cutoff input has the red border class.
+    const cutoff = screen.getByLabelText(/Cutoff time/i);
+    expect(cutoff.className).toContain("border-accent-red");
+
+    // Modal stays open.
+    expect(
+      screen.getByRole("heading", { name: /New rule/i }),
+    ).toBeInTheDocument();
+
+    // onSave never called for invalid submission.
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("clears banner and red border after fixing the cutoff time", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <GuidelineModal
+        open={true}
+        mode="create"
+        kind="rule"
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    // First save attempt with empty cutoff — triggers the error state.
+    fireEvent.click(screen.getByRole("button", { name: /Add guideline/i }));
+    await screen.findByRole("alert");
+
+    // Fix the field.
+    fireEvent.change(screen.getByLabelText(/Cutoff time/i), {
+      target: { value: "09:00" },
+    });
+
+    // Save again.
+    fireEvent.click(screen.getByRole("button", { name: /Add guideline/i }));
+
+    // Wait a microtask for async handler to flush.
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Banner is gone.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Red border has cleared from the cutoff input; default border is back.
+    const cutoff = screen.getByLabelText(/Cutoff time/i);
+    expect(cutoff.className).not.toContain("border-accent-red");
+    expect(cutoff.className).toContain("border-border-default");
+
+    // onSave called once with the correct payload.
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "rule",
+      params: {
+        kind: "rule",
+        type: "no_meetings_before",
+        end_time: "09:00",
+      },
+      is_hard: false,
+      dow_mask: "MTWTFSS",
+    });
+  });
+
+  it("shows red border on target input when time_budget target is 0", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <GuidelineModal
+        open={true}
+        mode="create"
+        kind="time_budget"
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Target$/i), {
+      target: { value: "0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Add guideline/i }));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Target$/i).className).toContain(
+      "border-accent-red",
+    );
+  });
+
   it("validates dow_mask requires at least one day", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(
