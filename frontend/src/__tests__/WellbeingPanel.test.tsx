@@ -63,18 +63,17 @@ describe("WellbeingPanel", () => {
 
   it("shows the section heading", async () => {
     renderPanel();
-    expect(
-      screen.getByText("Browser Extension (Digital Wellbeing)"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Digital Wellbeing")).toBeInTheDocument();
+    expect(screen.getByText("Browser Extension")).toBeInTheDocument();
   });
 
   it("generates and displays a pairing code", async () => {
     renderPanel();
 
-    const button = await screen.findByRole("button", {
+    const buttons = await screen.findAllByRole("button", {
       name: /Generate pairing code/i,
     });
-    fireEvent.click(button);
+    fireEvent.click(buttons[0]);
 
     await waitFor(() => {
       expect(screen.getByText("F7K3M9")).toBeInTheDocument();
@@ -131,6 +130,7 @@ describe("WellbeingPanel", () => {
       expect(upsertDomain).toHaveBeenCalledWith(
         {
           domain: "example.com",
+          kind: "web",
           category: "social",
           enabled: true,
           capture_titles: true,

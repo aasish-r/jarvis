@@ -79,11 +79,13 @@ async def _load_unscheduled_tasks(
 ) -> list[TaskSummaryOut]:
     """Query plannable tasks for the left rail (D-04).
 
-    Four pools (MINUS tasks already placed on today's grid):
+    Three pools (MINUS tasks already placed on today's grid):
     1. Truly unscheduled: no scheduled_date, pending/confirmed status
     2. Overdue by due_date: due_date < today, not completed
     3. Stale scheduled: scheduled_date < today, never completed
-    4. Today's tasks: scheduled_date == today, not yet on the grid
+
+    Tasks with scheduled_date == today are intentionally excluded — they are
+    already scheduled and should not surface as unscheduled.
     """
     from sqlalchemy import or_
 
@@ -120,8 +122,6 @@ async def _load_unscheduled_tasks(
                 Task.due_date < today,
                 # Pool 3: stale — scheduled for a past day, never completed
                 Task.scheduled_date < today,
-                # Pool 4: today's tasks — scheduled for today, need grid placement
-                Task.scheduled_date == today,
             ),
         )
         .order_by(Task.priority.asc(), Task.due_date.asc().nulls_last())
