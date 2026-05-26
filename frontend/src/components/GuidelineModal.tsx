@@ -624,7 +624,7 @@ function GuidelineModalInner({
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="bg-button-primary text-text-oncard-dark px-4 py-2 rounded-md text-[12px] font-medium disabled:opacity-70 hover:bg-button-primary-hover"
+            className="bg-bg-button-primary text-text-oncard-dark px-4 py-2 rounded-md text-[12px] font-medium disabled:opacity-70 hover:bg-bg-button-primary-hover"
           >
             {saveLabel}
           </button>
