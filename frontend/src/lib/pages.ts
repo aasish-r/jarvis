@@ -102,4 +102,9 @@ export const PAGE_META: Record<PageId, PageMeta> = {
       "fitness_milestones",
     ],
   },
+  planner: {
+    id: "planner",
+    supportedWidgets: [],
+    defaultRailWidgets: [],
+  },
 };
