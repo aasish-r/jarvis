@@ -5,8 +5,10 @@ Mounts at /api/planner. All endpoints require JWT auth.
 
 import logging
 from datetime import date as date_type
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -23,6 +25,21 @@ from app.domains.planner.schemas import (
 from app.domains.planner.service import cancel_slot, create_slot, get_slot, update_slot
 
 logger = logging.getLogger(__name__)
+
+
+# ---- Request models for AI plan endpoints ----
+
+
+class AiPlanRequest(BaseModel):
+    date: str | None = None  # YYYY-MM-DD, defaults to user's today
+
+
+class AiPlanFeedbackRequest(BaseModel):
+    action: Literal["accept", "reject", "modify"]
+    block_index: int
+    reason: str | None = None
+    date: str
+
 
 router = APIRouter(prefix="/api/planner", tags=["planner"])
 
@@ -83,4 +100,86 @@ async def cancel_slot_route(
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     await cancel_slot(db, current_user.id, block)
+    return {"ok": True}
+
+
+# ---- AI Plan endpoints (Phase 11) ----
+
+
+@router.post("/ai-plan")
+async def generate_ai_plan(
+    req: AiPlanRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Trigger AI day plan generation with validation retry (D-07, D-08).
+
+    Returns 200 for both success and generation failure — failure is a valid
+    domain outcome (the request was valid, generation just couldn't produce
+    a valid plan).
+    """
+    from app.ai.day_planner import DayPlanner
+    from app.ai.llm import LiteLLMClient
+    from app.config import settings
+
+    # Parse date (default to user's today)
+    if req.date is not None:
+        try:
+            d = date_type.fromisoformat(req.date)
+        except ValueError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid date format. Use YYYY-MM-DD.",
+            ) from e
+    else:
+        d = await today(db, current_user.id)
+
+    # Get current day plan as context
+    day_plan = await compute_day(db, current_user.id, d)
+
+    # Instantiate planner and generate
+    llm = LiteLLMClient(model=settings.planning_model, api_key=settings.llm_api_key)
+    day_planner = DayPlanner(llm)
+
+    try:
+        result = await day_planner.generate(db, current_user.id, day_plan)
+    except Exception:
+        logger.exception("AI plan generation unexpected error user=%s", current_user.id)
+        return {
+            "error": True,
+            "message": "Plan generation failed",
+            "violations": [],
+            "attempts": 0,
+        }
+
+    # Return result as-is (both success and validation-failure are 200)
+    return result
+
+
+@router.post("/ai-plan/feedback")
+async def submit_ai_plan_feedback(
+    req: AiPlanFeedbackRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Log user's accept/reject/modify feedback for a proposed block (D-05).
+
+    Stores in ai_audit_logs for future prompt improvement.
+    """
+    from app.ai.audit import log_llm_call
+
+    await log_llm_call(
+        db=db,
+        user_id=current_user.id,
+        action_type="day_plan_feedback",
+        input_summary=f"block {req.block_index} {req.action}",
+        output_data={
+            "action": req.action,
+            "block_index": req.block_index,
+            "reason": req.reason,
+            "date": req.date,
+        },
+        model_used="user_action",
+    )
+
     return {"ok": True}
