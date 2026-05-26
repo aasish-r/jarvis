@@ -221,7 +221,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 11-02-PLAN.md — Router + frontend wiring: POST /ai-plan and /ai-plan/feedback endpoints + frontend API functions + useAiPlan hook + proposalStore with localStorage persistence (AIPLAN-05, AIPLAN-07)
+- [x] 11-02-PLAN.md — Router + frontend wiring: POST /ai-plan and /ai-plan/feedback endpoints + frontend API functions + useAiPlan hook + proposalStore with localStorage persistence (AIPLAN-05, AIPLAN-07) — completed 2026-05-26
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
