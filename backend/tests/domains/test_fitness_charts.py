@@ -425,3 +425,40 @@ async def test_deficit_chart_excludes_workout_only_day(db, sample_user):
     pt = next(p for p in res["points"] if p["date"] == today.isoformat())
     assert pt["is_empty_day"] is True
     assert pt["workout_burn"] == 0
+
+
+@pytest.mark.asyncio
+async def test_deficit_chart_uses_latest_weight_when_window_has_no_weight(db, sample_user):
+    """A user whose only weight log is "today" should still get diet math for past days."""
+    today = date(2026, 5, 15)
+    # Profile only — no weight log inside _seed_profile for this case
+    db.add(
+        UserProfile(
+            user_id=sample_user.id,
+            sex_at_birth="male",
+            height_cm=178.0,
+            birth_year=1996,
+        )
+    )
+    # Single weight log on `today` itself
+    db.add(WeightLog(user_id=sample_user.id, date=today, weight_kg=75.0, status="confirmed"))
+    # Seed all 3 main meals on the past day so is_empty_day=False and diet math runs
+    past_day = today - timedelta(days=2)
+    for meal_type, kcal in [("breakfast", 300), ("lunch", 500), ("dinner", 400)]:
+        db.add(
+            NutritionLog(
+                user_id=sample_user.id,
+                date=past_day,
+                meal_type=meal_type,
+                description="test",
+                total_kcal=kcal,
+                status="confirmed",
+            )
+        )
+    await db.flush()
+
+    result = await deficit_chart(db, sample_user.id, "7d", today)
+    pt = next(p for p in result["points"] if p["date"] == past_day.isoformat())
+
+    assert pt["is_empty_day"] is False
+    assert pt["diet_savings"] > 0
