@@ -225,7 +225,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 11-03-PLAN.md — Proposal grid UI: ProposedBlock (striped overlay + AI badge), AcceptRejectControls, BulkApproveBar, PlanMyDayButton, PlanLoadingOverlay, PlanErrorCard + TimeGrid/Planner.tsx integration (AIPLAN-01, AIPLAN-04, AIPLAN-07)
+- [x] 11-03-PLAN.md — Proposal grid UI: ProposedBlock (striped overlay + AI badge), AcceptRejectControls, BulkApproveBar, PlanMyDayButton, PlanLoadingOverlay, PlanErrorCard + TimeGrid/Planner.tsx integration (AIPLAN-01, AIPLAN-04, AIPLAN-07) — completed 2026-05-26
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
