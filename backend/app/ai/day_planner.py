@@ -1,0 +1,393 @@
+"""AI Day Planner service (Phase 11, D-10).
+
+Assembles cross-domain context from compute_day output + sleep + feedback,
+calls LLM for structured ProposedDayPlan, validates deterministically,
+retries up to 2x on hard violations, and logs every attempt to ai_audit_logs.
+
+Public API:
+    DayPlanner(llm).generate(db, user_id, day_plan, day_start, day_end) -> dict
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.audit import log_llm_call
+from app.ai.llm import LiteLLMClient
+from app.ai.schemas import ProposedDayPlan
+from app.domains.planner.schemas import (
+    DayPlan,
+    GuidelineProgressOut,
+    TaskSummaryOut,
+    TimeBlockOut,
+)
+from app.domains.planner.validator import validate_proposed_plan
+
+logger = logging.getLogger(__name__)
+
+DAY_PLAN_SYSTEM = (
+    "You are Jarvis, a personal life coach AI. "
+    "Plan the user's day by scheduling their pending tasks into time blocks.\n\n"
+    "Scheduling heuristics:\n"
+    "- Due-date tasks MUST be scheduled before their deadline\n"
+    "- Priority 1-2 tasks get the best focus windows (morning for deep work)\n"
+    "- Respect estimated_minutes for each task\n"
+    "- GCal events are immovable constraints — never overlap them\n"
+    "- You may suggest moving existing manually-scheduled blocks if it improves the plan\n"
+    "- You may leave tasks unscheduled if the day is too full — include them "
+    "in skipped_tasks with reasoning\n"
+    "- Mix effort categories within the day — alternate deep work with lighter tasks\n"
+    "- Include breaks between intense focus blocks (at least 15min every 90min)\n"
+    "- Consider sleep quality and energy levels when placing demanding tasks\n\n"
+    "Output JSON with this exact structure:\n"
+    "{\n"
+    '  "blocks": [\n'
+    "    {\n"
+    '      "starts_at": "HH:MM",\n'
+    '      "ends_at": "HH:MM",\n'
+    '      "block_type": "task"|"focus"|"break"|"personal",\n'
+    '      "effort_category": "deep_work"|"errand"|"admin"|"creative"|"social"|"exercise"|null,\n'
+    '      "task_ids": ["task-uuid-1"],\n'
+    '      "reasoning": "Why this task at this time",\n'
+    '      "is_existing_move": false\n'
+    "    }\n"
+    "  ],\n"
+    '  "skipped_tasks": [\n'
+    '    {"task_id": "uuid", "reasoning": "Why skipped"}\n'
+    "  ],\n"
+    '  "plan_summary": "One paragraph explaining the overall approach"\n'
+    "}\n\n"
+    "Rules:\n"
+    "- Use 24-hour HH:MM format for all times\n"
+    "- Every block MUST have a reasoning field explaining why that task at that time\n"
+    "- task_ids references the actual task IDs from the pending tasks list\n"
+    "- is_existing_move=true when you suggest moving an existing scheduled block\n"
+    "- Do NOT overlap blocks with each other or with GCal events\n"
+    "- Keep all blocks within the available window\n"
+)
+
+MAX_ATTEMPTS = 3
+
+
+class DayPlanner:
+    def __init__(self, llm: LiteLLMClient):
+        self.llm = llm
+
+    async def generate(
+        self,
+        db: AsyncSession,
+        user_id: str,
+        day_plan: DayPlan,
+        day_start: str = "08:00",
+        day_end: str = "22:00",
+    ) -> dict:
+        """Generate a validated AI day plan proposal.
+
+        Returns dict with:
+          - error=False, proposal={...}, attempts=N on success
+          - error=True, violations=[...], attempts=N on failure after retries
+        """
+        # Assemble context sections
+        user_msg = self._build_prompt(day_plan, day_start, day_end)
+
+        # Add conditional cross-domain context
+        sleep_context = await _get_recent_sleep(db, user_id, day_plan.date)
+        if sleep_context:
+            user_msg += f"\n\nLast night's sleep:\n{sleep_context}"
+
+        feedback_context = await _get_recent_feedback(db, user_id)
+        if feedback_context:
+            user_msg += f"\n\nRecent plan feedback (last 7 days):\n{feedback_context}"
+
+        # Retry loop (D-07: up to 2 retries = 3 total attempts)
+        attempts = 0
+        last_violations = []
+
+        for attempt in range(MAX_ATTEMPTS):
+            attempts = attempt + 1
+            prompt = user_msg
+
+            # On retry, append violation details for the LLM to fix
+            if attempt > 0 and last_violations:
+                violations_text = json.dumps([v.model_dump() for v in last_violations], indent=2)
+                prompt += (
+                    f"\n\nRetry — fix these violations from your previous attempt:\n"
+                    f"{violations_text}\n"
+                    "Adjust the blocks to resolve ALL violations listed above."
+                )
+
+            logger.info(
+                "Day plan generation attempt=%d/%d user=%s tasks=%d gcal=%d",
+                attempts,
+                MAX_ATTEMPTS,
+                user_id,
+                len(day_plan.unscheduled_tasks),
+                len(day_plan.gcal_events),
+            )
+
+            try:
+                result = await self.llm.complete(
+                    prompt,
+                    response_model=ProposedDayPlan,
+                    system_prompt=DAY_PLAN_SYSTEM,
+                    temperature=0.3,
+                )
+            except Exception:
+                logger.exception("Day plan LLM call failed attempt=%d user=%s", attempts, user_id)
+                continue
+
+            # Validate the proposal
+            validation = validate_proposed_plan(
+                proposed=result,
+                gcal_events=day_plan.gcal_events,
+                guidelines=day_plan.guidelines,
+                day_start_time=day_start,
+                day_end_time=day_end,
+            )
+
+            if validation.is_valid:
+                # Log success (AIPLAN-08)
+                await log_llm_call(
+                    db=db,
+                    user_id=user_id,
+                    action_type="day_plan_generate",
+                    input_summary=(
+                        f"Tasks: {len(day_plan.unscheduled_tasks)} "
+                        f"GCal: {len(day_plan.gcal_events)}"
+                    ),
+                    output_data={
+                        "plan_summary": result.plan_summary,
+                        "block_count": len(result.blocks),
+                        "skipped_count": len(result.skipped_tasks),
+                        "attempts": attempts,
+                        "soft_warnings": [w.model_dump() for w in validation.soft_warnings],
+                    },
+                    model_used=self.llm.model,
+                )
+                logger.info(
+                    "Day plan generated successfully attempt=%d blocks=%d skipped=%d",
+                    attempts,
+                    len(result.blocks),
+                    len(result.skipped_tasks),
+                )
+                return {
+                    "error": False,
+                    "proposal": result.model_dump(),
+                    "attempts": attempts,
+                }
+
+            # Validation failed — prepare for retry
+            last_violations = validation.hard_violations
+            logger.warning(
+                "Day plan validation failed attempt=%d violations=%d user=%s",
+                attempts,
+                len(validation.hard_violations),
+                user_id,
+            )
+
+        # All attempts exhausted — log failure and return error
+        await log_llm_call(
+            db=db,
+            user_id=user_id,
+            action_type="day_plan_generate",
+            input_summary=(
+                f"FAILED after {attempts} attempts. "
+                f"Tasks: {len(day_plan.unscheduled_tasks)} "
+                f"GCal: {len(day_plan.gcal_events)}"
+            ),
+            output_data={
+                "error": True,
+                "violations": [v.model_dump() for v in last_violations],
+                "attempts": attempts,
+            },
+            model_used=self.llm.model,
+        )
+        logger.error(
+            "Day plan generation failed after %d attempts user=%s violations=%d",
+            attempts,
+            user_id,
+            len(last_violations),
+        )
+        return {
+            "error": True,
+            "violations": [v.model_dump() for v in last_violations],
+            "attempts": attempts,
+        }
+
+    def _build_prompt(self, day_plan: DayPlan, day_start: str, day_end: str) -> str:
+        """Assemble the user prompt from day_plan components (D-10)."""
+        sections: list[str] = []
+
+        # Section 1: Date and window
+        sections.append(
+            f"Today's date: {day_plan.date.isoformat()}\nAvailable window: {day_start} - {day_end}"
+        )
+
+        # Section 2: Calendar events (immovable)
+        if day_plan.gcal_events:
+            gcal_text = _format_gcal_events(day_plan.gcal_events)
+            sections.append(f"Calendar events (immovable):\n{gcal_text}")
+
+        # Section 3: Currently scheduled blocks (D-13: moveable context)
+        if day_plan.scheduled_blocks:
+            blocks_text = _format_scheduled_blocks(day_plan.scheduled_blocks)
+            sections.append(
+                "Currently scheduled blocks "
+                "(you may suggest keeping, moving, or replacing):\n"
+                f"{blocks_text}"
+            )
+
+        # Section 4: Pending tasks to schedule
+        if day_plan.unscheduled_tasks:
+            tasks_text = _format_tasks(day_plan.unscheduled_tasks)
+            sections.append(f"Pending tasks to schedule:\n{tasks_text}")
+
+        # Section 5: Guidelines (with weekly pace per D-11)
+        if day_plan.guidelines:
+            guidelines_text = _format_guidelines(day_plan.guidelines)
+            sections.append(f"Guidelines:\n{guidelines_text}")
+
+        return "\n\n".join(sections)
+
+
+# --- Helper formatting functions ---
+
+
+def _format_gcal_events(events: list[dict]) -> str:
+    """Format GCal events as JSON list for the LLM prompt."""
+    formatted = []
+    for event in events:
+        entry = {
+            "summary": event.get("summary", "Untitled"),
+            "start_time": event.get("start_dt") or event.get("start", ""),
+            "end_time": event.get("end_dt") or event.get("end", ""),
+            "all_day": event.get("all_day", False) or event.get("is_all_day", False),
+        }
+        formatted.append(entry)
+    return json.dumps(formatted, indent=2, default=str)
+
+
+def _format_tasks(tasks: list[TaskSummaryOut]) -> str:
+    """Format pending tasks as JSON list for the LLM prompt."""
+    formatted = []
+    for task in tasks:
+        entry = {
+            "id": task.id,
+            "title": task.title,
+            "priority": task.priority,
+            "estimated_minutes": task.estimated_minutes,
+            "effort_category": task.effort_category,
+            "due_date": task.due_date.isoformat() if task.due_date else None,
+            "goal_id": task.goal_id,
+        }
+        formatted.append(entry)
+    return json.dumps(formatted, indent=2)
+
+
+def _format_guidelines(guidelines: list[GuidelineProgressOut]) -> str:
+    """Format guidelines with progress and pace data (D-11)."""
+    lines: list[str] = []
+    for g in guidelines:
+        if g.kind == "time_budget" and g.time_budget:
+            tb = g.time_budget
+            pace_info = ""
+            if tb.period == "weekly" and tb.days_remaining is not None:
+                pace_info = (
+                    f" | weekly pace: {tb.current_minutes:.0f}min / "
+                    f"{tb.target_minutes}min target, "
+                    f"{tb.days_remaining} days remaining"
+                )
+            lines.append(
+                f"- [{'HARD' if g.is_hard else 'soft'}] Time budget: "
+                f"{tb.category} — {tb.current_minutes:.0f}/{tb.target_minutes}min "
+                f"({tb.period}){pace_info}"
+            )
+        elif g.kind == "rule" and g.rule:
+            rule_desc = g.rule.type
+            if g.rule.start_time:
+                rule_desc += f" start={g.rule.start_time}"
+            if g.rule.end_time:
+                rule_desc += f" end={g.rule.end_time}"
+            active = "active today" if g.dow_applies_today else "not today"
+            lines.append(f"- [{'HARD' if g.is_hard else 'soft'}] Rule: {rule_desc} ({active})")
+    return "\n".join(lines) if lines else "No active guidelines."
+
+
+def _format_scheduled_blocks(blocks: list[TimeBlockOut]) -> str:
+    """Format existing scheduled blocks as JSON (D-13: AI can suggest moving)."""
+    formatted = []
+    for block in blocks:
+        task_titles = [t.title for t in block.tasks] if block.tasks else []
+        entry = {
+            "id": block.id,
+            "starts_at": block.starts_at.strftime("%H:%M") if block.starts_at else "",
+            "ends_at": block.ends_at.strftime("%H:%M") if block.ends_at else "",
+            "block_type": block.block_type,
+            "effort_category": block.effort_category,
+            "tasks": task_titles,
+        }
+        formatted.append(entry)
+    return json.dumps(formatted, indent=2)
+
+
+async def _get_recent_sleep(db: AsyncSession, user_id: str, target_date: date) -> str | None:
+    """Query most recent sleep log for context (D-10 conditional section)."""
+    from app.domains.sleep.models import SleepLog
+
+    result = await db.execute(
+        select(SleepLog)
+        .where(SleepLog.user_id == user_id, SleepLog.date <= target_date)
+        .order_by(SleepLog.date.desc())
+        .limit(1)
+    )
+    log = result.scalar_one_or_none()
+    if log is None:
+        return None
+
+    parts: list[str] = []
+    if log.bed_time:
+        parts.append(f"Bed time: {log.bed_time.strftime('%H:%M')}")
+    if log.wake_time:
+        parts.append(f"Wake time: {log.wake_time.strftime('%H:%M')}")
+    if log.quality_score is not None:
+        parts.append(f"Quality: {log.quality_score}/5")
+    if log.notes:
+        parts.append(f"Notes: {log.notes}")
+
+    return ", ".join(parts) if parts else None
+
+
+async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) -> str | None:
+    """Query ai_audit_logs for recent day_plan_feedback (D-12)."""
+    from app.domains.audit.models import AiAuditLog
+
+    cutoff = datetime.utcnow() - timedelta(days=days)
+    result = await db.execute(
+        select(AiAuditLog)
+        .where(
+            AiAuditLog.user_id == user_id,
+            AiAuditLog.action_type == "day_plan_feedback",
+            AiAuditLog.created_at >= cutoff,
+        )
+        .order_by(AiAuditLog.created_at.desc())
+        .limit(10)
+    )
+    logs = list(result.scalars().all())
+    if not logs:
+        return None
+
+    feedback_entries = []
+    for log in logs:
+        entry = {
+            "date": log.created_at.strftime("%Y-%m-%d") if log.created_at else "",
+            "action": log.output_data.get("action", "unknown") if log.output_data else "unknown",
+            "reason": log.output_data.get("reason", "") if log.output_data else "",
+        }
+        feedback_entries.append(entry)
+
+    return json.dumps(feedback_entries, indent=2)
