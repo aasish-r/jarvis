@@ -12,6 +12,7 @@ from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import (
     compute_ma7,
     downsample_weekly,
+    get_current_weight_kg,
     list_weights_in_range,
 )
 from app.domains.goals.models import Goal
@@ -75,7 +76,9 @@ async def kcal_chart(db: AsyncSession, user_id: str, window: str, today: date_ty
     points = []
     cum = 0.0
     cur = start
-    last_weight = None
+    # Seed with the user's most recent confirmed weight so past days still get a target
+    # when the only weight log is in or after the window.
+    last_weight = await get_current_weight_kg(db, user_id)
     while cur <= today:
         if cur in weight_by_date:
             last_weight = weight_by_date[cur]
@@ -233,7 +236,11 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
     total_kcal = 0
     from_diet = 0
     from_workouts = 0
-    last_weight = None
+    # Fall back to the most recent confirmed weight (any date) so users whose only weight
+    # log is mid- or post-window still get a target for past days. Without this, the chart
+    # shows zeros for diet_savings/diet_surplus on every active day before their first
+    # in-window weight.
+    last_weight = await get_current_weight_kg(db, user_id)
     cur = start
     while cur <= today:
         if cur in weight_by_date:
