@@ -102,12 +102,12 @@ export function SlotEditor({
   return (
     <div
       ref={ref}
-      className="absolute bg-bg-card border border-border-default rounded-md shadow-lg p-3 min-w-[200px]"
+      className="fixed bg-bg-card border border-border-default rounded-md shadow-lg p-3 min-w-[200px]"
       style={{
         top: anchorRect.top,
         left: anchorRect.left,
-        width: anchorRect.width,
-        zIndex: 50,
+        width: Math.max(anchorRect.width, 200),
+        zIndex: 9999,
       }}
       role="dialog"
       aria-label="Edit block duration"
