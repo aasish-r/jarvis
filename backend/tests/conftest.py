@@ -17,6 +17,7 @@ import app.domains.goals.models  # noqa: F401
 import app.domains.guidelines.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401
 import app.domains.nutrition.models  # noqa: F401
+import app.domains.planner.models  # noqa: F401
 import app.domains.profiles.models  # noqa: F401
 import app.domains.settings.models  # noqa: F401
 import app.domains.sleep.models  # noqa: F401
@@ -28,7 +29,6 @@ import app.domains.telegram.outbound_models  # noqa: F401
 import app.domains.telegram.pending_actions_models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
 import app.domains.wellbeing.models  # noqa: F401
-import app.domains.planner.models  # noqa: F401
 from app.core.db import get_db
 from app.core.models import Base
 from app.main import app
