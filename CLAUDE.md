@@ -102,7 +102,7 @@ A feature for Jarvis's nutrition tracking that replaces the flat calorie edit fo
 ## Project Skills
 
 - **`/validate`** — Post-change validation. Auto-detects affected flows from git diff, dispatches parallel subagents to verify API, UI, and DB/log state. Full docs: [TESTING.md](docs/ai-context/TESTING.md)
-- **Sketch findings for jarvis** (design decisions, CSS patterns, visual direction for `/guidelines` page, `/planner` page, and backlogged AI prompt entry) → `Skill("sketch-findings-jarvis")`
+- **Sketch findings for jarvis** (design decisions, CSS patterns, visual direction for `/guidelines` page, `/planner` page, AI proposal UI, and backlogged AI prompt entry) → `Skill("sketch-findings-jarvis")`
 <!-- GSD:skills-end -->
 
 <!-- GSD:workflow-start source:GSD defaults -->
