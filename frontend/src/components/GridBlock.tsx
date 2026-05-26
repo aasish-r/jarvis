@@ -1,9 +1,10 @@
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { timeToPixel } from "../lib/timeGrid";
 import type { GCalEvent, PlannerTimeBlock } from "../types/api";
 import { ResizeHandle } from "./ResizeHandle";
+import { SlotEditor } from "./SlotEditor";
 
 interface Props {
   block: PlannerTimeBlock | GCalEvent;
@@ -73,6 +74,14 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
   const isTask = type === "task";
   const [isHovered, setIsHovered] = useState(false);
   const [isFlyingBack, setIsFlyingBack] = useState(false);
+  const [showEditor, setShowEditor] = useState(false);
+  const [editorRect, setEditorRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
+  const blockRef = useRef<HTMLDivElement>(null);
+  const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
 
   // Only task blocks are draggable
   const { attributes, listeners, setNodeRef, transform, isDragging } =
@@ -115,9 +124,43 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
     [onResize],
   );
 
+  const handlePointerDown = (e: React.PointerEvent) => {
+    pointerDownPos.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleClick = (e: React.MouseEvent) => {
+    if (!isTask) return;
+    // If drag occurred (pointer moved more than 6px), don't open editor
+    if (isDragging) return;
+    if (pointerDownPos.current) {
+      const dx = e.clientX - pointerDownPos.current.x;
+      const dy = e.clientY - pointerDownPos.current.y;
+      if (Math.sqrt(dx * dx + dy * dy) > 6) return;
+    }
+    // Position the editor below the block
+    if (blockRef.current) {
+      setEditorRect({
+        top: topPx + heightPx + 4,
+        left: 52,
+        width: blockRef.current.getBoundingClientRect().width,
+      });
+      setShowEditor(true);
+    }
+  };
+
+  const handleEditorUpdateDuration = (id: string, newEndsAt: string) => {
+    if (onResize) {
+      onResize(id, newEndsAt);
+    }
+  };
+
   return (
     <div
-      ref={isTask ? setNodeRef : undefined}
+      ref={(node) => {
+        if (isTask) setNodeRef(node);
+        (blockRef as React.MutableRefObject<HTMLDivElement | null>).current =
+          node;
+      }}
       {...(isTask ? listeners : {})}
       {...(isTask ? attributes : {})}
       className={`absolute rounded-md overflow-hidden ${
@@ -142,6 +185,8 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
       aria-label={`${title}, ${formatTimeRange(startsAt, endsAt)}`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
+      onPointerDown={isTask ? handlePointerDown : undefined}
+      onClick={isTask ? handleClick : undefined}
     >
       {/* Fly-back animation keyframes */}
       <style>{`
@@ -206,6 +251,16 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
           currentEndsAt={endsAt}
           startsAt={startsAt}
           onResize={handleResize}
+        />
+      )}
+
+      {/* Slot duration editor popover — task blocks only */}
+      {isTask && showEditor && editorRect && (
+        <SlotEditor
+          block={block as PlannerTimeBlock}
+          anchorRect={editorRect}
+          onUpdateDuration={handleEditorUpdateDuration}
+          onClose={() => setShowEditor(false)}
         />
       )}
     </div>
