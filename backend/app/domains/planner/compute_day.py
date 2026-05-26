@@ -58,7 +58,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     gcal_events = await gcal_list_events(db, user_id, d)
 
     # 4. Load unscheduled tasks (D-04)
-    unscheduled_out = await _load_unscheduled_tasks(db, user_id)
+    unscheduled_out = await _load_unscheduled_tasks(db, user_id, today=d)
 
     # 5. Evaluate guidelines (D-18 through D-24)
     tz = await _user_tz(db, user_id)
@@ -74,15 +74,33 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     )
 
 
-async def _load_unscheduled_tasks(db: AsyncSession, user_id: str) -> list[TaskSummaryOut]:
-    """Query tasks with no scheduled_date, pending/confirmed, not completed (D-04)."""
+async def _load_unscheduled_tasks(
+    db: AsyncSession, user_id: str, today: date | None = None
+) -> list[TaskSummaryOut]:
+    """Query plannable tasks: unscheduled OR overdue, not completed (D-04).
+
+    Two pools feed the left rail:
+    1. Truly unscheduled: no scheduled_date, pending/confirmed status
+    2. Overdue: due_date < today, not completed (regardless of scheduled_date/status)
+       These need re-scheduling because they weren't done on their original day.
+    """
+    from sqlalchemy import or_
+
+    if today is None:
+        today = date.today()
+
     stmt = (
         select(Task)
         .where(
             Task.user_id == user_id,
-            Task.scheduled_date.is_(None),
-            Task.status.in_(["pending_review", "confirmed"]),
             Task.completed_at.is_(None),
+            or_(
+                # Pool 1: truly unscheduled
+                (Task.scheduled_date.is_(None))
+                & (Task.status.in_(["pending_review", "confirmed"])),
+                # Pool 2: overdue — past due_date, not completed
+                Task.due_date < today,
+            ),
         )
         .order_by(Task.priority.asc(), Task.due_date.asc().nulls_last())
     )
