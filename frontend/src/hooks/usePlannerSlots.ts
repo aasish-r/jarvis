@@ -20,6 +20,11 @@ export function usePlannerSlots(date: string) {
 
       queryClient.setQueryData<DayPlan>(queryKey, (old) => {
         if (!old) return old;
+        // Remove tasks that were assigned to this slot from unscheduled
+        const assignedIds = new Set(data.task_ids ?? []);
+        const assignedTasks = old.unscheduled_tasks.filter((t) =>
+          assignedIds.has(t.id),
+        );
         const optimisticBlock: PlannerTimeBlock = {
           id: `temp-${Date.now()}`,
           starts_at: data.starts_at,
@@ -29,10 +34,8 @@ export function usePlannerSlots(date: string) {
           status: "planned",
           effort_category: data.effort_category ?? null,
           notes: data.notes ?? null,
-          tasks: [],
+          tasks: assignedTasks,
         };
-        // Remove tasks that were assigned to this slot from unscheduled
-        const assignedIds = new Set(data.task_ids ?? []);
         return {
           ...old,
           scheduled_blocks: [...old.scheduled_blocks, optimisticBlock],
