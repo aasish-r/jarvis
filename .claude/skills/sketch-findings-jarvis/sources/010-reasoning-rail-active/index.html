@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sketch 010: Reasoning Rail Active State</title>
+  <link rel="stylesheet" href="../themes/default.css">
+  <style>
+    body {
+      padding: 56px 0 96px;
+      background: var(--color-bg-page);
+    }
+
+    .demo-layout {
+      display: flex;
+      height: calc(100vh - 56px);
+      width: 100%;
+    }
+    .context-panel {
+      flex: 1;
+      min-width: 0;
+      background: var(--color-bg-page);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: 1px solid var(--color-border-subtle);
+    }
+    .context-hint {
+      text-align: center;
+      color: var(--color-text-muted);
+      font-size: 12px;
+      max-width: 300px;
+      line-height: 1.6;
+    }
+    .context-hint strong {
+      color: var(--color-text-primary);
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    /* ===== REASONING RAIL (260px, right side) ===== */
+    .rail {
+      width: 280px;
+      flex-shrink: 0;
+      background: var(--color-bg-rail);
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    /* CTA section at top */
+    .rail-cta {
+      padding: 16px 16px 12px;
+      border-bottom: 1px solid var(--color-border-subtle);
+    }
+    .plan-btn {
+      width: 100%;
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: transparent;
+      color: var(--color-accent-gold);
+      border: 1px solid var(--color-accent-gold-pale);
+    }
+    .plan-btn:hover {
+      background: rgba(200, 155, 99, 0.08);
+      border-color: var(--color-accent-gold);
+    }
+
+    /* Scrollable reasoning content */
+    .rail-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+
+    .rail-section-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-text-dim);
+      margin-bottom: 10px;
+    }
+
+    /* ===== VARIANT A: Strategy card + flat reasoning list ===== */
+    .strategy-card {
+      background: linear-gradient(135deg, rgba(200, 155, 99, 0.08), rgba(200, 155, 99, 0.03));
+      border: 1px solid var(--color-accent-gold-pale);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+    .strategy-label {
+      font-size: 9px;
+      font-weight: 600;
+      color: var(--color-accent-gold);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .strategy-text {
+      font-size: 12px;
+      color: var(--color-text-secondary);
+      line-height: 1.5;
+    }
+
+    .reasoning-item {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      margin-bottom: 6px;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--color-text-secondary);
+      transition: all 0.2s;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .reasoning-item:hover {
+      background: var(--color-bg-card);
+      border-color: var(--color-border-default);
+    }
+    .reasoning-item.highlighted {
+      background: var(--color-bg-card);
+      border-color: var(--color-accent-gold);
+      box-shadow: 0 0 0 2px rgba(200, 155, 99, 0.1);
+    }
+    .reasoning-item-label {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--color-accent-gold);
+      margin-bottom: 3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .reasoning-item-time {
+      font-size: 9px;
+      color: var(--color-text-dim);
+      font-weight: 400;
+    }
+    .reasoning-item-accepted .reasoning-item-label {
+      color: #16a34a;
+    }
+    .reasoning-item-accepted {
+      opacity: 0.6;
+    }
+
+    /* ===== VARIANT B: Card-per-block with colored left border ===== */
+    .reason-card {
+      background: var(--color-bg-card);
+      border: 1px solid var(--color-border-default);
+      border-left: 3px solid var(--color-accent-gold);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--color-text-secondary);
+      transition: all 0.2s;
+      cursor: pointer;
+    }
+    .reason-card:hover {
+      border-color: var(--color-accent-gold-soft);
+      box-shadow: var(--shadow-sm);
+    }
+    .reason-card.highlighted {
+      border-color: var(--color-accent-gold);
+      border-left-color: var(--color-accent-gold);
+      box-shadow: 0 0 0 2px rgba(200, 155, 99, 0.15);
+    }
+    .reason-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .reason-card-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-text-primary);
+    }
+    .reason-card-time {
+      font-size: 9px;
+      color: var(--color-text-dim);
+    }
+    .reason-card-badge {
+      font-size: 8px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 5px;
+      border-radius: var(--radius-full);
+      background: rgba(200, 155, 99, 0.12);
+      color: var(--color-accent-gold);
+    }
+    .reason-card-accepted {
+      border-left-color: #22c55e;
+      opacity: 0.7;
+    }
+    .reason-card-accepted .reason-card-badge {
+      background: rgba(34, 197, 94, 0.12);
+      color: #16a34a;
+    }
+
+    /* ===== VARIANT C: Timeline-style with connector dots ===== */
+    .timeline {
+      position: relative;
+      padding-left: 20px;
+    }
+    .timeline::before {
+      content: '';
+      position: absolute;
+      left: 6px;
+      top: 8px;
+      bottom: 8px;
+      width: 2px;
+      background: var(--color-border-subtle);
+      border-radius: 1px;
+    }
+    .timeline-item {
+      position: relative;
+      padding: 8px 12px;
+      margin-bottom: 4px;
+      border-radius: var(--radius-md);
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--color-text-secondary);
+      transition: all 0.2s;
+      cursor: pointer;
+    }
+    .timeline-item:hover {
+      background: var(--color-bg-card);
+    }
+    .timeline-item.highlighted {
+      background: var(--color-bg-card);
+      box-shadow: 0 0 0 1px var(--color-accent-gold);
+    }
+    .timeline-dot {
+      position: absolute;
+      left: -17px;
+      top: 12px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--color-accent-gold);
+      border: 2px solid var(--color-bg-rail);
+    }
+    .timeline-dot-accepted {
+      background: #22c55e;
+    }
+    .timeline-item-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+    .timeline-item-title {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--color-text-primary);
+    }
+    .timeline-item-time {
+      font-size: 9px;
+      color: var(--color-text-dim);
+    }
+    .timeline-item-accepted {
+      opacity: 0.6;
+    }
+    .timeline-item-accepted .timeline-dot {
+      background: #22c55e;
+    }
+
+    /* ===== GUIDELINES PROGRESS (pinned bottom, shared) ===== */
+    .guidelines-section {
+      padding: 12px 16px;
+      border-top: 1px solid var(--color-border-subtle);
+      background: var(--color-bg-rail);
+    }
+    .guidelines-title {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--color-text-dim);
+      margin-bottom: 8px;
+    }
+    .guideline-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .guideline-label {
+      font-size: 10px;
+      color: var(--color-text-muted);
+      width: 70px;
+      flex-shrink: 0;
+    }
+    .guideline-bar {
+      flex: 1;
+      height: 4px;
+      background: var(--color-bg-chip);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .guideline-fill {
+      height: 100%;
+      border-radius: 2px;
+      transition: width 0.3s;
+    }
+    .guideline-fill-gold { background: var(--color-accent-gold); }
+    .guideline-fill-green { background: #22c55e; }
+    .guideline-fill-red { background: var(--color-accent-red); }
+    .guideline-value {
+      font-size: 9px;
+      color: var(--color-text-dim);
+      width: 50px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    /* Skipped tasks section */
+    .skipped-section {
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--color-border-subtle);
+    }
+    .skipped-title {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--color-text-dim);
+      margin-bottom: 8px;
+    }
+    .skipped-item {
+      font-size: 10px;
+      color: var(--color-text-muted);
+      padding: 4px 0;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .skipped-item::before {
+      content: '—';
+      color: var(--color-text-disabled);
+      flex-shrink: 0;
+    }
+
+    /* Hover demo block (left panel) */
+    .demo-blocks {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 24px;
+      width: 100%;
+      max-width: 400px;
+    }
+    .demo-block {
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(200, 155, 99, 0.05),
+        rgba(200, 155, 99, 0.05) 4px,
+        transparent 4px,
+        transparent 8px
+      );
+      border: 1px solid var(--color-accent-gold-soft);
+      border-left: 3px solid var(--color-accent-gold);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+    }
+    .demo-block:hover {
+      box-shadow: 0 2px 8px rgba(200, 155, 99, 0.12);
+    }
+    .demo-block.active-block {
+      box-shadow: 0 0 0 2px var(--color-accent-gold);
+    }
+    .demo-block-badge {
+      position: absolute;
+      top: -8px;
+      right: 8px;
+      background: var(--color-accent-gold);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: var(--radius-full);
+      text-transform: uppercase;
+    }
+    .demo-block-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--color-text-primary);
+    }
+    .demo-block-time {
+      font-size: 11px;
+      color: var(--color-text-muted);
+      margin-top: 2px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Variant navigation -->
+  <div id="variant-nav">
+    <button class="variant-tab active" onclick="showVariant('a')">A: Strategy Card + Flat List</button>
+    <button class="variant-tab" onclick="showVariant('b')">B: Bordered Cards</button>
+    <button class="variant-tab" onclick="showVariant('c')">C: Timeline Dots ★ Selected</button>
+  </div>
+
+  <!-- ==================== VARIANT A: Strategy Card + Flat List ==================== -->
+  <div id="variant-a" class="variant active">
+    <div class="demo-layout">
+      <div class="context-panel">
+        <div class="demo-blocks">
+          <div class="context-hint"><strong>Hover blocks to highlight their reasoning →</strong>Try hovering each block to see the rail respond.</div>
+          <div class="demo-block" data-block="1" onmouseenter="highlightReasoning('a','1')" onmouseleave="unhighlightReasoning('a','1')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Deep work: API integration</div>
+            <div class="demo-block-time">10:00 – 12:00</div>
+          </div>
+          <div class="demo-block" data-block="2" onmouseenter="highlightReasoning('a','2')" onmouseleave="unhighlightReasoning('a','2')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Lunch break</div>
+            <div class="demo-block-time">12:00 – 12:30</div>
+          </div>
+          <div class="demo-block" data-block="3" onmouseenter="highlightReasoning('a','3')" onmouseleave="unhighlightReasoning('a','3')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Code review: PR #42 + #38</div>
+            <div class="demo-block-time">1:00 – 2:00</div>
+          </div>
+          <div class="demo-block" data-block="4" onmouseenter="highlightReasoning('a','4')" onmouseleave="unhighlightReasoning('a','4')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Exercise — gym session</div>
+            <div class="demo-block-time">3:00 – 4:00</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rail">
+        <div class="rail-cta">
+          <button class="plan-btn">↻ Replan</button>
+        </div>
+        <div class="rail-content">
+          <div class="strategy-card">
+            <div class="strategy-label">✦ Day Strategy</div>
+            <div class="strategy-text">Deep work first (morning energy), batch reviews after lunch. Exercise catches up on weekly deficit. Total scheduled: 5h 30m.</div>
+          </div>
+
+          <div class="rail-section-title">Per-block reasoning</div>
+
+          <div class="reasoning-item" data-for-a="1">
+            <div class="reasoning-item-label">
+              Deep work <span class="reasoning-item-time">10:00–12:00</span>
+            </div>
+            P1 task, 2h estimate. Post-standup morning energy maximizes focus. Deep work guideline: 0h/4h today.
+          </div>
+
+          <div class="reasoning-item" data-for-a="2">
+            <div class="reasoning-item-label">
+              Lunch <span class="reasoning-item-time">12:00–12:30</span>
+            </div>
+            Buffer after deep focus. Historical pattern: you break around noon.
+          </div>
+
+          <div class="reasoning-item" data-for-a="3">
+            <div class="reasoning-item-label">
+              Code review <span class="reasoning-item-time">1:00–2:00</span>
+            </div>
+            Grouped 2 PRs — batch context-switching is cheaper. Low cognitive load after lunch.
+          </div>
+
+          <div class="reasoning-item" data-for-a="4">
+            <div class="reasoning-item-label">
+              Exercise <span class="reasoning-item-time">3:00–4:00</span>
+            </div>
+            2h behind weekly target (1h/3h). Post-lunch dip → physical activity optimal.
+          </div>
+
+          <div class="skipped-section">
+            <div class="skipped-title">Not scheduled</div>
+            <div class="skipped-item">Write tests (30m) — day full after exercise; fits better tomorrow with fresh context</div>
+          </div>
+        </div>
+
+        <div class="guidelines-section">
+          <div class="guidelines-title">Guidelines (if accepted)</div>
+          <div class="guideline-row">
+            <span class="guideline-label">Deep work</span>
+            <div class="guideline-bar"><div class="guideline-fill guideline-fill-gold" style="width:50%"></div></div>
+            <span class="guideline-value">2h / 4h</span>
+          </div>
+          <div class="guideline-row">
+            <span class="guideline-label">Exercise</span>
+            <div class="guideline-bar"><div class="guideline-fill guideline-fill-gold" style="width:66%"></div></div>
+            <span class="guideline-value">2h / 3h</span>
+          </div>
+          <div class="guideline-row">
+            <span class="guideline-label">Meetings</span>
+            <div class="guideline-bar"><div class="guideline-fill guideline-fill-green" style="width:25%"></div></div>
+            <span class="guideline-value">0.5h / 2h</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== VARIANT B: Bordered Cards ==================== -->
+  <div id="variant-b" class="variant" style="display:none">
+    <div class="demo-layout">
+      <div class="context-panel">
+        <div class="demo-blocks">
+          <div class="context-hint"><strong>Hover blocks to highlight their reasoning →</strong>Try hovering each block to see the rail respond.</div>
+          <div class="demo-block" data-block="1" onmouseenter="highlightReasoning('b','1')" onmouseleave="unhighlightReasoning('b','1')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Deep work: API integration</div>
+            <div class="demo-block-time">10:00 – 12:00</div>
+          </div>
+          <div class="demo-block" data-block="2" onmouseenter="highlightReasoning('b','2')" onmouseleave="unhighlightReasoning('b','2')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Lunch break</div>
+            <div class="demo-block-time">12:00 – 12:30</div>
+          </div>
+          <div class="demo-block" data-block="3" onmouseenter="highlightReasoning('b','3')" onmouseleave="unhighlightReasoning('b','3')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Code review: PR #42 + #38</div>
+            <div class="demo-block-time">1:00 – 2:00</div>
+          </div>
+          <div class="demo-block" data-block="4" onmouseenter="highlightReasoning('b','4')" onmouseleave="unhighlightReasoning('b','4')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Exercise — gym session</div>
+            <div class="demo-block-time">3:00 – 4:00</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rail">
+        <div class="rail-cta">
+          <button class="plan-btn">↻ Replan</button>
+        </div>
+        <div class="rail-content">
+          <div class="strategy-card">
+            <div class="strategy-label">✦ Day Strategy</div>
+            <div class="strategy-text">Deep work first (morning energy), batch reviews after lunch. Exercise catches up on weekly deficit.</div>
+          </div>
+
+          <div class="rail-section-title">Block reasoning</div>
+
+          <div class="reason-card" data-for-b="1">
+            <div class="reason-card-header">
+              <span class="reason-card-title">Deep work</span>
+              <span class="reason-card-badge">10–12</span>
+            </div>
+            P1 task, 2h estimate. Post-standup morning energy maximizes focus. Deep work guideline: 0h/4h today.
+          </div>
+
+          <div class="reason-card" data-for-b="2">
+            <div class="reason-card-header">
+              <span class="reason-card-title">Lunch</span>
+              <span class="reason-card-badge">12–12:30</span>
+            </div>
+            Buffer after deep focus. Historical pattern: you break around noon.
+          </div>
+
+          <div class="reason-card" data-for-b="3">
+            <div class="reason-card-header">
+              <span class="reason-card-title">Code review</span>
+              <span class="reason-card-badge">1–2</span>
+            </div>
+            Grouped 2 PRs — batch context-switching is cheaper. Low cognitive load after lunch.
+          </div>
+
+          <div class="reason-card" data-for-b="4">
+            <div class="reason-card-header">
+              <span class="reason-card-title">Exercise</span>
+              <span class="reason-card-badge">3–4</span>
+            </div>
+            2h behind weekly target (1h/3h). Post-lunch dip → physical activity optimal.
+          </div>
+
+          <div class="skipped-section">
+            <div class="skipped-title">Not scheduled</div>
+            <div class="skipped-item">Write tests (30m) — day full; fits better tomorrow</div>
+          </div>
+        </div>
+
+        <div class="guidelines-section">
+          <div class="guidelines-title">Guidelines (if accepted)</div>
+          <div class="guideline-row">
+            <span class="guideline-label">Deep work</span>
+            <div class="guideline-bar"><div class="guideline-fill guideline-fill-gold" style="width:50%"></div></div>
+            <span class="guideline-value">2h / 4h</span>
+          </div>
+          <div class="guideline-row">
+            <span class="guideline-label">Exercise</span>
+            <div class="guideline-bar"><div class="guideline-fill guideline-fill-gold" style="width:66%"></div></div>
+            <span class="guideline-value">2h / 3h</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== VARIANT C: Timeline Dots ==================== -->
+  <div id="variant-c" class="variant" style="display:none">
+    <div class="demo-layout">
+      <div class="context-panel">
+        <div class="demo-blocks">
+          <div class="context-hint"><strong>Hover blocks to highlight their reasoning →</strong>The timeline dots connect time-ordered decisions.</div>
+          <div class="demo-block" data-block="1" onmouseenter="highlightReasoning('c','1')" onmouseleave="unhighlightReasoning('c','1')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Deep work: API integration</div>
+            <div class="demo-block-time">10:00 – 12:00</div>
+          </div>
+          <div class="demo-block" data-block="2" onmouseenter="highlightReasoning('c','2')" onmouseleave="unhighlightReasoning('c','2')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Lunch break</div>
+            <div class="demo-block-time">12:00 – 12:30</div>
+          </div>
+          <div class="demo-block" data-block="3" onmouseenter="highlightReasoning('c','3')" onmouseleave="unhighlightReasoning('c','3')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Code review: PR #42 + #38</div>
+            <div class="demo-block-time">1:00 – 2:00</div>
+          </div>
+          <div class="demo-block" data-block="4" onmouseenter="highlightReasoning('c','4')" onmouseleave="unhighlightReasoning('c','4')">
+            <div class="demo-block-badge">AI</div>
+            <div class="demo-block-title">Exercise — gym session</div>
+            <div class="demo-block-time">3:00 – 4:00</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rail">
+        <div class="rail-cta">
+          <button class="plan-btn">↻ Replan</button>
+        </div>
+        <div class="rail-content">
+          <div class="strategy-card">
+            <div class="strategy-label">✦ Day Strategy</div>
+            <div class="strategy-text">Deep work first (morning energy), batch reviews after lunch. Exercise catches up on weekly deficit.</div>
+          </div>
+
+          <div class="rail-section-title">Schedule reasoning</div>
+
+          <div class="timeline">
+            <div class="timeline-item" data-for-c="1">
+              <div class="timeline-dot"></div>
+              <div class="timeline-item-header">
+                <span class="timeline-item-title">Deep work</span>
+                <span class="timeline-item-time">10:00–12:00</span>
+              </div>
+              P1 task, 2h estimate. Post-standup morning energy maximizes focus.
+            </div>
+
+            <div class="timeline-item" data-for-c="2">
+              <div class="timeline-dot"></div>
+              <div class="timeline-item-header">
+                <span class="timeline-item-title">Lunch</span>
+                <span class="timeline-item-time">12:00–12:30</span>
+              </div>
+              Buffer after deep focus. You typically break around noon.
+            </div>
+
+            <div class="timeline-item" data-for-c="3">
+              <div class="timeline-dot"></div>
+              <div class="timeline-item-header">
+                <span class="timeline-item-title">Code review</span>
+                <span class="timeline-item-time">1:00–2:00</span>
+              </div>
+              Grouped 2 PRs — batch context-switching cheaper after lunch.
+            </div>
+
+            <div class="timeline-item" data-for-c="4">
+              <div class="timeline-dot"></div>
+              <div class="timeline-item-header">
+                <span class="timeline-item-title">Exercise</span>
+                <span class="timeline-item-time">3:00–4:00</span>
+              </div>
+              2h behind weekly target. Post-lunch dip → physical activity.
+            </div>
+          </div>
+
+          <div class="skipped-section">
+            <div class="skipped-title">Not scheduled</div>
+            <div class="skipped-item">Write tests (30m) — day full; deferred to tomorrow</div>
+          </div>
+        </div>
+
+        <div class="guidelines-section">
+          <div class="guidelines-title">Guidelines (if accepted)</div>
+          <div class="guideline-row">
+            <span class="guideline-label">Deep work</span>
+            <div class="guideline-bar"><div class="guideline-fill guideline-fill-gold" style="width:50%"></div></div>
+            <span class="guideline-value">2h / 4h</span>
+          </div>
+          <div class="guideline-row">
+            <span class="guideline-label">Exercise</span>
+            <div class="guideline-bar"><div class="guideline-fill guideline-fill-gold" style="width:66%"></div></div>
+            <span class="guideline-value">2h / 3h</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sketch toolbar -->
+  <div id="sketch-tools" onmouseenter="this.style.opacity='1'" onmouseleave="this.style.opacity='0.4'">
+    <select onchange="document.querySelector('link[href*=themes]').href='../themes/'+this.value+'.css'">
+      <option value="default">Default theme</option>
+    </select>
+    <span>010</span>
+  </div>
+
+  <script>
+    function showVariant(id) {
+      document.querySelectorAll('.variant').forEach(v => v.style.display = 'none');
+      document.querySelectorAll('.variant-tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('variant-' + id).style.display = 'block';
+      event.target.classList.add('active');
+    }
+
+    function highlightReasoning(variant, blockId) {
+      // Highlight the reasoning item in the rail
+      const sel = `[data-for-${variant}="${blockId}"]`;
+      const item = document.querySelector(sel);
+      if (item) {
+        item.classList.add('highlighted');
+        item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      // Highlight the block itself
+      const variantEl = document.getElementById('variant-' + variant);
+      const block = variantEl.querySelector(`.demo-block[data-block="${blockId}"]`);
+      if (block) block.classList.add('active-block');
+    }
+
+    function unhighlightReasoning(variant, blockId) {
+      const sel = `[data-for-${variant}="${blockId}"]`;
+      const item = document.querySelector(sel);
+      if (item) item.classList.remove('highlighted');
+      const variantEl = document.getElementById('variant-' + variant);
+      const block = variantEl.querySelector(`.demo-block[data-block="${blockId}"]`);
+      if (block) block.classList.remove('active-block');
+    }
+
+    // Also highlight block when hovering rail items
+    document.querySelectorAll('[data-for-a], [data-for-b], [data-for-c], .reason-card, .timeline-item').forEach(item => {
+      const attr = [...item.attributes].find(a => a.name.startsWith('data-for-'));
+      if (!attr) return;
+      const variant = attr.name.split('-')[2]; // a, b, or c
+      const blockId = attr.value;
+
+      item.addEventListener('mouseenter', () => {
+        item.classList.add('highlighted');
+        const variantEl = document.getElementById('variant-' + variant);
+        const block = variantEl.querySelector(`.demo-block[data-block="${blockId}"]`);
+        if (block) block.classList.add('active-block');
+      });
+      item.addEventListener('mouseleave', () => {
+        item.classList.remove('highlighted');
+        const variantEl = document.getElementById('variant-' + variant);
+        const block = variantEl.querySelector(`.demo-block[data-block="${blockId}"]`);
+        if (block) block.classList.remove('active-block');
+      });
+    });
+  </script>
+</body>
+</html>
