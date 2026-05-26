@@ -43,21 +43,21 @@ Each requirement maps to exactly one phase via traceability table at bottom.
 - [ ] **GUIDE-02**: User can declare a rule Guideline (kind=rule) with type ("no_meetings_before", "no_meetings_after", "protect_block"), parameters (e.g., time=10am), and dow_mask
 - [ ] **GUIDE-03**: User can mark each Guideline as soft (warning when violated) or hard (blocker for AI plan generation); soft is the default
 - [ ] **GUIDE-04**: User can edit and delete Guidelines from the Guidelines management page
-- [ ] **GUIDE-05**: User can see Guidelines surfaced inline on the planner page — current daily progress against time budgets ("focus: 2.3h / 4h target") and rule violations ("3pm meeting violates 'no meetings after 2pm Friday' rule")
+- [x] **GUIDE-05**: User can see Guidelines surfaced inline on the planner page — current daily progress against time budgets ("focus: 2.3h / 4h target") and rule violations ("3pm meeting violates 'no meetings after 2pm Friday' rule")
 - [ ] **GUIDE-06**: Guidelines management UI conforms to paper.design tokens
 
 ### Daily Planner — Manual Mode
 
-- [ ] **PLAN-01**: User can open a Planner page that shows today's day-view with a time axis (00:00-24:00, configurable view range)
-- [ ] **PLAN-02**: Planner page renders Google Calendar events as read-only blocks on the time axis when GCal is connected
-- [ ] **PLAN-03**: User can drag an unscheduled task from a side panel onto a time slot to schedule it (creates a `time_block` linked to the task)
-- [ ] **PLAN-04**: User can resize a scheduled `time_block` by dragging its bottom edge to change duration
-- [ ] **PLAN-05**: User can move a scheduled `time_block` by dragging it to a new time slot
-- [ ] **PLAN-06**: User can delete a scheduled `time_block` (returns the task to the unscheduled side panel; doesn't delete the task)
-- [ ] **PLAN-07**: User can navigate to past or future days via day-strip navigation
-- [ ] **PLAN-08**: When the planner page is empty (no GCal connected, no tasks scheduled), it shows three explicit empty states with CTAs: "Connect Google Calendar", "Schedule a task", "Set up Guidelines"
+- [x] **PLAN-01**: User can open a Planner page that shows today's day-view with a time axis (00:00-24:00, configurable view range)
+- [x] **PLAN-02**: Planner page renders Google Calendar events as read-only blocks on the time axis when GCal is connected
+- [x] **PLAN-03**: User can drag an unscheduled task from a side panel onto a time slot to schedule it (creates a `time_block` linked to the task)
+- [x] **PLAN-04**: User can resize a scheduled `time_block` by dragging its bottom edge to change duration
+- [x] **PLAN-05**: User can move a scheduled `time_block` by dragging it to a new time slot
+- [x] **PLAN-06**: User can delete a scheduled `time_block` (returns the task to the unscheduled side panel; doesn't delete the task)
+- [x] **PLAN-07**: User can navigate to past or future days via day-strip navigation
+- [x] **PLAN-08**: When the planner page is empty (no GCal connected, no tasks scheduled), it shows three explicit empty states with CTAs: "Connect Google Calendar", "Schedule a task", "Set up Guidelines"
 - [ ] **PLAN-09**: All planner reads go through a single `planner.compute_day(user_id, date) → DayPlan` boundary function (mirrors v1.5 wellbeing.summary())
-- [ ] **PLAN-10**: Planner UI conforms to paper.design tokens (Paper MCP-verified mockups before code)
+- [x] **PLAN-10**: Planner UI conforms to paper.design tokens (Paper MCP-verified mockups before code)
 
 ### AI Day Planner
 
@@ -141,7 +141,7 @@ All v1 requirements map to exactly one phase. Coverage: 51/51 (100%).
 | GUIDE-02 | Phase 7 — Guidelines Domain | Pending |
 | GUIDE-03 | Phase 7 — Guidelines Domain | Pending |
 | GUIDE-04 | Phase 7 — Guidelines Domain | Pending |
-| GUIDE-05 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| GUIDE-05 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
 | GUIDE-06 | Phase 7 — Guidelines Domain | Pending |
 | GCAL-01 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
 | GCAL-02 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
@@ -151,16 +151,16 @@ All v1 requirements map to exactly one phase. Coverage: 51/51 (100%).
 | GCAL-06 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
 | GCAL-07 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
 | GCAL-08 | Phase 8 — Google Calendar OAuth (Read-Only) | Pending |
-| PLAN-01 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
-| PLAN-02 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
-| PLAN-03 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
-| PLAN-04 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
-| PLAN-05 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
-| PLAN-06 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
-| PLAN-07 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
-| PLAN-08 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-01 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
+| PLAN-02 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
+| PLAN-03 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
+| PLAN-04 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
+| PLAN-05 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
+| PLAN-06 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
+| PLAN-07 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
+| PLAN-08 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
 | PLAN-09 | Phase 9 — Planner Models + compute_day Boundary | Pending |
-| PLAN-10 | Phase 10 — Planner Page UI (Manual Mode) | Pending |
+| PLAN-10 | Phase 10 — Planner Page UI (Manual Mode) | Complete |
 | AIPLAN-01 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
 | AIPLAN-02 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
 | AIPLAN-03 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |

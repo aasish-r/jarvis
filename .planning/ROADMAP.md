@@ -25,7 +25,7 @@
 - [x] **Phase 7: Guidelines Domain** — `guidelines/` domain (time budgets + rules, soft/hard) + management UI (completed 2026-05-22)
 - [x] **Phase 8: Google Calendar OAuth (Read-Only)** — OAuth connect, multi-calendar picker, refresh + reauth UX (completed 2026-05-22)
 - [ ] **Phase 9: Planner Models + compute_day Boundary** — `time_blocks` table, `planner.compute_day()` single-boundary contract, manual slot CRUD
-- [ ] **Phase 10: Planner Page UI (Manual Mode)** — Day-view with time axis, drag-to-schedule, GCal overlay, Guidelines progress, three empty states
+- [x] **Phase 10: Planner Page UI (Manual Mode)** — Day-view with time axis, drag-to-schedule, GCal overlay, Guidelines progress, three empty states (completed 2026-05-26)
 - [ ] **Phase 11: AI Day Planner + Validator + Proposal UI** — `ai/day_planner.py` LLM call + deterministic validator post-pass, plan-as-diff approval UI
 - [ ] **Phase 12: Telegram Day-Replan (Triage + Dispatcher)** — Triage layer + slot-action extractor + `planner/actions.py` dispatcher
 
@@ -248,7 +248,7 @@ Plans:
 | 7. Guidelines Domain | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 8. Google Calendar OAuth (Read-Only) | v2.0a | 3/3 | Complete   | 2026-05-22 |
 | 9. Planner Models + compute_day Boundary | v2.0a | 2/2 | Complete | 2026-05-25 |
-| 10. Planner Page UI (Manual Mode) | v2.0a | 5/6 | In Progress|  |
+| 10. Planner Page UI (Manual Mode) | v2.0a | 6/6 | Complete    | 2026-05-26 |
 | 11. AI Day Planner + Validator + Proposal UI | v2.0a | 0/? | Not started | — |
 | 12. Telegram Day-Replan (Triage + Dispatcher) | v2.0a | 0/? | Not started | — |
 
