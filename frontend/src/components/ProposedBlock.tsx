@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { timeToPixel } from "../lib/timeGrid";
 import type { ProposedBlock as ProposedBlockType } from "../types/api";
 import { AcceptRejectControls } from "./AcceptRejectControls";
@@ -12,17 +13,18 @@ interface Props {
   selectedDate: string;
   onHover?: (index: number | null) => void;
   isHighlighted?: boolean;
+  taskMap?: Record<string, string>;
 }
 
 function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${startsAt.slice(0, 5)} - ${endsAt.slice(0, 5)}`;
 }
 
-function getBlockTitle(block: ProposedBlockType): string {
-  // Use block_type as display title (tasks are referenced by ID, not inline)
-  if (block.block_type === "task" && block.task_ids.length > 0) {
-    return `Task block`;
+function getBlockTitle(block: ProposedBlockType, taskMap?: Record<string, string>): string {
+  if (taskMap) {
+    return resolveBlockTitle(block, taskMap);
   }
+  // Defensive fallback when taskMap is not provided: show block_type titlecased
   return block.block_type.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
@@ -34,6 +36,7 @@ export function ProposedBlock({
   onReject,
   onHover,
   isHighlighted,
+  taskMap,
 }: Props) {
   const [isHovered, setIsHovered] = useState(false);
   const [animState, setAnimState] = useState<
@@ -48,7 +51,7 @@ export function ProposedBlock({
   const bottomPx = timeToPixel(block.ends_at);
   const heightPx = Math.max(bottomPx - topPx, 48);
 
-  const title = getBlockTitle(block);
+  const title = getBlockTitle(block, taskMap);
   const timeRange = formatTimeRange(block.starts_at, block.ends_at);
 
   // Handle accept with animation
