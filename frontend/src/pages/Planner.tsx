@@ -1,9 +1,9 @@
 import type { DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useState } from "react";
 import { BulkApproveBar } from "../components/BulkApproveBar";
+import { FeedbackModal } from "../components/FeedbackModal";
 import { PlanErrorCard } from "../components/PlanErrorCard";
 import { PlanLoadingOverlay } from "../components/PlanLoadingOverlay";
-import { PlanMyDayButton } from "../components/PlanMyDayButton";
 import { PlannerHeader } from "../components/PlannerHeader";
 import { PlannerSetupCard } from "../components/PlannerSetupCard";
 import { ReasoningRail } from "../components/ReasoningRail";
@@ -49,6 +49,7 @@ export function Planner() {
 
   const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<number | null>(null);
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
+  const [feedbackTarget, setFeedbackTarget] = useState<number | null>(null);
 
   // Derive AI plan error from generateError or error response (no effect needed)
   // Hide while generating or dismissed
@@ -245,7 +246,7 @@ export function Planner() {
               proposedBlocks={proposal?.blocks}
               blockStatuses={blockStatuses}
               onAcceptBlock={acceptBlock}
-              onRejectBlock={(index) => rejectBlock(index)}
+              onRejectBlock={(index) => setFeedbackTarget(index)}
               onHoverProposedBlock={setHighlightedBlockIndex}
               highlightedBlockIndex={highlightedBlockIndex}
             />
@@ -255,19 +256,18 @@ export function Planner() {
           <PlanLoadingOverlay visible={isGenerating} />
         </div>
 
-        {/* Right: Reasoning Rail with Plan My Day button */}
-        <aside className="w-[260px] shrink-0 border-l border-border-subtle bg-bg-rail flex flex-col h-full">
-          {/* Plan my day CTA */}
-          <div className="px-4 pt-4 pb-2">
-            <PlanMyDayButton
-              onClick={() => generate()}
-              isGenerating={isGenerating}
-              hasProposal={!!proposal}
-            />
-          </div>
-          {/* Reasoning rail content (takes remaining height, remove its own aside wrapper) */}
-          <ReasoningRail guidelines={dayPlan.guidelines} asFragment />
-        </aside>
+        {/* Right: Reasoning Rail with Plan My Day button + proposal reasoning */}
+        <ReasoningRail
+          guidelines={dayPlan.guidelines}
+          proposal={proposal}
+          blockStatuses={blockStatuses}
+          unscheduledTasks={dayPlan.unscheduled_tasks}
+          onHoverBlock={setHighlightedBlockIndex}
+          highlightedBlockIndex={highlightedBlockIndex}
+          onGenerate={() => generate()}
+          isGenerating={isGenerating}
+          hasProposal={!!proposal}
+        />
       </div>
 
       {/* Setup card overlay */}
@@ -278,6 +278,20 @@ export function Planner() {
             onDismiss={handleDismissSetup}
           />
         </div>
+      )}
+
+      {/* Feedback modal for reject reason capture (mounted only when active) */}
+      {feedbackTarget !== null && (
+        <FeedbackModal
+          onSubmit={(reason) => {
+            rejectBlock(feedbackTarget, reason);
+            setFeedbackTarget(null);
+          }}
+          onSkip={() => {
+            rejectBlock(feedbackTarget);
+            setFeedbackTarget(null);
+          }}
+        />
       )}
     </div>
   );
