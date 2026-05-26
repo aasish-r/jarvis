@@ -18,14 +18,19 @@ async def test_yesterday_empty(client, auth_headers):
 
 async def test_yesterday_with_entry(client, auth_headers):
     from datetime import date, timedelta
+    from unittest.mock import AsyncMock, patch
 
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
-    await client.put(
-        f"/api/journal/{yesterday}",
-        headers=auth_headers,
-        json={"text": "Yesterday was great."},
-    )
-    res = await client.get("/api/widgets/yesterday", headers=auth_headers)
+    # The widget uses app.core.time.today() which adjusts for user tz (default IST).
+    # Freeze it to UTC date.today() so the journal entry date always matches.
+    frozen_today = date.today()
+    with patch("app.widgets.yesterday.today", new=AsyncMock(return_value=frozen_today)):
+        yesterday = (frozen_today - timedelta(days=1)).isoformat()
+        await client.put(
+            f"/api/journal/{yesterday}",
+            headers=auth_headers,
+            json={"text": "Yesterday was great."},
+        )
+        res = await client.get("/api/widgets/yesterday", headers=auth_headers)
     assert res.status_code == 200
     assert res.json()["entry"]["text"] == "Yesterday was great."
 
