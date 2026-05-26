@@ -55,12 +55,15 @@
   --radius-pill: 14px;
 
   /* Shadows — §2.5 */
+  --shadow-sm: 0 1px 3px rgba(45, 42, 38, 0.06);
   --shadow-floating: 0 6px 20px rgba(45, 42, 38, 0.08);
+  --shadow-lg: 0 8px 24px rgba(45, 42, 38, 0.12);
 
   /* Transitions — §2.6 */
   --transition-fast: 120ms ease-out;
   --transition-reorder: 160ms ease-out;
   --transition-completion: 300ms ease-out;
+  --transition-proposal: 300ms ease;
 }
 
 /* === Base styles === */

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { GCalEvent, PlannerTimeBlock } from "../types/api";
+import type { GCalEvent, PlannerTimeBlock, ProposedBlock as ProposedBlockType } from "../types/api";
 import { timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
+import { ProposedBlock } from "./ProposedBlock";
 import { TimeSlot } from "./TimeSlot";
 
 interface Props {
@@ -10,6 +11,12 @@ interface Props {
   selectedDate: string;
   onDeleteBlock?: (id: string) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
+  proposedBlocks?: ProposedBlockType[];
+  blockStatuses?: Record<number, "pending" | "accepted" | "rejected">;
+  onAcceptBlock?: (index: number) => void;
+  onRejectBlock?: (index: number) => void;
+  onHoverProposedBlock?: (index: number | null) => void;
+  highlightedBlockIndex?: number | null;
 }
 
 function todayStr(): string {
@@ -27,6 +34,12 @@ export function TimeGrid({
   selectedDate,
   onDeleteBlock,
   onResizeBlock,
+  proposedBlocks,
+  blockStatuses,
+  onAcceptBlock,
+  onRejectBlock,
+  onHoverProposedBlock,
+  highlightedBlockIndex,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const slots = useMemo(() => {
@@ -115,6 +128,26 @@ export function TimeGrid({
             type="gcal"
           />
         ))}
+
+        {/* Proposed AI blocks */}
+        {proposedBlocks?.map((block, index) => {
+          const status = blockStatuses?.[index] ?? "pending";
+          // Rejected blocks handle their own fade-out, then unmount
+          if (status === "rejected") return null;
+          return (
+            <ProposedBlock
+              key={`proposed-${index}`}
+              block={block}
+              index={index}
+              status={status}
+              onAccept={onAcceptBlock ?? (() => {})}
+              onReject={onRejectBlock ?? (() => {})}
+              selectedDate={selectedDate}
+              onHover={onHoverProposedBlock}
+              isHighlighted={highlightedBlockIndex === index}
+            />
+          );
+        })}
       </div>
     </div>
   );

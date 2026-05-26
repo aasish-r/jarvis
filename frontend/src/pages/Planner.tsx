@@ -1,15 +1,22 @@
 import type { DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useState } from "react";
+import { BulkApproveBar } from "../components/BulkApproveBar";
+import { PlanErrorCard } from "../components/PlanErrorCard";
+import { PlanLoadingOverlay } from "../components/PlanLoadingOverlay";
+import { PlanMyDayButton } from "../components/PlanMyDayButton";
 import { PlannerHeader } from "../components/PlannerHeader";
 import { PlannerSetupCard } from "../components/PlannerSetupCard";
 import { ReasoningRail } from "../components/ReasoningRail";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
+import { useAiPlan } from "../hooks/useAiPlan";
+import { useAuth } from "../hooks/useAuth";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { useSettings } from "../hooks/useSettings";
 import { plannerPageStore } from "../stores/plannerPageStore";
 import type {
+  AiPlanResponse,
   PlannerTaskSummary,
   PlannerTimeBlock,
   SlotCreateRequest,
@@ -24,6 +31,44 @@ export function Planner() {
   const { createSlot, updateSlot, deleteSlot } =
     usePlannerSlots(selectedDate);
   const { settings, update: updateSettings } = useSettings();
+  const { user } = useAuth();
+
+  // AI plan state
+  const {
+    generate,
+    isGenerating,
+    generateError,
+    generateResult,
+    proposal,
+    blockStatuses,
+    acceptBlock,
+    rejectBlock,
+    approveAll,
+    rejectAll,
+  } = useAiPlan(selectedDate, user?.id ?? "");
+
+  const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<number | null>(null);
+  const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
+
+  // Derive AI plan error from generateError or error response (no effect needed)
+  // Hide while generating or dismissed
+  const aiPlanError: AiPlanResponse | null =
+    aiPlanDismissed || isGenerating
+      ? null
+      : generateError
+        ? { error: true, violations: [], attempts: 0, message: generateError.message }
+        : generateResult?.error
+          ? generateResult
+          : null;
+
+  // Calculate resolved count for bulk bar
+  const resolvedCount = proposal
+    ? Object.values(blockStatuses).filter((s) => s === "accepted" || s === "rejected").length
+    : 0;
+  const hasPendingBlocks = proposal
+    ? Object.values(blockStatuses).some((s) => s === "pending") ||
+      proposal.blocks.length > Object.keys(blockStatuses).length
+    : false;
 
   const showSetupCard = settings?.show_planner_setup !== false;
 
@@ -130,7 +175,7 @@ export function Planner() {
         />
 
         {/* Center: Time Grid */}
-        <div className="flex-1 min-w-0 bg-bg-page flex flex-col">
+        <div className="flex-1 min-w-0 bg-bg-page flex flex-col relative">
           <PlannerHeader
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
@@ -143,7 +188,7 @@ export function Planner() {
             </div>
           )}
 
-          {/* Error state */}
+          {/* Error state (day plan load error) */}
           {!loading && error && (
             <div className="flex-1 flex items-center justify-center px-6">
               <div className="bg-bg-card border border-border-default rounded-md p-4 max-w-sm">
@@ -164,6 +209,29 @@ export function Planner() {
             </div>
           )}
 
+          {/* AI plan error card */}
+          {!loading && !error && aiPlanError && (
+            <PlanErrorCard
+              violations={aiPlanError.violations ?? []}
+              message={aiPlanError.message}
+              onRetry={() => {
+                setAiPlanDismissed(false); // Allow new errors to show after retry
+                generate();
+              }}
+              onDismiss={() => setAiPlanDismissed(true)}
+            />
+          )}
+
+          {/* Bulk approve bar */}
+          {!loading && !error && proposal && hasPendingBlocks && (
+            <BulkApproveBar
+              totalBlocks={proposal.blocks.length}
+              resolvedCount={resolvedCount}
+              onApproveAll={approveAll}
+              onRejectAll={rejectAll}
+            />
+          )}
+
           {/* Time grid with data */}
           {!loading && !error && (
             <TimeGrid
@@ -174,12 +242,32 @@ export function Planner() {
               onResizeBlock={(id, newEndsAt) =>
                 updateSlot({ id, data: { ends_at: newEndsAt } })
               }
+              proposedBlocks={proposal?.blocks}
+              blockStatuses={blockStatuses}
+              onAcceptBlock={acceptBlock}
+              onRejectBlock={(index) => rejectBlock(index)}
+              onHoverProposedBlock={setHighlightedBlockIndex}
+              highlightedBlockIndex={highlightedBlockIndex}
             />
           )}
+
+          {/* Loading overlay during AI generation */}
+          <PlanLoadingOverlay visible={isGenerating} />
         </div>
 
-        {/* Right: Reasoning Rail */}
-        <ReasoningRail guidelines={dayPlan.guidelines} />
+        {/* Right: Reasoning Rail with Plan My Day button */}
+        <aside className="w-[260px] shrink-0 border-l border-border-subtle bg-bg-rail flex flex-col h-full">
+          {/* Plan my day CTA */}
+          <div className="px-4 pt-4 pb-2">
+            <PlanMyDayButton
+              onClick={() => generate()}
+              isGenerating={isGenerating}
+              hasProposal={!!proposal}
+            />
+          </div>
+          {/* Reasoning rail content (takes remaining height, remove its own aside wrapper) */}
+          <ReasoningRail guidelines={dayPlan.guidelines} asFragment />
+        </aside>
       </div>
 
       {/* Setup card overlay */}

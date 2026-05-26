@@ -1,0 +1,73 @@
+interface Props {
+  totalBlocks: number;
+  resolvedCount: number;
+  onApproveAll: () => void;
+  onRejectAll: () => void;
+}
+
+export function BulkApproveBar({
+  totalBlocks,
+  resolvedCount,
+  onApproveAll,
+  onRejectAll,
+}: Props) {
+  const pendingCount = totalBlocks - resolvedCount;
+  const acceptedCount = resolvedCount; // resolved = accepted + rejected; display as "accepted" count
+
+  return (
+    <div
+      className="sticky top-0 z-10 rounded-md h-[44px] flex items-center px-3 mx-2 mt-1 backdrop-blur-sm"
+      style={{
+        background:
+          "linear-gradient(to right, rgba(200,155,99,0.08), rgba(200,155,99,0.03))",
+        border: "1px solid var(--color-accent-gold-pale)",
+        animation: "slideInFromTop 200ms ease-out",
+      }}
+      role="toolbar"
+      aria-label="Proposal actions"
+    >
+      <style>{`
+        @keyframes slideInFromTop {
+          from { transform: translateY(-100%); opacity: 0; }
+          to { transform: translateY(0); opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          @keyframes slideInFromTop {
+            from { opacity: 1; transform: none; }
+            to { opacity: 1; transform: none; }
+          }
+        }
+      `}</style>
+
+      {/* Left: text */}
+      <span className="text-[12px] text-text-primary">
+        <strong>{pendingCount} block{pendingCount !== 1 ? "s" : ""}</strong>{" "}
+        proposed by Jarvis
+      </span>
+
+      {/* Center: counter pill */}
+      <span
+        className="ml-auto mr-3 text-[11px] font-medium bg-[rgba(200,155,99,0.1)] text-accent-gold rounded-full px-2 py-0.5"
+        aria-live="polite"
+      >
+        {acceptedCount}/{totalBlocks} accepted
+      </span>
+
+      {/* Right: buttons */}
+      <button
+        type="button"
+        onClick={onApproveAll}
+        className="bg-accent-gold text-white text-[12px] font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity"
+      >
+        Approve All
+      </button>
+      <button
+        type="button"
+        onClick={onRejectAll}
+        className="text-text-muted text-[12px] hover:text-accent-red ml-2 transition-colors"
+      >
+        Reject All
+      </button>
+    </div>
+  );
+}
