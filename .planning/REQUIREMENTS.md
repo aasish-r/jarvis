@@ -65,9 +65,9 @@ Each requirement maps to exactly one phase via traceability table at bottom.
 - [x] **AIPLAN-02**: AI day-planner reads the user's pending tasks (priority, estimated_minutes, due_date), goals, GCal events for today, Guidelines, and cross-domain context (sleep last night, wellbeing fragmentation yesterday) when generating a plan
 - [x] **AIPLAN-03**: AI-generated plan goes through a deterministic Python validator that asserts no overlap with GCal events, no overlap between proposed blocks, blocks fit day boundaries (after wake / before sleep), and all hard Guidelines are honored — invalid plans are re-prompted up to 2x before surfacing failure to user
 - [ ] **AIPLAN-04**: User sees the AI-generated plan as a visual diff on the planner page (proposed blocks vs current state) and can approve, reject, or partially-accept (drag individual blocks in/out)
-- [ ] **AIPLAN-05**: Approved plan is materialized as `time_blocks` in the database and rendered on the planner immediately
+- [x] **AIPLAN-05**: Approved plan is materialized as `time_blocks` in the database and rendered on the planner immediately
 - [ ] **AIPLAN-06**: AI plan generation surfaces reasoning per block ("Scheduled deep work 9-11am because you slept 8h and your morning is your best focus window per past plans")
-- [ ] **AIPLAN-07**: AI plan-generation failures (validator-fail after 2 retries, LLM error, etc.) surface to the user with a clear actionable error rather than silently failing
+- [x] **AIPLAN-07**: AI plan-generation failures (validator-fail after 2 retries, LLM error, etc.) surface to the user with a clear actionable error rather than silently failing
 - [x] **AIPLAN-08**: Plan generation events are logged to `ai_audit_logs` (existing pattern)
 
 ### Telegram Day-Replan
@@ -165,9 +165,9 @@ All v1 requirements map to exactly one phase. Coverage: 51/51 (100%).
 | AIPLAN-02 | Phase 11 — AI Day Planner + Validator + Proposal UI | Complete |
 | AIPLAN-03 | Phase 11 — AI Day Planner + Validator + Proposal UI | Complete |
 | AIPLAN-04 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
-| AIPLAN-05 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-05 | Phase 11 — AI Day Planner + Validator + Proposal UI | Complete |
 | AIPLAN-06 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
-| AIPLAN-07 | Phase 11 — AI Day Planner + Validator + Proposal UI | Pending |
+| AIPLAN-07 | Phase 11 — AI Day Planner + Validator + Proposal UI | Complete |
 | AIPLAN-08 | Phase 11 — AI Day Planner + Validator + Proposal UI | Complete |
 | TGREPLAN-01 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
 | TGREPLAN-02 | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending |
