@@ -17,6 +17,7 @@ interface Props {
   onRejectBlock?: (index: number) => void;
   onHoverProposedBlock?: (index: number | null) => void;
   highlightedBlockIndex?: number | null;
+  taskMap?: Record<string, string>;
 }
 
 function todayStr(): string {
@@ -40,6 +41,7 @@ export function TimeGrid({
   onRejectBlock,
   onHoverProposedBlock,
   highlightedBlockIndex,
+  taskMap,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const slots = useMemo(() => {
@@ -145,6 +147,7 @@ export function TimeGrid({
               selectedDate={selectedDate}
               onHover={onHoverProposedBlock}
               isHighlighted={highlightedBlockIndex === index}
+              taskMap={taskMap}
             />
           );
         })}

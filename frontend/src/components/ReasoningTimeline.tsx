@@ -1,4 +1,6 @@
+import { useMemo } from "react";
 import type { PlannerTaskSummary, ProposedBlock } from "../types/api";
+import { buildTaskMap, resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { TimelineItem } from "./TimelineItem";
 
 interface Props {
@@ -16,6 +18,8 @@ export function ReasoningTimeline({
   onHoverBlock,
   highlightedBlockIndex,
 }: Props) {
+  const taskMap = useMemo(() => buildTaskMap(unscheduledTasks), [unscheduledTasks]);
+
   return (
     <div className="flex flex-col">
       <div className="text-[11px] uppercase tracking-wider text-accent-gold font-medium mb-3">
@@ -23,7 +27,7 @@ export function ReasoningTimeline({
       </div>
       <div className="overflow-y-auto flex-1">
         {blocks.map((block, index) => {
-          const taskTitle = resolveTaskTitle(block, unscheduledTasks);
+          const taskTitle = resolveBlockTitle(block, taskMap);
           const status = blockStatuses[index] ?? "pending";
           return (
             <TimelineItem
@@ -40,16 +44,4 @@ export function ReasoningTimeline({
       </div>
     </div>
   );
-}
-
-function resolveTaskTitle(
-  block: ProposedBlock,
-  tasks: PlannerTaskSummary[],
-): string {
-  if (block.task_ids.length > 0) {
-    const found = tasks.find((t) => t.id === block.task_ids[0]);
-    if (found) return found.title;
-  }
-  // Fallback to block_type label
-  return block.block_type.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
