@@ -1,5 +1,5 @@
 ---
-status: complete
+status: diagnosed
 phase: 11-ai-day-planner-validator-proposal-ui
 source: [11-01-SUMMARY.md, 11-02-SUMMARY.md, 11-03-SUMMARY.md, 11-04-SUMMARY.md]
 started: 2026-05-26T20:30:00Z
@@ -78,7 +78,15 @@ blocked: 0
   reason: "User reported: Having untitled blocks is a no go right. Don't really know what it's for"
   severity: major
   test: 4
-  root_cause: ""
-  artifacts: []
-  missing: []
-  debug_session: ""
+  root_cause: "ProposedBlock has no title field at any layer. Backend schema, LLM prompt, and frontend type all lack title. getBlockTitle() in ProposedBlock.tsx falls back to generic 'Task block' label. Task titles exist in dayPlan.unscheduled_tasks but aren't threaded to ProposedBlock."
+  artifacts:
+    - path: "frontend/src/components/ProposedBlock.tsx"
+      issue: "getBlockTitle() returns generic 'Task block' — no task title resolution"
+    - path: "frontend/src/types/api.ts"
+      issue: "ProposedBlock interface missing title field"
+    - path: "frontend/src/components/TimeGrid.tsx"
+      issue: "Does not pass task data to ProposedBlock for title resolution"
+  missing:
+    - "Thread task titles from dayPlan through TimeGrid to ProposedBlock"
+    - "Resolve block.task_ids to actual task names in getBlockTitle()"
+  debug_session: ".planning/debug/proposed-block-no-title.md"
