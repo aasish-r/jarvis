@@ -43,7 +43,7 @@ Exceptions:
 - Bulk approve bar height: 44px (touch target minimum)
 - AI badge offset: -8px top (floating above block bounds)
 - Accept/reject button diameter: 24px
-- Timeline dot size: 10px
+- Timeline dot size: 8px
 - Timeline connector width: 2px
 - Feedback modal width: 320px
 - Loading spinner: 32px diameter
@@ -57,17 +57,20 @@ Exceptions:
 | Strategy card text | 12px | 400 | 1.5 | Inter |
 | Timeline item title | 11px | 500 | 1.4 | Inter |
 | Timeline reasoning | 11px | 400 | 1.4 | Inter |
-| Timeline time range | 9px | 400 | 1.0 | Inter |
-| Section label (uppercase) | 9px | 600 | 1.0 | Inter |
-| AI badge text | 9px | 600 | 1.0 | Inter |
+| Timeline time range | 11px | 400 | 1.0 | Inter |
+| Section label (uppercase, tracked +0.05em) | 11px | 500 | 1.0 | Inter |
+| AI badge text (tracked +0.05em) | 11px | 500 | 1.0 | Inter |
 | Bulk bar text | 12px | 400 | 1.4 | Inter |
 | CTA button text | 13px | 500 | 1.0 | Inter |
 | Loading primary text | 13px | 500 | 1.0 | Inter |
 | Loading subtitle | 11px | 400 | 1.4 | Inter |
-| Skipped task text | 10px | 400 | 1.4 | Inter |
+| Skipped task text | 11px | 400 | 1.4 | Inter |
 | Counter pill | 11px | 500 | 1.0 | Inter |
 | Feedback modal title | 14px | 500 | 1.3 | Inter |
 | Feedback modal subtitle | 11px | 400 | 1.4 | Inter |
+
+Type scale (4 sizes): 11px (small/labels), 12px (body), 13px (emphasis/CTA), 14px (heading).
+Weights (2 only): 400 (regular), 500 (medium — all emphasis).
 
 ---
 
@@ -222,7 +225,7 @@ The right rail content changes from Phase 10's placeholder to an active state:
 | Feedback modal title | "Why did you reject this?" |
 | Feedback modal subtitle | "Optional -- helps Jarvis learn" |
 | Feedback skip button | "Skip" |
-| Feedback submit button | "Submit" |
+| Feedback submit button | "Send Feedback" |
 | Error heading | "Plan generation failed" |
 | Error body (validator fail) | "Couldn't create a valid schedule -- {specific_violation}. You can schedule manually or try again." |
 | Error body (LLM fail) | "Something went wrong generating your plan. Try again in a moment." |
