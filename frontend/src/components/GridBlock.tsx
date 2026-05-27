@@ -53,6 +53,19 @@ function getBlockId(
   return (block as GCalEvent).id as string;
 }
 
+function isPlannerBlock(
+  type: "task" | "gcal",
+): type is "task" {
+  return type === "task";
+}
+
+function formatBlockType(block: PlannerTimeBlock): string {
+  return block.block_type
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
 function formatTimeRange(startsAt: string, endsAt: string): string {
   const formatTime = (t: string) => {
     if (t.includes("T")) {
@@ -67,6 +80,9 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
   const { startsAt, endsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
   const title = getBlockTitle(block, type);
+  const blockTypeLabel = isPlannerBlock(type)
+    ? formatBlockType(block as PlannerTimeBlock)
+    : null;
 
   const topPx = timeToPixel(startsAt);
   const bottomPx = timeToPixel(endsAt);
@@ -206,15 +222,22 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
       `}</style>
 
       <div className="p-1.5 h-full flex flex-col justify-center relative">
-        <span
-          className={`text-[11px] leading-tight truncate ${
-            isTask
-              ? "font-medium text-text-primary"
-              : "font-normal text-text-muted"
-          }`}
-        >
-          {title}
-        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {blockTypeLabel && (
+            <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
+              {blockTypeLabel}
+            </span>
+          )}
+          <span
+            className={`min-w-0 flex-1 truncate text-[11px] leading-tight ${
+              isTask
+                ? "font-medium text-text-primary"
+                : "font-normal text-text-muted"
+            }`}
+          >
+            {title}
+          </span>
+        </div>
         <span className="text-[10px] text-text-dim mt-0.5">
           {formatTimeRange(startsAt, endsAt)}
         </span>

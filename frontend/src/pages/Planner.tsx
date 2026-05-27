@@ -246,6 +246,8 @@ export function Planner() {
               scheduledBlocks={dayPlan?.scheduled_blocks ?? []}
               gcalEvents={dayPlan?.gcal_events ?? []}
               selectedDate={selectedDate}
+              unscheduledTasks={dayPlan?.unscheduled_tasks ?? []}
+              onCreateSlot={createSlot}
               onDeleteBlock={deleteSlot}
               onResizeBlock={(id, newEndsAt) =>
                 updateSlot({ id, data: { ends_at: newEndsAt } })
