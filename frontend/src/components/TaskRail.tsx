@@ -1,5 +1,9 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import type { GuidelineProgress, PlannerTaskSummary, Task } from "../types/api";
 import { DraggableTaskChip } from "./DraggableTaskChip";
 import { TimeBudgetBar } from "./TimeBudgetBar";
@@ -32,6 +36,7 @@ function toChipTask(task: PlannerTaskSummary): Task {
     completed_at: task.completed_at,
     deferred_count: 0,
     comment_count: 0,
+    sort_rank: 1000,
     created_at: "",
     updated_at: "",
   };
@@ -125,16 +130,21 @@ export function TaskRail({ unscheduledTasks, guidelines, selectedDate }: Props) 
             totalMinutes={sumMinutes(overdue)}
             defaultOpen={true}
           >
-            {overdue.map((task) => (
-              <DraggableTaskChip
-                key={task.id}
-                task={toChipTask(task)}
-                dragId={`rail-${task.id}`}
-                dragData={{ type: "backlog", task }}
-                overdueDays={daysDiff(task.due_date!, selectedDate)}
-                onClick={() => {}}
-              />
-            ))}
+            <SortableContext
+              items={overdue.map((t) => `rail-${t.id}`)}
+              strategy={verticalListSortingStrategy}
+            >
+              {overdue.map((task) => (
+                <DraggableTaskChip
+                  key={task.id}
+                  task={toChipTask(task)}
+                  dragId={`rail-${task.id}`}
+                  dragData={{ type: "backlog", task }}
+                  overdueDays={daysDiff(task.due_date!, selectedDate)}
+                  onClick={() => {}}
+                />
+              ))}
+            </SortableContext>
           </UrgencySection>
         )}
 
@@ -146,15 +156,20 @@ export function TaskRail({ unscheduledTasks, guidelines, selectedDate }: Props) 
             totalMinutes={sumMinutes(today)}
             defaultOpen={true}
           >
-            {today.map((task) => (
-              <DraggableTaskChip
-                key={task.id}
-                task={toChipTask(task)}
-                dragId={`rail-${task.id}`}
-                dragData={{ type: "backlog", task }}
-                onClick={() => {}}
-              />
-            ))}
+            <SortableContext
+              items={today.map((t) => `rail-${t.id}`)}
+              strategy={verticalListSortingStrategy}
+            >
+              {today.map((task) => (
+                <DraggableTaskChip
+                  key={task.id}
+                  task={toChipTask(task)}
+                  dragId={`rail-${task.id}`}
+                  dragData={{ type: "backlog", task }}
+                  onClick={() => {}}
+                />
+              ))}
+            </SortableContext>
           </UrgencySection>
         )}
 
@@ -166,15 +181,20 @@ export function TaskRail({ unscheduledTasks, guidelines, selectedDate }: Props) 
             totalMinutes={sumMinutes(upcoming)}
             defaultOpen={true}
           >
-            {upcoming.map((task) => (
-              <DraggableTaskChip
-                key={task.id}
-                task={toChipTask(task)}
-                dragId={`rail-${task.id}`}
-                dragData={{ type: "backlog", task }}
-                onClick={() => {}}
-              />
-            ))}
+            <SortableContext
+              items={upcoming.map((t) => `rail-${t.id}`)}
+              strategy={verticalListSortingStrategy}
+            >
+              {upcoming.map((task) => (
+                <DraggableTaskChip
+                  key={task.id}
+                  task={toChipTask(task)}
+                  dragId={`rail-${task.id}`}
+                  dragData={{ type: "backlog", task }}
+                  onClick={() => {}}
+                />
+              ))}
+            </SortableContext>
           </UrgencySection>
         )}
       </div>

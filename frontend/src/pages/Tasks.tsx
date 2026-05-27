@@ -1,6 +1,7 @@
 import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { reorderTask } from "../api/tasks";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
@@ -101,7 +102,7 @@ export default function Tasks() {
   }
 
   const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
+    async (event: DragEndEvent) => {
       const source = event.active.data.current as
         | Record<string, unknown>
         | undefined;
@@ -110,9 +111,52 @@ export default function Tasks() {
         | undefined;
       if (!source || !target) return;
 
-      const zone = target.zone as string;
       const sourceType = source.type as string;
       const task = source.task as Task;
+
+      // Within-day reorder: dropped on another scheduled task on the same day.
+      const targetTask = target.task as Task | undefined;
+      const targetType = target.type as string | undefined;
+      if (
+        sourceType === "scheduled" &&
+        targetType === "scheduled" &&
+        targetTask &&
+        targetTask.scheduled_date === task.scheduled_date &&
+        targetTask.id !== task.id
+      ) {
+        const dayTasks = tasksByDay[task.scheduled_date ?? ""] ?? [];
+        const fromIdx = dayTasks.findIndex((t) => t.id === task.id);
+        const toIdx = dayTasks.findIndex((t) => t.id === targetTask.id);
+        const movedDown = toIdx > fromIdx;
+        try {
+          await reorderTask(
+            task.id,
+            movedDown
+              ? { after_task_id: targetTask.id }
+              : { before_task_id: targetTask.id },
+          );
+        } catch {
+          // Swallow — week query will refresh and revert visually.
+        }
+        return;
+      }
+
+      // Within-backlog-rail reorder: backlog → backlog with a target task.
+      if (
+        sourceType === "backlog" &&
+        targetType === "backlog" &&
+        targetTask &&
+        targetTask.id !== task.id
+      ) {
+        try {
+          await reorderTask(task.id, { before_task_id: targetTask.id });
+        } catch {
+          /* refresh will revert */
+        }
+        return;
+      }
+
+      const zone = target.zone as string;
 
       if (zone === "day") {
         const date = target.date as string;
@@ -134,7 +178,7 @@ export default function Tasks() {
         }
       }
     },
-    [schedule, unschedule, reschedule, removeSuggestion],
+    [schedule, unschedule, reschedule, removeSuggestion, tasksByDay],
   );
 
   useEffect(() => {

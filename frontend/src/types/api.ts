@@ -129,6 +129,7 @@ export interface Task {
   scheduled_time: string | null;
   completed_at: string | null;
   deferred_count: number;
+  sort_rank: number;
   comment_count: number;
   created_at: string;
   updated_at: string;

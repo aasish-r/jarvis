@@ -53,6 +53,7 @@ class TaskResponse(BaseModel):
     scheduled_time: time | None
     completed_at: datetime | None
     deferred_count: int
+    sort_rank: int
     comment_count: int = 0
     created_at: datetime
     updated_at: datetime
@@ -72,6 +73,11 @@ class DeferRequest(BaseModel):
 
 class SkipRequest(BaseModel):
     reason: str | None = None
+
+
+class ReorderRequest(BaseModel):
+    before_task_id: str | None = None
+    after_task_id: str | None = None
 
 
 class TaskEventResponse(BaseModel):

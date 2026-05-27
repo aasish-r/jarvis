@@ -1,4 +1,4 @@
-import { useDraggable } from "@dnd-kit/core";
+import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task } from "../types/api";
 
@@ -23,18 +23,25 @@ export function DraggableTaskChip({
   onAccept,
   onClick,
 }: Props) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: dragId,
-      data: dragData,
-    });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: dragId,
+    data: dragData,
+  });
 
   const style = transform
     ? {
         transform: CSS.Translate.toString(transform),
+        transition,
         opacity: isDragging ? 0.5 : 1,
       }
-    : undefined;
+    : { transition };
 
   const isOverdue = overdueDays != null && overdueDays > 0;
   const isSuggestion = reasoning != null;

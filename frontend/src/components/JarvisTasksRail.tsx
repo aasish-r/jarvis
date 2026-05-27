@@ -1,4 +1,8 @@
 import { useDroppable } from "@dnd-kit/core";
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useBacklog } from "../hooks/useBacklog";
 import { useInsights } from "../hooks/useInsights";
@@ -194,27 +198,32 @@ export function JarvisTasksRail() {
                   {label}
                 </div>
                 <div className="space-y-1.5">
-                  {items.map((item) => {
-                    const task = backlog.find((t) => t.id === item.task_id);
-                    if (!task) return null;
-                    return (
-                      <DraggableTaskChip
-                        key={item.task_id}
-                        task={task}
-                        dragId={`suggestion-${item.task_id}`}
-                        dragData={{
-                          type: "suggestion",
-                          task,
-                          suggestedTime: item.suggested_time,
-                          reasoning: item.reasoning,
-                        }}
-                        suggestedTime={item.suggested_time}
-                        reasoning={item.reasoning}
-                        onAccept={() => handleAcceptSuggestion(item)}
-                        onClick={() => handleChipClick(task)}
-                      />
-                    );
-                  })}
+                  <SortableContext
+                    items={items.map((item) => `suggestion-${item.task_id}`)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    {items.map((item) => {
+                      const task = backlog.find((t) => t.id === item.task_id);
+                      if (!task) return null;
+                      return (
+                        <DraggableTaskChip
+                          key={item.task_id}
+                          task={task}
+                          dragId={`suggestion-${item.task_id}`}
+                          dragData={{
+                            type: "suggestion",
+                            task,
+                            suggestedTime: item.suggested_time,
+                            reasoning: item.reasoning,
+                          }}
+                          suggestedTime={item.suggested_time}
+                          reasoning={item.reasoning}
+                          onAccept={() => handleAcceptSuggestion(item)}
+                          onClick={() => handleChipClick(task)}
+                        />
+                      );
+                    })}
+                  </SortableContext>
                 </div>
               </div>
             );
@@ -316,25 +325,33 @@ export function JarvisTasksRail() {
         )}
 
         <div className="space-y-1.5">
-          {overdueTasks.map(({ task, overdueDays }) => (
-            <DraggableTaskChip
-              key={task.id}
-              task={task}
-              dragId={`backlog-${task.id}`}
-              dragData={{ type: "backlog", task }}
-              overdueDays={overdueDays}
-              onClick={() => handleChipClick(task)}
-            />
-          ))}
-          {unscheduledTasks.map((task) => (
-            <DraggableTaskChip
-              key={task.id}
-              task={task}
-              dragId={`backlog-${task.id}`}
-              dragData={{ type: "backlog", task }}
-              onClick={() => handleChipClick(task)}
-            />
-          ))}
+          <SortableContext
+            items={[
+              ...overdueTasks.map(({ task }) => `backlog-${task.id}`),
+              ...unscheduledTasks.map((task) => `backlog-${task.id}`),
+            ]}
+            strategy={verticalListSortingStrategy}
+          >
+            {overdueTasks.map(({ task, overdueDays }) => (
+              <DraggableTaskChip
+                key={task.id}
+                task={task}
+                dragId={`backlog-${task.id}`}
+                dragData={{ type: "backlog", task }}
+                overdueDays={overdueDays}
+                onClick={() => handleChipClick(task)}
+              />
+            ))}
+            {unscheduledTasks.map((task) => (
+              <DraggableTaskChip
+                key={task.id}
+                task={task}
+                dragId={`backlog-${task.id}`}
+                dragData={{ type: "backlog", task }}
+                onClick={() => handleChipClick(task)}
+              />
+            ))}
+          </SortableContext>
         </div>
       </div>
     </div>
