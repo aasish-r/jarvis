@@ -289,3 +289,25 @@ async def test_priority_change_reranks_to_bottom_of_new_band(client, auth_header
     assert res.status_code == 200
     assert res.json()["priority"] == 2
     assert res.json()["sort_rank"] == 3072
+
+
+async def test_backlog_orders_by_priority_then_sort_rank(client, auth_headers):
+    # Create three tasks: priorities 3, 1, 1 in that order.
+    # Default rank assignment puts both P1s sequential (1024, 2048).
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A", "priority": 3})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B", "priority": 1})
+    c = await client.post("/api/tasks", headers=auth_headers, json={"title": "C", "priority": 1})
+    res = await client.get("/api/tasks/backlog", headers=auth_headers)
+    titles = [t["title"] for t in res.json()]
+    # Expected: B (P1, rank 1024), C (P1, rank 2048), A (P3, rank 1024)
+    assert titles == ["B", "C", "A"]
+    _ = (a, b, c)
+
+
+async def test_board_columns_ordered_by_priority_then_rank(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A", "priority": 3})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B", "priority": 1})
+    res = await client.get("/api/tasks/board", headers=auth_headers)
+    confirmed = [t["title"] for t in res.json()["confirmed"]]
+    assert confirmed == ["B", "A"]  # P1 before P3
+    _ = (a, b)

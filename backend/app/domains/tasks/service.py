@@ -212,7 +212,7 @@ async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) 
             Task.scheduled_date >= week_start,
             Task.scheduled_date < week_end,
         )
-        .order_by(Task.scheduled_date, Task.priority)
+        .order_by(Task.scheduled_date, Task.priority, Task.sort_rank)
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -232,7 +232,7 @@ async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
                 | ((Task.status == "scheduled") & (Task.scheduled_date < today_d))
             ),
         )
-        .order_by(Task.priority, Task.created_at)
+        .order_by(Task.priority, Task.sort_rank)
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -252,7 +252,11 @@ async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Tas
     cutoff, _ = await day_bounds(db, user_id, cutoff_date)
 
     async def q(*conds):
-        query = select(Task).where(Task.user_id == user_id, *conds)
+        query = (
+            select(Task)
+            .where(Task.user_id == user_id, *conds)
+            .order_by(Task.priority, Task.sort_rank)
+        )
         query = _with_comment_counts(query)
         res = await db.execute(query)
         return _hydrate_rows(res.all())
