@@ -255,3 +255,23 @@ async def test_board_is_user_scoped(client):
     assert res.status_code == 200
     all_tasks = sum(len(v) for v in res.json().values())
     assert all_tasks == 0
+
+
+async def test_create_task_assigns_initial_rank(client, auth_headers):
+    res = await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
+    assert res.status_code == 200
+    assert res.json()["sort_rank"] == 1024
+
+
+async def test_create_task_appends_to_priority_band(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A", "priority": 2})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B", "priority": 2})
+    assert a.json()["sort_rank"] == 1024
+    assert b.json()["sort_rank"] == 2048
+
+
+async def test_create_task_separate_bands_independent(client, auth_headers):
+    p1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    p2 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P2", "priority": 2})
+    assert p1.json()["sort_rank"] == 1024
+    assert p2.json()["sort_rank"] == 1024
