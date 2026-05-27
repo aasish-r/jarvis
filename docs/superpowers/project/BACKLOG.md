@@ -1,7 +1,6 @@
 # Backlog
 
-Deferred work that is not scheduled into a fixed phase. Promoted into a milestone via
-`/gsd:review-backlog` when timing makes sense.
+Deferred work that is not scheduled into a fixed phase. Pull items into a milestone via `superpowers:brainstorming` when timing makes sense.
 
 ---
 
@@ -33,11 +32,7 @@ in sketches 001-D and 003-D.
 
 ### Canonical design (already validated)
 
-- `.planning/sketches/001-guidelines-page-layout/index.html` — Variant D (resting / thinking / extracted-preview / empty states)
-- `.planning/sketches/003-guideline-modal/index.html` — Variant D (AI prompt mode + manual disclosure)
-- `.planning/sketches/MANIFEST.md` — winners table (target column = D)
-
-The sketches use real Jarvis Tailwind tokens; no re-sketch required when this is promoted.
+Variant D was selected from a 2026-05-22 sketch round (resting / thinking / extracted-preview / empty states for the page; AI prompt mode + manual disclosure for the modal). Sketches used real Jarvis Tailwind tokens. The sketches themselves were removed during the GSD-to-superpowers cleanup; recover from `git show 7e40162^:.planning/sketches/` if needed.
 
 ### Implementation hints (high-level only — discuss-phase will refine)
 
@@ -56,7 +51,7 @@ The sketches use real Jarvis Tailwind tokens; no re-sketch required when this is
 
 - [ ] Phase 7 shipped + verified
 - [ ] Confirm AI extraction is still the right next-step (vs other backlog)
-- [ ] Run `/gsd:discuss-phase` for the new phase number to lock decisions
+- [ ] Use `superpowers:brainstorming` to lock decisions before planning
 - [ ] Sketches 001-D and 003-D auto-load via the `sketch-findings-jarvis` skill — verify before planning
 
 ---
@@ -111,7 +106,7 @@ The existing schema enforces one connection per user via `UniqueConstraint("user
 
 - [ ] Phase 8 shipped + verified (single-account flow works end-to-end)
 - [ ] Smoke evidence captured proving phase 8 didn't regress
-- [ ] Run `/gsd:discuss-phase 08.1` to lock the multi-account schema design (especially: connection_id backfill strategy, reauth banner UX with multiple expired accounts, OAuth state's `connect_intent` claim)
+- [ ] Use `superpowers:brainstorming` for Phase 8.1 to lock the multi-account schema design (especially: connection_id backfill strategy, reauth banner UX with multiple expired accounts, OAuth state's `connect_intent` claim)
 - [ ] Confirm with user that pings should be per-account (current behavior already supports this — schema change just expands the fan-out surface)
 
 ---
@@ -168,5 +163,5 @@ Jarvis users only (hosted `jarvis-assist.help` + self-hosters). Pairing flow sta
 - [ ] Confirm `/privacy` page copy with user (probably wants to read it first before it goes live on jarvis-assist.help)
 - [ ] Decide on the popup auto-update-check (recommended) vs README-only
 - [ ] Allocate icon design (commission, AI-generate, or reuse the existing Jarvis brand asset)
-- [ ] Run `/gsd:discuss-phase` for the new phase to lock: release-asset naming, version-bump policy, in-Jarvis install page scope
+- [ ] Use `superpowers:brainstorming` for the new phase to lock: release-asset naming, version-bump policy, in-Jarvis install page scope
 - [ ] Verify the GitHub Releases asset can be downloaded by an unauthenticated user (public repo or release made public)

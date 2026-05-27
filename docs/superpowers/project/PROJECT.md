@@ -41,13 +41,11 @@ The user can see *why* their day went the way it did — across food, training, 
 
 **Candidates for next milestone:**
 
-- Telegram Day-Replan (deferred Phase 12) — triage layer + slot-action dispatcher → spec in [../specs/2026-05-27-phase-12-telegram-day-replan.md](../specs/2026-05-27-phase-12-telegram-day-replan.md)
-- Execution loop (v2.0b seeds) — slot notifications, end-of-slot check-in, cron infra, daily retro
+- Telegram Day-Replan (deferred Phase 12) — triage layer + slot-action dispatcher
+- Execution loop — slot notifications, end-of-slot check-in, cron infra, daily retro
 - Mental wellbeing surface — dedicated page for mood/energy/flow + cross-domain impact analysis
-- Guideline/rule design rethink — current model may be too limiting (see todo)
+- Guideline/rule design rethink — current model may be too limiting
 
-**Concept input:** [archive/seeds/v2-0b-execution-loop.md](archive/seeds/v2-0b-execution-loop.md), [archive/notes/next-milestone-daily-planner.md](archive/notes/next-milestone-daily-planner.md)
-**Reference:** `docs/TRACKING.md` Phase 3 + 3.5 + 4 (Guidelines portion)
 **Workflow for starting next milestone:** use `superpowers:brainstorming` to explore, then `superpowers:writing-plans` to draft per-phase plans.
 
 ## Requirements
@@ -137,8 +135,8 @@ The user can see *why* their day went the way it did — across food, training, 
 - **Bidirectional journal-mood loop** — extract mood from journal text; surface attention data inside journal reflection
 - **Telegram mental capture** — physical (fitness/nutrition) is captured via Telegram today; mental should mirror that surface
 - **Cross-domain mood-impact analysis** — show how a yoga session / walk / workout shifted mood/energy on the same day
-- Remember/re-log previous meals ("had yesterday's salad") — `.planning/seeds/remember-meals.md`
-- JetBrains Mono font token fix (cosmetic) — `.planning/todos/pending/jetbrains-mono-token-fix.md`
+- Remember/re-log previous meals ("had yesterday's salad")
+- JetBrains Mono font token fix (cosmetic)
 
 ## Evolution
 
