@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { buildDateTime, normalizeSlotTitle } from "../lib/plannerSlots";
 import type {
   PlannerTaskSummary,
   SlotCreateRequest,
@@ -9,6 +10,7 @@ type BlockType = SlotCreateRequest["block_type"];
 interface Props {
   selectedDate: string;
   startTime: string;
+  endTime: string;
   tasks: PlannerTaskSummary[];
   onCreate: (data: SlotCreateRequest) => void;
   onClose: () => void;
@@ -21,32 +23,18 @@ const BLOCK_TYPES: { value: BlockType; label: string }[] = [
   { value: "task", label: "Task" },
 ];
 
-const DURATION_OPTIONS = [30, 45, 60, 90, 120];
-
-function addMinutes(time: string, minutes: number): string {
-  const [hours, mins] = time.split(":").map(Number);
-  const total = hours * 60 + mins + minutes;
-  const endHours = String(Math.floor(total / 60) % 24).padStart(2, "0");
-  const endMins = String(total % 60).padStart(2, "0");
-  return `${endHours}:${endMins}`;
-}
-
 export function ManualSlotPopover({
   selectedDate,
   startTime,
+  endTime,
   tasks,
   onCreate,
   onClose,
 }: Props) {
   const [title, setTitle] = useState("");
   const [blockType, setBlockType] = useState<BlockType>("focus");
-  const [duration, setDuration] = useState(30);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
-
-  const endTime = useMemo(
-    () => addMinutes(startTime, duration),
-    [startTime, duration],
-  );
+  const [error, setError] = useState<string | null>(null);
 
   const selectedTasks = tasks.filter((task) => selectedTaskIds.includes(task.id));
   const effortCategory =
@@ -62,12 +50,18 @@ export function ManualSlotPopover({
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    const normalizedTitle = normalizeSlotTitle(title);
+    if (!normalizedTitle) {
+      setError("Name this slot before saving.");
+      return;
+    }
+
     onCreate({
+      title: normalizedTitle,
       block_type: blockType,
       source: "manual",
-      starts_at: `${selectedDate}T${startTime}:00`,
-      ends_at: `${selectedDate}T${endTime}:00`,
-      notes: title.trim() || null,
+      starts_at: buildDateTime(selectedDate, startTime),
+      ends_at: buildDateTime(selectedDate, endTime),
       task_ids: selectedTaskIds,
       effort_category: effortCategory as SlotCreateRequest["effort_category"],
     });
@@ -78,6 +72,7 @@ export function ManualSlotPopover({
     <form
       onSubmit={handleSubmit}
       onClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
       className="absolute z-40 rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
       style={{ top: 0, left: 60, width: 280 }}
       aria-label={`Create slot at ${startTime}`}
@@ -105,7 +100,10 @@ export function ManualSlotPopover({
         Slot title
         <input
           value={title}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => {
+            setTitle(event.target.value);
+            setError(null);
+          }}
           className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
           placeholder="Deep work, commute, dinner..."
         />
@@ -132,21 +130,6 @@ export function ManualSlotPopover({
         </div>
       </div>
 
-      <label className="mb-2 block text-[10px] font-medium text-text-muted">
-        Duration
-        <select
-          value={duration}
-          onChange={(event) => setDuration(Number(event.target.value))}
-          className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
-        >
-          {DURATION_OPTIONS.map((minutes) => (
-            <option key={minutes} value={minutes}>
-              {minutes} min
-            </option>
-          ))}
-        </select>
-      </label>
-
       {tasks.length > 0 && (
         <div className="mb-3">
           <p className="mb-1 text-[10px] font-medium text-text-muted">
@@ -171,6 +154,8 @@ export function ManualSlotPopover({
           </div>
         </div>
       )}
+
+      {error && <p className="mb-2 text-[10px] text-accent-red">{error}</p>}
 
       <button
         type="submit"

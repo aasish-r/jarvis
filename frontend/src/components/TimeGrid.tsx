@@ -5,7 +5,9 @@ import type {
   PlannerTimeBlock,
   ProposedBlock as ProposedBlockType,
   SlotCreateRequest,
+  SlotUpdateRequest,
 } from "../types/api";
+import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
 import { timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
 import { ManualSlotPopover } from "./ManualSlotPopover";
@@ -20,6 +22,7 @@ interface Props {
   onCreateSlot?: (data: SlotCreateRequest) => void;
   onDeleteBlock?: (id: string) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
+  onUpdateBlock?: (id: string, data: SlotUpdateRequest) => void;
   proposedBlocks?: ProposedBlockType[];
   blockStatuses?: Record<number, "pending" | "accepted" | "rejected">;
   onAcceptBlock?: (index: number) => void;
@@ -38,6 +41,11 @@ function getNowPixel(): number {
   return now.getHours() * 96 + (now.getMinutes() / 30) * 48;
 }
 
+interface DraftSelection {
+  startTime: string;
+  endTime: string;
+}
+
 export function TimeGrid({
   scheduledBlocks,
   gcalEvents,
@@ -46,6 +54,7 @@ export function TimeGrid({
   onCreateSlot,
   onDeleteBlock,
   onResizeBlock,
+  onUpdateBlock,
   proposedBlocks,
   blockStatuses,
   onAcceptBlock,
@@ -55,7 +64,11 @@ export function TimeGrid({
   taskMap,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [activeCreateTime, setActiveCreateTime] = useState<string | null>(null);
+  const selectionStartRef = useRef<string | null>(null);
+  const draftRef = useRef<DraftSelection | null>(null);
+  const [draftSelection, setDraftSelection] = useState<DraftSelection | null>(null);
+  const [activeCreateDraft, setActiveCreateDraft] =
+    useState<DraftSelection | null>(null);
   const slots = useMemo(() => {
     const result: { time: string; isHour: boolean }[] = [];
     for (let h = 0; h < 24; h++) {
@@ -67,6 +80,44 @@ export function TimeGrid({
     return result;
   }, []);
   const isToday = selectedDate === todayStr();
+
+  const updateDraftSelection = (startTime: string, currentTime: string) => {
+    const startComesFirst = compareTimes(startTime, currentTime) <= 0;
+    const nextDraft = {
+      startTime: startComesFirst ? startTime : currentTime,
+      endTime: addMinutesToTime(startComesFirst ? currentTime : startTime, 30),
+    };
+    draftRef.current = nextDraft;
+    setDraftSelection(nextDraft);
+  };
+
+  const handleSelectionStart = (time: string) => {
+    if (!onCreateSlot) return;
+    setActiveCreateDraft(null);
+    selectionStartRef.current = time;
+    updateDraftSelection(time, time);
+  };
+
+  const handleSelectionEnter = (time: string) => {
+    if (!selectionStartRef.current) return;
+    updateDraftSelection(selectionStartRef.current, time);
+  };
+
+  const handleSelectionEnd = () => {
+    if (!selectionStartRef.current) return;
+    setActiveCreateDraft(draftRef.current);
+    selectionStartRef.current = null;
+    draftRef.current = null;
+    setDraftSelection(null);
+  };
+
+  const isTimeSelected = (time: string): boolean => {
+    if (!draftSelection) return false;
+    return (
+      compareTimes(time, draftSelection.startTime) >= 0 &&
+      compareTimes(time, draftSelection.endTime) < 0
+    );
+  };
 
   // Auto-scroll to now-line minus 80px on initial load (today only)
   useEffect(() => {
@@ -118,17 +169,19 @@ export function TimeGrid({
               <TimeSlot
                 time={time}
                 isHour={isHour}
-                onCreateClick={
-                  onCreateSlot ? setActiveCreateTime : undefined
-                }
+                onSelectionStart={onCreateSlot ? handleSelectionStart : undefined}
+                onSelectionEnter={onCreateSlot ? handleSelectionEnter : undefined}
+                onSelectionEnd={onCreateSlot ? handleSelectionEnd : undefined}
+                isSelecting={isTimeSelected(time)}
               >
-                {activeCreateTime === time && onCreateSlot && (
+                {activeCreateDraft?.startTime === time && onCreateSlot && (
                   <ManualSlotPopover
                     selectedDate={selectedDate}
                     startTime={time}
+                    endTime={activeCreateDraft.endTime}
                     tasks={unscheduledTasks}
                     onCreate={onCreateSlot}
-                    onClose={() => setActiveCreateTime(null)}
+                    onClose={() => setActiveCreateDraft(null)}
                   />
                 )}
               </TimeSlot>
@@ -147,6 +200,7 @@ export function TimeGrid({
             type="task"
             onDelete={onDeleteBlock}
             onResize={onResizeBlock}
+            onUpdate={onUpdateBlock}
           />
         ))}
 

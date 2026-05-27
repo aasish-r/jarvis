@@ -43,7 +43,9 @@ describe("TimeGrid manual slot creation", () => {
       </DndContext>,
     );
 
-    fireEvent.click(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerEnter(screen.getByLabelText("10:00 to 10:30"));
+    fireEvent.pointerUp(screen.getByLabelText("10:00 to 10:30"));
     fireEvent.change(screen.getByLabelText("Slot title"), {
       target: { value: "Morning focus" },
     });
@@ -53,9 +55,9 @@ describe("TimeGrid manual slot creation", () => {
     expect(onCreateSlot).toHaveBeenCalledWith({
       block_type: "focus",
       source: "manual",
+      title: "Morning focus",
       starts_at: "2026-05-28T09:00:00",
-      ends_at: "2026-05-28T09:30:00",
-      notes: "Morning focus",
+      ends_at: "2026-05-28T10:30:00",
       task_ids: ["task-1"],
       effort_category: "deep_work",
     });
@@ -64,6 +66,7 @@ describe("TimeGrid manual slot creation", () => {
   it("shows the block type tag for manual personal slots", () => {
     const personalBlock: PlannerTimeBlock = {
       id: "slot-1",
+      title: "Dinner",
       starts_at: "2026-05-28T18:00:00",
       ends_at: "2026-05-28T18:30:00",
       block_type: "personal",

@@ -55,8 +55,25 @@ async def test_create_slot_basic(client, auth_and_user):
     assert body["block_type"] == "focus"
     assert body["source"] == "manual"
     assert body["status"] == "planned"
+    assert body["title"] == "Focus Block"
     assert body["tasks"] == []
     assert "id" in body
+
+
+async def test_create_slot_persists_custom_title(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "title": "Morning focus",
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["title"] == "Morning focus"
 
 
 # ---- Slot with task_ids + date mirror ----
@@ -83,6 +100,43 @@ async def test_create_slot_with_tasks_mirrors_date(client, auth_and_user, task_i
     task_res = await client.get(f"/api/tasks/{task_id}", headers=headers)
     assert task_res.status_code == 200, task_res.text
     assert task_res.json()["scheduled_date"] == "2026-05-27"
+
+
+async def test_create_task_slot_derives_title_from_shared_goal(client, auth_and_user):
+    headers, _ = auth_and_user
+    goal_res = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Launch Jarvis", "category": "work"},
+    )
+    assert goal_res.status_code == 200, goal_res.text
+    goal_id = goal_res.json()["id"]
+
+    first_task = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Write launch notes", "priority": 2, "goal_id": goal_id},
+    )
+    assert first_task.status_code == 200, first_task.text
+    second_task = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Review launch checklist", "priority": 2, "goal_id": goal_id},
+    )
+    assert second_task.status_code == 200, second_task.text
+
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-05-27T14:00:00",
+            "ends_at": "2026-05-27T15:00:00",
+            "task_ids": [first_task.json()["id"], second_task.json()["id"]],
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["title"] == "Launch Jarvis"
 
 
 # ---- Update slot time mirrors new date to linked tasks ----
@@ -116,6 +170,30 @@ async def test_update_slot_time_mirrors_date(client, auth_and_user, task_id):
     task_res = await client.get(f"/api/tasks/{task_id}", headers=headers)
     assert task_res.status_code == 200, task_res.text
     assert task_res.json()["scheduled_date"] == "2026-05-28"
+
+
+async def test_update_slot_title(client, auth_and_user):
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "title": "Morning focus",
+            "block_type": "focus",
+            "starts_at": "2026-05-27T09:00:00",
+            "ends_at": "2026-05-27T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers,
+        json={"title": "Planner polish"},
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    assert patch_res.json()["title"] == "Planner polish"
 
 
 # ---- Update slot task_ids (remove one, add another) ----
