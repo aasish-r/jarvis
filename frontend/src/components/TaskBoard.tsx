@@ -38,54 +38,24 @@ function todayIso(): string {
 
 function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
   const today = todayIso();
-  switch (status) {
-    case "pending_review":
-    case "confirmed":
-      return [...tasks].sort(
-        (a, b) =>
-          a.priority - b.priority || b.created_at.localeCompare(a.created_at),
-      );
-    case "scheduled": {
-      const overdue: Task[] = [];
-      const upcoming: Task[] = [];
-      for (const t of tasks) {
-        if (t.scheduled_date && t.scheduled_date < today) overdue.push(t);
-        else upcoming.push(t);
-      }
-      overdue.sort(
-        (a, b) =>
-          (a.scheduled_date ?? "").localeCompare(b.scheduled_date ?? "") ||
-          a.priority - b.priority,
-      );
-      upcoming.sort((a, b) => {
-        // priority first per D-03
-        const byPrio = a.priority - b.priority;
-        if (byPrio !== 0) return byPrio;
-        const byDate = (a.scheduled_date ?? "").localeCompare(
-          b.scheduled_date ?? "",
-        );
-        if (byDate !== 0) return byDate;
-        return (a.scheduled_time ?? "").localeCompare(b.scheduled_time ?? "");
-      });
-      return [...overdue, ...upcoming];
+
+  if (status === "scheduled") {
+    const overdue: Task[] = [];
+    const upcoming: Task[] = [];
+    for (const t of tasks) {
+      if (t.scheduled_date && t.scheduled_date < today) overdue.push(t);
+      else upcoming.push(t);
     }
-    case "in_progress":
-      return [...tasks].sort(
-        (a, b) =>
-          a.priority - b.priority || b.updated_at.localeCompare(a.updated_at),
-      );
-    case "done":
-      return [...tasks].sort(
-        (a, b) =>
-          a.priority - b.priority ||
-          (b.completed_at ?? "").localeCompare(a.completed_at ?? ""),
-      );
-    case "skipped":
-      return [...tasks].sort(
-        (a, b) =>
-          a.priority - b.priority || b.updated_at.localeCompare(a.updated_at),
-      );
+    const cmp = (a: Task, b: Task) =>
+      a.priority - b.priority || a.sort_rank - b.sort_rank;
+    overdue.sort(cmp);
+    upcoming.sort(cmp);
+    return [...overdue, ...upcoming];
   }
+
+  return [...tasks].sort(
+    (a, b) => a.priority - b.priority || a.sort_rank - b.sort_rank,
+  );
 }
 
 function overdueCountFor(tasks: Task[]): number {
