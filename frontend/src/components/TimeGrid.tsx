@@ -208,6 +208,8 @@ export function TimeGrid({
             key={block.id}
             block={block}
             type="task"
+            tasks={openTasks}
+            otherLinkedIds={otherLinkedIds}
             onDelete={onDeleteBlock}
             onResize={onResizeBlock}
             onUpdate={onUpdateBlock}
@@ -220,6 +222,8 @@ export function TimeGrid({
             key={(event.id as string) || `gcal-${event.start}`}
             block={event}
             type="gcal"
+            tasks={openTasks}
+            otherLinkedIds={otherLinkedIds}
           />
         ))}
 
