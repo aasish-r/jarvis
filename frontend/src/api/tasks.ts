@@ -119,3 +119,11 @@ export async function listBoardTasks(): Promise<BoardTasks> {
 export async function deleteTask(id: string): Promise<void> {
   await api.delete(`/tasks/${id}`);
 }
+
+export async function reorderTask(
+  id: string,
+  args: { before_task_id?: string; after_task_id?: string },
+): Promise<Task> {
+  const res = await api.post<Task>(`/tasks/${id}/reorder`, args);
+  return res.data;
+}
