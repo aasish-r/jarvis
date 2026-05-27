@@ -2,28 +2,37 @@ import { useCallback, useRef } from "react";
 
 interface Props {
   blockId: string;
-  currentEndsAt: string;
   startsAt: string;
-  onResize: (id: string, newEndsAt: string) => void;
+  endsAt: string;
+  edge: "top" | "bottom";
+  onResize: (
+    id: string,
+    next: { starts_at?: string; ends_at?: string },
+  ) => void;
   rowHeight?: number;
 }
 
 const ROW_HEIGHT = 48;
-const MIN_DURATION_ROWS = 1; // 30 minutes minimum
+const SNAP_MIN = 15;
+const SNAP_MS = SNAP_MIN * 60 * 1000;
+const PX_PER_SNAP = ROW_HEIGHT / 2;
+const MIN_DURATION_SNAPS = 1;
 
-/**
- * Bottom-edge resize handle for time blocks.
- * Uses pointer events for vertical drag with 30-min snap.
- */
+function toIsoLocal(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 export function ResizeHandle({
   blockId,
-  currentEndsAt,
   startsAt,
+  endsAt,
+  edge,
   onResize,
   rowHeight = ROW_HEIGHT,
 }: Props) {
   const startYRef = useRef(0);
-  const initialHeightRef = useRef(0);
+  const initialSnapsRef = useRef(0);
 
   const prefersReducedMotion =
     typeof window !== "undefined" &&
@@ -39,22 +48,18 @@ export function ResizeHandle({
 
       startYRef.current = e.clientY;
 
-      // Calculate initial block height in rows
-      const startDate = new Date(startsAt);
-      const endDate = new Date(currentEndsAt);
-      const durationMs = endDate.getTime() - startDate.getTime();
-      const durationRows = Math.round(durationMs / (30 * 60 * 1000));
-      initialHeightRef.current = durationRows;
+      const start = new Date(startsAt);
+      const end = new Date(endsAt);
+      initialSnapsRef.current = Math.round(
+        (end.getTime() - start.getTime()) / SNAP_MS,
+      );
 
-      // Apply styles during drag
       document.body.style.cursor = "ns-resize";
       document.body.style.userSelect = "none";
 
-      const handlePointerMove = (moveEvent: PointerEvent) => {
-        // Visual feedback is handled by the parent via CSS variable if needed
-        // We just track the delta for the final snap calculation
-        void moveEvent;
-      };
+      const pxPerSnap = rowHeight / 2;
+
+      const handlePointerMove = () => {};
 
       const handlePointerUp = (upEvent: PointerEvent) => {
         document.body.style.cursor = "";
@@ -65,35 +70,43 @@ export function ResizeHandle({
         document.removeEventListener("pointerup", handlePointerUp);
 
         const deltaY = upEvent.clientY - startYRef.current;
-        const deltaRows = Math.round(deltaY / rowHeight);
-        const newDurationRows = Math.max(
-          MIN_DURATION_ROWS,
-          initialHeightRef.current + deltaRows,
-        );
+        const deltaSnaps = Math.round(deltaY / pxPerSnap);
+        if (deltaSnaps === 0) return;
 
-        // Only call onResize if duration actually changed
-        if (newDurationRows === initialHeightRef.current) return;
-
-        // Compute new ends_at
-        const startDate = new Date(startsAt);
-        const newEndsAt = new Date(
-          startDate.getTime() + newDurationRows * 30 * 60 * 1000,
-        );
-        const newEndsAtIso = newEndsAt.toISOString().slice(0, 19);
-
-        onResize(blockId, newEndsAtIso);
+        if (edge === "bottom") {
+          const newSnaps = Math.max(
+            MIN_DURATION_SNAPS,
+            initialSnapsRef.current + deltaSnaps,
+          );
+          if (newSnaps === initialSnapsRef.current) return;
+          const newEnd = new Date(start.getTime() + newSnaps * SNAP_MS);
+          onResize(blockId, { ends_at: toIsoLocal(newEnd) });
+        } else {
+          // top: shrinking duration when dragging down (positive delta)
+          const newSnaps = Math.max(
+            MIN_DURATION_SNAPS,
+            initialSnapsRef.current - deltaSnaps,
+          );
+          if (newSnaps === initialSnapsRef.current) return;
+          const newStart = new Date(end.getTime() - newSnaps * SNAP_MS);
+          onResize(blockId, { starts_at: toIsoLocal(newStart) });
+        }
       };
 
       document.addEventListener("pointermove", handlePointerMove);
       document.addEventListener("pointerup", handlePointerUp);
     },
-    [blockId, currentEndsAt, startsAt, onResize, rowHeight],
+    [blockId, startsAt, endsAt, edge, onResize, rowHeight],
   );
+
+  const positionStyle =
+    edge === "bottom" ? { bottom: 0 } : { top: 0 };
 
   return (
     <div
-      className="absolute bottom-0 left-1/2 -translate-x-1/2 z-10 group-hover:bg-accent-gold bg-border-default"
+      className="absolute left-1/2 -translate-x-1/2 z-10 group-hover:bg-accent-gold bg-border-default"
       style={{
+        ...positionStyle,
         width: 20,
         height: 2,
         cursor: "ns-resize",
@@ -102,7 +115,11 @@ export function ResizeHandle({
       }}
       onPointerDown={handlePointerDown}
       role="separator"
-      aria-label="Resize block duration"
+      aria-label={
+        edge === "top"
+          ? "Resize block start time"
+          : "Resize block end time"
+      }
       aria-orientation="horizontal"
     />
   );
