@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   GCalEvent,
-  PlannerTaskSummary,
   PlannerTimeBlock,
   ProposedBlock as ProposedBlockType,
   SlotCreateRequest,
@@ -13,12 +12,12 @@ import { GridBlock } from "./GridBlock";
 import { ManualSlotPopover } from "./ManualSlotPopover";
 import { ProposedBlock } from "./ProposedBlock";
 import { TimeSlot } from "./TimeSlot";
+import { useOpenTasks } from "../hooks/useOpenTasks";
 
 interface Props {
   scheduledBlocks: PlannerTimeBlock[];
   gcalEvents: GCalEvent[];
   selectedDate: string;
-  unscheduledTasks?: PlannerTaskSummary[];
   onCreateSlot?: (data: SlotCreateRequest) => void;
   onDeleteBlock?: (id: string) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
@@ -50,7 +49,6 @@ export function TimeGrid({
   scheduledBlocks,
   gcalEvents,
   selectedDate,
-  unscheduledTasks = [],
   onCreateSlot,
   onDeleteBlock,
   onResizeBlock,
@@ -69,6 +67,14 @@ export function TimeGrid({
   const [draftSelection, setDraftSelection] = useState<DraftSelection | null>(null);
   const [activeCreateDraft, setActiveCreateDraft] =
     useState<DraftSelection | null>(null);
+  const { tasks: openTasks } = useOpenTasks();
+  const otherLinkedIds = useMemo(() => {
+    const ids = new Set<string>();
+    scheduledBlocks.forEach((block) => {
+      block.tasks.forEach((task) => ids.add(task.id));
+    });
+    return ids;
+  }, [scheduledBlocks]);
   const slots = useMemo(() => {
     const result: { time: string; isHour: boolean }[] = [];
     for (let h = 0; h < 24; h++) {
@@ -179,7 +185,8 @@ export function TimeGrid({
                     selectedDate={selectedDate}
                     startTime={time}
                     endTime={activeCreateDraft.endTime}
-                    tasks={unscheduledTasks}
+                    tasks={openTasks}
+                    otherLinkedIds={otherLinkedIds}
                     onCreate={onCreateSlot}
                     onClose={() => setActiveCreateDraft(null)}
                   />
@@ -198,7 +205,8 @@ export function TimeGrid({
             key={block.id}
             block={block}
             type="task"
-            availableTasks={unscheduledTasks}
+            tasks={openTasks}
+            otherLinkedIds={otherLinkedIds}
             onDelete={onDeleteBlock}
             onResize={onResizeBlock}
             onUpdate={onUpdateBlock}
@@ -211,6 +219,8 @@ export function TimeGrid({
             key={(event.id as string) || `gcal-${event.start}`}
             block={event}
             type="gcal"
+            tasks={openTasks}
+            otherLinkedIds={otherLinkedIds}
           />
         ))}
 

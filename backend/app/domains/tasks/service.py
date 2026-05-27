@@ -38,7 +38,9 @@ async def list_tasks(
     db: AsyncSession, user_id: str, status: str | None = None, priority: int | None = None
 ) -> list[Task]:
     query = select(Task).where(Task.user_id == user_id)
-    if status is not None:
+    if status == "open":
+        query = query.where(Task.status != "done")
+    elif status is not None:
         query = query.where(Task.status == status)
     if priority is not None:
         query = query.where(Task.priority == priority)

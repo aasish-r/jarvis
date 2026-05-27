@@ -1,14 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   buildDateTime,
   compareTimes,
   normalizeSlotTitle,
 } from "../lib/plannerSlots";
-import type { PlannerTimeBlock, SlotUpdateRequest } from "../types/api";
+import type {
+  PlannerTaskSummary,
+  PlannerTimeBlock,
+  SlotUpdateRequest,
+} from "../types/api";
+import { TaskLinkPicker } from "./TaskLinkPicker";
 
 interface SlotEditorProps {
   block: PlannerTimeBlock;
   anchorRect: { top: number; left: number; width: number };
+  tasks: PlannerTaskSummary[];
+  otherLinkedIds?: Set<string>;
   onUpdate: (id: string, data: SlotUpdateRequest) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -38,6 +45,8 @@ function datePartFromDateTime(startsAt: string): string {
 export function SlotEditor({
   block,
   anchorRect,
+  tasks,
+  otherLinkedIds,
   onUpdate,
   onDelete,
   onClose,
@@ -48,7 +57,32 @@ export function SlotEditor({
   const [startTime, setStartTime] = useState(formatTime(block.starts_at));
   const [endTime, setEndTime] = useState(formatTime(block.ends_at));
   const [blockType, setBlockType] = useState(block.block_type);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>(
+    () => block.tasks.map((task) => task.id),
+  );
   const [error, setError] = useState<string | null>(null);
+
+  const tasksById = useMemo(() => {
+    const map = new Map<string, PlannerTaskSummary>();
+    tasks.forEach((task) => map.set(task.id, task));
+    block.tasks.forEach((task) => {
+      if (!map.has(task.id)) map.set(task.id, task);
+    });
+    return map;
+  }, [tasks, block.tasks]);
+
+  const pickerTasks = useMemo(
+    () => Array.from(tasksById.values()),
+    [tasksById],
+  );
+
+  const derivedEffortCategory = useMemo(() => {
+    for (const id of selectedTaskIds) {
+      const t = tasksById.get(id);
+      if (t?.effort_category) return t.effort_category;
+    }
+    return null;
+  }, [selectedTaskIds, tasksById]);
 
   // Click-outside handler
   useEffect(() => {
@@ -93,9 +127,10 @@ export function SlotEditor({
       starts_at: buildDateTime(datePart, startTime),
       ends_at: buildDateTime(datePart, endTime),
       block_type: blockType,
+      task_ids: selectedTaskIds,
       effort_category:
         blockType === "task"
-          ? (block.effort_category as SlotUpdateRequest["effort_category"])
+          ? (derivedEffortCategory as SlotUpdateRequest["effort_category"])
           : null,
     });
     onClose();
@@ -187,6 +222,15 @@ export function SlotEditor({
             ))}
           </select>
         </label>
+
+        <div className="mb-3">
+          <TaskLinkPicker
+            tasks={pickerTasks}
+            selectedIds={selectedTaskIds}
+            onChange={setSelectedTaskIds}
+            otherLinkedIds={otherLinkedIds}
+          />
+        </div>
 
         {error && <p className="mb-2 text-[10px] text-accent-red">{error}</p>}
 

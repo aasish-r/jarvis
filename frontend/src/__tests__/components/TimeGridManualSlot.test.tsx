@@ -1,5 +1,6 @@
 import { DndContext } from "@dnd-kit/core";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { TimeGrid } from "../../components/TimeGrid";
 import type { PlannerTaskSummary, PlannerTimeBlock } from "../../types/api";
@@ -27,20 +28,29 @@ const task: PlannerTaskSummary = {
   completed_at: null,
 };
 
+vi.mock("../../hooks/useOpenTasks", () => ({
+  useOpenTasks: () => ({ tasks: [task], loading: false, error: null }),
+}));
+
 describe("TimeGrid manual slot creation", () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
   it("creates a focus slot from an empty grid row with a linked task", () => {
     const onCreateSlot = vi.fn();
 
     render(
-      <DndContext>
-        <TimeGrid
-          scheduledBlocks={[]}
-          gcalEvents={[]}
-          selectedDate="2026-05-28"
-          unscheduledTasks={[task]}
-          onCreateSlot={onCreateSlot}
-        />
-      </DndContext>,
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            onCreateSlot={onCreateSlot}
+          />
+        </DndContext>
+      </QueryClientProvider>,
     );
 
     fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
@@ -49,7 +59,9 @@ describe("TimeGrid manual slot creation", () => {
     fireEvent.change(screen.getByLabelText("Slot title"), {
       target: { value: "Morning focus" },
     });
-    fireEvent.click(screen.getByLabelText("Link Write launch notes"));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Write launch notes/ }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Create slot" }));
 
     expect(onCreateSlot).toHaveBeenCalledWith({
@@ -78,15 +90,91 @@ describe("TimeGrid manual slot creation", () => {
     };
 
     render(
-      <DndContext>
-        <TimeGrid
-          scheduledBlocks={[personalBlock]}
-          gcalEvents={[]}
-          selectedDate="2026-05-28"
-        />
-      </DndContext>,
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[personalBlock]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+          />
+        </DndContext>
+      </QueryClientProvider>,
     );
 
     expect(screen.getByText("Personal")).toBeInTheDocument();
+  });
+
+  it("lets the user nudge the start/end times before saving", () => {
+    const onCreateSlot = vi.fn();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            onCreateSlot={onCreateSlot}
+          />
+        </DndContext>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerEnter(screen.getByLabelText("09:30 to 10:00"));
+    fireEvent.pointerUp(screen.getByLabelText("09:30 to 10:00"));
+
+    fireEvent.change(screen.getByLabelText("Slot title"), {
+      target: { value: "Deep work" },
+    });
+    fireEvent.change(screen.getByLabelText("Start time"), {
+      target: { value: "09:15" },
+    });
+    fireEvent.change(screen.getByLabelText("End time"), {
+      target: { value: "10:45" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create slot" }));
+
+    expect(onCreateSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Deep work",
+        starts_at: "2026-05-28T09:15:00",
+        ends_at: "2026-05-28T10:45:00",
+      }),
+    );
+  });
+
+  it("blocks creation when end time is not after start time", () => {
+    const onCreateSlot = vi.fn();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            onCreateSlot={onCreateSlot}
+          />
+        </DndContext>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerEnter(screen.getByLabelText("09:30 to 10:00"));
+    fireEvent.pointerUp(screen.getByLabelText("09:30 to 10:00"));
+
+    fireEvent.change(screen.getByLabelText("Slot title"), {
+      target: { value: "Bad slot" },
+    });
+    fireEvent.change(screen.getByLabelText("End time"), {
+      target: { value: "08:00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create slot" }));
+
+    expect(
+      screen.getByText("End time must be after start time."),
+    ).toBeInTheDocument();
+    expect(onCreateSlot).not.toHaveBeenCalled();
   });
 });

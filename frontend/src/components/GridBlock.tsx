@@ -3,7 +3,12 @@ import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
-import type { GCalEvent, PlannerTimeBlock, SlotUpdateRequest } from "../types/api";
+import type {
+  GCalEvent,
+  PlannerTaskSummary,
+  PlannerTimeBlock,
+  SlotUpdateRequest,
+} from "../types/api";
 import { ResizeHandle } from "./ResizeHandle";
 import { SlotEditor } from "./SlotEditor";
 
@@ -11,6 +16,8 @@ interface Props {
   block: PlannerTimeBlock | GCalEvent;
   type: "task" | "gcal";
   gridStartHour?: number;
+  tasks?: PlannerTaskSummary[];
+  otherLinkedIds?: Set<string>;
   onDelete?: (id: string) => void;
   onResize?: (id: string, newEndsAt: string) => void;
   onUpdate?: (id: string, data: SlotUpdateRequest) => void;
@@ -77,7 +84,15 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${formatTime(startsAt)} - ${formatTime(endsAt)}`;
 }
 
-export function GridBlock({ block, type, onDelete, onResize, onUpdate }: Props) {
+export function GridBlock({
+  block,
+  type,
+  tasks: linkableTasks = [],
+  otherLinkedIds,
+  onDelete,
+  onResize,
+  onUpdate,
+}: Props) {
   const { startsAt, endsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
   const title = getBlockTitle(block, type);
@@ -297,6 +312,8 @@ export function GridBlock({ block, type, onDelete, onResize, onUpdate }: Props) 
           <SlotEditor
             block={block as PlannerTimeBlock}
             anchorRect={editorRect}
+            tasks={linkableTasks}
+            otherLinkedIds={otherLinkedIds}
             onUpdate={(id, data) => {
               if (onUpdate) {
                 onUpdate(id, data);
