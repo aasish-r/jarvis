@@ -1,4 +1,4 @@
-import { useDraggable } from "@dnd-kit/core";
+import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { completeTask } from "../api/tasks";
 import type { Task } from "../types/api";
@@ -14,11 +14,17 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const isHighPriority = task.priority <= 2;
   const isAiSuggested = task.ai_reasoning !== null;
 
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: `task-${task.id}`,
-      data: { type: "scheduled", task },
-    });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: `task-${task.id}`,
+    data: { type: "scheduled", task },
+  });
 
   const style: React.CSSProperties = {
     ...(transform
@@ -27,6 +33,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
           opacity: isDragging ? 0.5 : 1,
         }
       : {}),
+    transition,
     order: isDone ? 9999 : 0,
   };
 
