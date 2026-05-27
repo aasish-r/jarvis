@@ -398,3 +398,32 @@ async def test_reorder_cross_band_logs_event(client, auth_headers):
     events = await client.get(f"/api/tasks/{p3_id}/events", headers=auth_headers)
     reasons = [e["reason"] for e in events.json()]
     assert "priority_changed_via_reorder" in reasons
+
+
+async def test_rebalance_triggers_when_gap_collapses(client, auth_headers):
+    # Create A and B with default ranks 1024, 2048.
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})
+    a_id, b_id = a.json()["id"], b.json()["id"]
+
+    # Force the gap to collapse by repeatedly inserting a probe between A and B.
+    probe_ids: list[str] = []
+    for i in range(15):
+        p = await client.post("/api/tasks", headers=auth_headers, json={"title": f"probe-{i}"})
+        pid = p.json()["id"]
+        probe_ids.append(pid)
+        # Place probe between A and B.
+        res = await client.post(
+            f"/api/tasks/{pid}/reorder",
+            headers=auth_headers,
+            json={"after_task_id": a_id},
+        )
+        assert res.status_code == 200
+
+    # Check final ranks are all positive and strictly increasing within band.
+    backlog = await client.get("/api/tasks/backlog", headers=auth_headers)
+    ranks = [t["sort_rank"] for t in backlog.json() if t["priority"] == 3]
+    assert ranks == sorted(ranks)
+    assert all(r > 0 for r in ranks)
+    assert len(set(ranks)) == len(ranks)  # all unique
+    _ = (b_id, probe_ids)
