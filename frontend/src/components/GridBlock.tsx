@@ -133,17 +133,21 @@ export function GridBlock({ block, type, onDelete, onResize, onUpdate }: Props) 
     }, 200);
   }, [onDelete, blockId, prefersReducedMotion]);
 
-  const handleResize = useCallback(
-    (id: string, newEndsAt: string) => {
-      if (onResize) {
-        onResize(id, newEndsAt);
+  const handleResizeUpdate = useCallback(
+    (id: string, next: { starts_at?: string; ends_at?: string }) => {
+      if (onUpdate) {
+        onUpdate(id, next);
+      } else if (onResize && next.ends_at) {
+        onResize(id, next.ends_at);
       }
     },
-    [onResize],
+    [onUpdate, onResize],
   );
 
+  const dragPointerDown = listeners?.onPointerDown;
   const handlePointerDown = (e: React.PointerEvent) => {
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
+    if (dragPointerDown) dragPointerDown(e);
   };
 
   const handleClick = (e: React.MouseEvent) => {
@@ -174,11 +178,12 @@ export function GridBlock({ block, type, onDelete, onResize, onUpdate }: Props) 
         (blockRef as React.MutableRefObject<HTMLDivElement | null>).current =
           node;
       }}
-      {...(isTask ? listeners : {})}
       {...(isTask ? attributes : {})}
       className={`absolute rounded-md overflow-hidden ${
         isTask
-          ? "bg-bg-card border border-accent-gold-pale cursor-pointer group"
+          ? `bg-bg-card border border-accent-gold-pale group ${
+              isDragging ? "cursor-grabbing" : "cursor-grab"
+            }`
           : "bg-[#f8f8f8] border border-[#e8e8e8] cursor-default"
       } ${isDragging ? "opacity-50" : ""} ${isFlyingBack ? "animate-flyback" : ""}`}
       style={{
@@ -264,14 +269,24 @@ export function GridBlock({ block, type, onDelete, onResize, onUpdate }: Props) 
         )}
       </div>
 
-      {/* Resize handle — task blocks only */}
+      {/* Resize handles — task blocks only */}
       {isTask && (
-        <ResizeHandle
-          blockId={blockId}
-          currentEndsAt={endsAt}
-          startsAt={startsAt}
-          onResize={handleResize}
-        />
+        <>
+          <ResizeHandle
+            blockId={blockId}
+            startsAt={startsAt}
+            endsAt={endsAt}
+            edge="top"
+            onResize={handleResizeUpdate}
+          />
+          <ResizeHandle
+            blockId={blockId}
+            startsAt={startsAt}
+            endsAt={endsAt}
+            edge="bottom"
+            onResize={handleResizeUpdate}
+          />
+        </>
       )}
 
       {/* Slot duration editor popover — rendered via portal to escape overflow-hidden */}
