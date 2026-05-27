@@ -2,7 +2,7 @@ import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { timeToPixel } from "../lib/timeGrid";
+import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import type { GCalEvent, PlannerTimeBlock } from "../types/api";
 import { ResizeHandle } from "./ResizeHandle";
 import { SlotEditor } from "./SlotEditor";
@@ -70,7 +70,7 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
 
   const topPx = timeToPixel(startsAt);
   const bottomPx = timeToPixel(endsAt);
-  const heightPx = Math.max(bottomPx - topPx, 48); // min 1 slot height
+  const heightPx = Math.max(bottomPx - topPx, MIN_TIME_BLOCK_HEIGHT_PX);
 
   const isTask = type === "task";
   const [isHovered, setIsHovered] = useState(false);

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { resolveBlockTitle } from "../lib/resolveTaskTitle";
-import { timeToPixel } from "../lib/timeGrid";
+import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import type { ProposedBlock as ProposedBlockType } from "../types/api";
 import { AcceptRejectControls } from "./AcceptRejectControls";
 
@@ -49,7 +49,7 @@ export function ProposedBlock({
 
   const topPx = timeToPixel(block.starts_at);
   const bottomPx = timeToPixel(block.ends_at);
-  const heightPx = Math.max(bottomPx - topPx, 48);
+  const heightPx = Math.max(bottomPx - topPx, MIN_TIME_BLOCK_HEIGHT_PX);
 
   const title = getBlockTitle(block, taskMap);
   const timeRange = formatTimeRange(block.starts_at, block.ends_at);
