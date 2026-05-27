@@ -50,17 +50,17 @@ export function useAiPlan(date: string, userId: string) {
     const block = proposalState.proposal?.blocks[index];
     if (!block) return;
 
-    // Update local state first
-    proposalStore.acceptBlock(index);
-
-    // Create time_block via existing slot CRUD (D-04: source='ai')
+    // Persist the real time_block first so the dayPlan query has it before we
+    // unmount the proposed overlay; otherwise the grid briefly shows nothing.
     const slotData = blockToSlotRequest(block, date);
     try {
       await createSlot(slotData);
-      queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
+      await queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
     } catch {
-      // Slot creation failed — still keep the status update so user sees feedback
+      // Slot creation failed — still mark accepted so the user sees feedback
     }
+
+    proposalStore.acceptBlock(index);
 
     // Log feedback (fire-and-forget)
     submitAiPlanFeedback({
@@ -88,17 +88,16 @@ export function useAiPlan(date: string, userId: string) {
     const pending = getPendingBlocks(proposalState);
     if (pending.length === 0) return;
 
-    // Create all slots
+    // Create all slots and wait for the dayPlan query to refresh before
+    // marking them accepted, so the overlays don't unmount before the real
+    // GridBlocks land.
     const slotPromises = pending.map(({ block }) =>
       createSlot(blockToSlotRequest(block, date)).catch(() => null),
     );
     await Promise.all(slotPromises);
+    await queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
 
-    // Update store state
     proposalStore.approveAll();
-
-    // Invalidate query once
-    queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
 
     // Log feedback for each (fire-and-forget)
     for (const { index } of pending) {
