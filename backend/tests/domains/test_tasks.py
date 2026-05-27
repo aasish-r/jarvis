@@ -73,6 +73,24 @@ async def test_filter_by_status(client, auth_headers):
     assert len(res.json()) == 1
 
 
+async def test_filter_by_status_open_returns_all_non_done(client, auth_headers):
+    t1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
+    t2 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T2"})
+    t3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T3"})
+    await client.patch(
+        f"/api/tasks/{t2.json()['id']}", headers=auth_headers, json={"status": "scheduled"}
+    )
+    await client.patch(
+        f"/api/tasks/{t3.json()['id']}", headers=auth_headers, json={"status": "done"}
+    )
+
+    res = await client.get("/api/tasks?status=open", headers=auth_headers)
+    assert res.status_code == 200
+    titles = sorted(t["title"] for t in res.json())
+    assert titles == ["T1", "T2"]
+    assert all(t["id"] != t3.json()["id"] for t in res.json())
+
+
 async def test_filter_by_priority(client, auth_headers):
     await client.post("/api/tasks", headers=auth_headers, json={"title": "T1", "priority": 1})
     await client.post("/api/tasks", headers=auth_headers, json={"title": "T2", "priority": 5})
