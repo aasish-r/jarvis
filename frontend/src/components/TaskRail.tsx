@@ -36,6 +36,7 @@ function toChipTask(task: PlannerTaskSummary): Task {
     completed_at: task.completed_at,
     deferred_count: 0,
     comment_count: 0,
+    sort_rank: 1000,
     created_at: "",
     updated_at: "",
   };
