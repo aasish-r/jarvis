@@ -38,6 +38,12 @@ variable "llm_model" {
   default     = "deepseek/deepseek-chat"
 }
 
+variable "llm_planning_model" {
+  description = "LiteLLM model used for the planning tier (day planner). Empty = falls back to llm_model."
+  type        = string
+  default     = "deepseek/deepseek-reasoner"
+}
+
 variable "github_owner" {
   description = "GitHub username or org that owns the jarvis repo"
   type        = string

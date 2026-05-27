@@ -11,6 +11,7 @@ SECRETS=(
   "JWT_SECRET:jarvis-jwt-secret"
   "LLM_API_KEY:jarvis-llm-api-key"
   "LLM_MODEL:jarvis-llm-model"
+  "LLM_PLANNING_MODEL:jarvis-llm-planning-model"
   "DUCKDNS_TOKEN:jarvis-duckdns-token"
   "DUCKDNS_SUBDOMAIN:jarvis-duckdns-subdomain"
   "TELEGRAM_BOT_TOKEN:jarvis-telegram-bot-token"
