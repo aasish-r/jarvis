@@ -370,3 +370,31 @@ async def test_reorder_404_when_neighbor_missing(client, auth_headers):
         json={"after_task_id": "00000000-0000-0000-0000-000000000000"},
     )
     assert res.status_code == 404
+
+
+async def test_reorder_across_band_auto_promotes_priority(client, auth_headers):
+    p1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    p3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P3", "priority": 3})
+    # Drop P3 above P1 (cross-band, should auto-promote to P1).
+    res = await client.post(
+        f"/api/tasks/{p3.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"before_task_id": p1.json()["id"]},
+    )
+    assert res.status_code == 200
+    assert res.json()["priority"] == 1
+    assert res.json()["sort_rank"] == 512  # half of P1's 1024
+
+
+async def test_reorder_cross_band_logs_event(client, auth_headers):
+    p1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    p3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P3", "priority": 3})
+    p3_id = p3.json()["id"]
+    await client.post(
+        f"/api/tasks/{p3_id}/reorder",
+        headers=auth_headers,
+        json={"before_task_id": p1.json()["id"]},
+    )
+    events = await client.get(f"/api/tasks/{p3_id}/events", headers=auth_headers)
+    reasons = [e["reason"] for e in events.json()]
+    assert "priority_changed_via_reorder" in reasons
