@@ -23,6 +23,7 @@ from app.domains.tasks.schemas import (
     ParsedTaskResponse,
     ParseTaskRequest,
     PlanWeekResponse,
+    ReorderRequest,
     ScheduleRequest,
     SkipRequest,
     TaskCreate,
@@ -40,6 +41,7 @@ from app.domains.tasks.service import (
     list_board_tasks,
     list_tasks,
     list_tasks_for_week,
+    reorder_task,
     schedule_task,
     skip_task,
     start_task,
@@ -301,3 +303,22 @@ async def list_task_events_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     events = await list_events_for_task(db, task_id)
     return [TaskEventResponse.model_validate(e) for e in events]
+
+
+@router.post("/{task_id}/reorder", response_model=TaskResponse)
+async def reorder_task_route(
+    task_id: str,
+    req: ReorderRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await get_task(db, current_user.id, task_id)
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    try:
+        updated = await reorder_task(db, task, req.before_task_id, req.after_task_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    return TaskResponse.model_validate(updated)

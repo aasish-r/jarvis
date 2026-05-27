@@ -311,3 +311,62 @@ async def test_board_columns_ordered_by_priority_then_rank(client, auth_headers)
     confirmed = [t["title"] for t in res.json()["confirmed"]]
     assert confirmed == ["B", "A"]  # P1 before P3
     _ = (a, b)
+
+
+async def test_reorder_between_two_neighbors_uses_midpoint(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})  # rank 1024
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})  # rank 2048
+    c = await client.post("/api/tasks", headers=auth_headers, json={"title": "C"})  # rank 3072
+    # Move C between A and B → midpoint(1024, 2048) = 1536
+    res = await client.post(
+        f"/api/tasks/{c.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"after_task_id": a.json()["id"]},
+    )
+    assert res.status_code == 200
+    assert res.json()["sort_rank"] == 1536
+    _ = b
+
+
+async def test_reorder_to_top_uses_above_band(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})  # rank 1024
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})  # rank 2048
+    # Drop B at the top — before A.
+    res = await client.post(
+        f"/api/tasks/{b.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"before_task_id": a.json()["id"]},
+    )
+    assert res.status_code == 200
+    # New rank = a.rank // 2 = 512
+    assert res.json()["sort_rank"] == 512
+
+
+async def test_reorder_to_bottom_uses_below_band(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})  # rank 1024
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})  # rank 2048
+    # Drop A after B (becomes the new bottom).
+    res = await client.post(
+        f"/api/tasks/{a.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"after_task_id": b.json()["id"]},
+    )
+    assert res.status_code == 200
+    # New rank = b.rank + 1024 = 3072
+    assert res.json()["sort_rank"] == 3072
+
+
+async def test_reorder_requires_one_of_before_or_after(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
+    res = await client.post(f"/api/tasks/{a.json()['id']}/reorder", headers=auth_headers, json={})
+    assert res.status_code == 400
+
+
+async def test_reorder_404_when_neighbor_missing(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
+    res = await client.post(
+        f"/api/tasks/{a.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"after_task_id": "00000000-0000-0000-0000-000000000000"},
+    )
+    assert res.status_code == 404
