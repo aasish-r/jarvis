@@ -198,6 +198,7 @@ export function TimeGrid({
             key={block.id}
             block={block}
             type="task"
+            availableTasks={unscheduledTasks}
             onDelete={onDeleteBlock}
             onResize={onResizeBlock}
             onUpdate={onUpdateBlock}
@@ -216,8 +217,11 @@ export function TimeGrid({
         {/* Proposed AI blocks */}
         {proposedBlocks?.map((block, index) => {
           const status = blockStatuses?.[index] ?? "pending";
-          // Rejected blocks handle their own fade-out, then unmount
-          if (status === "rejected") return null;
+          // Rejected blocks handle their own fade-out, then unmount.
+          // Accepted blocks unmount once the real scheduled slot exists —
+          // otherwise the persisted overlay shadows the real GridBlock and
+          // makes deletion appear to fail.
+          if (status === "rejected" || status === "accepted") return null;
           return (
             <ProposedBlock
               key={`proposed-${index}`}
