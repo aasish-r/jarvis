@@ -5,8 +5,9 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
+import { arrayMove } from "@dnd-kit/sortable";
 import { useCallback, useEffect, useState } from "react";
-import { scheduleTask, skipTask, updateTask } from "../api/tasks";
+import { reorderTask, scheduleTask, skipTask, updateTask } from "../api/tasks";
 import { todayLocalIso } from "../lib/dates";
 import { tasksPageStore } from "../stores/tasksPageStore";
 import type { BoardStatus, BoardTasks, Task } from "../types/api";
@@ -204,8 +205,66 @@ export function TaskBoard({
     const fromColumn = active.data.current?.fromColumn as
       | BoardStatus
       | undefined;
-    const toColumn = over.data.current?.columnStatus as BoardStatus | undefined;
-    if (!task || !fromColumn || !toColumn) return;
+    if (!task || !fromColumn) return;
+
+    // Drop target may be a column (cross-column move) or another card (within-column reorder).
+    const toColumnFromColumn = over.data.current?.columnStatus as
+      | BoardStatus
+      | undefined;
+    const overTask = over.data.current?.task as Task | undefined;
+    const overFromColumn = over.data.current?.fromColumn as
+      | BoardStatus
+      | undefined;
+
+    // Within-column reorder: dropped on another card in the same column.
+    if (overTask && overFromColumn === fromColumn && overTask.id !== task.id) {
+      const before = board;
+      const items = sortFor(fromColumn, board[fromColumn]);
+      const fromIdx = items.findIndex((t) => t.id === task.id);
+      const toIdx = items.findIndex((t) => t.id === overTask.id);
+      if (fromIdx === -1 || toIdx === -1) return;
+      const reordered = arrayMove(items, fromIdx, toIdx);
+
+      // Determine API args: place the moved task next to the neighbor on the
+      // appropriate side. If we moved the task UP, it now sits BEFORE overTask.
+      // If we moved it DOWN, it sits AFTER overTask.
+      const movedDown = toIdx > fromIdx;
+      const reqArgs = movedDown
+        ? { after_task_id: overTask.id }
+        : { before_task_id: overTask.id };
+
+      // Optimistic local sort_rank update — assign a rank that puts the moved
+      // task in the new position. We don't try to compute the exact midpoint
+      // client-side; we just update the array order. The next refresh
+      // applies the canonical rank from the server.
+      const optimisticBoard: BoardTasks = {
+        ...board,
+        [fromColumn]: reordered.map((t) => ({
+          ...t,
+          // Synthesize a strictly-increasing local rank only inside the
+          // moving task's priority band so sortFor renders the new order.
+          sort_rank:
+            t.id === task.id
+              ? overTask.sort_rank + (movedDown ? 1 : -1)
+              : t.sort_rank,
+          priority: t.id === task.id ? overTask.priority : t.priority,
+        })),
+      };
+      setBoard(optimisticBoard);
+
+      try {
+        await reorderTask(task.id, reqArgs);
+        await refresh();
+      } catch {
+        setBoard(before);
+        flashRejected(task.id);
+      }
+      return;
+    }
+
+    // Cross-column drop (existing flow).
+    const toColumn = toColumnFromColumn;
+    if (!toColumn) return;
     if (fromColumn === toColumn) return;
 
     if (!isAllowedTransition(fromColumn, toColumn)) {
@@ -249,7 +308,6 @@ export function TaskBoard({
       patch.scheduled_time = null;
     }
 
-    // Optimistic local move
     const before = board;
     setBoard(moveLocally(board, task.id, fromColumn, toColumn, patch));
 
