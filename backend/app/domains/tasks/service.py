@@ -14,6 +14,32 @@ from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
 
+RANK_STRIDE = 1024
+RANK_REBALANCE_THRESHOLD = 1
+
+
+async def assign_initial_rank(db: AsyncSession, user_id: str, priority: int) -> int:
+    """Return rank for a new task at the bottom of its priority band."""
+    result = await db.execute(
+        select(sa_func.max(Task.sort_rank)).where(
+            Task.user_id == user_id, Task.priority == priority
+        )
+    )
+    current_max = result.scalar_one_or_none()
+    return (current_max or 0) + RANK_STRIDE
+
+
+async def _rebalance_band(db: AsyncSession, user_id: str, priority: int) -> None:
+    """Re-number every task in (user_id, priority) by RANK_STRIDE in current order."""
+    result = await db.execute(
+        select(Task)
+        .where(Task.user_id == user_id, Task.priority == priority)
+        .order_by(Task.sort_rank, Task.id)
+    )
+    for i, task in enumerate(result.scalars().all(), start=1):
+        task.sort_rank = i * RANK_STRIDE
+    await db.flush()
+
 
 def _with_comment_counts(query):
     subq = (
@@ -62,10 +88,12 @@ async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
 
 
 async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
+    priority = data.get("priority", 3)
+    data["sort_rank"] = await assign_initial_rank(db, user_id, priority)
     task = Task(user_id=user_id, **data)
     db.add(task)
     await db.flush()
-    logger.info("Task created id=%s user=%s", task.id, user_id)
+    logger.info("Task created id=%s user=%s rank=%d", task.id, user_id, task.sort_rank)
     await db.refresh(task)
     return task
 
