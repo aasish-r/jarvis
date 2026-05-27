@@ -72,4 +72,75 @@ describe("TaskLinkPicker", () => {
 
     expect(screen.getByText("No tasks match")).toBeInTheDocument();
   });
+
+  it("renders selected tasks as chips and fires onChange when removing a chip", () => {
+    const handleChange = vi.fn();
+
+    render(
+      <TaskLinkPicker
+        tasks={TASKS}
+        selectedIds={["t1", "t3"]}
+        onChange={handleChange}
+      />,
+    );
+
+    expect(screen.getByText("Refactor migration script")).toBeInTheDocument();
+    expect(screen.getByText("Refresh prod backups")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Unlink Refactor migration script" }),
+    );
+
+    expect(handleChange).toHaveBeenCalledWith(["t3"]);
+  });
+
+  it("adds a task to the chip row when a dropdown row is clicked", () => {
+    const handleChange = vi.fn();
+
+    render(
+      <TaskLinkPicker
+        tasks={TASKS}
+        selectedIds={[]}
+        onChange={handleChange}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Refactor calendar grid/ }),
+    );
+
+    expect(handleChange).toHaveBeenCalledWith(["t2"]);
+  });
+
+  it("hides already-selected tasks from the dropdown", () => {
+    render(
+      <TaskLinkPicker
+        tasks={TASKS}
+        selectedIds={["t1"]}
+        onChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryAllByText("Refactor migration script")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "Unlink Refactor migration script" }),
+    ).toBeInTheDocument();
+  });
+
+  it("marks tasks linked to other slots with 'linked elsewhere'", () => {
+    render(
+      <TaskLinkPicker
+        tasks={TASKS}
+        selectedIds={[]}
+        onChange={vi.fn()}
+        otherLinkedIds={new Set(["t2"])}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Search tasks…"), {
+      target: { value: "calendar" },
+    });
+
+    expect(screen.getByText("linked elsewhere")).toBeInTheDocument();
+  });
 });
