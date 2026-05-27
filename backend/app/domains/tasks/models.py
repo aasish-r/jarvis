@@ -27,6 +27,7 @@ class Task(Base):
     scheduled_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deferred_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sort_rank: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
