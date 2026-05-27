@@ -626,6 +626,7 @@ export interface PlannerTaskSummary {
 
 export interface PlannerTimeBlock {
   id: string;
+  title: string;
   starts_at: string;
   ends_at: string;
   block_type: "task" | "focus" | "break" | "personal";
@@ -680,6 +681,7 @@ export interface DayPlan {
 }
 
 export interface SlotCreateRequest {
+  title?: string | null;
   block_type: "task" | "focus" | "break" | "personal";
   source?: "manual" | "ai" | "telegram";
   starts_at: string;
@@ -697,6 +699,7 @@ export interface SlotCreateRequest {
 }
 
 export interface SlotUpdateRequest {
+  title?: string | null;
   starts_at?: string | null;
   ends_at?: string | null;
   block_type?: "task" | "focus" | "break" | "personal" | null;

@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useRef } from "react";
-import type { PlannerTimeBlock } from "../types/api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  buildDateTime,
+  compareTimes,
+  normalizeSlotTitle,
+} from "../lib/plannerSlots";
+import type { PlannerTimeBlock, SlotUpdateRequest } from "../types/api";
 
 interface SlotEditorProps {
   block: PlannerTimeBlock;
   anchorRect: { top: number; left: number; width: number };
-  onUpdateDuration: (id: string, newEndsAt: string) => void;
+  onUpdate: (id: string, data: SlotUpdateRequest) => void;
+  onDelete: (id: string) => void;
   onClose: () => void;
 }
 
-const DURATION_OPTIONS = [
-  { label: "15m", minutes: 15 },
-  { label: "30m", minutes: 30 },
-  { label: "45m", minutes: 45 },
-  { label: "1h", minutes: 60 },
-  { label: "1.5h", minutes: 90 },
-  { label: "2h", minutes: 120 },
+const BLOCK_TYPES: { value: PlannerTimeBlock["block_type"]; label: string }[] = [
+  { value: "task", label: "Task" },
+  { value: "focus", label: "Focus" },
+  { value: "break", label: "Break" },
+  { value: "personal", label: "Personal" },
 ];
 
 function formatTime(isoOrTime: string): string {
@@ -24,45 +28,27 @@ function formatTime(isoOrTime: string): string {
   return isoOrTime.slice(0, 5);
 }
 
-function getBlockDurationMinutes(startsAt: string, endsAt: string): number {
-  const startParts = formatTime(startsAt).split(":").map(Number);
-  const endParts = formatTime(endsAt).split(":").map(Number);
-  const startMin = startParts[0] * 60 + startParts[1];
-  const endMin = endParts[0] * 60 + endParts[1];
-  return endMin - startMin;
-}
-
-function computeNewEndsAt(startsAt: string, durationMinutes: number): string {
-  // Parse start time
-  let datePart = "";
-  let timePart: string;
+function datePartFromDateTime(startsAt: string): string {
   if (startsAt.includes("T")) {
-    [datePart, timePart] = startsAt.split("T");
-  } else {
-    timePart = startsAt;
+    return startsAt.split("T")[0];
   }
-  const [hours, minutes] = timePart.split(":").map(Number);
-  const totalMinutes = hours * 60 + minutes + durationMinutes;
-  const newHours = Math.floor(totalMinutes / 60) % 24;
-  const newMinutes = totalMinutes % 60;
-  const newTime = `${String(newHours).padStart(2, "0")}:${String(newMinutes).padStart(2, "0")}`;
-
-  if (datePart) {
-    // Preserve seconds/timezone if present in original
-    return `${datePart}T${newTime}:00`;
-  }
-  return newTime;
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function SlotEditor({
   block,
   anchorRect,
-  onUpdateDuration,
+  onUpdate,
+  onDelete,
   onClose,
 }: SlotEditorProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const currentDuration = getBlockDurationMinutes(block.starts_at, block.ends_at);
-  const title = block.tasks?.[0]?.title || block.notes || "Untitled block";
+  const datePart = datePartFromDateTime(block.starts_at);
+  const [title, setTitle] = useState(block.title);
+  const [startTime, setStartTime] = useState(formatTime(block.starts_at));
+  const [endTime, setEndTime] = useState(formatTime(block.ends_at));
+  const [blockType, setBlockType] = useState(block.block_type);
+  const [error, setError] = useState<string | null>(null);
 
   // Click-outside handler
   useEffect(() => {
@@ -90,60 +76,139 @@ export function SlotEditor({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  const handleDurationSelect = useCallback(
-    (minutes: number) => {
-      const newEndsAt = computeNewEndsAt(block.starts_at, minutes);
-      onUpdateDuration(block.id, newEndsAt);
-      onClose();
-    },
-    [block.id, block.starts_at, onUpdateDuration, onClose],
-  );
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const normalizedTitle = normalizeSlotTitle(title);
+    if (!normalizedTitle) {
+      setError("Name this slot before saving.");
+      return;
+    }
+    if (compareTimes(startTime, endTime) >= 0) {
+      setError("End time must be after start time.");
+      return;
+    }
+
+    onUpdate(block.id, {
+      title: normalizedTitle,
+      starts_at: buildDateTime(datePart, startTime),
+      ends_at: buildDateTime(datePart, endTime),
+      block_type: blockType,
+      effort_category:
+        blockType === "task"
+          ? (block.effort_category as SlotUpdateRequest["effort_category"])
+          : null,
+    });
+    onClose();
+  };
 
   return (
     <div
       ref={ref}
-      className="fixed bg-bg-card border border-border-default rounded-md shadow-lg p-3 min-w-[200px]"
+      className="fixed min-w-[240px] rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
       style={{
         top: anchorRect.top,
         left: anchorRect.left,
-        width: Math.max(anchorRect.width, 200),
+        width: Math.max(anchorRect.width, 260),
         zIndex: 9999,
       }}
       role="dialog"
-      aria-label="Edit block duration"
+      aria-label="Edit slot"
     >
-      {/* Block title */}
-      <div className="text-[11px] font-medium text-text-primary truncate mb-1">
-        {title}
-      </div>
+      <form onSubmit={handleSubmit}>
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-medium text-text-primary">Edit slot</p>
+            <p className="text-[10px] text-text-dim">
+              {formatTime(block.starts_at)} - {formatTime(block.ends_at)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded px-1.5 py-0.5 text-[11px] text-text-dim hover:text-text-primary"
+            aria-label="Close slot editor"
+          >
+            ×
+          </button>
+        </div>
 
-      {/* Current time range */}
-      <div className="text-[10px] text-text-dim mb-2">
-        {formatTime(block.starts_at)} - {formatTime(block.ends_at)}
-      </div>
+        <label className="mb-2 block text-[10px] font-medium text-text-muted">
+          Slot title
+          <input
+            value={title}
+            onChange={(event) => {
+              setTitle(event.target.value);
+              setError(null);
+            }}
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+          />
+        </label>
 
-      {/* Duration pills */}
-      <div className="flex flex-wrap gap-1.5">
-        {DURATION_OPTIONS.map(({ label, minutes }) => {
-          const isActive = currentDuration === minutes;
-          return (
-            <button
-              key={label}
-              type="button"
-              onClick={() => handleDurationSelect(minutes)}
-              className={`px-2 py-0.5 text-[10px] rounded-full border transition-colors ${
-                isActive
-                  ? "bg-accent-gold text-white border-accent-gold"
-                  : "bg-bg-chip border-border-default text-text-primary hover:border-accent-gold-pale"
-              }`}
-              aria-pressed={isActive}
-              aria-label={`Set duration to ${label}`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+        <div className="mb-2 grid grid-cols-2 gap-2">
+          <label className="block text-[10px] font-medium text-text-muted">
+            Start time
+            <input
+              type="time"
+              value={startTime}
+              onChange={(event) => {
+                setStartTime(event.target.value);
+                setError(null);
+              }}
+              className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            />
+          </label>
+          <label className="block text-[10px] font-medium text-text-muted">
+            End time
+            <input
+              type="time"
+              value={endTime}
+              onChange={(event) => {
+                setEndTime(event.target.value);
+                setError(null);
+              }}
+              className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            />
+          </label>
+        </div>
+
+        <label className="mb-2 block text-[10px] font-medium text-text-muted">
+          Slot type
+          <select
+            value={blockType}
+            onChange={(event) =>
+              setBlockType(event.target.value as PlannerTimeBlock["block_type"])
+            }
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+          >
+            {BLOCK_TYPES.map((type) => (
+              <option key={type.value} value={type.value}>
+                {type.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {error && <p className="mb-2 text-[10px] text-accent-red">{error}</p>}
+
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              onDelete(block.id);
+              onClose();
+            }}
+            className="rounded border border-border-default px-2 py-1.5 text-[11px] text-accent-red hover:border-accent-red"
+          >
+            Delete slot
+          </button>
+          <button
+            type="submit"
+            className="rounded bg-accent-gold px-3 py-1.5 text-[11px] font-medium text-white hover:bg-accent-gold-dark"
+          >
+            Save changes
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

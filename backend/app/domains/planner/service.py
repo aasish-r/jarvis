@@ -7,6 +7,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.goals.models import Goal
 from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.tasks.models import Task
 from app.domains.tasks.service import schedule_task
@@ -14,7 +15,70 @@ from app.domains.tasks.service import schedule_task
 logger = logging.getLogger(__name__)
 
 # Fields allowed for update via PATCH (D-15 allowlist).
-_UPDATABLE_FIELDS = frozenset({"starts_at", "ends_at", "block_type", "effort_category", "notes"})
+_UPDATABLE_FIELDS = frozenset(
+    {"title", "starts_at", "ends_at", "block_type", "effort_category", "notes"}
+)
+
+_DEFAULT_TITLES = {
+    "task": "Task Block",
+    "focus": "Focus Block",
+    "break": "Break",
+    "personal": "Personal Block",
+}
+
+
+def _normalize_title(title: str | None) -> str | None:
+    if title is None:
+        return None
+    stripped = title.strip()
+    return stripped[:255] or None
+
+
+def _title_from_effort_category(category: str) -> str:
+    return f"{category.replace('_', ' ').title()} Block"
+
+
+def _title_from_tasks(tasks: list[Task]) -> str | None:
+    titles = [task.title.strip() for task in tasks if task.title.strip()]
+    if not titles:
+        return None
+    if len(titles) == 1:
+        return titles[0][:255]
+    return f"{titles[0]} + {len(titles) - 1} more"[:255]
+
+
+async def _derive_slot_title(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    title: str | None,
+    block_type: str,
+    effort_category: str | None,
+    tasks: list[Task],
+) -> str:
+    explicit_title = _normalize_title(title)
+    if explicit_title:
+        return explicit_title
+
+    goal_ids = {task.goal_id for task in tasks if task.goal_id}
+    if len(goal_ids) == 1:
+        goal_id = next(iter(goal_ids))
+        result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+        goal = result.scalar_one_or_none()
+        if goal and goal.name.strip():
+            return goal.name.strip()[:255]
+
+    task_categories = {task.effort_category for task in tasks if task.effort_category}
+    if len(task_categories) == 1:
+        return _title_from_effort_category(next(iter(task_categories)))
+    if effort_category:
+        return _title_from_effort_category(effort_category)
+
+    task_title = _title_from_tasks(tasks)
+    if task_title:
+        return task_title
+
+    return _DEFAULT_TITLES.get(block_type, "Time Block")
 
 
 async def get_slot(db: AsyncSession, user_id: str, slot_id: str) -> TimeBlock | None:
@@ -45,16 +109,28 @@ async def list_slots_for_day(
 async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     """Create a new time slot and mirror scheduled_date to linked tasks (D-14)."""
     task_ids: list[str] = data.pop("task_ids", [])
-    block = TimeBlock(id=str(uuid.uuid4()), user_id=user_id, **data)
-    db.add(block)
-    await db.flush()
-
+    requested_title = data.pop("title", None)
+    tasks: list[Task] = []
     if task_ids:
-        # Validate task ownership and insert junction rows.
         result = await db.execute(
             select(Task).where(Task.id.in_(task_ids), Task.user_id == user_id)
         )
         tasks = list(result.scalars().all())
+
+    data["title"] = await _derive_slot_title(
+        db,
+        user_id,
+        title=requested_title,
+        block_type=data["block_type"],
+        effort_category=data.get("effort_category"),
+        tasks=tasks,
+    )
+    block = TimeBlock(id=str(uuid.uuid4()), user_id=user_id, **data)
+    db.add(block)
+    await db.flush()
+
+    if tasks:
+        # Validate task ownership and insert junction rows.
         for task in tasks:
             await db.execute(
                 time_block_tasks.insert().values(time_block_id=block.id, task_id=task.id)
@@ -77,6 +153,8 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
     starts_at_changed = False
     for key, value in data.items():
         if key in _UPDATABLE_FIELDS:
+            if key == "title":
+                value = _normalize_title(value) or block.title
             if key == "starts_at" and value != block.starts_at:
                 starts_at_changed = True
             setattr(block, key, value)

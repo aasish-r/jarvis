@@ -27,6 +27,7 @@ class TaskSummaryOut(BaseModel):
 
 class TimeBlockOut(BaseModel):
     id: str
+    title: str
     starts_at: datetime
     ends_at: datetime
     block_type: Literal["task", "focus", "break", "personal"]
@@ -43,6 +44,7 @@ class TimeBlockOut(BaseModel):
 
 
 class SlotCreateRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=255)
     block_type: Literal["task", "focus", "break", "personal"]
     source: Literal["manual", "ai", "telegram"] = "manual"
     starts_at: datetime
@@ -55,6 +57,7 @@ class SlotCreateRequest(BaseModel):
 
 
 class SlotUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=255)
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     block_type: Literal["task", "focus", "break", "personal"] | None = None

@@ -4,7 +4,10 @@ import type { ReactNode } from "react";
 interface Props {
   time: string; // HH:MM format like "09:00"
   isHour: boolean;
-  onCreateClick?: (time: string) => void;
+  onSelectionStart?: (time: string) => void;
+  onSelectionEnter?: (time: string) => void;
+  onSelectionEnd?: () => void;
+  isSelecting?: boolean;
   children?: ReactNode;
 }
 
@@ -16,7 +19,15 @@ function addThirtyMinutes(time: string): string {
   return `${String(newH).padStart(2, "0")}:${String(newM).padStart(2, "0")}`;
 }
 
-export function TimeSlot({ time, isHour, onCreateClick, children }: Props) {
+export function TimeSlot({
+  time,
+  isHour,
+  onSelectionStart,
+  onSelectionEnter,
+  onSelectionEnd,
+  isSelecting = false,
+  children,
+}: Props) {
   const { setNodeRef, isOver } = useDroppable({
     id: `slot-${time}`,
     data: { zone: "grid-slot", startsAt: time },
@@ -30,7 +41,13 @@ export function TimeSlot({ time, isHour, onCreateClick, children }: Props) {
       className="relative"
       style={{ height: 48 }}
       aria-label={`${time} to ${endTime}`}
-      onClick={() => onCreateClick?.(time)}
+      onPointerDown={(event) => {
+        if (!onSelectionStart || event.button !== 0) return;
+        event.preventDefault();
+        onSelectionStart(time);
+      }}
+      onPointerEnter={() => onSelectionEnter?.(time)}
+      onPointerUp={() => onSelectionEnd?.()}
     >
       {/* Slot border line */}
       <div
@@ -55,6 +72,13 @@ export function TimeSlot({ time, isHour, onCreateClick, children }: Props) {
             Drop here - {time}-{endTime}
           </span>
         </div>
+      )}
+
+      {isSelecting && (
+        <div
+          className="absolute inset-0 z-0 rounded border border-dashed border-accent-gold-pale bg-accent-gold/10"
+          aria-hidden="true"
+        />
       )}
 
       {children}

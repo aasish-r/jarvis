@@ -3,7 +3,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
-import type { GCalEvent, PlannerTimeBlock } from "../types/api";
+import type { GCalEvent, PlannerTimeBlock, SlotUpdateRequest } from "../types/api";
 import { ResizeHandle } from "./ResizeHandle";
 import { SlotEditor } from "./SlotEditor";
 
@@ -13,6 +13,7 @@ interface Props {
   gridStartHour?: number;
   onDelete?: (id: string) => void;
   onResize?: (id: string, newEndsAt: string) => void;
+  onUpdate?: (id: string, data: SlotUpdateRequest) => void;
 }
 
 function getBlockTimes(
@@ -37,7 +38,7 @@ function getBlockTitle(
 ): string {
   if (type === "task") {
     const tb = block as PlannerTimeBlock;
-    return tb.tasks?.[0]?.title || tb.notes || "Untitled block";
+    return tb.title;
   }
   const ev = block as GCalEvent;
   return (ev.summary as string) || (ev.title as string) || "Calendar event";
@@ -76,7 +77,7 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${formatTime(startsAt)} - ${formatTime(endsAt)}`;
 }
 
-export function GridBlock({ block, type, onDelete, onResize }: Props) {
+export function GridBlock({ block, type, onDelete, onResize, onUpdate }: Props) {
   const { startsAt, endsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
   const title = getBlockTitle(block, type);
@@ -163,12 +164,6 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
         width: rect.width,
       });
       setShowEditor(true);
-    }
-  };
-
-  const handleEditorUpdateDuration = (id: string, newEndsAt: string) => {
-    if (onResize) {
-      onResize(id, newEndsAt);
     }
   };
 
@@ -287,7 +282,14 @@ export function GridBlock({ block, type, onDelete, onResize }: Props) {
           <SlotEditor
             block={block as PlannerTimeBlock}
             anchorRect={editorRect}
-            onUpdateDuration={handleEditorUpdateDuration}
+            onUpdate={(id, data) => {
+              if (onUpdate) {
+                onUpdate(id, data);
+              } else if (data.ends_at && onResize) {
+                onResize(id, data.ends_at);
+              }
+            }}
+            onDelete={handleDelete}
             onClose={() => setShowEditor(false)}
           />,
           document.body,
