@@ -35,14 +35,47 @@ export function TaskLinkPicker({
     return filtered.slice(0, DROPDOWN_CAP);
   }, [tasks, query, selectedSet]);
 
+  const selectedTasks = useMemo(
+    () =>
+      selectedIds
+        .map((id) => tasks.find((t) => t.id === id))
+        .filter((t): t is PlannerTaskSummary => Boolean(t)),
+    [selectedIds, tasks],
+  );
+
   const addTask = (id: string) => {
     onChange([...selectedIds, id]);
     setQuery("");
   };
 
+  const removeTask = (id: string) => {
+    onChange(selectedIds.filter((existing) => existing !== id));
+  };
+
   return (
     <div>
       <p className="mb-1 text-[10px] font-medium text-text-muted">Link tasks</p>
+
+      {selectedTasks.length > 0 && (
+        <div className="mb-1 flex flex-wrap gap-1">
+          {selectedTasks.map((task) => (
+            <span
+              key={task.id}
+              className="inline-flex items-center gap-1 rounded-full bg-bg-chip px-2 py-0.5 text-[10px] text-text-primary"
+            >
+              <span className="max-w-[140px] truncate">{task.title}</span>
+              <button
+                type="button"
+                onClick={() => removeTask(task.id)}
+                className="text-text-dim hover:text-accent-red"
+                aria-label={`Unlink ${task.title}`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       <input
         type="text"
