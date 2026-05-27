@@ -47,7 +47,6 @@ describe("TimeGrid manual slot creation", () => {
             scheduledBlocks={[]}
             gcalEvents={[]}
             selectedDate="2026-05-28"
-            unscheduledTasks={[task]}
             onCreateSlot={onCreateSlot}
           />
         </DndContext>
@@ -115,7 +114,6 @@ describe("TimeGrid manual slot creation", () => {
             scheduledBlocks={[]}
             gcalEvents={[]}
             selectedDate="2026-05-28"
-            unscheduledTasks={[task]}
             onCreateSlot={onCreateSlot}
           />
         </DndContext>
@@ -156,7 +154,6 @@ describe("TimeGrid manual slot creation", () => {
             scheduledBlocks={[]}
             gcalEvents={[]}
             selectedDate="2026-05-28"
-            unscheduledTasks={[task]}
             onCreateSlot={onCreateSlot}
           />
         </DndContext>
