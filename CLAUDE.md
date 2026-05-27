@@ -82,45 +82,11 @@ Detailed documentation split by concern — read these when you need deeper cont
 | [ARCHITECTURE.md](docs/ai-context/ARCHITECTURE.md) | Components, layers, abstractions, entry points, constraints, anti-patterns | Before modifying cross-cutting concerns or adding new domains |
 | [STACK.md](docs/ai-context/STACK.md) | Languages, frameworks, dependencies, configuration, platform | Before adding dependencies or changing infrastructure |
 
-<!-- GSD:project-start source:PROJECT.md -->
 ## Project
 
-**Transparent Calorie Computation Editor**
+Project context lives in [docs/superpowers/project/PROJECT.md](docs/superpowers/project/PROJECT.md). Backlog in [docs/superpowers/project/BACKLOG.md](docs/superpowers/project/BACKLOG.md). New phase work uses `superpowers:brainstorming` → `superpowers:writing-plans` → `superpowers:subagent-driven-development`.
 
-A feature for Jarvis's nutrition tracking that replaces the flat calorie edit form with a full ingredient-level computation editor. Users can see how each meal's calories were calculated (qty × unit → grams × kcal/100g), fix any step in the chain, and optionally save corrections (both calorie density and unit-to-gram conversions) to their personal food library for future use.
-
-**Core Value:** When a calorie calculation is wrong, the user can see exactly *why* it's wrong and fix the specific thing that's off — not just override the final number.
-
-### Constraints
-
-- **Tech stack**: Must use existing SQLAlchemy models, FastAPI services, React/Tailwind frontend
-- **Data model**: Unit conversions must be per-user (scoped by user_id like all other data)
-- **AI integration**: Extraction engine must check user's saved conversions before LLM fallback
-<!-- GSD:project-end -->
-
-<!-- GSD:skills-start source:skills/ -->
 ## Project Skills
 
 - **`/validate`** — Post-change validation. Auto-detects affected flows from git diff, dispatches parallel subagents to verify API, UI, and DB/log state. Full docs: [TESTING.md](docs/ai-context/TESTING.md)
 - **Sketch findings for jarvis** (design decisions, CSS patterns, visual direction for `/guidelines` page, `/planner` page, AI proposal UI, and backlogged AI prompt entry) → `Skill("sketch-findings-jarvis")`
-<!-- GSD:skills-end -->
-
-<!-- GSD:workflow-start source:GSD defaults -->
-## GSD Workflow Enforcement
-
-Before using Edit, Write, or other file-changing tools, start work through a GSD command so planning artifacts and execution context stay in sync.
-
-Use these entry points:
-- `/gsd-quick` for small fixes, doc updates, and ad-hoc tasks
-- `/gsd-debug` for investigation and bug fixing
-- `/gsd-execute-phase` for planned phase work
-
-Do not make direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
-<!-- GSD:workflow-end -->
-
-<!-- GSD:profile-start -->
-## Developer Profile
-
-> Profile not yet configured. Run `/gsd-profile-user` to generate your developer profile.
-> This section is managed by `generate-claude-profile` -- do not edit manually.
-<!-- GSD:profile-end -->
