@@ -19,3 +19,5 @@ export function timeToPixel(timeStr: string): number {
   }
   return hours * 96 + (minutes / 30) * 48;
 }
+
+export const MIN_TIME_BLOCK_HEIGHT_PX = 24;
