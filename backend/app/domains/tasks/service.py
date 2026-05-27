@@ -14,6 +14,32 @@ from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
 
+RANK_STRIDE = 1024
+RANK_REBALANCE_THRESHOLD = 1
+
+
+async def assign_initial_rank(db: AsyncSession, user_id: str, priority: int) -> int:
+    """Return rank for a new task at the bottom of its priority band."""
+    result = await db.execute(
+        select(sa_func.max(Task.sort_rank)).where(
+            Task.user_id == user_id, Task.priority == priority
+        )
+    )
+    current_max = result.scalar_one_or_none()
+    return (current_max or 0) + RANK_STRIDE
+
+
+async def _rebalance_band(db: AsyncSession, user_id: str, priority: int) -> None:
+    """Re-number every task in (user_id, priority) by RANK_STRIDE in current order."""
+    result = await db.execute(
+        select(Task)
+        .where(Task.user_id == user_id, Task.priority == priority)
+        .order_by(Task.sort_rank, Task.id)
+    )
+    for i, task in enumerate(result.scalars().all(), start=1):
+        task.sort_rank = i * RANK_STRIDE
+    await db.flush()
+
 
 def _with_comment_counts(query):
     subq = (
@@ -64,10 +90,12 @@ async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
 
 
 async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
+    priority = data.get("priority", 3)
+    data["sort_rank"] = await assign_initial_rank(db, user_id, priority)
     task = Task(user_id=user_id, **data)
     db.add(task)
     await db.flush()
-    logger.info("Task created id=%s user=%s", task.id, user_id)
+    logger.info("Task created id=%s user=%s rank=%d", task.id, user_id, task.sort_rank)
     await db.refresh(task)
     return task
 
@@ -75,6 +103,12 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
 async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     old_status = task.status
     new_status = data.get("status")
+    old_priority = task.priority
+    new_priority = data.get("priority")
+
+    # If priority is changing, re-rank to bottom of new band before applying other fields.
+    if new_priority is not None and new_priority != old_priority:
+        data["sort_rank"] = await assign_initial_rank(db, task.user_id, new_priority)
 
     for key, value in data.items():
         setattr(task, key, value)
@@ -171,6 +205,150 @@ async def defer_task(
     return task
 
 
+async def reorder_task(
+    db: AsyncSession,
+    task: Task,
+    before_task_id: str | None,
+    after_task_id: str | None,
+) -> Task:
+    """Move `task` to a new sort_rank position next to a neighbor.
+
+    Exactly one of before/after must be provided. before = neighbor below
+    the new position; after = neighbor above. Auto-promotes priority if
+    neighbor is in a different band.
+    """
+    if (before_task_id is None) == (after_task_id is None):
+        raise ValueError("exactly one of before_task_id / after_task_id required")
+
+    neighbor_id = before_task_id or after_task_id
+    neighbor_result = await db.execute(
+        select(Task).where(Task.id == neighbor_id, Task.user_id == task.user_id)
+    )
+    neighbor = neighbor_result.scalar_one_or_none()
+    if neighbor is None:
+        raise LookupError("neighbor task not found")
+
+    target_priority = neighbor.priority
+    priority_changed = target_priority != task.priority
+
+    # Find the rank of the task on the *other* side of the gap.
+    if after_task_id is not None:
+        # Inserting AFTER neighbor — find smallest rank greater than neighbor in same band.
+        other_result = await db.execute(
+            select(Task.sort_rank)
+            .where(
+                Task.user_id == task.user_id,
+                Task.priority == target_priority,
+                Task.sort_rank > neighbor.sort_rank,
+                Task.id != task.id,
+            )
+            .order_by(Task.sort_rank.asc())
+            .limit(1)
+        )
+        other_rank = other_result.scalar_one_or_none()
+        if other_rank is None:
+            new_rank = neighbor.sort_rank + RANK_STRIDE
+        else:
+            new_rank = (neighbor.sort_rank + other_rank) // 2
+            if new_rank == neighbor.sort_rank or new_rank == other_rank:
+                # Gap collapsed; rebalance.
+                old_priority = task.priority
+                task.priority = target_priority
+                await _rebalance_band(db, task.user_id, target_priority)
+                # Re-fetch neighbor's new rank after rebalance and recompute.
+                await db.refresh(neighbor)
+                other_result = await db.execute(
+                    select(Task.sort_rank)
+                    .where(
+                        Task.user_id == task.user_id,
+                        Task.priority == target_priority,
+                        Task.sort_rank > neighbor.sort_rank,
+                        Task.id != task.id,
+                    )
+                    .order_by(Task.sort_rank.asc())
+                    .limit(1)
+                )
+                other_rank = other_result.scalar_one_or_none()
+                new_rank = (
+                    (neighbor.sort_rank + other_rank) // 2
+                    if other_rank is not None
+                    else neighbor.sort_rank + RANK_STRIDE
+                )
+                if priority_changed and old_priority != target_priority:
+                    pass  # already updated above
+    else:
+        # before_task_id provided: inserting BEFORE neighbor.
+        other_result = await db.execute(
+            select(Task.sort_rank)
+            .where(
+                Task.user_id == task.user_id,
+                Task.priority == target_priority,
+                Task.sort_rank < neighbor.sort_rank,
+                Task.id != task.id,
+            )
+            .order_by(Task.sort_rank.desc())
+            .limit(1)
+        )
+        other_rank = other_result.scalar_one_or_none()
+        if other_rank is None:
+            new_rank = neighbor.sort_rank // 2
+            if new_rank <= 0:
+                old_priority = task.priority
+                task.priority = target_priority
+                await _rebalance_band(db, task.user_id, target_priority)
+                await db.refresh(neighbor)
+                new_rank = neighbor.sort_rank // 2
+        else:
+            new_rank = (neighbor.sort_rank + other_rank) // 2
+            if new_rank == neighbor.sort_rank or new_rank == other_rank:
+                old_priority = task.priority
+                task.priority = target_priority
+                await _rebalance_band(db, task.user_id, target_priority)
+                await db.refresh(neighbor)
+                other_result = await db.execute(
+                    select(Task.sort_rank)
+                    .where(
+                        Task.user_id == task.user_id,
+                        Task.priority == target_priority,
+                        Task.sort_rank < neighbor.sort_rank,
+                        Task.id != task.id,
+                    )
+                    .order_by(Task.sort_rank.desc())
+                    .limit(1)
+                )
+                other_rank = other_result.scalar_one_or_none()
+                new_rank = (
+                    (neighbor.sort_rank + other_rank) // 2
+                    if other_rank is not None
+                    else neighbor.sort_rank // 2
+                )
+
+    # Apply priority change + new rank.
+    if priority_changed and task.priority != target_priority:
+        old = task.priority
+        task.priority = target_priority
+        await log_event(
+            db,
+            task.id,
+            task.user_id,
+            task.status,
+            task.status,
+            reason="priority_changed_via_reorder",
+            metadata={"from_priority": old, "to_priority": target_priority},
+        )
+    task.sort_rank = new_rank
+    await db.flush()
+    await db.refresh(task)
+    logger.info(
+        "Task reordered id=%s priority=%d rank=%d user=%s",
+        task.id,
+        task.priority,
+        task.sort_rank,
+        task.user_id,
+    )
+    return task
+
+
 async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) -> list[Task]:
     week_end = week_start + timedelta(days=7)
     query = (
@@ -180,7 +358,7 @@ async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) 
             Task.scheduled_date >= week_start,
             Task.scheduled_date < week_end,
         )
-        .order_by(Task.scheduled_date, Task.priority)
+        .order_by(Task.scheduled_date, Task.priority, Task.sort_rank)
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -200,7 +378,7 @@ async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
                 | ((Task.status == "scheduled") & (Task.scheduled_date < today_d))
             ),
         )
-        .order_by(Task.priority, Task.created_at)
+        .order_by(Task.priority, Task.sort_rank)
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -220,7 +398,11 @@ async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Tas
     cutoff, _ = await day_bounds(db, user_id, cutoff_date)
 
     async def q(*conds):
-        query = select(Task).where(Task.user_id == user_id, *conds)
+        query = (
+            select(Task)
+            .where(Task.user_id == user_id, *conds)
+            .order_by(Task.priority, Task.sort_rank)
+        )
         query = _with_comment_counts(query)
         res = await db.execute(query)
         return _hydrate_rows(res.all())

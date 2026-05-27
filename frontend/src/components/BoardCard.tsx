@@ -1,4 +1,4 @@
-import { useDraggable } from "@dnd-kit/core";
+import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { todayLocalIso } from "../lib/dates";
 import type { BoardStatus, Task } from "../types/api";
@@ -26,11 +26,17 @@ export function BoardCard({
   onOpen,
   completing = false,
 }: Props) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: task.id,
-      data: { task, fromColumn: column },
-    });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: task.id,
+    data: { task, fromColumn: column },
+  });
 
   const today = todayLocalIso();
   const isOverdue =
@@ -46,6 +52,7 @@ export function BoardCard({
 
   const style: React.CSSProperties = {
     transform: CSS.Translate.toString(transform),
+    transition,
     opacity: isDragging ? 0.4 : 1,
   };
 

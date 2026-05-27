@@ -29,6 +29,7 @@ function makeTask(overrides: Partial<Task>): Task {
     scheduled_time: null,
     completed_at: null,
     deferred_count: 0,
+    sort_rank: 1024,
     comment_count: 0,
     created_at: "2026-05-01T00:00:00Z",
     updated_at: "2026-05-01T00:00:00Z",
@@ -107,24 +108,24 @@ describe("TaskBoard", () => {
 
   // ---- Priority-dominant sort contract (06-01 / D-03) ----
 
-  it("sorts the confirmed column by priority asc then created_at desc", () => {
+  it("sorts the confirmed column by priority asc then sort_rank asc", () => {
     const lowPrioOld = makeTask({
       title: "P5_OLD",
       status: "confirmed",
       priority: 5,
-      created_at: "2026-04-01T00:00:00Z",
+      sort_rank: 2048,
     });
     const lowPrioNew = makeTask({
       title: "P5_NEW",
       status: "confirmed",
       priority: 5,
-      created_at: "2026-05-10T00:00:00Z",
+      sort_rank: 1024,
     });
     const highPrioOld = makeTask({
       title: "P1_OLD",
       status: "confirmed",
       priority: 1,
-      created_at: "2026-04-01T00:00:00Z",
+      sort_rank: 1024,
     });
     renderBoard({
       ...emptyBoard,
@@ -138,24 +139,24 @@ describe("TaskBoard", () => {
     ]);
   });
 
-  it("sorts the in_progress column by priority asc then updated_at desc", () => {
+  it("sorts the in_progress column by priority asc then sort_rank asc", () => {
     const a = makeTask({
       title: "P3_OLD",
       status: "in_progress",
       priority: 3,
-      updated_at: "2026-04-01T00:00:00Z",
+      sort_rank: 2048,
     });
     const b = makeTask({
       title: "P3_NEW",
       status: "in_progress",
       priority: 3,
-      updated_at: "2026-05-10T00:00:00Z",
+      sort_rank: 1024,
     });
     const c = makeTask({
       title: "P1_OLD",
       status: "in_progress",
       priority: 1,
-      updated_at: "2026-03-01T00:00:00Z",
+      sort_rank: 1024,
     });
     renderBoard({ ...emptyBoard, in_progress: [a, b, c] });
     const rows = screen.getAllByText(/P[13]_(OLD|NEW)/);
@@ -166,23 +167,26 @@ describe("TaskBoard", () => {
     ]);
   });
 
-  it("sorts the done column by priority asc then completed_at desc", () => {
+  it("sorts the done column by priority asc then sort_rank asc", () => {
     const a = makeTask({
       title: "P5_OLD",
       status: "done",
       priority: 5,
+      sort_rank: 2048,
       completed_at: "2026-04-01T00:00:00Z",
     });
     const b = makeTask({
       title: "P5_NEW",
       status: "done",
       priority: 5,
+      sort_rank: 1024,
       completed_at: "2026-05-15T00:00:00Z",
     });
     const c = makeTask({
       title: "P2_OLD",
       status: "done",
       priority: 2,
+      sort_rank: 1024,
       completed_at: "2026-04-01T00:00:00Z",
     });
     renderBoard({ ...emptyBoard, done: [a, b, c] });
@@ -194,24 +198,24 @@ describe("TaskBoard", () => {
     ]);
   });
 
-  it("sorts the skipped column by priority asc then updated_at desc", () => {
+  it("sorts the skipped column by priority asc then sort_rank asc", () => {
     const a = makeTask({
       title: "P4_OLD",
       status: "skipped",
       priority: 4,
-      updated_at: "2026-04-01T00:00:00Z",
+      sort_rank: 2048,
     });
     const b = makeTask({
       title: "P4_NEW",
       status: "skipped",
       priority: 4,
-      updated_at: "2026-05-15T00:00:00Z",
+      sort_rank: 1024,
     });
     const c = makeTask({
       title: "P1_OLD",
       status: "skipped",
       priority: 1,
-      updated_at: "2026-03-01T00:00:00Z",
+      sort_rank: 1024,
     });
     renderBoard({ ...emptyBoard, skipped: [a, b, c] });
     const rows = screen.getAllByText(/P[14]_(OLD|NEW)/);
@@ -255,23 +259,26 @@ describe("TaskBoard", () => {
     ]);
   });
 
-  it("overdue tasks on the same date are tiebroken by priority asc", () => {
+  it("overdue tasks ordered by priority then sort_rank", () => {
     const overdueP4 = makeTask({
       title: "OVERDUE_P4",
       status: "scheduled",
       priority: 4,
+      sort_rank: 1024,
       scheduled_date: "2000-05-04",
     });
     const overdueP3 = makeTask({
       title: "OVERDUE_P3",
       status: "scheduled",
       priority: 3,
+      sort_rank: 1024,
       scheduled_date: "2000-05-04",
     });
     const overdueP1Later = makeTask({
       title: "OVERDUE_P1_LATER",
       status: "scheduled",
       priority: 1,
+      sort_rank: 1024,
       scheduled_date: "2000-05-05",
     });
     renderBoard({
@@ -280,9 +287,23 @@ describe("TaskBoard", () => {
     });
     const rows = screen.getAllByText(/OVERDUE_P[134](_LATER)?/);
     expect(rows.map((r) => r.textContent)).toEqual([
+      "OVERDUE_P1_LATER",
       "OVERDUE_P3",
       "OVERDUE_P4",
-      "OVERDUE_P1_LATER",
     ]);
+  });
+
+  it("sorts confirmed column by (priority, sort_rank) regardless of creation order", () => {
+    const board: BoardTasks = {
+      ...emptyBoard,
+      confirmed: [
+        makeTask({ id: "a", title: "A", priority: 3, sort_rank: 1024 }),
+        makeTask({ id: "b", title: "B", priority: 1, sort_rank: 2048 }),
+        makeTask({ id: "c", title: "C", priority: 1, sort_rank: 1024 }),
+      ],
+    };
+    renderBoard(board);
+    const cards = screen.getAllByText(/^[ABC]$/);
+    expect(cards.map((c) => c.textContent)).toEqual(["C", "B", "A"]);
   });
 });

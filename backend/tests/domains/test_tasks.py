@@ -273,3 +273,175 @@ async def test_board_is_user_scoped(client):
     assert res.status_code == 200
     all_tasks = sum(len(v) for v in res.json().values())
     assert all_tasks == 0
+
+
+async def test_create_task_assigns_initial_rank(client, auth_headers):
+    res = await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
+    assert res.status_code == 200
+    assert res.json()["sort_rank"] == 1024
+
+
+async def test_create_task_appends_to_priority_band(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A", "priority": 2})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B", "priority": 2})
+    assert a.json()["sort_rank"] == 1024
+    assert b.json()["sort_rank"] == 2048
+
+
+async def test_create_task_separate_bands_independent(client, auth_headers):
+    p1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    p2 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P2", "priority": 2})
+    assert p1.json()["sort_rank"] == 1024
+    assert p2.json()["sort_rank"] == 1024
+
+
+async def test_priority_change_reranks_to_bottom_of_new_band(client, auth_headers):
+    # Two P2 tasks already exist
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P2-a", "priority": 2})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P2-b", "priority": 2})
+    # New P3 task
+    p3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P3", "priority": 3})
+    p3_id = p3.json()["id"]
+    # Promote to P2 — should land at rank 3072 (bottom of P2)
+    res = await client.patch(f"/api/tasks/{p3_id}", headers=auth_headers, json={"priority": 2})
+    assert res.status_code == 200
+    assert res.json()["priority"] == 2
+    assert res.json()["sort_rank"] == 3072
+
+
+async def test_backlog_orders_by_priority_then_sort_rank(client, auth_headers):
+    # Create three tasks: priorities 3, 1, 1 in that order.
+    # Default rank assignment puts both P1s sequential (1024, 2048).
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A", "priority": 3})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B", "priority": 1})
+    c = await client.post("/api/tasks", headers=auth_headers, json={"title": "C", "priority": 1})
+    res = await client.get("/api/tasks/backlog", headers=auth_headers)
+    titles = [t["title"] for t in res.json()]
+    # Expected: B (P1, rank 1024), C (P1, rank 2048), A (P3, rank 1024)
+    assert titles == ["B", "C", "A"]
+    _ = (a, b, c)
+
+
+async def test_board_columns_ordered_by_priority_then_rank(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A", "priority": 3})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B", "priority": 1})
+    res = await client.get("/api/tasks/board", headers=auth_headers)
+    confirmed = [t["title"] for t in res.json()["confirmed"]]
+    assert confirmed == ["B", "A"]  # P1 before P3
+    _ = (a, b)
+
+
+async def test_reorder_between_two_neighbors_uses_midpoint(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})  # rank 1024
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})  # rank 2048
+    c = await client.post("/api/tasks", headers=auth_headers, json={"title": "C"})  # rank 3072
+    # Move C between A and B → midpoint(1024, 2048) = 1536
+    res = await client.post(
+        f"/api/tasks/{c.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"after_task_id": a.json()["id"]},
+    )
+    assert res.status_code == 200
+    assert res.json()["sort_rank"] == 1536
+    _ = b
+
+
+async def test_reorder_to_top_uses_above_band(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})  # rank 1024
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})  # rank 2048
+    # Drop B at the top — before A.
+    res = await client.post(
+        f"/api/tasks/{b.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"before_task_id": a.json()["id"]},
+    )
+    assert res.status_code == 200
+    # New rank = a.rank // 2 = 512
+    assert res.json()["sort_rank"] == 512
+
+
+async def test_reorder_to_bottom_uses_below_band(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})  # rank 1024
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})  # rank 2048
+    # Drop A after B (becomes the new bottom).
+    res = await client.post(
+        f"/api/tasks/{a.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"after_task_id": b.json()["id"]},
+    )
+    assert res.status_code == 200
+    # New rank = b.rank + 1024 = 3072
+    assert res.json()["sort_rank"] == 3072
+
+
+async def test_reorder_requires_one_of_before_or_after(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
+    res = await client.post(f"/api/tasks/{a.json()['id']}/reorder", headers=auth_headers, json={})
+    assert res.status_code == 400
+
+
+async def test_reorder_404_when_neighbor_missing(client, auth_headers):
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
+    res = await client.post(
+        f"/api/tasks/{a.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"after_task_id": "00000000-0000-0000-0000-000000000000"},
+    )
+    assert res.status_code == 404
+
+
+async def test_reorder_across_band_auto_promotes_priority(client, auth_headers):
+    p1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    p3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P3", "priority": 3})
+    # Drop P3 above P1 (cross-band, should auto-promote to P1).
+    res = await client.post(
+        f"/api/tasks/{p3.json()['id']}/reorder",
+        headers=auth_headers,
+        json={"before_task_id": p1.json()["id"]},
+    )
+    assert res.status_code == 200
+    assert res.json()["priority"] == 1
+    assert res.json()["sort_rank"] == 512  # half of P1's 1024
+
+
+async def test_reorder_cross_band_logs_event(client, auth_headers):
+    p1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    p3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P3", "priority": 3})
+    p3_id = p3.json()["id"]
+    await client.post(
+        f"/api/tasks/{p3_id}/reorder",
+        headers=auth_headers,
+        json={"before_task_id": p1.json()["id"]},
+    )
+    events = await client.get(f"/api/tasks/{p3_id}/events", headers=auth_headers)
+    reasons = [e["reason"] for e in events.json()]
+    assert "priority_changed_via_reorder" in reasons
+
+
+async def test_rebalance_triggers_when_gap_collapses(client, auth_headers):
+    # Create A and B with default ranks 1024, 2048.
+    a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
+    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})
+    a_id, b_id = a.json()["id"], b.json()["id"]
+
+    # Force the gap to collapse by repeatedly inserting a probe between A and B.
+    probe_ids: list[str] = []
+    for i in range(15):
+        p = await client.post("/api/tasks", headers=auth_headers, json={"title": f"probe-{i}"})
+        pid = p.json()["id"]
+        probe_ids.append(pid)
+        # Place probe between A and B.
+        res = await client.post(
+            f"/api/tasks/{pid}/reorder",
+            headers=auth_headers,
+            json={"after_task_id": a_id},
+        )
+        assert res.status_code == 200
+
+    # Check final ranks are all positive and strictly increasing within band.
+    backlog = await client.get("/api/tasks/backlog", headers=auth_headers)
+    ranks = [t["sort_rank"] for t in backlog.json() if t["priority"] == 3]
+    assert ranks == sorted(ranks)
+    assert all(r > 0 for r in ranks)
+    assert len(set(ranks)) == len(ranks)  # all unique
+    _ = (b_id, probe_ids)
