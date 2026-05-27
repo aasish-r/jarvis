@@ -27,6 +27,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock()}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        tasks={[]}
         onUpdate={onUpdate}
         onDelete={vi.fn()}
         onClose={vi.fn()}
@@ -52,6 +53,7 @@ describe("SlotEditor", () => {
       starts_at: "2026-05-28T09:30:00",
       ends_at: "2026-05-28T10:30:00",
       block_type: "personal",
+      task_ids: [],
       effort_category: null,
     });
   });
@@ -63,6 +65,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock()}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        tasks={[]}
         onUpdate={onUpdate}
         onDelete={vi.fn()}
         onClose={vi.fn()}
@@ -85,6 +88,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock()}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        tasks={[]}
         onUpdate={vi.fn()}
         onDelete={onDelete}
         onClose={vi.fn()}
@@ -94,5 +98,80 @@ describe("SlotEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete slot" }));
 
     expect(onDelete).toHaveBeenCalledWith("slot-1");
+  });
+
+  it("preselects linked tasks as chips and keeps existing on save", () => {
+    const onUpdate = vi.fn();
+    const linkedTask = {
+      id: "task-9",
+      title: "Refactor slots",
+      priority: 2,
+      effort_category: "deep_work" as const,
+      goal_id: null,
+      due_date: null,
+      estimated_minutes: 30,
+      completed_at: null,
+    };
+
+    render(
+      <SlotEditor
+        block={makeBlock({ tasks: [linkedTask] })}
+        anchorRect={{ top: 10, left: 10, width: 260 }}
+        tasks={[linkedTask]}
+        onUpdate={onUpdate}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Unlink Refactor slots" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      "slot-1",
+      expect.objectContaining({ task_ids: ["task-9"] }),
+    );
+  });
+
+  it("derives effort_category from the first selected task", () => {
+    const onUpdate = vi.fn();
+    const newTask = {
+      id: "task-42",
+      title: "Run errands",
+      priority: 3,
+      effort_category: "errand" as const,
+      goal_id: null,
+      due_date: null,
+      estimated_minutes: 20,
+      completed_at: null,
+    };
+
+    render(
+      <SlotEditor
+        block={makeBlock({ block_type: "task", tasks: [] })}
+        anchorRect={{ top: 10, left: 10, width: 260 }}
+        tasks={[newTask]}
+        onUpdate={onUpdate}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Run errands/ }));
+    fireEvent.change(screen.getByLabelText("Slot title"), {
+      target: { value: "Errands" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      "slot-1",
+      expect.objectContaining({
+        task_ids: ["task-42"],
+        effort_category: "errand",
+      }),
+    );
   });
 });

@@ -1,9 +1,14 @@
 import { useState, type FormEvent } from "react";
-import { buildDateTime, normalizeSlotTitle } from "../lib/plannerSlots";
+import {
+  buildDateTime,
+  compareTimes,
+  normalizeSlotTitle,
+} from "../lib/plannerSlots";
 import type {
   PlannerTaskSummary,
   SlotCreateRequest,
 } from "../types/api";
+import { TaskLinkPicker } from "./TaskLinkPicker";
 
 type BlockType = SlotCreateRequest["block_type"];
 
@@ -12,6 +17,7 @@ interface Props {
   startTime: string;
   endTime: string;
   tasks: PlannerTaskSummary[];
+  otherLinkedIds?: Set<string>;
   onCreate: (data: SlotCreateRequest) => void;
   onClose: () => void;
 }
@@ -25,13 +31,16 @@ const BLOCK_TYPES: { value: BlockType; label: string }[] = [
 
 export function ManualSlotPopover({
   selectedDate,
-  startTime,
-  endTime,
+  startTime: initialStartTime,
+  endTime: initialEndTime,
   tasks,
+  otherLinkedIds,
   onCreate,
   onClose,
 }: Props) {
   const [title, setTitle] = useState("");
+  const [startTime, setStartTime] = useState(initialStartTime);
+  const [endTime, setEndTime] = useState(initialEndTime);
   const [blockType, setBlockType] = useState<BlockType>("focus");
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -40,19 +49,15 @@ export function ManualSlotPopover({
   const effortCategory =
     selectedTasks.find((task) => task.effort_category)?.effort_category ?? null;
 
-  const toggleTask = (taskId: string) => {
-    setSelectedTaskIds((current) =>
-      current.includes(taskId)
-        ? current.filter((id) => id !== taskId)
-        : [...current, taskId],
-    );
-  };
-
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     const normalizedTitle = normalizeSlotTitle(title);
     if (!normalizedTitle) {
       setError("Name this slot before saving.");
+      return;
+    }
+    if (compareTimes(startTime, endTime) >= 0) {
+      setError("End time must be after start time.");
       return;
     }
 
@@ -75,17 +80,10 @@ export function ManualSlotPopover({
       onPointerDown={(event) => event.stopPropagation()}
       className="absolute z-40 rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
       style={{ top: 0, left: 60, width: 280 }}
-      aria-label={`Create slot at ${startTime}`}
+      aria-label={`Create slot at ${initialStartTime}`}
     >
       <div className="mb-2 flex items-center justify-between">
-        <div>
-          <p className="text-[11px] font-medium text-text-primary">
-            New slot
-          </p>
-          <p className="text-[10px] text-text-dim">
-            {startTime} - {endTime}
-          </p>
-        </div>
+        <p className="text-[11px] font-medium text-text-primary">New slot</p>
         <button
           type="button"
           onClick={onClose}
@@ -108,6 +106,33 @@ export function ManualSlotPopover({
           placeholder="Deep work, commute, dinner..."
         />
       </label>
+
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        <label className="block text-[10px] font-medium text-text-muted">
+          Start time
+          <input
+            type="time"
+            value={startTime}
+            onChange={(event) => {
+              setStartTime(event.target.value);
+              setError(null);
+            }}
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+          />
+        </label>
+        <label className="block text-[10px] font-medium text-text-muted">
+          End time
+          <input
+            type="time"
+            value={endTime}
+            onChange={(event) => {
+              setEndTime(event.target.value);
+              setError(null);
+            }}
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+          />
+        </label>
+      </div>
 
       <div className="mb-2">
         <p className="mb-1 text-[10px] font-medium text-text-muted">Type</p>
@@ -132,26 +157,12 @@ export function ManualSlotPopover({
 
       {tasks.length > 0 && (
         <div className="mb-3">
-          <p className="mb-1 text-[10px] font-medium text-text-muted">
-            Link tasks
-          </p>
-          <div className="max-h-28 space-y-1 overflow-y-auto rounded border border-border-subtle bg-bg-page p-1">
-            {tasks.map((task) => (
-              <label
-                key={task.id}
-                className="flex cursor-pointer items-start gap-2 rounded px-1.5 py-1 text-[11px] text-text-primary hover:bg-bg-chip"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedTaskIds.includes(task.id)}
-                  onChange={() => toggleTask(task.id)}
-                  className="mt-0.5"
-                  aria-label={`Link ${task.title}`}
-                />
-                <span className="min-w-0 flex-1 truncate">{task.title}</span>
-              </label>
-            ))}
-          </div>
+          <TaskLinkPicker
+            tasks={tasks}
+            selectedIds={selectedTaskIds}
+            onChange={setSelectedTaskIds}
+            otherLinkedIds={otherLinkedIds}
+          />
         </div>
       )}
 

@@ -19,6 +19,11 @@ export async function listBacklog(): Promise<Task[]> {
   return res.data;
 }
 
+export async function listOpenTasks(): Promise<Task[]> {
+  const res = await api.get<Task[]>("/tasks", { params: { status: "open" } });
+  return res.data;
+}
+
 export async function createTask(data: TaskCreate): Promise<Task> {
   const res = await api.post<Task>("/tasks", data);
   return res.data;
