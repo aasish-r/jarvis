@@ -75,6 +75,11 @@ class SkipRequest(BaseModel):
     reason: str | None = None
 
 
+class ReorderRequest(BaseModel):
+    before_task_id: str | None = None
+    after_task_id: str | None = None
+
+
 class TaskEventResponse(BaseModel):
     id: str
     task_id: str
