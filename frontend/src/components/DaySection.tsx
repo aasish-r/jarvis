@@ -1,4 +1,8 @@
 import { useDndContext, useDroppable } from "@dnd-kit/core";
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import type { Task } from "../types/api";
 import { TaskCard } from "./TaskCard";
 
@@ -79,14 +83,19 @@ export function DaySection({
       </div>
 
       <div className="flex flex-col gap-2">
-        {tasks.map((task) => (
-          <TaskCard
-            key={task.id}
-            task={task}
-            onUpdate={onUpdate}
-            onOpenDetail={onOpenDetail}
-          />
-        ))}
+        <SortableContext
+          items={tasks.map((t) => `task-${t.id}`)}
+          strategy={verticalListSortingStrategy}
+        >
+          {tasks.map((task) => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              onUpdate={onUpdate}
+              onOpenDetail={onOpenDetail}
+            />
+          ))}
+        </SortableContext>
       </div>
     </div>
   );
