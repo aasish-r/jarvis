@@ -29,6 +29,13 @@ def test_configure_logging_sets_formatter(capfd):
         request_id_var.reset(token)
 
 
+def test_configure_logging_keeps_noisy_runtime_loggers_quiet():
+    configure_logging("DEBUG")
+
+    assert logging.getLogger("asyncio").level == logging.WARNING
+    assert logging.getLogger("aiosqlite").level == logging.WARNING
+
+
 def test_request_id_filter_injects_request_id():
     f = RequestIDFilter()
     record = logging.LogRecord("test", logging.INFO, "", 0, "msg", (), None)
