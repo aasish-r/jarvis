@@ -1,5 +1,33 @@
 # Milestones
 
+## v2.0a Daily Planner — Planning Layer (Shipped: 2026-05-27)
+
+**Phases completed:** 7 phases (5-11), 25 plans, 49 tasks
+**Timeline:** 6 days (2026-05-21 → 2026-05-27)
+**Codebase:** ~65k LOC (41k Python + 24k TypeScript)
+**Known deferred items at close:** 5 (see STATE.md Deferred Items)
+
+**Key accomplishments:**
+
+1. Timezone foundation — `users.timezone` + canonical `today(db, user_id)` helper used by every date-bucket call site (15 files refactored)
+2. Tasks UI — board + list views with priority-sort, inline editing, goal-link, completion animations, paper.design conformance
+3. Guidelines domain — time-budget + rule Guidelines (soft/hard) with management page, DowChipPicker, consumer contract for planner
+4. Google Calendar OAuth (read-only) — connect/disconnect, multi-calendar picker, reauth banner, cancelled/all-day event handling
+5. Planner backend — `time_blocks` + junction table, `compute_day()` single read-boundary, slot CRUD with task-date mirroring
+6. Planner UI — three-column layout (task rail / time grid / reasoning rail), drag-to-schedule, resize, day-strip nav, three empty states, setup card
+7. AI Day Planner — LLM context assembly + deterministic validator (4 hard constraints), proposal overlay with per-block accept/reject, reasoning rail with strategy card + feedback modal
+
+**Known gaps:**
+
+- Phase 12 (Telegram Day-Replan) — 6 requirements deferred to next milestone (TGREPLAN-01..06)
+
+**Archives:**
+
+- [v2.0a-ROADMAP.md](milestones/v2.0a-ROADMAP.md)
+- [v2.0a-REQUIREMENTS.md](milestones/v2.0a-REQUIREMENTS.md)
+
+---
+
 ## v1.5 — Digital Wellbeing Sensor (Browser Attention Tracker)
 
 **Shipped:** 2026-05-21

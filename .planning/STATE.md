@@ -2,30 +2,30 @@
 gsd_state_version: 1.0
 milestone: v2.0a
 milestone_name: Daily Planner — Planning Layer
-status: executing
-stopped_at: Completed 11-04 (Reasoning rail + feedback modal — Phase 11 complete)
-last_updated: "2026-05-26T12:52:53Z"
-last_activity: 2026-05-26 -- Phase 11 gap closure complete (plan 11-05)
+status: milestone_complete
+stopped_at: v2.0a milestone closed (7/8 phases shipped, Phase 12 deferred)
+last_updated: "2026-05-27T06:31:00Z"
+last_activity: 2026-05-27 — Milestone v2.0a closed with known gaps acknowledged
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 25
   completed_plans: 25
-  percent: 96
+  percent: 88
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-05-21)
+See: .planning/PROJECT.md (updated 2026-05-27)
 
 **Core value:** When the user opens Jarvis at the start of the day, they see a planned day informed by their goals, calendar, and Guidelines — and can adjust it inline or via Telegram.
-**Current focus:** Phase 11 — AI Day Planner + Validator + Proposal UI
+**Current focus:** Planning next milestone
 
 ## Status
 
-Roadmap for v2.0a defined. 51 v1 requirements mapped to 8 phases (5-12). Phase 5 is the foundation gate; nothing else can land until it does.
+v2.0a milestone SHIPPED (2026-05-27). 7/8 phases complete, Phase 12 deferred to next milestone.
 
 | Phase | Status | Progress |
 |-------|--------|----------|
@@ -34,17 +34,23 @@ Roadmap for v2.0a defined. 51 v1 requirements mapped to 8 phases (5-12). Phase 5
 | 7 — Guidelines Domain | Complete | 100% |
 | 8 — Google Calendar OAuth (Read-Only) | Complete | 100% |
 | 9 — Planner Models + compute_day Boundary | Complete | 100% |
-| 10 — Planner Page UI (Manual Mode) | Pending | 0% |
-| 11 — AI Day Planner + Validator + Proposal UI | Complete | 100% (4/4 plans) |
-| 12 — Telegram Day-Replan (Triage + Dispatcher) | Pending | 0% |
+| 10 — Planner Page UI (Manual Mode) | Complete | 100% |
+| 11 — AI Day Planner + Validator + Proposal UI | Complete | 100% |
+| 12 — Telegram Day-Replan (Triage + Dispatcher) | Deferred | 0% → next milestone |
 
-## Deferred Items (carried into v2.0a)
+## Deferred Items
+
+Items acknowledged and deferred at v2.0a milestone close on 2026-05-27:
 
 | Category | Item | Status |
 |----------|------|--------|
-| verification_gap | Phase 04 JetBrains Mono font token (cosmetic, v1.0) | partial — pre-existing |
+| phase | Phase 12 — Telegram Day-Replan (Triage + Dispatcher) | deferred — 6 requirements (TGREPLAN-01..06) moved to next milestone |
+| debug_session | proposed-block-no-title | diagnosed — Phase 11 ProposedBlock title field missing |
+| quick_task | GuidelineModal validation fix | missing status — cosmetic |
+| todo | revisit-guideline-rule-design | pending — guidelines design exploration |
 | todo | jetbrains-mono-token-fix | pending — cosmetic |
-| pre-existing | RailWidget self-fetches via `useEffect` (cache invalidation gap) | acknowledged in v1.5 close |
+| uat_gap | Phase 11 UAT | diagnosed — 0 pending scenarios |
+| pre-existing | RailWidget self-fetches via useEffect (cache invalidation gap) | acknowledged in v1.5 close |
 
 ## Accumulated Context
 
@@ -70,20 +76,20 @@ The other 5 phases follow established Jarvis patterns and skip phase-research.
 
 ## Current Position
 
-Phase: 11 (AI Day Planner + Validator + Proposal UI) — COMPLETE
-Plan: 4 of 4
-Status: Phase 11 complete (all plans executed)
-Last activity: 2026-05-26 -- Phase 11 Plan 05 complete (gap closure — ProposedBlock title resolution)
+Phase: Milestone v2.0a complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-05-27 — Milestone v2.0a completed and archived
 
 ## Session Continuity
 
-Last session: 2026-05-26T12:52:53Z
-Stopped at: Completed 11-04 (Reasoning rail + feedback modal — Phase 11 complete)
-Resume file: .planning/phases/11-ai-day-planner-validator-proposal-ui/11-04-SUMMARY.md
+Last session: 2026-05-27T06:31:00Z
+Stopped at: v2.0a milestone closed
+Resume file: .planning/MILESTONES.md
 
 ## Operator Next Steps
 
-- Phase 11 complete. Run `/gsd:execute-phase 12` to start Phase 12 (Telegram Day-Replan).
+- Start the next milestone with `/gsd:new-milestone`
 
 ### Quick Tasks Completed
 

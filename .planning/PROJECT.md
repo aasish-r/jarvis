@@ -15,10 +15,11 @@ The user can see *why* their day went the way it did — across food, training, 
 **Shipped milestones:**
 - ✅ v1.0 — Transparent Calorie Computation Editor (2026-05-20) — ingredient-level edit + portion math
 - ✅ v1.5 — Digital Wellbeing Sensor (2026-05-21) — Chrome extension + `wellbeing` domain + AI grounding
+- ✅ v2.0a — Daily Planner — Planning Layer (2026-05-27) — task scheduling + guidelines + GCal + AI day planner
 
-**Codebase:** ~34k LOC (Python + TypeScript + Chrome extension)
+**Codebase:** ~65k LOC (41k Python + 24k TypeScript + Chrome extension)
 **Stack:** FastAPI, SQLAlchemy async, SQLite, React 19, Vite 8, Tailwind 4, LiteLLM, Chrome MV3
-**Surfaces today:** web app (login → today/tasks/fitness/journal/progress/weekly/settings), Telegram bot (extraction-driven), Chrome extension (browser attention)
+**Surfaces today:** web app (login → today/tasks/fitness/journal/progress/weekly/settings/guidelines/planner), Telegram bot (extraction-driven), Chrome extension (browser attention)
 
 **Domains in backend:**
 - `goals/` — goal tracking
@@ -29,28 +30,23 @@ The user can see *why* their day went the way it did — across food, training, 
 - `mental/` — `mental_fitness_logs` table with mood, energy, flow, session_type — **no dedicated UI yet**
 - `events/` — generic JSON event stream
 - `wellbeing/` — browser attention via Chrome extension
-- `guidelines/` — time budgets + rules (soft/hard) — locked `list_guidelines(db, user_id, status='active')` consumer contract for Phase 9/10/11 planner
+- `guidelines/` — time budgets + rules (soft/hard), consumer contract: `list_guidelines(db, user_id, status='active')`
+- `planner/` — `time_blocks` + junction, `compute_day()` single read-boundary, slot CRUD, AI day planner + validator
 - `audit/` — AI audit logs
 - `weekly_summaries/` — composite weekly view
 
 **Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals, Guidelines, Planner — **no Mental page**.
 
-## Current Milestone: v2.0a — Daily Planner (Planning Layer)
+## Next Milestone Goals
 
-**Goal:** Ship a real planner — Tasks UI for prioritization + scheduling, a Daily Planner that schedules tasks to time slots honoring user-declared Guidelines, read-only Google Calendar as constraints, and Telegram day-replan confirmations.
+**Candidates for next milestone (run `/gsd:new-milestone` to define):**
 
-**Target features (v2.0a):**
+- Telegram Day-Replan (deferred Phase 12) — triage layer + slot-action dispatcher
+- Execution loop (v2.0b seeds) — slot notifications, end-of-slot check-in, cron infra, daily retro
+- Mental wellbeing surface — dedicated page for mood/energy/flow + cross-domain impact analysis
+- Guideline/rule design rethink — current model may be too limiting (see todo)
 
-- Task Manager UI — board + list views with priority + scheduling (backend exists, UI doesn't)
-- Daily Planner core — schedule tasks to time slots; pacing/rest logic; honor goals
-- Google Calendar (read-only) — pull events as constraints; planner schedules around them
-- Guidelines — user time budgets ("4h focus/day", "1h personal/day") + rules ("no meetings before 10am")
-- Telegram day-replan confirmations — extend existing free-form action extraction
-
-**Deferred to v2.0b** (fast follow-up; see `seeds/v2-0b-execution-loop.md`):
-- Slot notifications, end-of-slot check-in, cron/scheduler infra, daily retro
-
-**Concept input:** `notes/next-milestone-daily-planner.md` (captured 2026-05-21 in /gsd:explore)
+**Concept input:** `seeds/v2-0b-execution-loop.md`, `notes/next-milestone-daily-planner.md`
 **Reference:** `docs/TRACKING.md` Phase 3 + 3.5 + 4 (Guidelines portion)
 
 ## Requirements
@@ -73,9 +69,17 @@ The user can see *why* their day went the way it did — across food, training, 
 - ✓ Extraction grounding: journal-reflection text gets wellbeing system-prompt block
 - ✓ All reads through `wellbeing.summary()` (single-boundary contract preserved)
 
+**v2.0a — Daily Planner (Planning Layer):**
+- ✓ FOUND-01..03: Timezone foundation (user tz field, `today()` helper, rollup regression) — v2.0a
+- ✓ TASKS-01..08: Tasks UI board + list views with priority, edit, drag, filter, animations — v2.0a
+- ✓ GUIDE-01..06: Guidelines domain (time budgets + rules, soft/hard, management page, planner inline) — v2.0a
+- ✓ GCAL-01..08: Google Calendar OAuth (connect, picker, disconnect, refresh, reauth, cancelled/all-day) — v2.0a
+- ✓ PLAN-01..10: Planner page (time grid, drag-to-schedule, resize, move, delete, nav, empty states, compute_day) — v2.0a
+- ✓ AIPLAN-01..08: AI day planner (Plan my day, context assembly, validator post-pass, proposal UI, reasoning, error state, audit) — v2.0a
+
 ### Active
 
-(See **Current Milestone: v2.0a** above. Active requirements live in `REQUIREMENTS.md` once defined.)
+(Next milestone not yet defined. Run `/gsd:new-milestone` to start requirements definition.)
 
 ### Out of Scope (project-wide)
 
@@ -119,6 +123,12 @@ The user can see *why* their day went the way it did — across food, training, 
 | Chrome-only MV3 for V1 | Firefox/Safari adds work for marginal value at single-user scale | ✓ Good (v1.5) |
 | Sync rollup recompute on each ingest | Perf test passes 13.7 ms / 200 ms budget; async deferred until needed | ✓ Good (v1.5) |
 | Late-binding imports for cross-domain AI reads | Keeps domain isolation; V1-only users never hit V3 paths | ✓ Good (v1.5) |
+| `time_blocks` as new table (not overloading Task.scheduled_time) | Clean slot lifecycle; tasks link via M:N junction | ✓ Good (v2.0a) |
+| `compute_day()` single read-boundary (mirrors wellbeing.summary()) | 4 consumers (UI, AI, Telegram, weekly) all read same contract | ✓ Good (v2.0a) |
+| Guidelines default soft, hard is opt-in | Hard caps cause override fatigue → defection (PITFALLS #8) | ✓ Good (v2.0a) |
+| Deterministic validator post-pass after LLM plan generation | Prevents AI hallucinating overlapping slots (project-killer PITFALLS #3) | ✓ Good (v2.0a) |
+| Proposals in localStorage (not backend table) | Simple stateless model; unlimited re-runs without cleanup | ✓ Good (v2.0a) |
+| paper.design as single UI design authority | Consistency across 6 UI phases without drift | ✓ Good (v2.0a) |
 
 ## Seeds for Next Milestone
 
@@ -147,4 +157,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-05-21 — v2.0a Daily Planner milestone started after v1.0 formally archived*
+*Last updated: 2026-05-27 after v2.0a milestone*
