@@ -9,6 +9,7 @@ locals {
     JWT_SECRET          = random_password.jwt_secret.result
     LLM_API_KEY         = var.llm_api_key
     LLM_MODEL           = var.llm_model
+    LLM_PLANNING_MODEL  = var.llm_planning_model
     DUCKDNS_TOKEN       = var.duckdns_token
     DUCKDNS_SUBDOMAIN   = var.duckdns_subdomain
     GCS_COMMENTS_BUCKET = google_storage_bucket.comments_attachments.name
