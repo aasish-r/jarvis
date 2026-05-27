@@ -1,5 +1,6 @@
 import { DndContext } from "@dnd-kit/core";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { TimeGrid } from "../../components/TimeGrid";
 import type { PlannerTaskSummary, PlannerTimeBlock } from "../../types/api";
@@ -27,20 +28,30 @@ const task: PlannerTaskSummary = {
   completed_at: null,
 };
 
+vi.mock("../../hooks/useOpenTasks", () => ({
+  useOpenTasks: () => ({ tasks: [task], loading: false, error: null }),
+}));
+
 describe("TimeGrid manual slot creation", () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
   it("creates a focus slot from an empty grid row with a linked task", () => {
     const onCreateSlot = vi.fn();
 
     render(
-      <DndContext>
-        <TimeGrid
-          scheduledBlocks={[]}
-          gcalEvents={[]}
-          selectedDate="2026-05-28"
-          unscheduledTasks={[task]}
-          onCreateSlot={onCreateSlot}
-        />
-      </DndContext>,
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            unscheduledTasks={[task]}
+            onCreateSlot={onCreateSlot}
+          />
+        </DndContext>
+      </QueryClientProvider>,
     );
 
     fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
@@ -49,7 +60,9 @@ describe("TimeGrid manual slot creation", () => {
     fireEvent.change(screen.getByLabelText("Slot title"), {
       target: { value: "Morning focus" },
     });
-    fireEvent.click(screen.getByLabelText("Link Write launch notes"));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Write launch notes/ }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Create slot" }));
 
     expect(onCreateSlot).toHaveBeenCalledWith({
@@ -78,13 +91,15 @@ describe("TimeGrid manual slot creation", () => {
     };
 
     render(
-      <DndContext>
-        <TimeGrid
-          scheduledBlocks={[personalBlock]}
-          gcalEvents={[]}
-          selectedDate="2026-05-28"
-        />
-      </DndContext>,
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[personalBlock]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+          />
+        </DndContext>
+      </QueryClientProvider>,
     );
 
     expect(screen.getByText("Personal")).toBeInTheDocument();
@@ -94,15 +109,17 @@ describe("TimeGrid manual slot creation", () => {
     const onCreateSlot = vi.fn();
 
     render(
-      <DndContext>
-        <TimeGrid
-          scheduledBlocks={[]}
-          gcalEvents={[]}
-          selectedDate="2026-05-28"
-          unscheduledTasks={[task]}
-          onCreateSlot={onCreateSlot}
-        />
-      </DndContext>,
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            unscheduledTasks={[task]}
+            onCreateSlot={onCreateSlot}
+          />
+        </DndContext>
+      </QueryClientProvider>,
     );
 
     fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
@@ -133,15 +150,17 @@ describe("TimeGrid manual slot creation", () => {
     const onCreateSlot = vi.fn();
 
     render(
-      <DndContext>
-        <TimeGrid
-          scheduledBlocks={[]}
-          gcalEvents={[]}
-          selectedDate="2026-05-28"
-          unscheduledTasks={[task]}
-          onCreateSlot={onCreateSlot}
-        />
-      </DndContext>,
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            unscheduledTasks={[task]}
+            onCreateSlot={onCreateSlot}
+          />
+        </DndContext>
+      </QueryClientProvider>,
     );
 
     fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));

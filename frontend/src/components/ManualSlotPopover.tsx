@@ -8,6 +8,7 @@ import type {
   PlannerTaskSummary,
   SlotCreateRequest,
 } from "../types/api";
+import { TaskLinkPicker } from "./TaskLinkPicker";
 
 type BlockType = SlotCreateRequest["block_type"];
 
@@ -16,6 +17,7 @@ interface Props {
   startTime: string;
   endTime: string;
   tasks: PlannerTaskSummary[];
+  otherLinkedIds?: Set<string>;
   onCreate: (data: SlotCreateRequest) => void;
   onClose: () => void;
 }
@@ -32,6 +34,7 @@ export function ManualSlotPopover({
   startTime: initialStartTime,
   endTime: initialEndTime,
   tasks,
+  otherLinkedIds,
   onCreate,
   onClose,
 }: Props) {
@@ -154,32 +157,12 @@ export function ManualSlotPopover({
 
       {tasks.length > 0 && (
         <div className="mb-3">
-          <p className="mb-1 text-[10px] font-medium text-text-muted">
-            Link tasks
-          </p>
-          <div className="max-h-28 space-y-1 overflow-y-auto rounded border border-border-subtle bg-bg-page p-1">
-            {tasks.map((task) => (
-              <label
-                key={task.id}
-                className="flex cursor-pointer items-start gap-2 rounded px-1.5 py-1 text-[11px] text-text-primary hover:bg-bg-chip"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedTaskIds.includes(task.id)}
-                  onChange={() =>
-                    setSelectedTaskIds((current) =>
-                      current.includes(task.id)
-                        ? current.filter((id) => id !== task.id)
-                        : [...current, task.id],
-                    )
-                  }
-                  className="mt-0.5"
-                  aria-label={`Link ${task.title}`}
-                />
-                <span className="min-w-0 flex-1 truncate">{task.title}</span>
-              </label>
-            ))}
-          </div>
+          <TaskLinkPicker
+            tasks={tasks}
+            selectedIds={selectedTaskIds}
+            onChange={setSelectedTaskIds}
+            otherLinkedIds={otherLinkedIds}
+          />
         </div>
       )}
 
