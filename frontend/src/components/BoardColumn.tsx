@@ -1,5 +1,9 @@
 import { useDroppable } from "@dnd-kit/core";
-import type { ReactNode } from "react";
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { Children, isValidElement, type ReactNode } from "react";
 import type { BoardStatus } from "../types/api";
 
 interface Props {
@@ -8,6 +12,19 @@ interface Props {
   count: number;
   overdueCount?: number;
   children: ReactNode;
+}
+
+function extractTaskIds(children: ReactNode): string[] {
+  // Children are <div data-task-id wrapping <BoardCard>>; pull task ids out
+  // for SortableContext's required `items` prop.
+  const ids: string[] = [];
+  Children.forEach(children, (child) => {
+    if (isValidElement<{ "data-task-id"?: string }>(child)) {
+      const id = child.props["data-task-id"];
+      if (id) ids.push(id);
+    }
+  });
+  return ids;
 }
 
 export function BoardColumn({
@@ -67,7 +84,12 @@ export function BoardColumn({
         {count === 0 ? (
           <p className="text-[11px] text-text-dim italic px-1 py-2">No tasks</p>
         ) : (
-          children
+          <SortableContext
+            items={extractTaskIds(children)}
+            strategy={verticalListSortingStrategy}
+          >
+            {children}
+          </SortableContext>
         )}
       </div>
     </div>

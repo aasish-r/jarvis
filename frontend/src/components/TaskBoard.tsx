@@ -167,6 +167,7 @@ export function TaskBoard({
             return (
               <div
                 key={task.id}
+                data-task-id={task.id}
                 className={
                   rejectedId === task.id
                     ? "animate-pulse ring-1 ring-accent-red rounded-lg"
