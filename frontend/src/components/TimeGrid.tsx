@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   GCalEvent,
-  PlannerTaskSummary,
   PlannerTimeBlock,
   ProposedBlock as ProposedBlockType,
   SlotCreateRequest,
@@ -19,7 +18,6 @@ interface Props {
   scheduledBlocks: PlannerTimeBlock[];
   gcalEvents: GCalEvent[];
   selectedDate: string;
-  unscheduledTasks?: PlannerTaskSummary[];
   onCreateSlot?: (data: SlotCreateRequest) => void;
   onDeleteBlock?: (id: string) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
@@ -51,7 +49,6 @@ export function TimeGrid({
   scheduledBlocks,
   gcalEvents,
   selectedDate,
-  unscheduledTasks = [],
   onCreateSlot,
   onDeleteBlock,
   onResizeBlock,
