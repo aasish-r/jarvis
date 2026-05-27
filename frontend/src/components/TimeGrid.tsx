@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useRef } from "react";
-import type { GCalEvent, PlannerTimeBlock, ProposedBlock as ProposedBlockType } from "../types/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  GCalEvent,
+  PlannerTaskSummary,
+  PlannerTimeBlock,
+  ProposedBlock as ProposedBlockType,
+  SlotCreateRequest,
+} from "../types/api";
 import { timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
+import { ManualSlotPopover } from "./ManualSlotPopover";
 import { ProposedBlock } from "./ProposedBlock";
 import { TimeSlot } from "./TimeSlot";
 
@@ -9,6 +16,8 @@ interface Props {
   scheduledBlocks: PlannerTimeBlock[];
   gcalEvents: GCalEvent[];
   selectedDate: string;
+  unscheduledTasks?: PlannerTaskSummary[];
+  onCreateSlot?: (data: SlotCreateRequest) => void;
   onDeleteBlock?: (id: string) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
   proposedBlocks?: ProposedBlockType[];
@@ -33,6 +42,8 @@ export function TimeGrid({
   scheduledBlocks,
   gcalEvents,
   selectedDate,
+  unscheduledTasks = [],
+  onCreateSlot,
   onDeleteBlock,
   onResizeBlock,
   proposedBlocks,
@@ -44,6 +55,7 @@ export function TimeGrid({
   taskMap,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [activeCreateTime, setActiveCreateTime] = useState<string | null>(null);
   const slots = useMemo(() => {
     const result: { time: string; isHour: boolean }[] = [];
     for (let h = 0; h < 24; h++) {
@@ -103,7 +115,23 @@ export function TimeGrid({
 
             {/* Slot area (offset by gutter) */}
             <div className="absolute" style={{ left: 52, right: 0 }}>
-              <TimeSlot time={time} isHour={isHour} />
+              <TimeSlot
+                time={time}
+                isHour={isHour}
+                onCreateClick={
+                  onCreateSlot ? setActiveCreateTime : undefined
+                }
+              >
+                {activeCreateTime === time && onCreateSlot && (
+                  <ManualSlotPopover
+                    selectedDate={selectedDate}
+                    startTime={time}
+                    tasks={unscheduledTasks}
+                    onCreate={onCreateSlot}
+                    onClose={() => setActiveCreateTime(null)}
+                  />
+                )}
+              </TimeSlot>
             </div>
           </div>
         ))}

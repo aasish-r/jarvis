@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 interface Props {
   time: string; // HH:MM format like "09:00"
   isHour: boolean;
+  onCreateClick?: (time: string) => void;
   children?: ReactNode;
 }
 
@@ -15,7 +16,7 @@ function addThirtyMinutes(time: string): string {
   return `${String(newH).padStart(2, "0")}:${String(newM).padStart(2, "0")}`;
 }
 
-export function TimeSlot({ time, isHour, children }: Props) {
+export function TimeSlot({ time, isHour, onCreateClick, children }: Props) {
   const { setNodeRef, isOver } = useDroppable({
     id: `slot-${time}`,
     data: { zone: "grid-slot", startsAt: time },
@@ -29,6 +30,7 @@ export function TimeSlot({ time, isHour, children }: Props) {
       className="relative"
       style={{ height: 48 }}
       aria-label={`${time} to ${endTime}`}
+      onClick={() => onCreateClick?.(time)}
     >
       {/* Slot border line */}
       <div
