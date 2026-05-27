@@ -101,6 +101,12 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
 async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     old_status = task.status
     new_status = data.get("status")
+    old_priority = task.priority
+    new_priority = data.get("priority")
+
+    # If priority is changing, re-rank to bottom of new band before applying other fields.
+    if new_priority is not None and new_priority != old_priority:
+        data["sort_rank"] = await assign_initial_rank(db, task.user_id, new_priority)
 
     for key, value in data.items():
         setattr(task, key, value)

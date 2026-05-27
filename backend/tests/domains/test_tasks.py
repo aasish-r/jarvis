@@ -275,3 +275,17 @@ async def test_create_task_separate_bands_independent(client, auth_headers):
     p2 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P2", "priority": 2})
     assert p1.json()["sort_rank"] == 1024
     assert p2.json()["sort_rank"] == 1024
+
+
+async def test_priority_change_reranks_to_bottom_of_new_band(client, auth_headers):
+    # Two P2 tasks already exist
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P2-a", "priority": 2})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P2-b", "priority": 2})
+    # New P3 task
+    p3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "P3", "priority": 3})
+    p3_id = p3.json()["id"]
+    # Promote to P2 — should land at rank 3072 (bottom of P2)
+    res = await client.patch(f"/api/tasks/{p3_id}", headers=auth_headers, json={"priority": 2})
+    assert res.status_code == 200
+    assert res.json()["priority"] == 2
+    assert res.json()["sort_rank"] == 3072
