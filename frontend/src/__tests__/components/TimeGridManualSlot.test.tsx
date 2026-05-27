@@ -89,4 +89,76 @@ describe("TimeGrid manual slot creation", () => {
 
     expect(screen.getByText("Personal")).toBeInTheDocument();
   });
+
+  it("lets the user nudge the start/end times before saving", () => {
+    const onCreateSlot = vi.fn();
+
+    render(
+      <DndContext>
+        <TimeGrid
+          scheduledBlocks={[]}
+          gcalEvents={[]}
+          selectedDate="2026-05-28"
+          unscheduledTasks={[task]}
+          onCreateSlot={onCreateSlot}
+        />
+      </DndContext>,
+    );
+
+    fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerEnter(screen.getByLabelText("09:30 to 10:00"));
+    fireEvent.pointerUp(screen.getByLabelText("09:30 to 10:00"));
+
+    fireEvent.change(screen.getByLabelText("Slot title"), {
+      target: { value: "Deep work" },
+    });
+    fireEvent.change(screen.getByLabelText("Start time"), {
+      target: { value: "09:15" },
+    });
+    fireEvent.change(screen.getByLabelText("End time"), {
+      target: { value: "10:45" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create slot" }));
+
+    expect(onCreateSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Deep work",
+        starts_at: "2026-05-28T09:15:00",
+        ends_at: "2026-05-28T10:45:00",
+      }),
+    );
+  });
+
+  it("blocks creation when end time is not after start time", () => {
+    const onCreateSlot = vi.fn();
+
+    render(
+      <DndContext>
+        <TimeGrid
+          scheduledBlocks={[]}
+          gcalEvents={[]}
+          selectedDate="2026-05-28"
+          unscheduledTasks={[task]}
+          onCreateSlot={onCreateSlot}
+        />
+      </DndContext>,
+    );
+
+    fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerEnter(screen.getByLabelText("09:30 to 10:00"));
+    fireEvent.pointerUp(screen.getByLabelText("09:30 to 10:00"));
+
+    fireEvent.change(screen.getByLabelText("Slot title"), {
+      target: { value: "Bad slot" },
+    });
+    fireEvent.change(screen.getByLabelText("End time"), {
+      target: { value: "08:00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create slot" }));
+
+    expect(
+      screen.getByText("End time must be after start time."),
+    ).toBeInTheDocument();
+    expect(onCreateSlot).not.toHaveBeenCalled();
+  });
 });
