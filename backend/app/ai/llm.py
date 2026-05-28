@@ -1,9 +1,11 @@
+import asyncio
 import json
 import logging
 import re
 from collections.abc import AsyncIterator
 from typing import TypeVar
 
+import litellm
 from litellm import acompletion
 from pydantic import BaseModel
 
@@ -14,11 +16,43 @@ T = TypeVar("T", bound=BaseModel)
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
+# Deepseek's public API occasionally hits a 30s read timeout on small prompts.
+# A single retry covers that without making the user wait for a third 30s
+# attempt. Backoff is short — these are not rate-limit errors.
+RETRYABLE_LLM_EXCEPTIONS: tuple[type[BaseException], ...] = (
+    litellm.Timeout,
+    litellm.APIConnectionError,
+    litellm.InternalServerError,
+    litellm.ServiceUnavailableError,
+)
+MAX_LLM_ATTEMPTS = 2
+RETRY_BACKOFF_SECONDS = 1.0
 
 
 def _strip_json_fences(text: str) -> str:
     m = _FENCE_RE.search(text)
     return m.group(1).strip() if m else text.strip()
+
+
+async def _acompletion_with_retry(**kwargs):
+    last_exc: BaseException | None = None
+    for attempt in range(1, MAX_LLM_ATTEMPTS + 1):
+        try:
+            return await acompletion(**kwargs)
+        except RETRYABLE_LLM_EXCEPTIONS as exc:
+            last_exc = exc
+            if attempt >= MAX_LLM_ATTEMPTS:
+                break
+            logger.warning(
+                "LLM call transient failure model=%s attempt=%d/%d error=%s — retrying",
+                kwargs.get("model"),
+                attempt,
+                MAX_LLM_ATTEMPTS,
+                type(exc).__name__,
+            )
+            await asyncio.sleep(RETRY_BACKOFF_SECONDS)
+    assert last_exc is not None
+    raise last_exc
 
 
 class LiteLLMClient:
@@ -47,7 +81,7 @@ class LiteLLMClient:
         }
         if temperature is not None:
             kwargs["temperature"] = temperature
-        response = await acompletion(**kwargs)
+        response = await _acompletion_with_retry(**kwargs)
         content = response.choices[0].message.content
         logger.debug("LLM response len=%d", len(content))
 

@@ -269,6 +269,41 @@ async def test_process_message_empty_extraction_appends_journal(db):
     assert "this work is hard" in entry.content
 
 
+async def test_process_message_extraction_timeout_signals_error_and_preserves_text(db):
+    """Regression for prod 2026-05-28: a deepseek read-timeout dropped a meal
+    ("Had 400g watermelon pulp...") to a silent journal append. The user got
+    "Noted ✓" and never knew the meal wasn't logged.
+
+    Inbound must (a) NOT crash the webhook, (b) preserve the user's text in
+    the day's journal, and (c) signal `error=True` so the router can warn the
+    user instead of acknowledging a successful log."""
+    user = await _create_user(db, "inbound_timeout@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "55570"
+    await db.flush()
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(side_effect=RuntimeError("LLM timeout after retry"))
+
+        result = await process_message(
+            db,
+            user.id,
+            "Had 400g watermelon pulp for evening snack",
+            message_id=99,
+            chat_id="55570",
+        )
+
+    assert result["error"] is True
+    assert result["journal_appended"] is True
+    assert result["committed"] == 0
+
+    # Fail-safe: the text is still saved in today's journal so nothing is lost.
+    entry = await get_entry(db, user.id, date.today())
+    assert "watermelon pulp" in entry.content
+
+
 async def test_process_message_skips_non_callable_materializer(db):
     """If MATERIALIZE_MAP holds a string sentinel for a type, inbound should
     skip it gracefully and continue with subsequent items rather than crash."""

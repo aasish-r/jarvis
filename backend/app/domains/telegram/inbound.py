@@ -101,6 +101,12 @@ async def process_message(
             text, goals=goals_context, today=today, db=db, user_id=user_id
         )
     except Exception:
+        # Extraction raised (typically an LLM timeout / 5xx after retry). Keep
+        # the user's words in the journal as a fail-safe so nothing is lost,
+        # but signal `error=True` so the router tells the user we couldn't
+        # auto-process it. Without this signal the user sees the same "Noted ✓"
+        # they'd see for a successful log and won't know their meal/task wasn't
+        # captured.
         logger.error("Extraction failed for telegram message user=%s", user_id, exc_info=True)
         await append_entry(db, user_id, today, text)
         return {"committed": 0, "journal_appended": True, "items": [], "error": True}

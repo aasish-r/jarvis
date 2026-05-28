@@ -167,7 +167,18 @@ async def _handle_message(update: TelegramUpdate) -> None:
         # ran. Don't double-notify the user; the original confirmation/nudge
         # was sent on the first attempt.
         return
-    if result.get("journal_appended"):
+    if result.get("error"):
+        # Extraction crashed (typically LLM timeout). The text is preserved in
+        # the day's journal entry as a fail-safe, but we must not let the user
+        # think their structured log (meal, task, weight) was captured.
+        await client.send_message(
+            chat_id=chat_id,
+            text=(
+                "⚠️ Saved your message to today's journal, but I couldn't auto-process it "
+                "(model timed out). Resend it in a moment if it was a meal or task."
+            ),
+        )
+    elif result.get("journal_appended"):
         await client.send_message(chat_id=chat_id, text="Noted ✓")
     elif result.get("items") or result.get("pending_actions") or result.get("pending_suggestions"):
         for item in result.get("items", []):
