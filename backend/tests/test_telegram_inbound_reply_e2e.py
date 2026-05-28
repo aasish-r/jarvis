@@ -262,3 +262,80 @@ async def test_webhook_reply_to_deleted_task_returns_deleted_message(
     )
     assert r.status_code == 200
     assert any("That task was deleted." in (m.get("text") or "") for m in sent_messages)
+
+
+@pytest.mark.asyncio
+async def test_webhook_extraction_failure_warns_user_instead_of_silent_noted(
+    client, db, fake_gcs, monkeypatch
+):
+    """Regression for prod 2026-05-28: a deepseek timeout dropped a meal log
+    to a silent journal append. The user got "Noted ✓" identical to a real
+    successful log and never knew the meal wasn't captured. Inbound now
+    returns `error=True` and the router must send a clear warning."""
+    from app.config import settings
+    from app.core.models import User
+    from app.domains.settings.models import UserSettings
+    from app.domains.telegram import outbound
+
+    monkeypatch.setattr(settings, "telegram_webhook_secret", "secret")
+
+    @asynccontextmanager
+    async def _mock_get_session():
+        yield db
+
+    monkeypatch.setattr("app.domains.telegram.router.get_async_session", _mock_get_session)
+
+    u = User(email="timeout@e.com", password_hash="x", name="TO")
+    db.add(u)
+    await db.flush()
+    db.add(UserSettings(user_id=u.id, telegram_chat_id="9090"))
+    await db.flush()
+
+    sent_messages: list[dict] = []
+
+    class _CapturingClient:
+        async def send_message(self, **kw):
+            sent_messages.append(kw)
+            return {"message_id": 1}
+
+        async def get_file(self, file_id):
+            return None
+
+        async def download_file(self, file_path):  # pragma: no cover
+            return b""
+
+    nop = _CapturingClient()
+    monkeypatch.setattr(outbound, "_client", nop)
+    monkeypatch.setattr(outbound, "get_telegram_client", lambda: nop)
+    monkeypatch.setattr("app.domains.telegram.router.get_telegram_client", lambda: nop)
+
+    # Simulate the prod failure: extraction raises after retries exhausted.
+    async def _boom(*a, **kw):
+        raise RuntimeError("LLM timeout after retries")
+
+    monkeypatch.setattr(
+        "app.domains.telegram.inbound.ExtractionEngine.run",
+        _boom,
+    )
+
+    payload = {
+        "update_id": 7,
+        "message": {
+            "message_id": 700,
+            "date": 0,
+            "chat": {"id": 9090, "type": "private"},
+            "text": "Had 400g watermelon pulp for evening snack",
+        },
+    }
+    r = await client.post(
+        "/webhook/telegram",
+        json=payload,
+        headers={"X-Telegram-Bot-Api-Secret-Token": "secret"},
+    )
+    assert r.status_code == 200
+
+    # User MUST NOT see the success acknowledgement; they MUST see a warning
+    # so they can resend the message.
+    texts = [m.get("text") or "" for m in sent_messages]
+    assert all(t.strip() != "Noted ✓" for t in texts), texts
+    assert any("couldn't auto-process" in t.lower() for t in texts), texts

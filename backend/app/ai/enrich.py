@@ -7,9 +7,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.food_lookup import FoodLookup
 from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ExtractedItem
-from app.ai.unit_conversion import to_grams_async
+from app.ai.unit_conversion import UNIT_TO_GRAMS, to_grams_async
 
 logger = logging.getLogger(__name__)
+
+# Piece-shaped units where the per-unit weight varies wildly between foods
+# (a "piece" of uttapam is not the same as a "piece" of egg). When resolution
+# falls through to a food's serving_weight_g, only curated rows (seed/usda/user)
+# are trustworthy — an LLM-fabricated row's serving_weight_g is a guess that can
+# silently produce wrong calories. See feedback_llm_food_no_default_serving and
+# the millet-uttapam case (2026-05-28).
+_AMBIGUOUS_PIECE_UNITS = frozenset({"piece", "pieces", "slice", "slices"})
+
+# Sources whose serving_weight_g we trust as ground truth for piece resolution.
+_TRUSTED_PIECE_SOURCES = frozenset({"seed", "usda", "user"})
 
 
 def is_low_quality_meal_extraction(parsed: dict | None) -> bool:
@@ -100,19 +111,55 @@ async def enrich_meal_extractions(
                     issues.append(result.issue)
                 issues.append(f"{ing['name']}: using user-declared {kcal:.0f} kcal")
             else:
+                # Ambiguous-piece guard: when the user logs "1 piece <food>" but
+                # the LLM didn't supply grams_per_unit AND the hardcoded
+                # (unit, food_hint) dict has no entry AND the only grams source
+                # would be an LLM-fabricated FoodItem.serving_weight_g, that
+                # value is an unverified guess. Suppress the fallback and route
+                # the meal to the bell instead of silently logging wrong kcal
+                # (e.g. "millet uttapam = 100g = 180 kcal" when LLM guessed 100g).
+                unit_lower = (ing["unit"] or "").lower()
+                hint = ing.get("food_hint")
+                hardcoded_hit = (unit_lower, hint) in UNIT_TO_GRAMS or (
+                    unit_lower,
+                    None,
+                ) in UNIT_TO_GRAMS
+                ambiguous_piece_unverified = (
+                    unit_lower in _AMBIGUOUS_PIECE_UNITS
+                    and not hardcoded_hit
+                    and ing.get("grams_per_unit") is None
+                    and food is not None
+                    and food.source not in _TRUSTED_PIECE_SOURCES
+                )
+
+                fallback_serving = food.serving_weight_g if food else None
+                if ambiguous_piece_unverified:
+                    fallback_serving = None  # force fail-loud
+
                 grams, unit_from_user = await to_grams_async(
                     qty=ing["qty"],
                     unit=ing["unit"],
                     food_name=ing["name"],
                     db=db,
                     user_id=user_id,
-                    food_hint=ing.get("food_hint"),
-                    fallback_serving_g=food.serving_weight_g if food else None,
+                    food_hint=hint,
+                    fallback_serving_g=fallback_serving,
                     llm_grams_per_unit=ing.get("grams_per_unit"),
                 )
                 if grams is None:
                     grams = 0
-                    issues.append(f"{ing['name']}: unit '{ing['unit']}' unresolvable")
+                    if ambiguous_piece_unverified:
+                        issues.append(
+                            f"{ing['name']}: '{ing['qty']} {ing['unit']}' has no curated "
+                            f"per-piece weight and no grams_per_unit was supplied — "
+                            f"routing to suggestion bell for review."
+                        )
+                        # Override source so downstream gating + UI clearly
+                        # signal "we don't know" rather than "computed from llm".
+                        result.source = "unresolved"
+                        result.confidence = "low"
+                    else:
+                        issues.append(f"{ing['name']}: unit '{ing['unit']}' unresolvable")
                 factor = grams / 100 if grams else 0
                 kcal = (food.kcal_per_100g if food else 0) * factor
                 protein = (

@@ -1,5 +1,8 @@
 from unittest.mock import AsyncMock, patch
 
+import litellm
+import pytest
+
 from app.ai.llm import LiteLLMClient
 
 
@@ -29,3 +32,68 @@ async def test_complete_with_response_model():
         result = await client.complete("Say hello", response_model=TestModel)
         assert isinstance(result, TestModel)
         assert result.greeting == "hello"
+
+
+async def test_complete_retries_once_on_timeout():
+    """Regression: deepseek's public API occasionally read-times-out at 30s on
+    short prompts (caught a "Had 400g watermelon pulp" telegram message in
+    prod 2026-05-28, dropping the meal log to a journal append). One retry
+    covers transient timeouts without making the user wait three full attempts."""
+    client = LiteLLMClient(model="test-model", api_key="test-key")
+    mock_response = AsyncMock()
+    mock_response.choices = [AsyncMock()]
+    mock_response.choices[0].message.content = "recovered"
+
+    timeout_exc = litellm.Timeout(
+        message="Connection timed out", model="test-model", llm_provider="deepseek"
+    )
+
+    with (
+        patch(
+            "app.ai.llm.acompletion",
+            side_effect=[timeout_exc, mock_response],
+        ) as mock_completion,
+        patch("app.ai.llm.asyncio.sleep", new=AsyncMock()),
+    ):
+        result = await client.complete("anything")
+
+    assert result == "recovered"
+    assert mock_completion.call_count == 2
+
+
+async def test_complete_raises_after_max_attempts():
+    """If both attempts time out, the last exception propagates so callers can
+    surface the failure to the user (telegram inbound's `error=True` branch)."""
+    client = LiteLLMClient(model="test-model", api_key="test-key")
+    timeout_exc = litellm.Timeout(
+        message="Connection timed out", model="test-model", llm_provider="deepseek"
+    )
+
+    with (
+        patch(
+            "app.ai.llm.acompletion",
+            side_effect=[timeout_exc, timeout_exc],
+        ) as mock_completion,
+        patch("app.ai.llm.asyncio.sleep", new=AsyncMock()),
+        pytest.raises(litellm.Timeout),
+    ):
+        await client.complete("anything")
+
+    assert mock_completion.call_count == 2
+
+
+async def test_complete_does_not_retry_non_transient():
+    """Validation errors / bad responses must NOT be retried — they aren't
+    transient and a retry just burns latency before the same failure."""
+    client = LiteLLMClient(model="test-model", api_key="test-key")
+
+    with (
+        patch(
+            "app.ai.llm.acompletion",
+            side_effect=ValueError("malformed"),
+        ) as mock_completion,
+        pytest.raises(ValueError),
+    ):
+        await client.complete("anything")
+
+    assert mock_completion.call_count == 1

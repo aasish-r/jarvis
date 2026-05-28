@@ -788,6 +788,175 @@ async def test_enrich_grams_equivalent_unchanged_under_scaling(db, sample_user):
     assert pd["total_kcal"] == pytest.approx(296, abs=1)
 
 
+async def test_enrich_piece_with_llm_grams_per_unit_uses_it(db, sample_user):
+    """When the LLM supplies grams_per_unit alongside `piece` for an ambiguous
+    food, enrichment uses it (and macros compute correctly). Egg-piece
+    well-known case is handled by the hardcoded dict — this test covers
+    foods where the LLM did the right thing and gave grams_per_unit."""
+    item = ExtractedItem(
+        type="meal",
+        body_text="1 piece millet uttapam",
+        parsed_data={
+            "meal_type": "breakfast",
+            "meal_name": "millet uttapam",
+            "ingredients": [
+                {
+                    "raw_text": "1 piece millet uttapam",
+                    "name": "millet uttapam_xyz",  # force LLM-fallback path
+                    "qty": 1,
+                    "unit": "piece",
+                    "grams_per_unit": 130,  # LLM did the right thing
+                }
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+    # 1 piece × 130g = 130g — uses LLM's grams_per_unit, not the food's serving_weight_g
+    assert ing["grams_equivalent"] == pytest.approx(130, abs=1)
+
+
+async def test_enrich_piece_llm_food_no_grams_per_unit_marks_low_quality(db, sample_user):
+    """The cardinal bug: user says '1 piece millet uttapam'. LLM doesn't supply
+    grams_per_unit (because prompt currently says `piece` is standard). Food
+    lookup creates an LLM-fabricated FoodItem. Without curated evidence for the
+    per-piece weight, enrichment must NOT silently use the LLM's serving_weight_g
+    guess as ground truth — it must mark the ingredient unresolved so the meal
+    routes to the bell as a low-quality extraction.
+    """
+    # Pre-stage an LLM-source FoodItem (simulates _llm_lookup having run)
+    llm_food = FoodItem(
+        name="millet uttapam",
+        name_normalized="millet uttapam",
+        aliases=[],
+        serving_weight_g=100,  # LLM's guess — not curated
+        kcal_per_100g=180,
+        protein_g_per_100g=5,
+        carbs_g_per_100g=30,
+        fat_g_per_100g=4,
+        source="llm",
+        confidence="medium",
+    )
+    db.add(llm_food)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="had 1 millet uttapam",
+        parsed_data={
+            "meal_type": "breakfast",
+            "meal_name": "millet uttapam",
+            "ingredients": [
+                {
+                    "raw_text": "1 millet uttapam",
+                    "name": "millet uttapam",
+                    "qty": 1,
+                    "unit": "piece",
+                    # No grams_per_unit — LLM thought piece was sufficient
+                }
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+
+    # Must route to suggestion bell — fail loud, not silently 180 kcal
+    assert ing["source"] == "unresolved", (
+        f"piece+llm-food without grams_per_unit must be unresolved, got {ing['source']}"
+    )
+    assert ing["kcal"] == 0
+    # is_low_quality_meal_extraction must trap this
+    assert is_low_quality_meal_extraction(pd) is True
+    # Issue trail records the cause
+    assert any("grams_per_unit" in s or "piece" in s for s in pd["resolution_issues"])
+
+
+async def test_enrich_piece_seed_food_still_resolves(db, sample_user):
+    """Curated seed/USDA foods with serving_weight_g remain trustworthy for
+    `piece` resolution — only LLM-fabricated rows are gated. Egg-piece via
+    hardcoded dict is one well-known case; this covers the seed-row path."""
+    seed = FoodItem(
+        name="idli",
+        name_normalized="idli",
+        aliases=[],
+        serving_weight_g=50,
+        kcal_per_100g=98,
+        protein_g_per_100g=2.5,
+        carbs_g_per_100g=20,
+        fat_g_per_100g=0.5,
+        source="seed",
+        confidence="high",
+    )
+    db.add(seed)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="2 idli",
+        parsed_data={
+            "meal_type": "breakfast",
+            "meal_name": "idli",
+            "ingredients": [{"raw_text": "2 idli", "name": "idli", "qty": 2, "unit": "piece"}],
+            "is_cheat_meal": False,
+        },
+    )
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+    assert ing["source"] == "seed"
+    assert ing["grams_equivalent"] == pytest.approx(100, abs=1)  # 2 * 50
+    assert ing["kcal"] > 0
+
+
+async def test_enrich_piece_egg_well_known_resolves(db, sample_user):
+    """Well-known piece foods (egg) use the hardcoded UNIT_TO_GRAMS dict and
+    don't need any FoodItem-level serving_weight_g — they always resolve."""
+    egg = FoodItem(
+        name="egg",
+        name_normalized="egg",
+        aliases=[],
+        kcal_per_100g=155,
+        protein_g_per_100g=13,
+        carbs_g_per_100g=1.1,
+        fat_g_per_100g=11,
+        source="seed",
+        confidence="high",
+    )
+    db.add(egg)
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="2 eggs",
+        parsed_data={
+            "meal_type": "breakfast",
+            "meal_name": "eggs",
+            "ingredients": [
+                {
+                    "raw_text": "2 eggs",
+                    "name": "egg",
+                    "qty": 2,
+                    "unit": "piece",
+                    "food_hint": "egg",
+                }
+            ],
+            "is_cheat_meal": False,
+        },
+    )
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    ing = pd["ingredients"][0]
+    # 2 piece × egg(50g) hardcoded = 100g
+    assert ing["grams_equivalent"] == pytest.approx(100, abs=1)
+    assert ing["kcal"] > 0
+    assert is_low_quality_meal_extraction(pd) is False
+
+
 async def test_enrich_chapati_alias_resolves_to_seed_serving_weight(db, sample_user):
     """End-to-end regression for prod 2026-05-20 bug: '2 chapati' inflated to
     200g/550 kcal because the alias-based local lookup missed the multi-alias
