@@ -74,7 +74,7 @@ async def test_filter_by_status(client, auth_headers):
 
 
 async def test_filter_by_status_open_returns_all_non_done(client, auth_headers):
-    t1 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "T1"})
     t2 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T2"})
     t3 = await client.post("/api/tasks", headers=auth_headers, json={"title": "T3"})
     await client.patch(

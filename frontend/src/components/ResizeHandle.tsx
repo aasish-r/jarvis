@@ -15,7 +15,6 @@ interface Props {
 const ROW_HEIGHT = 48;
 const SNAP_MIN = 15;
 const SNAP_MS = SNAP_MIN * 60 * 1000;
-const PX_PER_SNAP = ROW_HEIGHT / 2;
 const MIN_DURATION_SNAPS = 1;
 
 function toIsoLocal(d: Date): string {
