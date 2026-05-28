@@ -14,7 +14,7 @@ import { useBoardTasks } from "../hooks/useBoardTasks";
 import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
-import { tasksPageStore, useTasksPageStore } from "../stores/tasksPageStore";
+import { tasksPageStore } from "../stores/tasksPageStore";
 import type { BoardTasks, Task } from "../types/api";
 
 function getMonday(d: Date): Date {
@@ -55,7 +55,6 @@ export default function Tasks() {
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
-  const { removeSuggestion } = useTasksPageStore();
 
   const today = formatLocalDate(new Date());
 
@@ -168,7 +167,7 @@ export default function Tasks() {
             date,
             time: (source.suggestedTime as string) ?? undefined,
           });
-          removeSuggestion?.(task.id);
+          tasksPageStore.getSnapshot().removeSuggestion?.(task.id);
         } else if (sourceType === "scheduled" && task.scheduled_date !== date) {
           reschedule({ task, date });
         }
@@ -178,7 +177,7 @@ export default function Tasks() {
         }
       }
     },
-    [schedule, unschedule, reschedule, removeSuggestion, tasksByDay],
+    [schedule, unschedule, reschedule, tasksByDay],
   );
 
   useEffect(() => {
@@ -186,7 +185,8 @@ export default function Tasks() {
       onDragEnd: handleDragEnd,
       openTaskDetail: setDetailTask,
     });
-    return () => tasksPageStore.clear();
+    return () =>
+      tasksPageStore.register({ onDragEnd: null, openTaskDetail: null });
   }, [handleDragEnd]);
 
   return (
