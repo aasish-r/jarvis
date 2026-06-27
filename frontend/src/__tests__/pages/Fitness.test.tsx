@@ -40,6 +40,53 @@ vi.mock("../../api/fitness", () => ({
   getMeals: vi.fn(async () => ({ meals: [] })),
   postCapture: vi.fn(),
 }));
+vi.mock("../../api/mental", () => ({
+  getMentalFocusDashboard: vi.fn(async () => ({
+    date: "2026-06-27",
+    stats: {
+      planned_focus_minutes: 240,
+      actual_focus_minutes: 200,
+      quality_score: 4.1,
+      distraction_opens: 24,
+      slipped_minutes: 52,
+    },
+  blocks: [
+      {
+        id: "block-1",
+        start_time: "09:00",
+        end_time: "10:30",
+        title: "Deep work: Planner polish",
+        planned_minutes: 90,
+        focused_minutes: 71,
+        slipped_minutes: 19,
+        opens: 7,
+        top_distraction: "x.com",
+      },
+  ],
+  top_distractions: [
+      {
+        label: "x.com",
+        opens: 18,
+        active_minutes: 37,
+        context: "mostly during 09:00 block",
+      },
+  ],
+  habits: [
+      {
+        id: "habit-1",
+        title: "Phone away",
+        done: true,
+        source: "manual",
+        evidence: null,
+      },
+  ],
+  })),
+  completeFocusHabit: vi.fn(async () => undefined),
+  deleteFocusHabitCompletion: vi.fn(async () => undefined),
+  createFocusHabit: vi.fn(async () => undefined),
+  patchFocusHabit: vi.fn(async () => undefined),
+  deleteFocusHabit: vi.fn(async () => undefined),
+}));
 vi.mock("../../api/profile", () => ({
   getProfile: vi.fn(async () => ({
     user_id: "u1",
@@ -78,9 +125,11 @@ describe("Fitness page", () => {
     expect(await screen.findByText(/72.4 kg/)).toBeInTheDocument();
   });
 
-  it("renders the Mental placeholder when ?tab=mental", async () => {
+  it("renders the Mental focus dashboard when ?tab=mental", async () => {
     render(wrap("/fitness?tab=mental"));
-    expect(await screen.findByText(/Coming soon/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Focus Blocks vs Distractions/i)).toBeInTheDocument();
+    expect(screen.getByText("Focus time")).toBeInTheDocument();
+    expect(screen.getByText(/Deep work: Planner polish/i)).toBeInTheDocument();
   });
 
   it("opens the editor on a portioned meal with the parenthetical and recipe-view ingredients", async () => {

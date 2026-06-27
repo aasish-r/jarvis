@@ -75,6 +75,29 @@ describe("TimeGrid manual slot creation", () => {
     });
   });
 
+  it("does not open the create form on a plain click", () => {
+    const onCreateSlot = vi.fn();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            onCreateSlot={onCreateSlot}
+          />
+        </DndContext>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerUp(screen.getByLabelText("09:00 to 09:30"));
+
+    expect(onCreateSlot).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Slot title")).not.toBeInTheDocument();
+  });
+
   it("shows the block type tag for manual personal slots", () => {
     const personalBlock: PlannerTimeBlock = {
       id: "slot-1",

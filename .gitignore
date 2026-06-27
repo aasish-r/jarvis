@@ -71,3 +71,5 @@ backend/static/
 
 # IDE HTTP client local env
 http-client.env.json
+
+.playwright-mcp/

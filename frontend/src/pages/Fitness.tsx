@@ -4,6 +4,7 @@ import { DayMealsList } from "../components/DayMealsList";
 import { DayWorkoutsList } from "../components/DayWorkoutsList";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
 import { FitnessHeader, type FitnessTab } from "../components/FitnessHeader";
+import { MentalFocusDashboard } from "../components/MentalFocusDashboard";
 import { FitnessStatRow } from "../components/FitnessStatRow";
 import { DeficitChart } from "../components/DeficitChart";
 import { DietChart } from "../components/DietChart";
@@ -78,9 +79,7 @@ export function Fitness() {
     return (
       <div className="px-6 py-8 max-w-3xl">
         <FitnessHeader tab="mental" onTabChange={onTabChange} />
-        <p className="font-serif italic text-sm text-text-muted">
-          Coming soon — covered in a later spec.
-        </p>
+        <MentalFocusDashboard date={today} />
       </div>
     );
   }

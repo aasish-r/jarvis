@@ -63,6 +63,7 @@ export function TimeGrid({
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectionStartRef = useRef<string | null>(null);
+  const selectionMovedRef = useRef(false);
   const draftRef = useRef<DraftSelection | null>(null);
   const [draftSelection, setDraftSelection] = useState<DraftSelection | null>(null);
   const [activeCreateDraft, setActiveCreateDraft] =
@@ -101,18 +102,32 @@ export function TimeGrid({
     if (!onCreateSlot) return;
     setActiveCreateDraft(null);
     selectionStartRef.current = time;
-    updateDraftSelection(time, time);
+    selectionMovedRef.current = false;
+    draftRef.current = null;
+    setDraftSelection(null);
+  };
+
+  const handleSelectionMove = (time: string) => {
+    if (!selectionStartRef.current) return;
+    selectionMovedRef.current = true;
+    updateDraftSelection(selectionStartRef.current, time);
   };
 
   const handleSelectionEnter = (time: string) => {
     if (!selectionStartRef.current) return;
+    if (time !== selectionStartRef.current) {
+      selectionMovedRef.current = true;
+    }
     updateDraftSelection(selectionStartRef.current, time);
   };
 
   const handleSelectionEnd = () => {
     if (!selectionStartRef.current) return;
-    setActiveCreateDraft(draftRef.current);
+    if (selectionMovedRef.current && draftRef.current) {
+      setActiveCreateDraft(draftRef.current);
+    }
     selectionStartRef.current = null;
+    selectionMovedRef.current = false;
     draftRef.current = null;
     setDraftSelection(null);
   };
@@ -176,6 +191,7 @@ export function TimeGrid({
                 time={time}
                 isHour={isHour}
                 onSelectionStart={onCreateSlot ? handleSelectionStart : undefined}
+                onSelectionMove={onCreateSlot ? handleSelectionMove : undefined}
                 onSelectionEnter={onCreateSlot ? handleSelectionEnter : undefined}
                 onSelectionEnd={onCreateSlot ? handleSelectionEnd : undefined}
                 isSelecting={isTimeSelected(time)}
