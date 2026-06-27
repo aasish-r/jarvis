@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import reload
 from unittest.mock import AsyncMock
 
 import pytest
@@ -60,7 +61,9 @@ async def test_gcal_ping_job_swallows_errors(monkeypatch):
 
 def test_gcal_routes_registered_in_main_app():
     """Smoke: /api/gcal/connection + /auth/google/callback resolve in app.routes."""
-    from app.main import app
+    import app.main as main_module
+
+    app = reload(main_module).app
 
     paths = {getattr(r, "path", None) for r in app.routes}
     assert "/api/gcal/connection" in paths
