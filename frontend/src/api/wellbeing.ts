@@ -97,8 +97,9 @@ export async function upsertDomain(
   return res.data;
 }
 
-export async function deleteDomain(domain: string): Promise<void> {
-  await api.delete(`/wellbeing/domains/${encodeURIComponent(domain)}`);
+export async function deleteDomain(identifier: string): Promise<void> {
+  // Shared delete route handles both web domains and Android package names.
+  await api.delete(`/wellbeing/domains/${encodeURIComponent(identifier)}`);
 }
 
 export async function getSummary(

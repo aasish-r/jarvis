@@ -1,4 +1,6 @@
-# Jarvis Android Wellbeing — Setup Runbook
+# Jarvis Android Wellbeing — Legacy Automate Runbook
+
+This flow is legacy. For the native Android app, use [`android-wellbeing-app/README.md`](./android-wellbeing-app/README.md).
 
 ## Prerequisites
 
