@@ -22,7 +22,10 @@ if [[ ! -f "$APK" ]]; then
   exit 1
 fi
 
-mapfile -t DEVICES < <("$ADB_BIN" devices | awk 'NR > 1 && $2 == "device" { print $1 }')
+DEVICES=()
+while IFS= read -r serial; do
+  DEVICES+=("$serial")
+done < <("$ADB_BIN" devices | awk 'NR > 1 && $2 == "device" { print $1 }')
 
 if [[ -z "$SERIAL" ]]; then
   if [[ ${#DEVICES[@]} -eq 1 ]]; then
