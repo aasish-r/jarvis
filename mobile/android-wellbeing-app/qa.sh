@@ -8,14 +8,13 @@ APK="$BUILD_DIR/jarvis-wellbeing.apk"
 ADB_BIN="${ADB:-adb}"
 SERIAL="${1:-${ADB_SERIAL:-${ANDROID_SERIAL:-}}}"
 
-mkdir -p "$QA_DIR"
-
 if [[ ! -x "$ROOT/build.sh" ]]; then
   echo "missing $ROOT/build.sh" >&2
   exit 1
 fi
 
 "$ROOT/build.sh"
+mkdir -p "$QA_DIR"
 
 if [[ ! -f "$APK" ]]; then
   echo "missing APK: $APK" >&2
