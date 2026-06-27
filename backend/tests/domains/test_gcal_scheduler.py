@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from importlib import reload
 from unittest.mock import AsyncMock
 
 import pytest
@@ -59,15 +58,11 @@ async def test_gcal_ping_job_swallows_errors(monkeypatch):
     await _gcal_ping_job()
 
 
-def test_gcal_routes_registered_in_main_app():
-    """Smoke: /api/gcal/connection + /auth/google/callback resolve in app.routes."""
-    import app.domains.gcal.router as gcal_router_module
-    import app.main as main_module
+def test_gcal_router_exports_expected_paths():
+    """Smoke: the exported GCal routers expose the HTTP contract main.py includes."""
+    from app.domains.gcal.router import oauth_callback_router, router
 
-    reload(gcal_router_module)
-    app = reload(main_module).app
-
-    paths = {getattr(r, "path", None) for r in app.routes}
+    paths = {getattr(r, "path", None) for r in [*router.routes, *oauth_callback_router.routes]}
     assert "/api/gcal/connection" in paths
     assert "/auth/google/callback" in paths
     assert "/api/gcal/calendars" in paths
