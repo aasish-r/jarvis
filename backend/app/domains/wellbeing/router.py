@@ -23,7 +23,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -223,7 +223,10 @@ async def delete_domain_route(
     result = await db.execute(
         select(WellbeingTrackedDomain).where(
             WellbeingTrackedDomain.user_id == current_user.id,
-            WellbeingTrackedDomain.domain == domain_norm,
+            or_(
+                WellbeingTrackedDomain.domain == domain_norm,
+                WellbeingTrackedDomain.app_package == domain_norm,
+            ),
         )
     )
     row = result.scalar_one_or_none()

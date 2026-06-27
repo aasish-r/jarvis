@@ -16,6 +16,7 @@ COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./
 COPY --from=frontend-build /app/frontend/dist ./static
+COPY mobile ./static/mobile
 
 RUN mkdir -p /data
 ENV DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
