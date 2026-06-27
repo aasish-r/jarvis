@@ -162,10 +162,18 @@ export function WellbeingPanel() {
       <div className="mb-6 border border-border-subtle rounded-md p-4">
         <h3 className="text-xs font-medium text-text-primary mb-2">Android Phone</h3>
         <p className="text-[11px] text-text-secondary mb-3">
-          Connect your Android phone via the Automate app to track time spent in apps. Use device
-          name <span className="font-mono bg-bg-chip px-1 rounded">Android — Automate</span> when
-          pairing.
+          Connect your Android phone with the native Jarvis app to track time spent in apps.
+          Grant Usage Access before syncing. Legacy Automate setup stays available below.
         </p>
+        <div className="bg-bg-chip rounded-md px-3 py-2 flex flex-wrap items-center gap-2 mb-3">
+          <span className="text-[11px] text-text-secondary">Native app setup:</span>
+          <a
+            href="/static/mobile/android-wellbeing-app/README.md"
+            className="text-[11px] text-text-primary underline hover:text-text-secondary"
+          >
+            android-wellbeing-app README
+          </a>
+        </div>
         {androidCode ? (
           <div className="space-y-3">
             <div className="bg-bg-chip rounded-md px-3 py-2.5 flex items-center justify-between">
@@ -190,7 +198,7 @@ export function WellbeingPanel() {
               </button>
             </div>
             <div className="bg-bg-chip rounded-md px-3 py-2 flex items-center gap-2">
-              <span className="text-[11px] text-text-secondary">Automate flow file:</span>
+              <span className="text-[11px] text-text-secondary">Legacy Automate flow:</span>
               <a
                 href="/static/mobile/jarvis-android-wellbeing.flo"
                 download
