@@ -223,6 +223,59 @@ export type PageId =
   | "fitness"
   | "planner";
 
+export interface MentalFocusHabitResponse {
+  id: string;
+  title: string;
+  match_keywords: string[] | null;
+  active: boolean;
+  sort_rank: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MentalFocusHabitState {
+  id: string;
+  title: string;
+  done: boolean;
+  source: string | null;
+  evidence: string | null;
+}
+
+export interface MentalFocusStats {
+  planned_focus_minutes: number;
+  actual_focus_minutes: number;
+  quality_score: number | null;
+  distraction_opens: number;
+  slipped_minutes: number;
+}
+
+export interface MentalFocusBlock {
+  id: string;
+  start_time: string;
+  end_time: string;
+  title: string;
+  planned_minutes: number;
+  focused_minutes: number;
+  slipped_minutes: number;
+  opens: number;
+  top_distraction: string | null;
+}
+
+export interface MentalFocusDistraction {
+  label: string;
+  opens: number;
+  active_minutes: number;
+  context: string;
+}
+
+export interface MentalFocusDashboard {
+  date: string;
+  stats: MentalFocusStats;
+  blocks: MentalFocusBlock[];
+  top_distractions: MentalFocusDistraction[];
+  habits: MentalFocusHabitState[];
+}
+
 // ---- Fitness API types (spec §4) ----
 
 export type CaptureSourceType = "fitness_page" | "telegram";
@@ -306,6 +359,30 @@ export interface FitnessDashboard {
   cheat_budget: FitnessCheatBudget;
   meals: FitnessMealSummary[];
   workouts: FitnessWorkoutItem[];
+}
+
+export interface FocusHabit {
+  id: string;
+  title: string;
+  match_keywords: string[] | null;
+  active: boolean;
+  sort_rank: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FocusHabitCreate {
+  title: string;
+  match_keywords?: string[] | null;
+  active?: boolean;
+  sort_rank?: number | null;
+}
+
+export interface FocusHabitUpdate {
+  title?: string | null;
+  match_keywords?: string[] | null;
+  active?: boolean | null;
+  sort_rank?: number | null;
 }
 
 export interface FitnessLogUpdate {

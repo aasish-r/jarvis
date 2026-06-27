@@ -5,6 +5,7 @@ interface Props {
   time: string; // HH:MM format like "09:00"
   isHour: boolean;
   onSelectionStart?: (time: string) => void;
+  onSelectionMove?: (time: string) => void;
   onSelectionEnter?: (time: string) => void;
   onSelectionEnd?: () => void;
   isSelecting?: boolean;
@@ -23,6 +24,7 @@ export function TimeSlot({
   time,
   isHour,
   onSelectionStart,
+  onSelectionMove,
   onSelectionEnter,
   onSelectionEnd,
   isSelecting = false,
@@ -45,6 +47,10 @@ export function TimeSlot({
         if (!onSelectionStart || event.button !== 0) return;
         event.preventDefault();
         onSelectionStart(time);
+      }}
+      onPointerMove={(event) => {
+        if (!onSelectionMove || event.buttons !== 1) return;
+        onSelectionMove(time);
       }}
       onPointerEnter={() => onSelectionEnter?.(time)}
       onPointerUp={() => onSelectionEnd?.()}

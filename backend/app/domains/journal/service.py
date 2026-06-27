@@ -248,6 +248,24 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     entry.extraction_status = "extracted"
     await db.flush()
 
+    try:
+        from app.domains.mental.service import complete_focus_habits_from_journal
+
+        completed_habits = await complete_focus_habits_from_journal(db, user_id, entry)
+        logger.info(
+            "Journal focus habit auto-completion entry=%s user=%s count=%d",
+            entry.id,
+            user_id,
+            completed_habits,
+        )
+    except Exception:
+        logger.warning(
+            "Journal focus habit auto-completion failed entry=%s user=%s",
+            entry.id,
+            user_id,
+            exc_info=True,
+        )
+
     # Trigger weekly summary on Saturday
     if entry.date.weekday() == 5:  # Saturday
         week_start = entry.date - timedelta(days=entry.date.weekday())
