@@ -471,7 +471,46 @@ async def test_first_pairing_seeds_android_packages(client, db):
 
 
 # ---------------------------------------------------------------------------
-# 12. Backward compatibility — existing browser payloads (no platform field) still work
+# 12. DELETE /domains/{identifier} supports Android package identifiers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_delete_android_tracked_package_by_app_package(client, db):
+    """Deleting an Android tracked item by package name should remove the android row."""
+    jwt_token, _raw_token, user_id, _device_id = await _connected_device(client, "t12@test.com")
+    headers = {"Authorization": f"Bearer {jwt_token}"}
+
+    res = await client.post(
+        "/api/wellbeing/domains",
+        headers=headers,
+        json={"app_package": "com.example.android", "category": "other"},
+    )
+    assert res.status_code == 200
+    assert res.json()["app_package"] == "com.example.android"
+    assert res.json()["kind"] == "android"
+
+    res = await client.delete("/api/wellbeing/domains/com.example.android", headers=headers)
+    assert res.status_code == 204
+
+    rows = (
+        (
+            await db.execute(
+                select(WellbeingTrackedDomain).where(
+                    WellbeingTrackedDomain.user_id == user_id,
+                    WellbeingTrackedDomain.kind == "android",
+                    WellbeingTrackedDomain.app_package == "com.example.android",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert rows == []
+
+
+# ---------------------------------------------------------------------------
+# 13. Backward compatibility — existing browser payloads (no platform field) still work
 # ---------------------------------------------------------------------------
 
 
