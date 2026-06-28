@@ -30,7 +30,6 @@ V1 includes:
 Out of scope:
 
 - Browser-extension changes.
-- Phone ingestion changes. Existing `wellbeing` platform/app fields are enough for later phone usage data.
 - New AI coach chat.
 - Historical trend deep dive beyond a compact week summary if cheap.
 
@@ -49,10 +48,11 @@ Use existing `app.domains.wellbeing.service.summary(...)`.
 
 Pass planner block windows into `focus_blocks` so the summary returns `focus_block_compliance`.
 
-Phone app usage later should enter the same framework as wellbeing events/rollups using the existing `platform` and `app_package` fields. The mental dashboard should render source-agnostic labels:
+Phone app usage is already part of the same wellbeing stream via `platform="android"` and `app_package`. The mental dashboard should render source-agnostic labels and not split the UI into separate web/phone modes:
 
 - web domain when `domain` exists, e.g. `x.com`
 - app package or friendly app name when `app_package` exists, e.g. `Instagram`
+- collapse equivalent sources into one label where that makes sense, e.g. `youtube.com` and `com.google.android.youtube` both read as `YouTube`
 
 ### Historical Progress
 
@@ -66,7 +66,7 @@ Add a compact mental-history read path that can be served either:
 The payload should include:
 
 - daily focus minutes for the heatmap
-- daily distraction opens and slipped minutes for the trend chart
+- daily distraction opens and slipped minutes for the trend chart, aggregated across web and phone sources
 - enough date context to render the same month/day labels used by the physical fitness heatmap
 
 Keep the shape intentionally small. This is for one card and one compact chart, not a general analytics feed.
@@ -276,6 +276,8 @@ Reddit      6 opens    9m active   between planned blocks
 Note: X spikes when the first focus block is vague.
 ```
 
+Examples in the distraction list can be web domains or Android app names, whichever is the friendliest label for the source.
+
 Interaction:
 
 - The heatmap is the primary progress view. It uses the same card-first treatment, warm borders, and compact month/day labels as the physical fitness movement graph.
@@ -318,6 +320,7 @@ Frontend:
 - Mental tab renders a daily focus heatmap card above the habit controls.
 - Block rows show slipped minutes and top distraction.
 - Mental tab renders a compact distraction trend chart.
+- Mental tab treats Android app distractions the same as web distractions in labels and grouping.
 - Habit checkbox calls completion endpoint.
 - Auto-completed habit renders `from journal` evidence.
 
