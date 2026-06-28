@@ -45,6 +45,9 @@ _ANDROID_APP_LABELS = {
     "com.slack": "Slack",
 }
 
+_YOUTUBE_WEB = "youtube.com"
+_YOUTUBE_ANDROID = "com.google.android.youtube"
+
 
 def _clean_keywords(value: list[str] | None) -> list[str] | None:
     if value is None:
@@ -60,12 +63,28 @@ def _minutes(seconds: int) -> int:
 def _source_label(item: dict) -> str:
     domain = item.get("domain")
     if domain:
+        if str(domain).lower() == _YOUTUBE_WEB:
+            return "YouTube"
         return str(domain)
     package = item.get("app_package") or ""
+    if package.lower() == _YOUTUBE_ANDROID:
+        return "YouTube"
     if package in _ANDROID_APP_LABELS:
         return _ANDROID_APP_LABELS[package]
     friendly = package.rsplit(".", 1)[-1].replace("_", " ").strip()
     return friendly.title() if friendly else "Unknown app"
+
+
+def _source_bucket_key(item: dict) -> str:
+    domain = str(item.get("domain") or "").lower()
+    package = str(item.get("app_package") or "").lower()
+    if domain == _YOUTUBE_WEB or package == _YOUTUBE_ANDROID:
+        return "youtube"
+    if domain:
+        return f"domain:{domain}"
+    if package:
+        return f"app:{package}"
+    return "unknown"
 
 
 def _day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -300,19 +319,29 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
             }
         )
 
-    top_distractions: list[dict] = []
-    for item in wb.get("by_domain", [])[:5]:
-        label = _source_label(item)
-        active_minutes = _minutes(int(item.get("active_seconds", 0)))
-        context = "during planned focus" if blocks else "outside planned focus"
-        top_distractions.append(
+    top_distractions_by_key: dict[str, dict] = {}
+    for item in wb.get("by_domain", []):
+        key = _source_bucket_key(item)
+        bucket = top_distractions_by_key.setdefault(
+            key,
             {
-                "label": label,
-                "opens": int(item.get("opens", 0)),
-                "active_minutes": active_minutes,
-                "context": context,
-            }
+                "label": _source_label(item),
+                "opens": 0,
+                "active_minutes": 0,
+            },
         )
+        bucket["opens"] += int(item.get("opens", 0))
+        bucket["active_minutes"] += _minutes(int(item.get("active_seconds", 0)))
+
+    context = "during planned focus" if slipped_total > 0 else "outside planned focus"
+    top_distractions = [
+        {**item, "context": context}
+        for item in sorted(
+            top_distractions_by_key.values(),
+            key=lambda bucket: bucket["active_minutes"],
+            reverse=True,
+        )[:5]
+    ]
 
     logs = await list_mental_logs(db, user_id)
     day_logs = [
