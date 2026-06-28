@@ -256,6 +256,50 @@ async def test_focus_dashboard_labels_app_packages(client, auth_headers, db):
     assert res.json()["top_distractions"][0]["label"] == "Instagram"
 
 
+async def test_focus_dashboard_merges_youtube_web_and_android(client, auth_headers, db):
+    user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
+    db.add_all(
+        [
+            WellbeingDailyRollup(
+                user_id=user.id,
+                date=date(2026, 6, 27),
+                domain="youtube.com",
+                platform="web",
+                app_package=None,
+                category="entertainment",
+                opens_count=2,
+                active_seconds=5 * 60,
+                scroll_burst_count=0,
+            ),
+            WellbeingDailyRollup(
+                user_id=user.id,
+                date=date(2026, 6, 27),
+                domain=None,
+                platform="android",
+                app_package="com.google.android.youtube",
+                category="entertainment",
+                opens_count=3,
+                active_seconds=12 * 60,
+                scroll_burst_count=0,
+            ),
+        ]
+    )
+    await db.flush()
+
+    res = await client.get(
+        "/api/mental/focus-dashboard?date=2026-06-27",
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 200
+    top = res.json()["top_distractions"]
+    assert len(top) == 1
+    assert top[0]["label"] == "YouTube"
+    assert top[0]["opens"] == 5
+    assert top[0]["active_minutes"] == 17
+    assert top[0]["context"] == "outside planned focus"
+
+
 async def test_focus_habit_crud(client, auth_headers):
     created = await client.post(
         "/api/mental/focus-habits",
