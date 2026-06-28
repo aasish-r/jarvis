@@ -12,7 +12,7 @@ Replace the placeholder at `/fitness?tab=mental` with a useful focus dashboard t
 - Where did time slip during planned focus blocks?
 - Which focus-improvement habits did I actually do?
 
-The screen uses the selected **Daily Ledger** direction: clear daily totals, planner-block rows, ranked distractions, and a small improvement checklist.
+The screen uses the selected **Daily Ledger** direction: clear daily totals, planner-block rows, ranked distractions, a small improvement checklist, and a daily progress heatmap that matches the physical fitness page's visual language.
 
 ## Scope
 
@@ -53,6 +53,23 @@ Phone app usage later should enter the same framework as wellbeing events/rollup
 
 - web domain when `domain` exists, e.g. `x.com`
 - app package or friendly app name when `app_package` exists, e.g. `Instagram`
+
+### Historical Progress
+
+The new heatmap and distraction trend need a daily series, not just the selected-day dashboard.
+
+Add a compact mental-history read path that can be served either:
+
+- as a separate `GET /api/mental/focus-history?weeks=12` endpoint, or
+- as a `history` object in the existing dashboard response if that stays simpler to wire.
+
+The payload should include:
+
+- daily focus minutes for the heatmap
+- daily distraction opens and slipped minutes for the trend chart
+- enough date context to render the same month/day labels used by the physical fitness heatmap
+
+Keep the shape intentionally small. This is for one card and one compact chart, not a general analytics feed.
 
 ### Mental Logs
 
@@ -189,6 +206,38 @@ PUT    /api/mental/focus-habits/{id}/completion?date=YYYY-MM-DD
 DELETE /api/mental/focus-habits/{id}/completion?date=YYYY-MM-DD
 ```
 
+Historical progress:
+
+```text
+GET /api/mental/focus-history?weeks=12
+```
+
+Returns:
+
+```json
+{
+  "weeks": [
+    {
+      "days": [
+        {
+          "date": "2026-06-27",
+          "focus_minutes": 120,
+          "distraction_opens": 8,
+          "slipped_minutes": 19
+        }
+      ]
+    }
+  ],
+  "series": [
+    {
+      "date": "2026-06-27",
+      "distraction_opens": 8,
+      "slipped_minutes": 19
+    }
+  ]
+}
+```
+
 ## UI
 
 Route: `/fitness?tab=mental`
@@ -201,6 +250,15 @@ Physical | Mental
 
 Today
 [ Focus time ] [ Quality ] [ Distractions ] [ Slipped ]
+
+Focus minutes
+[ heatmap ]
+
+Improve focus
+[x] Phone away  [x] 10m meditation  [ ] Site blocker on
+
+Distractions over time
+[ compact chart ]
 
 Focus Blocks vs Distractions
 09:00 Deep work: Planner polish     71m focused
@@ -215,22 +273,23 @@ x.com      18 opens   37m active   mostly during 09:00 block
 YouTube     4 opens   12m active   after lunch
 Reddit      6 opens    9m active   between planned blocks
 
-Improve focus
-[x] Phone away  [x] 10m meditation  [ ] Site blocker on
 Note: X spikes when the first focus block is vague.
 ```
 
 Interaction:
 
+- The heatmap is the primary progress view. It uses the same card-first treatment, warm borders, and compact month/day labels as the physical fitness movement graph.
 - Habit checkbox toggles daily completion.
 - Small `Manage` button opens an inline editor or compact popover.
 - Habit editor fields: title, optional keywords, active/inactive.
 - Auto-completed habit shows a tiny `from journal` label and evidence on hover/click.
+- The distraction chart stays compact and secondary. It should read as a trend cue, not a full analytics panel.
 
 Style:
 
 - Match existing warm Jarvis cards and stat row.
 - Use `bg-bg-card`, `border-border-subtle`, `accent-gold`, Fraunces header.
+- Keep the mental tab single-column and card-first; do not introduce a split dashboard layout.
 - Do not introduce a charting library for V1. Simple bars are enough.
 
 ## Error Handling
@@ -256,7 +315,9 @@ Backend:
 Frontend:
 
 - Mental tab renders dashboard stats.
+- Mental tab renders a daily focus heatmap card above the habit controls.
 - Block rows show slipped minutes and top distraction.
+- Mental tab renders a compact distraction trend chart.
 - Habit checkbox calls completion endpoint.
 - Auto-completed habit renders `from journal` evidence.
 
