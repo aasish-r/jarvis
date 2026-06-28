@@ -1,10 +1,14 @@
 package com.jarvis.wellbeing;
 
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
 import android.app.Activity;
 import android.app.AppOpsManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.util.Log;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -39,17 +43,25 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 public final class MainActivity extends Activity {
+    private static final String TAG = "JarvisWellbeing";
     private static final String PREFS_NAME = "jarvis_wellbeing";
     private static final String PREF_SERVER_URL = "server_url";
     private static final String PREF_DEVICE_TOKEN = "device_token";
     private static final String PREF_LAST_SYNC_MS = "last_sync_ms";
     private static final long LOOKBACK_MS = 60L * 60L * 1000L;
+    private static final long AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L;
+    private static final int AUTO_SYNC_JOB_ID = 15015;
     private static final String DEFAULT_SERVER_URL = "https://jarvis-assist.help";
 
     private SharedPreferences prefs;
     private EditText serverUrlInput;
     private EditText pairingCodeInput;
+    private LinearLayout pairControls;
+    private Button pairButton;
+    private Button syncButton;
+    private TextView pairStateView;
     private TextView statusView;
+    private TextView pendingEventsView;
 
     public static final class UsageEvent {
         public static final int TYPE_FOREGROUND = 1;
@@ -70,6 +82,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        scheduleAutoSyncIfReady(this, prefs);
 
         ScrollView scrollView = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
@@ -82,11 +95,29 @@ public final class MainActivity extends Activity {
         serverUrlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         serverUrlInput.setText(prefs.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL));
 
+        syncButton = new Button(this);
+        syncButton.setText("Sync Now");
+        syncButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                syncNow();
+            }
+        });
+
+        pendingEventsView = new TextView(this);
+        pendingEventsView.setTextSize(12f);
+        pendingEventsView.setAlpha(0.8f);
+        pendingEventsView.setVisibility(View.GONE);
+
+        pairControls = new LinearLayout(this);
+        pairControls.setOrientation(LinearLayout.VERTICAL);
+
         pairingCodeInput = new EditText(this);
         pairingCodeInput.setHint("Pairing code");
         pairingCodeInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        addFullWidth(pairControls, pairingCodeInput);
 
-        Button pairButton = new Button(this);
+        pairButton = new Button(this);
         pairButton.setText("Pair");
         pairButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -94,6 +125,7 @@ public final class MainActivity extends Activity {
                 pairDevice();
             }
         });
+        addFullWidth(pairControls, pairButton);
 
         Button usageAccessButton = new Button(this);
         usageAccessButton.setText("Usage Access");
@@ -104,28 +136,34 @@ public final class MainActivity extends Activity {
             }
         });
 
-        Button syncButton = new Button(this);
-        syncButton.setText("Sync Now");
-        syncButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                syncNow();
-            }
-        });
+        pairStateView = new TextView(this);
+        pairStateView.setMovementMethod(new ScrollingMovementMethod());
+        pairStateView.setTextSize(14f);
+        pairStateView.setText(buildStateSummary(hasStoredToken(), hasUsageAccess(this)));
 
         statusView = new TextView(this);
         statusView.setMovementMethod(new ScrollingMovementMethod());
-        statusView.setText(hasUsageAccess() ? "Ready" : "Grant usage access and pair the device");
+        statusView.setText("Ready");
 
         addFullWidth(root, serverUrlInput);
-        addFullWidth(root, pairingCodeInput);
-        addFullWidth(root, pairButton);
-        addFullWidth(root, usageAccessButton);
         addFullWidth(root, syncButton);
+        addFullWidth(root, pendingEventsView);
+        addFullWidth(root, usageAccessButton);
+        addFullWidth(root, pairControls);
+        addFullWidth(root, pairStateView);
         addFullWidth(root, statusView);
 
         scrollView.addView(root);
         setContentView(scrollView);
+        refreshUiState();
+        refreshPendingEvents();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshUiState();
+        refreshPendingEvents();
     }
 
     private void pairDevice() {
@@ -159,6 +197,9 @@ public final class MainActivity extends Activity {
                             .putString(PREF_DEVICE_TOKEN, payload.getString("token"))
                             .putString(PREF_SERVER_URL, serverUrl)
                             .apply();
+                    scheduleAutoSyncIfReady(MainActivity.this, prefs);
+                    refreshUiState();
+                    refreshPendingEvents();
                     setStatus("Paired");
                 } catch (Exception e) {
                     setStatus("Pairing failed: " + e.getMessage());
@@ -169,16 +210,6 @@ public final class MainActivity extends Activity {
 
     private void syncNow() {
         final String serverUrl = normalizeServerUrl(serverUrlInput.getText().toString());
-        final String token = prefs.getString(PREF_DEVICE_TOKEN, "");
-        if (TextUtils.isEmpty(token)) {
-            setStatus("Pair the device first");
-            return;
-        }
-        if (!hasUsageAccess()) {
-            setStatus("Grant usage access first");
-            return;
-        }
-
         prefs.edit().putString(PREF_SERVER_URL, serverUrl).apply();
         setStatus("Syncing...");
 
@@ -186,32 +217,10 @@ public final class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    long endMs = System.currentTimeMillis();
-                    long startMs = prefs.getLong(PREF_LAST_SYNC_MS, endMs - LOOKBACK_MS);
-                    if (startMs > endMs) {
-                        startMs = endMs - LOOKBACK_MS;
-                    }
-                    List<UsageEvent> events = collectUsageEvents(startMs, endMs);
-                    String payload = UsageEventMapper.toWellbeingPayload(events);
-                    if (events.isEmpty()) {
-                        prefs.edit().putLong(PREF_LAST_SYNC_MS, endMs).apply();
-                        setStatus("No new events");
-                        return;
-                    }
-
-                    HttpResponse response = postJson(
-                            serverUrl + "/api/wellbeing/events",
-                            payload,
-                            token
-                    );
-                    if (response.code == HttpURLConnection.HTTP_ACCEPTED) {
-                        prefs.edit().putLong(PREF_LAST_SYNC_MS, endMs).apply();
-                        setStatus("Synced " + events.size() + " events");
-                    } else if (response.code == HttpURLConnection.HTTP_UNAUTHORIZED) {
-                        setStatus("Device token revoked. Re-pair in Settings.");
-                    } else {
-                        setStatus("Sync failed: HTTP " + response.code);
-                    }
+                    SyncOutcome outcome = performSync(MainActivity.this, serverUrl);
+                    refreshUiState();
+                    refreshPendingEvents();
+                    setStatus(outcome.message);
                 } catch (Exception e) {
                     setStatus("Sync failed: " + e.getMessage());
                 }
@@ -219,9 +228,132 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
-    private List<UsageEvent> collectUsageEvents(long startMs, long endMs) {
+    private void refreshUiState() {
+        boolean paired = hasStoredToken();
+        boolean usageAccess = hasUsageAccess(this);
+        pairControls.setVisibility(paired ? View.GONE : View.VISIBLE);
+        syncButton.setVisibility(paired ? View.VISIBLE : View.GONE);
+        syncButton.setEnabled(paired);
+        syncButton.setAlpha(paired ? 1f : 0.55f);
+        pairStateView.setText(buildStateSummary(paired, usageAccess));
+        if (!paired || !usageAccess) {
+            pendingEventsView.setVisibility(View.GONE);
+            pendingEventsView.setText("");
+        }
+    }
+
+    private void refreshPendingEvents() {
+        if (!hasStoredToken() || !hasUsageAccess(this)) {
+            pendingEventsView.setVisibility(View.GONE);
+            pendingEventsView.setText("");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                long endMs = System.currentTimeMillis();
+                long startMs = prefs.getLong(PREF_LAST_SYNC_MS, endMs - LOOKBACK_MS);
+                if (startMs > endMs) {
+                    startMs = endMs - LOOKBACK_MS;
+                }
+                final int pendingCount = collectUsageEvents(MainActivity.this, startMs, endMs).size();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (pendingCount > 0) {
+                            pendingEventsView.setText("New events waiting: " + pendingCount);
+                            pendingEventsView.setVisibility(View.VISIBLE);
+                        } else {
+                            pendingEventsView.setText("");
+                            pendingEventsView.setVisibility(View.GONE);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    public static String buildStateSummary(boolean paired, boolean usageAccess) {
+        if (!paired) {
+            return "Not paired yet. Enter a pairing code.";
+        }
+        if (!usageAccess) {
+            return "Paired. Grant usage access to sync events.";
+        }
+        return "Paired. Sync is ready.";
+    }
+
+    private boolean hasStoredToken() {
+        return !TextUtils.isEmpty(prefs.getString(PREF_DEVICE_TOKEN, ""));
+    }
+
+    public static void scheduleAutoSyncIfReady(Context context, SharedPreferences prefs) {
+        if (TextUtils.isEmpty(prefs.getString(PREF_DEVICE_TOKEN, ""))) {
+            return;
+        }
+        JobScheduler scheduler = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        if (scheduler == null) {
+            return;
+        }
+        ComponentName serviceName = new ComponentName(context, WellbeingSyncJobService.class);
+        JobInfo jobInfo = new JobInfo.Builder(AUTO_SYNC_JOB_ID, serviceName)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .setPeriodic(AUTO_SYNC_INTERVAL_MS)
+                .build();
+        int result = scheduler.schedule(jobInfo);
+        if (result == JobScheduler.RESULT_FAILURE) {
+            Log.w(TAG, "Failed to schedule auto sync job");
+        }
+    }
+
+    public static SyncOutcome performSync(Context context, String serverUrlOverride) throws Exception {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String token = prefs.getString(PREF_DEVICE_TOKEN, "");
+        if (TextUtils.isEmpty(token)) {
+            return SyncOutcome.noOp("Pair the device first");
+        }
+        if (!hasUsageAccess(context)) {
+            return SyncOutcome.noOp("Grant usage access first");
+        }
+
+        String serverUrl = normalizeServerUrl(
+                TextUtils.isEmpty(serverUrlOverride)
+                        ? prefs.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL)
+                        : serverUrlOverride
+        );
+
+        long endMs = System.currentTimeMillis();
+        long startMs = prefs.getLong(PREF_LAST_SYNC_MS, endMs - LOOKBACK_MS);
+        if (startMs > endMs) {
+            startMs = endMs - LOOKBACK_MS;
+        }
+
+        List<UsageEvent> events = collectUsageEvents(context, startMs, endMs);
+        String payload = UsageEventMapper.toWellbeingPayload(events);
+        if (events.isEmpty()) {
+            prefs.edit().putLong(PREF_LAST_SYNC_MS, endMs).apply();
+            return SyncOutcome.noOp("No new events");
+        }
+
+        HttpResponse response = postJson(
+                serverUrl + "/api/wellbeing/events",
+                payload,
+                token
+        );
+        if (response.code == HttpURLConnection.HTTP_ACCEPTED) {
+            prefs.edit().putLong(PREF_LAST_SYNC_MS, endMs).apply();
+            return SyncOutcome.ok("Synced " + events.size() + " events");
+        }
+        if (response.code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+            return SyncOutcome.noOp("Device token revoked. Re-pair in Settings.");
+        }
+        return SyncOutcome.noOp("Sync failed: HTTP " + response.code);
+    }
+
+    private static List<UsageEvent> collectUsageEvents(Context context, long startMs, long endMs) {
         ArrayList<UsageEvent> events = new ArrayList<UsageEvent>();
-        UsageStatsManager manager = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+        UsageStatsManager manager = (UsageStatsManager) context.getSystemService(Context.USAGE_STATS_SERVICE);
         if (manager == null) {
             return events;
         }
@@ -247,20 +379,20 @@ public final class MainActivity extends Activity {
         return events;
     }
 
-    private boolean hasUsageAccess() {
-        AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+    private static boolean hasUsageAccess(Context context) {
+        AppOpsManager appOps = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
         if (appOps == null) {
             return false;
         }
         int mode = appOps.checkOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
                 android.os.Process.myUid(),
-                getPackageName()
+                context.getPackageName()
         );
         return mode == AppOpsManager.MODE_ALLOWED;
     }
 
-    private HttpResponse postJson(String targetUrl, String json, String bearerToken) throws IOException {
+    private static HttpResponse postJson(String targetUrl, String json, String bearerToken) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(targetUrl).openConnection();
         connection.setConnectTimeout(30000);
         connection.setReadTimeout(30000);
@@ -343,6 +475,24 @@ public final class MainActivity extends Activity {
         HttpResponse(int code, String body) {
             this.code = code;
             this.body = body;
+        }
+    }
+
+    public static final class SyncOutcome {
+        public final boolean synced;
+        public final String message;
+
+        private SyncOutcome(boolean synced, String message) {
+            this.synced = synced;
+            this.message = message;
+        }
+
+        static SyncOutcome ok(String message) {
+            return new SyncOutcome(true, message);
+        }
+
+        static SyncOutcome noOp(String message) {
+            return new SyncOutcome(false, message);
         }
     }
 
