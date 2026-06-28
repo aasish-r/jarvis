@@ -45,6 +45,8 @@ Tap the Usage Access button in the app and enable access for Jarvis in Android s
 
 Tap Sync Now to read usage events and post them to Jarvis.
 
+Once paired, the app also schedules an automatic sync every 15 minutes while Android allows the job to run.
+
 ## QA
 
 `qa.sh` builds the APK, installs it on the selected `adb` device, launches `com.jarvis.wellbeing/.MainActivity`, dumps the UI tree, captures a screenshot, and writes logs under `build/qa/`.
