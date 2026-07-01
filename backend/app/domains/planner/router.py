@@ -71,7 +71,10 @@ async def create_slot_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    block = await create_slot(db, current_user.id, req.model_dump())
+    try:
+        block = await create_slot(db, current_user.id, req.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     return TimeBlockOut.model_validate(block)
 
 
@@ -86,7 +89,10 @@ async def update_slot_route(
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     data = req.model_dump(exclude_unset=True)
-    updated = await update_slot(db, current_user.id, block, data)
+    try:
+        updated = await update_slot(db, current_user.id, block, data)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     return TimeBlockOut.model_validate(updated)
 
 

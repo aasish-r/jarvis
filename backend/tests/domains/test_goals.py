@@ -29,6 +29,90 @@ async def test_create_goal(client, auth_headers):
     assert data["current_value"] == 0.0
 
 
+async def test_create_goal_uses_schema_defaults(client, auth_headers):
+    response = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Default goal"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["category"] == "general"
+    assert data["life_area"] == "personal"
+    assert data["parent_goal_id"] is None
+
+
+async def test_create_goal_includes_life_area_and_parent_goal_id(client, auth_headers):
+    parent = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Build the business", "category": "career", "life_area": "work"},
+    )
+    assert parent.status_code == 200, parent.text
+
+    response = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={
+            "name": "Ship launch",
+            "category": "career",
+            "life_area": "work",
+            "parent_goal_id": parent.json()["id"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["life_area"] == "work"
+    assert data["parent_goal_id"] == parent.json()["id"]
+
+
+async def test_goal_cannot_parent_itself(client, auth_headers):
+    created = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Self parent", "category": "career"},
+    )
+    goal_id = created.json()["id"]
+
+    response = await client.patch(
+        f"/api/goals/{goal_id}",
+        headers=auth_headers,
+        json={"parent_goal_id": goal_id},
+    )
+    assert response.status_code == 400
+
+
+async def test_goal_parent_must_belong_to_current_user(client):
+    r1 = await client.post(
+        "/api/auth/register",
+        json={"email": "goal-owner-1@example.com", "password": "secret", "name": "User 1"},
+    )
+    r2 = await client.post(
+        "/api/auth/register",
+        json={"email": "goal-owner-2@example.com", "password": "secret", "name": "User 2"},
+    )
+    h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
+    h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
+
+    parent = await client.post(
+        "/api/goals",
+        headers=h1,
+        json={"name": "User 1 goal", "category": "career"},
+    )
+    assert parent.status_code == 200, parent.text
+
+    response = await client.post(
+        "/api/goals",
+        headers=h2,
+        json={
+            "name": "Bad child",
+            "category": "career",
+            "parent_goal_id": parent.json()["id"],
+        },
+    )
+    assert response.status_code == 400
+
+
 async def test_list_goals(client, auth_headers):
     await client.post(
         "/api/goals",

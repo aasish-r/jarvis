@@ -31,6 +31,7 @@ function toChipTask(task: PlannerTaskSummary): Task {
     estimated_minutes: task.estimated_minutes,
     effort_level: null,
     effort_category: task.effort_category,
+    life_area: task.life_area ?? "personal",
     scheduled_date: null,
     scheduled_time: null,
     completed_at: task.completed_at,

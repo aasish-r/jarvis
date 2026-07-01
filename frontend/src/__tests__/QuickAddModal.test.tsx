@@ -28,6 +28,7 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
     description: null,
     why: "",
     category: null,
+    life_area: "personal",
     target_value: null,
     current_value: null,
     unit: null,
@@ -135,7 +136,10 @@ describe("QuickAddModal goal-link pill", () => {
       screen.getByRole("button", { name: /Add to Backlog/i }),
     );
     await waitFor(() => expect(createTask).toHaveBeenCalled());
-    expect(vi.mocked(createTask).mock.calls[0][0].goal_id).toBe("g1");
+    expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
+      goal_id: "g1",
+      life_area: "personal",
+    });
   });
 
   it("preview goal_id seeds the local goalId state", async () => {
@@ -148,6 +152,60 @@ describe("QuickAddModal goal-link pill", () => {
     await waitFor(() => {
       const trigger = screen.getByLabelText(/select goal/i);
       expect(trigger.textContent).toBe("Read 24 books");
+    });
+  });
+
+  it("defaults life area from the selected goal before any override", async () => {
+    vi.mocked(useGoals).mockReturnValue({
+      data: [
+        makeGoal({ id: "g1", name: "Work goal", life_area: "work" }),
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useGoals>);
+    vi.mocked(parseTask).mockResolvedValue(
+      makeParsed({ goal_id: "g1", title: "Write report" }),
+    );
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Write report" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Write report")).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument();
+  });
+
+  it("keeps a manual life area override even after the goal changes", async () => {
+    vi.mocked(useGoals).mockReturnValue({
+      data: [
+        makeGoal({ id: "g1", name: "Work goal", life_area: "work" }),
+        makeGoal({ id: "g2", name: "Personal goal", life_area: "personal" }),
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useGoals>);
+    vi.mocked(parseTask).mockResolvedValue(
+      makeParsed({ goal_id: "g1", title: "Write report" }),
+    );
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Write report" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Write report")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
+    fireEvent.click(screen.getByText("Personal"));
+    fireEvent.click(screen.getByLabelText(/select goal/i));
+    fireEvent.click(screen.getByText("Personal goal"));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Add to Backlog/i }),
+    );
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
+      goal_id: "g2",
+      life_area: "personal",
     });
   });
 });

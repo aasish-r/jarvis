@@ -6,6 +6,7 @@ import type {
   TaskCreate,
   TaskEvent,
   TaskInsight,
+  TaskUpdate,
 } from "../types/api";
 import api from "./client";
 
@@ -80,7 +81,7 @@ export async function getTaskEvents(id: string): Promise<TaskEvent[]> {
 
 export async function updateTask(
   id: string,
-  patch: Partial<Task>,
+  patch: TaskUpdate,
 ): Promise<Task> {
   const res = await api.patch<Task>(`/tasks/${id}`, patch);
   return res.data;

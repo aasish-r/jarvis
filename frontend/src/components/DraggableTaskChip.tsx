@@ -1,5 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { LifeAreaChip } from "./LifeAreaChip";
 import type { Task } from "../types/api";
 
 interface Props {
@@ -45,6 +46,7 @@ export function DraggableTaskChip({
 
   const isOverdue = overdueDays != null && overdueDays > 0;
   const isSuggestion = reasoning != null;
+  const lifeArea = task.life_area ?? "personal";
 
   return (
     <div
@@ -82,6 +84,7 @@ export function DraggableTaskChip({
             <span className="text-[11px] text-text-primary truncate">
               {task.title}
             </span>
+            <LifeAreaChip lifeArea={lifeArea} />
             {suggestedTime && (
               <span className="text-[10px] text-accent-gold shrink-0 ml-2">
                 {suggestedTime.slice(0, 5)}

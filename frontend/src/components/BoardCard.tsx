@@ -2,6 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { todayLocalIso } from "../lib/dates";
 import type { BoardStatus, Task } from "../types/api";
+import { LifeAreaChip } from "./LifeAreaChip";
 
 interface Props {
   task: Task;
@@ -43,6 +44,7 @@ export function BoardCard({
     column === "scheduled" &&
     task.scheduled_date !== null &&
     task.scheduled_date < today;
+  const lifeArea = task.life_area ?? "personal";
 
   const borderClass = isOverdue
     ? "border-l-2 border-l-accent-red"
@@ -97,6 +99,7 @@ export function BoardCard({
             ↳ goal
           </span>
         )}
+        <LifeAreaChip lifeArea={lifeArea} />
       </div>
 
       {column === "scheduled" && task.scheduled_date && (

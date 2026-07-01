@@ -19,6 +19,24 @@ async def test_create_task(client, auth_headers):
     assert res.json()["priority"] == 3
     # User-created tasks land in "confirmed" (backlog), not "pending_review"
     assert res.json()["status"] == "confirmed"
+    assert res.json()["life_area"] == "personal"
+
+
+async def test_create_task_inherits_life_area_from_goal(client, auth_headers):
+    goal_res = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Build product", "category": "career", "life_area": "work"},
+    )
+    assert goal_res.status_code == 200, goal_res.text
+
+    res = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Ship feature", "goal_id": goal_res.json()["id"]},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["life_area"] == "work"
 
 
 async def test_create_task_with_schedule_gets_scheduled_status(client, auth_headers):

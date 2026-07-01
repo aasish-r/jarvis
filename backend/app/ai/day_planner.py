@@ -50,8 +50,9 @@ DAY_PLAN_SYSTEM = (
     "    {\n"
     '      "starts_at": "HH:MM",\n'
     '      "ends_at": "HH:MM",\n'
-    '      "block_type": "task"|"focus"|"break"|"personal",\n'
+    '      "block_type": "task"|"focus"|"break"|"personal"|"meeting",\n'
     '      "effort_category": "deep_work"|"errand"|"admin"|"creative"|"social"|"exercise"|null,\n'
+    '      "life_area": "work"|"personal",\n'
     '      "task_ids": ["task-uuid-1"],\n'
     '      "reasoning": "Why this task at this time",\n'
     '      "is_existing_move": false\n'
@@ -66,12 +67,59 @@ DAY_PLAN_SYSTEM = (
     "- Use 24-hour HH:MM format for all times\n"
     "- Every block MUST have a reasoning field explaining why that task at that time\n"
     "- task_ids references the actual task IDs from the pending tasks list\n"
+    "- For task blocks, preserve the linked task life_area when available\n"
+    "- For non-task blocks, choose life_area explicitly as work or personal\n"
     "- is_existing_move=true when you suggest moving an existing scheduled block\n"
     "- Do NOT overlap blocks with each other or with GCal events\n"
     "- Keep all blocks within the available window\n"
 )
 
 MAX_ATTEMPTS = 3
+_VALID_LIFE_AREAS = {"work", "personal"}
+
+
+def _clean_life_area(value: str | None) -> str | None:
+    if value in _VALID_LIFE_AREAS:
+        return value
+    return None
+
+
+def _collect_task_life_areas(day_plan: DayPlan) -> dict[str, str]:
+    task_life_areas: dict[str, str] = {}
+    for task in day_plan.unscheduled_tasks:
+        life_area = _clean_life_area(getattr(task, "life_area", None))
+        if life_area:
+            task_life_areas[task.id] = life_area
+
+    for block in day_plan.scheduled_blocks:
+        for task in block.tasks or []:
+            life_area = _clean_life_area(getattr(task, "life_area", None))
+            if life_area:
+                task_life_areas[task.id] = life_area
+
+    return task_life_areas
+
+
+def _life_area_from_task_ids(task_ids: list[str], task_life_areas: dict[str, str]) -> str | None:
+    areas = {task_life_areas.get(task_id) for task_id in task_ids}
+    areas.discard(None)
+    if len(areas) == 1:
+        return next(iter(areas))
+    return None
+
+
+def _apply_life_area_fallback(
+    proposal: ProposedDayPlan, task_life_areas: dict[str, str]
+) -> ProposedDayPlan:
+    blocks = []
+    for block in proposal.blocks:
+        life_area = _clean_life_area(getattr(block, "life_area", None)) or "personal"
+        if block.task_ids:
+            derived = _life_area_from_task_ids(block.task_ids, task_life_areas)
+            if derived:
+                life_area = derived
+        blocks.append(block.model_copy(update={"life_area": life_area}))
+    return proposal.model_copy(update={"blocks": blocks})
 
 
 class DayPlanner:
@@ -94,6 +142,7 @@ class DayPlanner:
         """
         # Assemble context sections
         user_msg = self._build_prompt(day_plan, day_start, day_end)
+        task_life_areas = _collect_task_life_areas(day_plan)
 
         # Add conditional cross-domain context
         sleep_context = await _get_recent_sleep(db, user_id, day_plan.date)
@@ -140,6 +189,7 @@ class DayPlanner:
             except Exception:
                 logger.exception("Day plan LLM call failed attempt=%d user=%s", attempts, user_id)
                 continue
+            result = _apply_life_area_fallback(result, task_life_areas)
 
             # Validate the proposal
             validation = validate_proposed_plan(
@@ -285,6 +335,9 @@ def _format_tasks(tasks: list[TaskSummaryOut]) -> str:
             "due_date": task.due_date.isoformat() if task.due_date else None,
             "goal_id": task.goal_id,
         }
+        life_area = _clean_life_area(getattr(task, "life_area", None))
+        if life_area:
+            entry["life_area"] = life_area
         formatted.append(entry)
     return json.dumps(formatted, indent=2)
 
@@ -331,6 +384,9 @@ def _format_scheduled_blocks(blocks: list[TimeBlockOut]) -> str:
             "effort_category": block.effort_category,
             "tasks": task_titles,
         }
+        life_area = _clean_life_area(getattr(block, "life_area", None))
+        if life_area:
+            entry["life_area"] = life_area
         formatted.append(entry)
     return json.dumps(formatted, indent=2)
 

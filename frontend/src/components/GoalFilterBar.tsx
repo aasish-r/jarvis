@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useGoals } from "../hooks/useGoals";
+import type { LifeArea } from "../types/api";
 import { pillActive, pillIdle } from "./pills";
 
 interface Props {
   value: string | null;
   onChange: (goalId: string | null) => void;
+  lifeArea: LifeArea | null;
 }
 
-export function GoalFilterBar({ value, onChange }: Props) {
+export function GoalFilterBar({ value, onChange, lifeArea }: Props) {
   const { data, isLoading } = useGoals();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -23,12 +25,22 @@ export function GoalFilterBar({ value, onChange }: Props) {
   }, [open]);
 
   const active = data?.filter((g) => g.status !== "completed") ?? [];
-  const selected = value ? active.find((g) => g.id === value) : null;
+  const visibleGoals = active.filter(
+    (g) => lifeArea === null || (g.life_area ?? "personal") === lifeArea,
+  );
+  const selected = value ? visibleGoals.find((g) => g.id === value) : null;
   const triggerLabel = isLoading
     ? "Loading..."
     : selected
       ? selected.name
       : "All goals";
+
+  useEffect(() => {
+    if (!data || value === null) return;
+    if (!visibleGoals.some((g) => g.id === value)) {
+      onChange(null);
+    }
+  }, [data, onChange, value, visibleGoals]);
 
   return (
     <div className="flex items-center gap-2 py-1.5 mb-4">
@@ -59,7 +71,7 @@ export function GoalFilterBar({ value, onChange }: Props) {
             >
               All goals
             </button>
-            {active.map((g) => (
+            {visibleGoals.map((g) => (
               <button
                 key={g.id}
                 type="button"

@@ -3,6 +3,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
+import { LifeAreaChip } from "./LifeAreaChip";
 import type {
   GCalEvent,
   PlannerTaskSummary,
@@ -74,6 +75,12 @@ function formatBlockType(block: PlannerTimeBlock): string {
     .join(" ");
 }
 
+function lifeAreaBorderColor(lifeArea?: PlannerTimeBlock["life_area"]): string {
+  if (lifeArea === "personal") return "#5e7056";
+  if (lifeArea === "work") return "var(--color-accent-gold)";
+  return "#bdbdbd";
+}
+
 function formatTimeRange(startsAt: string, endsAt: string): string {
   const formatTime = (t: string) => {
     if (t.includes("T")) {
@@ -99,6 +106,9 @@ export function GridBlock({
   const blockTypeLabel = isPlannerBlock(type)
     ? formatBlockType(block as PlannerTimeBlock)
     : null;
+  const lifeArea = isPlannerBlock(type)
+    ? (block as PlannerTimeBlock).life_area ?? "personal"
+    : undefined;
 
   const topPx = timeToPixel(startsAt);
   const bottomPx = timeToPixel(endsAt);
@@ -207,9 +217,7 @@ export function GridBlock({
         left: 52,
         right: 8,
         borderLeftWidth: 3,
-        borderLeftColor: isTask
-          ? "var(--color-accent-gold)"
-          : "#bdbdbd",
+        borderLeftColor: isTask ? lifeAreaBorderColor(lifeArea) : "#bdbdbd",
         transition: prefersReducedMotion ? "none" : "all 0.15s ease",
         zIndex: isDragging ? 50 : 10,
         ...dragStyle,
@@ -238,11 +246,6 @@ export function GridBlock({
 
       <div className="p-1.5 h-full flex flex-col justify-center relative">
         <div className="flex min-w-0 items-center gap-1.5">
-          {blockTypeLabel && (
-            <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
-              {blockTypeLabel}
-            </span>
-          )}
           <span
             className={`min-w-0 flex-1 truncate text-[11px] leading-tight ${
               isTask
@@ -252,6 +255,14 @@ export function GridBlock({
           >
             {title}
           </span>
+        </div>
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+          {blockTypeLabel && (
+            <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
+              {blockTypeLabel}
+            </span>
+          )}
+          {lifeArea && <LifeAreaChip lifeArea={lifeArea} />}
         </div>
         <span className="text-[10px] text-text-dim mt-0.5">
           {formatTimeRange(startsAt, endsAt)}

@@ -1,6 +1,9 @@
 from datetime import date, datetime, time
+from typing import Literal
 
 from pydantic import BaseModel, Field
+
+LifeArea = Literal["work", "personal"]
 
 
 class TaskCreate(BaseModel):
@@ -10,6 +13,7 @@ class TaskCreate(BaseModel):
     status: str | None = None
     due_date: date | None = None
     goal_id: str | None = None
+    life_area: LifeArea = "personal"
     source_id: str | None = None
     ai_reasoning: str | None = None
     estimated_minutes: int | None = None
@@ -26,6 +30,7 @@ class TaskUpdate(BaseModel):
     status: str | None = None
     due_date: date | None = None
     goal_id: str | None = None
+    life_area: LifeArea | None = None
     source_id: str | None = None
     ai_reasoning: str | None = None
     estimated_minutes: int | None = None
@@ -44,6 +49,7 @@ class TaskResponse(BaseModel):
     status: str
     due_date: date | None
     goal_id: str | None
+    life_area: LifeArea
     source_id: str | None
     ai_reasoning: str | None
     estimated_minutes: int | None
@@ -100,6 +106,7 @@ class ParsedTaskResponse(BaseModel):
     title: str
     description: str | None = None
     priority: int = 3
+    life_area: LifeArea = "personal"
     due_date: date | None = None
     scheduled_date: date | None = None
     scheduled_time: time | None = None

@@ -12,6 +12,7 @@ function makeBlock(overrides: Partial<PlannerTimeBlock> = {}): PlannerTimeBlock 
     block_type: "focus",
     source: "manual",
     status: "planned",
+    life_area: "personal",
     effort_category: null,
     notes: null,
     tasks: [],
@@ -46,6 +47,7 @@ describe("SlotEditor", () => {
     fireEvent.change(screen.getByLabelText("Slot type"), {
       target: { value: "personal" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(onUpdate).toHaveBeenCalledWith("slot-1", {
@@ -53,6 +55,7 @@ describe("SlotEditor", () => {
       starts_at: "2026-05-28T09:30:00",
       ends_at: "2026-05-28T10:30:00",
       block_type: "personal",
+      life_area: "work",
       task_ids: [],
       effort_category: null,
     });
@@ -173,5 +176,49 @@ describe("SlotEditor", () => {
         effort_category: "errand",
       }),
     );
+  });
+
+  it("warns when linked tasks have mixed life areas", () => {
+    const workTask = {
+      id: "task-1",
+      title: "Work task",
+      priority: 1,
+      effort_category: "deep_work" as const,
+      goal_id: null,
+      due_date: null,
+      estimated_minutes: 30,
+      completed_at: null,
+      life_area: "work" as const,
+    };
+    const personalTask = {
+      id: "task-2",
+      title: "Personal task",
+      priority: 2,
+      effort_category: "errand" as const,
+      goal_id: null,
+      due_date: null,
+      estimated_minutes: 20,
+      completed_at: null,
+      life_area: "personal" as const,
+    };
+
+    render(
+      <SlotEditor
+        block={makeBlock({ tasks: [workTask] })}
+        anchorRect={{ top: 10, left: 10, width: 260 }}
+        tasks={[workTask, personalTask]}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Personal task/ }));
+
+    expect(
+      screen.getByText(
+        "Linked tasks include both work and personal. This block is marked Personal.",
+      ),
+    ).toBeInTheDocument();
   });
 });

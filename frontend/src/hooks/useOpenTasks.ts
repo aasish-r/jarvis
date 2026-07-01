@@ -9,6 +9,7 @@ function toSummary(task: Task): PlannerTaskSummary {
     priority: task.priority,
     effort_category: task.effort_category,
     goal_id: task.goal_id,
+    life_area: task.life_area ?? "personal",
     due_date: task.due_date,
     estimated_minutes: task.estimated_minutes,
     completed_at: task.completed_at,

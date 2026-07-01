@@ -119,7 +119,13 @@ async def parse_task_route(
     parser = TaskParser(llm)
     goals = await list_goals(db, current_user.id)
     goals_context = [
-        {"id": g.id, "name": g.name, "description": g.description, "why": g.why}
+        {
+            "id": g.id,
+            "name": g.name,
+            "description": g.description,
+            "why": g.why,
+            "life_area": getattr(g, "life_area", None),
+        }
         for g in goals
         if g.status == "active"
     ]
@@ -178,7 +184,10 @@ async def create_task_route(
 ):
     data = req.model_dump(exclude_unset=True)
     data.setdefault("status", "scheduled" if data.get("scheduled_date") else "confirmed")
-    task = await create_task(db, current_user.id, data)
+    try:
+        task = await create_task(db, current_user.id, data)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     return TaskResponse.model_validate(task)
 
 
@@ -204,7 +213,10 @@ async def update_task_route(
     task = await get_task(db, current_user.id, task_id)
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    updated = await update_task(db, task, req.model_dump(exclude_unset=True))
+    try:
+        updated = await update_task(db, task, req.model_dump(exclude_unset=True))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     return TaskResponse.model_validate(updated)
 
 

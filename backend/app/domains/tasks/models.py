@@ -1,10 +1,13 @@
 import uuid
 from datetime import date, datetime, time
+from typing import Literal
 
 from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, Time, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base
+
+LifeArea = Literal["work", "personal"]
 
 
 class Task(Base):
@@ -14,6 +17,9 @@ class Task(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     source_id: Mapped[str | None] = mapped_column(ForeignKey("input_sources.id"), nullable=True)
     goal_id: Mapped[str | None] = mapped_column(ForeignKey("goals.id"), nullable=True)
+    life_area: Mapped[LifeArea] = mapped_column(
+        String(20), nullable=False, default="personal", server_default="personal"
+    )
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=3)

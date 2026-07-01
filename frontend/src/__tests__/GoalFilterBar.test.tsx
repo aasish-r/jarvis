@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../hooks/useGoals", () => ({
@@ -44,7 +44,7 @@ describe("GoalFilterBar", () => {
       makeGoal({ id: "g1", name: "Marathon" }),
       makeGoal({ id: "g2", name: "Read 24 books" }),
     ]);
-    render(<GoalFilterBar value={null} onChange={vi.fn()} />);
+    render(<GoalFilterBar value={null} onChange={vi.fn()} lifeArea={null} />);
     const trigger = screen.getByRole("button", {
       name: /filter tasks by goal/i,
     });
@@ -57,7 +57,7 @@ describe("GoalFilterBar", () => {
       makeGoal({ id: "g2", name: "Read 24 books" }),
     ]);
     const onChange = vi.fn();
-    render(<GoalFilterBar value={null} onChange={onChange} />);
+    render(<GoalFilterBar value={null} onChange={onChange} lifeArea={null} />);
     fireEvent.click(
       screen.getByRole("button", { name: /filter tasks by goal/i }),
     );
@@ -70,11 +70,34 @@ describe("GoalFilterBar", () => {
       makeGoal({ id: "g1", name: "Active goal", status: "active" }),
       makeGoal({ id: "g2", name: "Done goal", status: "completed" }),
     ]);
-    render(<GoalFilterBar value={null} onChange={vi.fn()} />);
+    render(<GoalFilterBar value={null} onChange={vi.fn()} lifeArea={null} />);
     fireEvent.click(
       screen.getByRole("button", { name: /filter tasks by goal/i }),
     );
     expect(screen.getByText("Active goal")).toBeInTheDocument();
     expect(screen.queryByText("Done goal")).not.toBeInTheDocument();
+  });
+
+  it("limits goals to the selected life area", () => {
+    mockGoals([
+      makeGoal({ id: "g1", name: "Work goal", life_area: "work" }),
+      makeGoal({ id: "g2", name: "Personal goal", life_area: "personal" }),
+    ]);
+    render(<GoalFilterBar value={null} onChange={vi.fn()} lifeArea="work" />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /filter tasks by goal/i }),
+    );
+    expect(screen.getByText("Work goal")).toBeInTheDocument();
+    expect(screen.queryByText("Personal goal")).not.toBeInTheDocument();
+  });
+
+  it("clears a selected goal when it no longer matches the life area", async () => {
+    mockGoals([
+      makeGoal({ id: "g1", name: "Work goal", life_area: "work" }),
+      makeGoal({ id: "g2", name: "Personal goal", life_area: "personal" }),
+    ]);
+    const onChange = vi.fn();
+    render(<GoalFilterBar value="g2" onChange={onChange} lifeArea="work" />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(null));
   });
 });

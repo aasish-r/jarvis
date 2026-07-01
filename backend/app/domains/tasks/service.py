@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import day_bounds
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
+from app.domains.goals.models import Goal
 from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
@@ -39,6 +40,27 @@ async def _rebalance_band(db: AsyncSession, user_id: str, priority: int) -> None
     for i, task in enumerate(result.scalars().all(), start=1):
         task.sort_rank = i * RANK_STRIDE
     await db.flush()
+
+
+async def _get_goal_owned_by_user(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
+    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+    return result.scalar_one_or_none()
+
+
+async def _resolve_task_life_area(
+    db: AsyncSession, user_id: str, data: dict, existing_goal_id: str | None = None
+) -> str:
+    if "life_area" in data and data["life_area"] is not None:
+        return data["life_area"]
+
+    goal_id = data.get("goal_id", existing_goal_id)
+    if goal_id is None:
+        return "personal"
+
+    goal = await _get_goal_owned_by_user(db, user_id, goal_id)
+    if goal is None:
+        raise ValueError("goal not found")
+    return goal.life_area
 
 
 def _with_comment_counts(query):
@@ -92,6 +114,7 @@ async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
 async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
     priority = data.get("priority", 3)
     data["sort_rank"] = await assign_initial_rank(db, user_id, priority)
+    data["life_area"] = await _resolve_task_life_area(db, user_id, data)
     task = Task(user_id=user_id, **data)
     db.add(task)
     await db.flush()
@@ -105,10 +128,14 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     new_status = data.get("status")
     old_priority = task.priority
     new_priority = data.get("priority")
+    goal_changed = "goal_id" in data
 
     # If priority is changing, re-rank to bottom of new band before applying other fields.
     if new_priority is not None and new_priority != old_priority:
         data["sort_rank"] = await assign_initial_rank(db, task.user_id, new_priority)
+
+    if goal_changed or "life_area" in data:
+        data["life_area"] = await _resolve_task_life_area(db, task.user_id, data, task.goal_id)
 
     for key, value in data.items():
         setattr(task, key, value)

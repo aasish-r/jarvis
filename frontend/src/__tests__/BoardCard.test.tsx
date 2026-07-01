@@ -14,6 +14,7 @@ function makeTask(overrides: Partial<Task>): Task {
     status: "in_progress",
     due_date: null,
     goal_id: null,
+    life_area: "personal",
     source_id: null,
     ai_reasoning: null,
     estimated_minutes: null,
@@ -82,5 +83,11 @@ describe("BoardCard completion fade animation (Phase 6 Plan 03)", () => {
     expect(card.className).toContain("border-l-accent-red");
     expect(card.className).toContain("motion-safe:opacity-0");
     expect(screen.getByText("P1 task")).toBeTruthy();
+  });
+
+  it("shows the life area chip", () => {
+    const task = makeTask({ title: "Area task", life_area: "work" });
+    renderCard({ task });
+    expect(screen.getByText("Work")).toBeInTheDocument();
   });
 });

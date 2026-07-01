@@ -144,7 +144,7 @@ export function useAiPlan(date: string, userId: string) {
 /**
  * Convert a ProposedBlock (HH:MM times) into a SlotCreateRequest (ISO datetime).
  */
-function blockToSlotRequest(
+export function blockToSlotRequest(
   block: ProposedBlock,
   date: string,
 ): SlotCreateRequest {
@@ -153,6 +153,7 @@ function blockToSlotRequest(
     source: "ai",
     starts_at: `${date}T${block.starts_at}:00`,
     ends_at: `${date}T${block.ends_at}:00`,
+    life_area: block.life_area ?? "personal",
     effort_category:
       (block.effort_category as SlotCreateRequest["effort_category"]) ?? null,
     task_ids: block.task_ids,

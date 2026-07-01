@@ -1,4 +1,4 @@
-import type { Goal, GoalCreate } from "../types/api";
+import type { Goal, GoalCreate, GoalUpdate } from "../types/api";
 import api from "./client";
 
 export async function listGoals(): Promise<Goal[]> {
@@ -18,7 +18,7 @@ export async function getGoal(id: string): Promise<Goal> {
 
 export async function updateGoal(
   id: string,
-  data: Partial<GoalCreate>,
+  data: GoalUpdate,
 ): Promise<Goal> {
   const res = await api.patch<Goal>(`/goals/${id}`, data);
   return res.data;

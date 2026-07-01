@@ -56,6 +56,7 @@ async def test_create_slot_basic(client, auth_and_user):
     assert body["source"] == "manual"
     assert body["status"] == "planned"
     assert body["title"] == "Focus Block"
+    assert body["life_area"] == "personal"
     assert body["tasks"] == []
     assert "id" in body
 
@@ -74,6 +75,49 @@ async def test_create_slot_persists_custom_title(client, auth_and_user):
     )
     assert res.status_code == 200, res.text
     assert res.json()["title"] == "Morning focus"
+
+
+async def test_create_task_slot_with_mixed_task_life_areas_requires_explicit_life_area(
+    client, auth_and_user
+):
+    headers, _ = auth_and_user
+    work_goal = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Work goal", "category": "career", "life_area": "work"},
+    )
+    assert work_goal.status_code == 200, work_goal.text
+    personal_goal = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Home goal", "category": "home", "life_area": "personal"},
+    )
+    assert personal_goal.status_code == 200, personal_goal.text
+
+    work_task = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Work task", "goal_id": work_goal.json()["id"]},
+    )
+    personal_task = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Personal task", "goal_id": personal_goal.json()["id"]},
+    )
+    assert work_task.status_code == 200, work_task.text
+    assert personal_task.status_code == 200, personal_task.text
+
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-05-27T14:00:00",
+            "ends_at": "2026-05-27T15:00:00",
+            "task_ids": [work_task.json()["id"], personal_task.json()["id"]],
+        },
+    )
+    assert res.status_code == 400
 
 
 # ---- Slot with task_ids + date mirror ----

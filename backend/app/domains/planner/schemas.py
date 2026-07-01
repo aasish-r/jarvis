@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+LifeArea = Literal["work", "personal"]
+
 # --- Response schemas ---
 
 
@@ -16,6 +18,7 @@ class TaskSummaryOut(BaseModel):
     id: str
     title: str
     priority: int
+    life_area: LifeArea
     effort_category: str | None
     goal_id: str | None
     due_date: date | None
@@ -30,7 +33,8 @@ class TimeBlockOut(BaseModel):
     title: str
     starts_at: datetime
     ends_at: datetime
-    block_type: Literal["task", "focus", "break", "personal"]
+    block_type: Literal["task", "focus", "break", "personal", "meeting"]
+    life_area: LifeArea
     source: Literal["manual", "ai", "telegram"]
     status: Literal["planned", "cancelled"]
     effort_category: str | None
@@ -45,7 +49,8 @@ class TimeBlockOut(BaseModel):
 
 class SlotCreateRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
-    block_type: Literal["task", "focus", "break", "personal"]
+    block_type: Literal["task", "focus", "break", "personal", "meeting"]
+    life_area: LifeArea | None = None
     source: Literal["manual", "ai", "telegram"] = "manual"
     starts_at: datetime
     ends_at: datetime
@@ -60,7 +65,8 @@ class SlotUpdateRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     starts_at: datetime | None = None
     ends_at: datetime | None = None
-    block_type: Literal["task", "focus", "break", "personal"] | None = None
+    block_type: Literal["task", "focus", "break", "personal", "meeting"] | None = None
+    life_area: LifeArea | None = None
     effort_category: (
         Literal["deep_work", "errand", "admin", "creative", "social", "exercise"] | None
     ) = None

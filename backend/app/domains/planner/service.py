@@ -47,6 +47,36 @@ def _title_from_tasks(tasks: list[Task]) -> str | None:
     return f"{titles[0]} + {len(titles) - 1} more"[:255]
 
 
+async def _resolve_slot_life_area(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    explicit_life_area: str | None,
+    tasks: list[Task],
+) -> str:
+    if explicit_life_area is not None:
+        return explicit_life_area
+
+    if not tasks:
+        return "personal"
+
+    task_areas = {task.life_area for task in tasks if task.life_area}
+    if len(task_areas) == 1:
+        return next(iter(task_areas))
+    if len(task_areas) > 1:
+        raise ValueError("life_area is required when linked tasks span work and personal")
+
+    goal_ids = {task.goal_id for task in tasks if task.goal_id}
+    if len(goal_ids) == 1:
+        goal_id = next(iter(goal_ids))
+        result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+        goal = result.scalar_one_or_none()
+        if goal is not None:
+            return goal.life_area
+
+    return "personal"
+
+
 async def _derive_slot_title(
     db: AsyncSession,
     user_id: str,
@@ -110,6 +140,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     """Create a new time slot and mirror scheduled_date to linked tasks (D-14)."""
     task_ids: list[str] = data.pop("task_ids", [])
     requested_title = data.pop("title", None)
+    requested_life_area = data.pop("life_area", None)
     tasks: list[Task] = []
     if task_ids:
         result = await db.execute(
@@ -124,6 +155,9 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
         block_type=data["block_type"],
         effort_category=data.get("effort_category"),
         tasks=tasks,
+    )
+    data["life_area"] = await _resolve_slot_life_area(
+        db, user_id, explicit_life_area=requested_life_area, tasks=tasks
     )
     block = TimeBlock(id=str(uuid.uuid4()), user_id=user_id, **data)
     db.add(block)
@@ -148,6 +182,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
 async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
     """Update a slot's fields and/or task links (D-15)."""
     task_ids: list[str] | None = data.pop("task_ids", None)
+    requested_life_area = data.pop("life_area", None) if "life_area" in data else None
 
     # Apply scalar field changes (allowlist).
     starts_at_changed = False
@@ -175,12 +210,19 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             await schedule_task(
                 db, task, scheduled_date=block.starts_at.date(), scheduled_time=None
             )
+        block.life_area = await _resolve_slot_life_area(
+            db, user_id, explicit_life_area=requested_life_area, tasks=tasks
+        )
     elif starts_at_changed:
         # starts_at day changed but task list unchanged — mirror new date to existing tasks.
         for task in block.tasks:
             await schedule_task(
                 db, task, scheduled_date=block.starts_at.date(), scheduled_time=None
             )
+        if requested_life_area is not None:
+            block.life_area = requested_life_area
+    elif requested_life_area is not None:
+        block.life_area = requested_life_area
 
     await db.flush()
     await db.refresh(block)

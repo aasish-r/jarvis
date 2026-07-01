@@ -21,9 +21,24 @@ TASK_PARSE_SYSTEM = (
     "- effort_level: 'light', 'medium', or 'heavy'\n"
     "- effort_category: one of 'deep_work', 'errand', 'admin', 'creative', 'social', 'exercise'\n"
     "- goal_id: if the task clearly relates to a user goal, include the goal id. Otherwise null.\n"
+    "- life_area: 'work' or 'personal'. If a matching goal has a life_area, use it.\n"
     "- ai_reasoning: brief explanation of how you parsed the input\n\n"
     "Today's date context will be provided. Use it for relative dates ('tomorrow', 'next week')."
 )
+
+
+def _normalize_life_area(value: str | None) -> str:
+    if value in {"work", "personal"}:
+        return value
+    return "personal"
+
+
+def _life_area_from_goals(goal_id: str | None, goals: list[dict] | None) -> str:
+    if goal_id and goals:
+        for goal in goals:
+            if goal.get("id") == goal_id:
+                return _normalize_life_area(goal.get("life_area"))
+    return "personal"
 
 
 class TaskParser:
@@ -46,5 +61,6 @@ class TaskParser:
         result = await self.llm.complete(
             user_msg, response_model=ParsedTask, system_prompt=TASK_PARSE_SYSTEM
         )
+        result = result.model_copy(update={"life_area": _life_area_from_goals(result.goal_id, goals)})
         logger.info("Task parsed title=%s", result.title)
         return result

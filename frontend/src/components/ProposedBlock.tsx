@@ -3,6 +3,7 @@ import { resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import type { ProposedBlock as ProposedBlockType } from "../types/api";
 import { AcceptRejectControls } from "./AcceptRejectControls";
+import { LifeAreaChip } from "./LifeAreaChip";
 
 interface Props {
   block: ProposedBlockType;
@@ -53,6 +54,13 @@ export function ProposedBlock({
 
   const title = getBlockTitle(block, taskMap);
   const timeRange = formatTimeRange(block.starts_at, block.ends_at);
+  const lifeArea = block.life_area ?? "personal";
+  const lifeAreaBorderColor =
+    lifeArea === "personal"
+      ? "#5e7056"
+      : lifeArea === "work"
+        ? "var(--color-accent-gold)"
+        : "var(--color-accent-gold-soft)";
 
   // Handle accept with animation
   const handleAccept = () => {
@@ -140,9 +148,7 @@ export function ProposedBlock({
           ? "var(--color-accent-gold-pale)"
           : "var(--color-accent-gold-soft)",
         borderLeftWidth: 3,
-        borderLeftColor: isAccepted
-          ? "var(--color-accent-gold)"
-          : "var(--color-accent-gold)",
+        borderLeftColor: lifeAreaBorderColor,
         zIndex: 9,
         opacity: getOpacity(),
         transform: getTransform(),
@@ -194,6 +200,14 @@ export function ProposedBlock({
         <span className="text-[11px] font-medium text-text-primary leading-tight truncate">
           {title}
         </span>
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+          <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
+            {block.block_type.replace(/_/g, " ")}
+          </span>
+          <div className="min-w-0">
+            <LifeAreaChip lifeArea={lifeArea} />
+          </div>
+        </div>
         <span className="text-[10px] text-text-dim mt-0.5">
           {timeRange}
         </span>
