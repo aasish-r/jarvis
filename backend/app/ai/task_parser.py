@@ -61,6 +61,7 @@ class TaskParser:
         result = await self.llm.complete(
             user_msg, response_model=ParsedTask, system_prompt=TASK_PARSE_SYSTEM
         )
-        result = result.model_copy(update={"life_area": _life_area_from_goals(result.goal_id, goals)})
+        life_area = _life_area_from_goals(result.goal_id, goals)
+        result = result.model_copy(update={"life_area": life_area})
         logger.info("Task parsed title=%s", result.title)
         return result

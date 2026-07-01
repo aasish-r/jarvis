@@ -14,8 +14,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from app.ai.day_planner import DayPlanner
-from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
 from app.ai.llm import LiteLLMClient
+from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
 from app.domains.planner.schemas import GuidelineProgressOut, RuleProgress
 from app.domains.planner.validator import validate_proposed_plan
 

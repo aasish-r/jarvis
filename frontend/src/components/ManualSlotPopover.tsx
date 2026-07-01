@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   buildDateTime,
   compareTimes,
@@ -65,17 +65,10 @@ export function ManualSlotPopover({
     [selectedTasks],
   );
   const hasMixedLinkedLifeAreas = selectedLifeAreas.size > 1;
-
-  useEffect(() => {
-    if (lifeAreaTouched) return;
-    const nextLifeArea: LifeArea =
-      selectedLifeAreas.size === 1
-        ? (Array.from(selectedLifeAreas)[0] as LifeArea)
-        : "personal";
-    if (lifeArea !== nextLifeArea) {
-      setLifeArea(nextLifeArea);
-    }
-  }, [lifeArea, lifeAreaTouched, selectedLifeAreas]);
+  const resolvedLifeArea: LifeArea =
+    lifeAreaTouched || selectedLifeAreas.size !== 1
+      ? lifeArea
+      : (Array.from(selectedLifeAreas)[0] as LifeArea);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -89,16 +82,16 @@ export function ManualSlotPopover({
       return;
     }
 
-    onCreate({
-      title: normalizedTitle,
-      block_type: blockType,
-      source: "manual",
-      starts_at: buildDateTime(selectedDate, startTime),
-      ends_at: buildDateTime(selectedDate, endTime),
-      life_area: lifeArea,
-      task_ids: selectedTaskIds,
-      effort_category: effortCategory as SlotCreateRequest["effort_category"],
-    });
+      onCreate({
+        title: normalizedTitle,
+        block_type: blockType,
+        source: "manual",
+        starts_at: buildDateTime(selectedDate, startTime),
+        ends_at: buildDateTime(selectedDate, endTime),
+        life_area: resolvedLifeArea,
+        task_ids: selectedTaskIds,
+        effort_category: effortCategory as SlotCreateRequest["effort_category"],
+      });
     onClose();
   };
 
@@ -175,11 +168,11 @@ export function ManualSlotPopover({
                 setLifeAreaTouched(true);
               }}
               className={`rounded border px-2 py-1 text-[10px] transition-colors ${
-                lifeArea === area
+                resolvedLifeArea === area
                   ? "border-accent-gold bg-accent-gold text-white"
                   : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
               }`}
-              aria-pressed={lifeArea === area}
+              aria-pressed={resolvedLifeArea === area}
             >
               {lifeAreaLabel(area)}
             </button>
@@ -211,7 +204,7 @@ export function ManualSlotPopover({
       {hasMixedLinkedLifeAreas && (
         <p className="mb-2 rounded border border-[#e3d5b8] bg-[#fff9ee] px-2 py-1 text-[10px] text-[#8b6a35]">
           Linked tasks include both work and personal. This block is marked{" "}
-          {lifeAreaLabel(lifeArea)}.
+          {lifeAreaLabel(resolvedLifeArea)}.
         </p>
       )}
 

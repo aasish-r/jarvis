@@ -1,7 +1,7 @@
 from app.ai.schemas import (
-    ExtractedTask,
     ExtractedFitnessMilestone,
     ExtractedNutrition,
+    ExtractedTask,
     IngredientExtraction,
     ParsedTask,
     ProposedBlock,

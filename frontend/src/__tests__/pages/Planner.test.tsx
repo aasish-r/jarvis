@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { plannerPageStore } from "../../stores/plannerPageStore";
+import type { AiPlanResponse, DayPlan } from "../../types/api";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -27,8 +28,24 @@ const mocks = vi.hoisted(() => ({
   approveAll: vi.fn(),
   rejectAll: vi.fn(),
   updateSettings: vi.fn(),
-  dayPlan: null as any,
-  aiPlan: null as any,
+  dayPlan: null as unknown as {
+    dayPlan: DayPlan | null;
+    loading: boolean;
+    error: Error | null;
+    refetch: ReturnType<typeof vi.fn>;
+  },
+  aiPlan: null as unknown as {
+    proposal: AiPlanResponse["proposal"];
+    blockStatuses: Record<string, string>;
+    generate: ReturnType<typeof vi.fn>;
+    isGenerating: boolean;
+    generateError: null;
+    generateResult: null;
+    acceptBlock: ReturnType<typeof vi.fn>;
+    rejectBlock: ReturnType<typeof vi.fn>;
+    approveAll: ReturnType<typeof vi.fn>;
+    rejectAll: ReturnType<typeof vi.fn>;
+  },
 }));
 
 vi.mock("../../components/TaskRail", () => ({

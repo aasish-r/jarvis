@@ -102,17 +102,10 @@ export function SlotEditor({
     [selectedTaskIds, tasksById],
   );
   const hasMixedLinkedLifeAreas = selectedLifeAreas.size > 1;
-
-  useEffect(() => {
-    if (lifeAreaTouched) return;
-    const nextLifeArea: LifeArea =
-      selectedLifeAreas.size === 1
-        ? (Array.from(selectedLifeAreas)[0] as LifeArea)
-        : block.life_area ?? "personal";
-    if (lifeArea !== nextLifeArea) {
-      setLifeArea(nextLifeArea);
-    }
-  }, [block.life_area, lifeArea, lifeAreaTouched, selectedLifeAreas]);
+  const resolvedLifeArea: LifeArea =
+    lifeAreaTouched || selectedLifeAreas.size !== 1
+      ? lifeArea
+      : (Array.from(selectedLifeAreas)[0] as LifeArea);
 
   // Click-outside handler
   useEffect(() => {
@@ -157,7 +150,7 @@ export function SlotEditor({
       starts_at: buildDateTime(datePart, startTime),
       ends_at: buildDateTime(datePart, endTime),
       block_type: blockType,
-      life_area: lifeArea,
+      life_area: resolvedLifeArea,
       task_ids: selectedTaskIds,
       effort_category:
         blockType === "task"
@@ -250,12 +243,12 @@ export function SlotEditor({
                   setLifeArea(area);
                   setLifeAreaTouched(true);
                 }}
-                className={`rounded border px-2 py-1 text-[10px] transition-colors ${
-                  lifeArea === area
+              className={`rounded border px-2 py-1 text-[10px] transition-colors ${
+                  resolvedLifeArea === area
                     ? "border-accent-gold bg-accent-gold text-white"
                     : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
                 }`}
-                aria-pressed={lifeArea === area}
+                aria-pressed={resolvedLifeArea === area}
               >
                 {lifeAreaLabel(area)}
               </button>
@@ -283,7 +276,7 @@ export function SlotEditor({
         {hasMixedLinkedLifeAreas && (
           <p className="mb-2 rounded border border-[#e3d5b8] bg-[#fff9ee] px-2 py-1 text-[10px] text-[#8b6a35]">
             Linked tasks include both work and personal. This block is marked{" "}
-            {lifeAreaLabel(lifeArea)}.
+            {lifeAreaLabel(resolvedLifeArea)}.
           </p>
         )}
 
