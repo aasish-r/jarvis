@@ -21,6 +21,7 @@ function makeBlock(overrides: Partial<ProposedBlockType> = {}): ProposedBlockTyp
     ends_at: "15:00",
     block_type: "break",
     effort_category: null,
+    life_area: "work",
     task_ids: [],
     reasoning: "Short buffer before the next task.",
     is_existing_move: false,
@@ -44,5 +45,6 @@ describe("ProposedBlock", () => {
     expect(screen.getByRole("gridcell", { name: /14:45 - 15:00/ })).toHaveStyle({
       height: "24px",
     });
+    expect(screen.getByText("Work")).toBeInTheDocument();
   });
 });

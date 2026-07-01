@@ -1,12 +1,14 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   buildDateTime,
   compareTimes,
   normalizeSlotTitle,
 } from "../lib/plannerSlots";
+import { lifeAreaLabel } from "../lib/lifeArea";
 import type {
   PlannerTaskSummary,
   SlotCreateRequest,
+  LifeArea,
 } from "../types/api";
 import { TaskLinkPicker } from "./TaskLinkPicker";
 
@@ -27,7 +29,10 @@ const BLOCK_TYPES: { value: BlockType; label: string }[] = [
   { value: "personal", label: "Personal" },
   { value: "break", label: "Break" },
   { value: "task", label: "Task" },
+  { value: "meeting", label: "Meeting" },
 ];
+
+const LIFE_AREAS: LifeArea[] = ["work", "personal"];
 
 export function ManualSlotPopover({
   selectedDate,
@@ -42,12 +47,35 @@ export function ManualSlotPopover({
   const [startTime, setStartTime] = useState(initialStartTime);
   const [endTime, setEndTime] = useState(initialEndTime);
   const [blockType, setBlockType] = useState<BlockType>("focus");
+  const [lifeArea, setLifeArea] = useState<LifeArea>("personal");
+  const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const selectedTasks = tasks.filter((task) => selectedTaskIds.includes(task.id));
   const effortCategory =
     selectedTasks.find((task) => task.effort_category)?.effort_category ?? null;
+  const selectedLifeAreas = useMemo(
+    () =>
+      new Set(
+        selectedTasks
+          .map((task) => task.life_area ?? "personal")
+          .filter(Boolean),
+      ),
+    [selectedTasks],
+  );
+  const hasMixedLinkedLifeAreas = selectedLifeAreas.size > 1;
+
+  useEffect(() => {
+    if (lifeAreaTouched) return;
+    const nextLifeArea: LifeArea =
+      selectedLifeAreas.size === 1
+        ? (Array.from(selectedLifeAreas)[0] as LifeArea)
+        : "personal";
+    if (lifeArea !== nextLifeArea) {
+      setLifeArea(nextLifeArea);
+    }
+  }, [lifeArea, lifeAreaTouched, selectedLifeAreas]);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -67,6 +95,7 @@ export function ManualSlotPopover({
       source: "manual",
       starts_at: buildDateTime(selectedDate, startTime),
       ends_at: buildDateTime(selectedDate, endTime),
+      life_area: lifeArea,
       task_ids: selectedTaskIds,
       effort_category: effortCategory as SlotCreateRequest["effort_category"],
     });
@@ -135,6 +164,30 @@ export function ManualSlotPopover({
       </div>
 
       <div className="mb-2">
+        <p className="mb-1 text-[10px] font-medium text-text-muted">Life area</p>
+        <div className="grid grid-cols-2 gap-1">
+          {LIFE_AREAS.map((area) => (
+            <button
+              key={area}
+              type="button"
+              onClick={() => {
+                setLifeArea(area);
+                setLifeAreaTouched(true);
+              }}
+              className={`rounded border px-2 py-1 text-[10px] transition-colors ${
+                lifeArea === area
+                  ? "border-accent-gold bg-accent-gold text-white"
+                  : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
+              }`}
+              aria-pressed={lifeArea === area}
+            >
+              {lifeAreaLabel(area)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mb-2">
         <p className="mb-1 text-[10px] font-medium text-text-muted">Type</p>
         <div className="grid grid-cols-2 gap-1">
           {BLOCK_TYPES.map((type) => (
@@ -154,6 +207,13 @@ export function ManualSlotPopover({
           ))}
         </div>
       </div>
+
+      {hasMixedLinkedLifeAreas && (
+        <p className="mb-2 rounded border border-[#e3d5b8] bg-[#fff9ee] px-2 py-1 text-[10px] text-[#8b6a35]">
+          Linked tasks include both work and personal. This block is marked{" "}
+          {lifeAreaLabel(lifeArea)}.
+        </p>
+      )}
 
       {tasks.length > 0 && (
         <div className="mb-3">

@@ -4,10 +4,12 @@ import {
   compareTimes,
   normalizeSlotTitle,
 } from "../lib/plannerSlots";
+import { lifeAreaLabel } from "../lib/lifeArea";
 import type {
   PlannerTaskSummary,
   PlannerTimeBlock,
   SlotUpdateRequest,
+  LifeArea,
 } from "../types/api";
 import { TaskLinkPicker } from "./TaskLinkPicker";
 
@@ -24,9 +26,12 @@ interface SlotEditorProps {
 const BLOCK_TYPES: { value: PlannerTimeBlock["block_type"]; label: string }[] = [
   { value: "task", label: "Task" },
   { value: "focus", label: "Focus" },
-  { value: "break", label: "Break" },
   { value: "personal", label: "Personal" },
+  { value: "break", label: "Break" },
+  { value: "meeting", label: "Meeting" },
 ];
+
+const LIFE_AREAS: LifeArea[] = ["work", "personal"];
 
 function formatTime(isoOrTime: string): string {
   if (isoOrTime.includes("T")) {
@@ -57,6 +62,10 @@ export function SlotEditor({
   const [startTime, setStartTime] = useState(formatTime(block.starts_at));
   const [endTime, setEndTime] = useState(formatTime(block.ends_at));
   const [blockType, setBlockType] = useState(block.block_type);
+  const [lifeArea, setLifeArea] = useState<LifeArea>(
+    block.life_area ?? "personal",
+  );
+  const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>(
     () => block.tasks.map((task) => task.id),
   );
@@ -83,6 +92,27 @@ export function SlotEditor({
     }
     return null;
   }, [selectedTaskIds, tasksById]);
+  const selectedLifeAreas = useMemo(
+    () =>
+      new Set(
+        selectedTaskIds
+          .map((id) => tasksById.get(id)?.life_area)
+          .filter(Boolean),
+      ),
+    [selectedTaskIds, tasksById],
+  );
+  const hasMixedLinkedLifeAreas = selectedLifeAreas.size > 1;
+
+  useEffect(() => {
+    if (lifeAreaTouched) return;
+    const nextLifeArea: LifeArea =
+      selectedLifeAreas.size === 1
+        ? (Array.from(selectedLifeAreas)[0] as LifeArea)
+        : block.life_area ?? "personal";
+    if (lifeArea !== nextLifeArea) {
+      setLifeArea(nextLifeArea);
+    }
+  }, [block.life_area, lifeArea, lifeAreaTouched, selectedLifeAreas]);
 
   // Click-outside handler
   useEffect(() => {
@@ -127,6 +157,7 @@ export function SlotEditor({
       starts_at: buildDateTime(datePart, startTime),
       ends_at: buildDateTime(datePart, endTime),
       block_type: blockType,
+      life_area: lifeArea,
       task_ids: selectedTaskIds,
       effort_category:
         blockType === "task"
@@ -206,6 +237,32 @@ export function SlotEditor({
           </label>
         </div>
 
+        <div className="mb-2">
+          <p className="mb-1 text-[10px] font-medium text-text-muted">
+            Life area
+          </p>
+          <div className="grid grid-cols-2 gap-1">
+            {LIFE_AREAS.map((area) => (
+              <button
+                key={area}
+                type="button"
+                onClick={() => {
+                  setLifeArea(area);
+                  setLifeAreaTouched(true);
+                }}
+                className={`rounded border px-2 py-1 text-[10px] transition-colors ${
+                  lifeArea === area
+                    ? "border-accent-gold bg-accent-gold text-white"
+                    : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
+                }`}
+                aria-pressed={lifeArea === area}
+              >
+                {lifeAreaLabel(area)}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <label className="mb-2 block text-[10px] font-medium text-text-muted">
           Slot type
           <select
@@ -222,6 +279,13 @@ export function SlotEditor({
             ))}
           </select>
         </label>
+
+        {hasMixedLinkedLifeAreas && (
+          <p className="mb-2 rounded border border-[#e3d5b8] bg-[#fff9ee] px-2 py-1 text-[10px] text-[#8b6a35]">
+            Linked tasks include both work and personal. This block is marked{" "}
+            {lifeAreaLabel(lifeArea)}.
+          </p>
+        )}
 
         <div className="mb-3">
           <TaskLinkPicker

@@ -2,7 +2,9 @@
 
 from datetime import date
 
+from app.ai.day_planner import DAY_PLAN_SYSTEM
 from app.ai.prompts import extraction_prompt
+from app.ai.task_parser import TASK_PARSE_SYSTEM
 
 
 def _meal_prompt() -> str:
@@ -47,3 +49,22 @@ def test_extraction_prompt_preserves_existing_meal_rules():
     assert "food_hint" in s
     assert "kcal_user_declared" in s
     assert "grams_per_unit" in s
+
+
+def test_extraction_prompt_mentions_task_life_area():
+    s = _meal_prompt()
+    assert "life_area" in s
+    assert "work" in s
+    assert "personal" in s
+
+
+def test_task_parse_prompt_mentions_life_area():
+    assert "life_area" in TASK_PARSE_SYSTEM
+    assert "work" in TASK_PARSE_SYSTEM
+    assert "personal" in TASK_PARSE_SYSTEM
+
+
+def test_day_plan_prompt_mentions_life_area():
+    assert "life_area" in DAY_PLAN_SYSTEM
+    assert "work" in DAY_PLAN_SYSTEM
+    assert "personal" in DAY_PLAN_SYSTEM

@@ -91,6 +91,7 @@ async def test_compute_day_scheduled_blocks(client, auth_and_user, mock_gcal_emp
     assert "block_type" in block
     assert "source" in block
     assert "status" in block
+    assert "life_area" in block
     assert "tasks" in block
 
 
@@ -127,6 +128,7 @@ async def test_compute_day_unscheduled_tasks(client, auth_and_user, mock_gcal_em
     assert tasks[0]["title"] == "High priority task"
     assert tasks[1]["title"] == "Medium priority task"
     assert tasks[2]["title"] == "Low priority task"
+    assert tasks[0]["life_area"] == "personal"
 
 
 # ---- Test 4: Completed tasks excluded from unscheduled ----

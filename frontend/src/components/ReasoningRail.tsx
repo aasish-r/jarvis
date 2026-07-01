@@ -24,6 +24,8 @@ interface Props {
   onHoverBlock?: (index: number | null) => void;
   /** Currently highlighted block index */
   highlightedBlockIndex?: number | null;
+  /** Visible proposal indices when planner area filtering is active */
+  visibleProposedBlockIndices?: number[];
   /** Trigger AI plan generation */
   onGenerate?: () => void;
   /** Whether generation is in progress */
@@ -40,6 +42,7 @@ export function ReasoningRail({
   unscheduledTasks = [],
   onHoverBlock,
   highlightedBlockIndex,
+  visibleProposedBlockIndices,
   onGenerate,
   isGenerating = false,
   hasProposal = false,
@@ -68,6 +71,7 @@ export function ReasoningRail({
               blocks={proposal.blocks}
               blockStatuses={(blockStatuses as Record<number, "pending" | "accepted" | "rejected">) ?? {}}
               unscheduledTasks={unscheduledTasks}
+              visibleProposedBlockIndices={visibleProposedBlockIndices}
               onHoverBlock={onHoverBlock ?? (() => {})}
               highlightedBlockIndex={highlightedBlockIndex ?? null}
             />

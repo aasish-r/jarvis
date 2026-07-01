@@ -12,9 +12,10 @@ import {
 import { useGoals } from "../hooks/useGoals";
 import { tasksPageStore } from "../stores/tasksPageStore";
 import type { Task, TaskEvent } from "../types/api";
+import { lifeAreaLabel } from "../lib/lifeArea";
 import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
-import { CyclePill, GoalSelectPill } from "./pills";
+import { CyclePill, GoalSelectPill, SelectPill } from "./pills";
 import { StatusMenu, type StatusMenuItem } from "./StatusMenu";
 
 interface Props {
@@ -40,6 +41,7 @@ const editInputClass =
 type OpenForm = "defer" | "skip" | "schedule" | null;
 
 const PRIORITY_OPTIONS = [1, 2, 3, 4, 5] as const;
+const LIFE_AREAS = ["work", "personal"] as const;
 
 type EditField =
   | "title"
@@ -64,6 +66,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const [editingField, setEditingField] = useState<EditField>(null);
   const [localTask, setLocalTask] = useState<Task>(task);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   // Reset local edit state when the parent swaps to a different task
   // (modal reused). Resetting during render is the canonical React pattern
   // for "derive state from prop change" without a useEffect-driven sync.
@@ -73,6 +76,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     setLocalTask(task);
     setEditingField(null);
     setSaveError(null);
+    setLifeAreaTouched(false);
   }
 
   const { data: goalList = [] } = useGoals();
@@ -105,21 +109,25 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
 
   // Optimistic update for click-to-edit fields. On success, parent refetches
   // via onUpdate(); on failure, revert localTask and surface an inline alert.
-  async function commitField<K extends keyof Task>(
-    field: K,
-    newValue: Task[K],
-  ) {
+  async function commitPatch(patch: Partial<Task>) {
     const before = localTask;
-    setLocalTask({ ...localTask, [field]: newValue });
+    setLocalTask({ ...localTask, ...patch });
     setEditingField(null);
     setSaveError(null);
     try {
-      await updateTask(task.id, { [field]: newValue });
+      await updateTask(task.id, patch);
       onUpdate();
     } catch {
       setLocalTask(before);
       setSaveError("Could not save changes. Please try again.");
     }
+  }
+
+  async function commitField<K extends keyof Task>(
+    field: K,
+    newValue: Task[K],
+  ) {
+    await commitPatch({ [field]: newValue } as Partial<Task>);
   }
 
   async function handleDelete() {
@@ -272,6 +280,11 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     localTask.goal_id != null
       ? (activeGoals.find((g) => g.id === localTask.goal_id)?.name ?? "—")
       : "—";
+  const lifeArea = localTask.life_area ?? "personal";
+  const goalLifeArea =
+    localTask.goal_id != null
+      ? (goalList.find((g) => g.id === localTask.goal_id)?.life_area ?? "personal")
+      : "personal";
 
   return (
     <div
@@ -589,11 +602,28 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                     value={draft}
                     onChange={(v) => {
                       setDraft(v);
-                      void commitField("goal_id", v);
+                      const nextLifeArea = v ? goalLifeArea : "personal";
+                      void commitPatch(
+                        lifeAreaTouched
+                          ? { goal_id: v }
+                          : { goal_id: v, life_area: nextLifeArea },
+                      );
                     }}
                     placeholder="No goal"
                   />
                 )}
+              />
+            </div>
+            <div>
+              <span className="text-text-dim block mb-1">Life area</span>
+              <SelectPill
+                value={lifeArea}
+                options={LIFE_AREAS}
+                format={lifeAreaLabel}
+                onChange={(v) => {
+                  setLifeAreaTouched(true);
+                  void commitField("life_area", v);
+                }}
               />
             </div>
             <div>

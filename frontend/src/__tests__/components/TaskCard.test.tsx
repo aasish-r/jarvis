@@ -13,6 +13,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     status: "confirmed",
     due_date: null,
     goal_id: null,
+    life_area: "personal",
     source_id: null,
     ai_reasoning: null,
     estimated_minutes: null,
@@ -41,5 +42,11 @@ describe("TaskCard comment count chip", () => {
     const task = makeTask({ comment_count: 0 });
     render(<TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />);
     expect(screen.queryByText(/💬/)).not.toBeInTheDocument();
+  });
+
+  it("shows the life area chip", () => {
+    const task = makeTask({ life_area: "work" });
+    render(<TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />);
+    expect(screen.getByText("Work")).toBeInTheDocument();
   });
 });

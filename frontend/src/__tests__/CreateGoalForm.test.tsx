@@ -1,6 +1,27 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CreateGoalForm } from "../components/CreateGoalForm";
+import type { Goal } from "../types/api";
+
+function makeGoal(overrides: Partial<Goal>): Goal {
+  return {
+    id: "g1",
+    name: "Existing goal",
+    description: null,
+    why: "",
+    category: null,
+    target_value: null,
+    current_value: null,
+    unit: null,
+    deadline: null,
+    status: "active",
+    created_at: "2026-05-01T00:00:00Z",
+    updated_at: "2026-05-01T00:00:00Z",
+    life_area: "personal",
+    parent_goal_id: null,
+    ...overrides,
+  };
+}
 
 describe("CreateGoalForm", () => {
   it("submits name and why", () => {
@@ -18,17 +39,49 @@ describe("CreateGoalForm", () => {
     expect(onSubmit).toHaveBeenCalledWith({
       name: "Run a marathon",
       why: "turning 35",
+      life_area: "personal",
+      parent_goal_id: null,
     });
   });
 
-  it("submits with empty why when user leaves it blank", () => {
+  it("defaults life area from the selected parent but keeps it editable", () => {
     const onSubmit = vi.fn();
-    render(<CreateGoalForm onSubmit={onSubmit} onCancel={vi.fn()} />);
+    render(
+      <CreateGoalForm
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+        goals={[
+          makeGoal({ id: "g-parent", name: "Parent goal", life_area: "work" }),
+          makeGoal({
+            id: "g-sibling",
+            name: "Sibling goal",
+            life_area: "personal",
+            parent_goal_id: null,
+          }),
+        ]}
+      />,
+    );
+
     fireEvent.change(screen.getByPlaceholderText(/working toward/i), {
-      target: { value: "Learn piano" },
+      target: { value: "Ship the feature" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/matter/i), {
+      target: { value: "launch week" },
+    });
+    fireEvent.change(screen.getByLabelText(/parent goal/i), {
+      target: { value: "g-parent" },
+    });
+    fireEvent.change(screen.getByLabelText(/life area/i), {
+      target: { value: "personal" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create goal/i }));
-    expect(onSubmit).toHaveBeenCalledWith({ name: "Learn piano", why: "" });
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: "Ship the feature",
+      why: "launch week",
+      life_area: "personal",
+      parent_goal_id: "g-parent",
+    });
   });
 
   it("disables submit when name is empty even if why is filled", () => {

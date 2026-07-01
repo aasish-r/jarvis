@@ -40,7 +40,12 @@ async def test_parse_simple_task():
 
 async def test_parse_with_goal_matching():
     goals = [
-        {"id": "goal-1", "name": "Learn music", "description": "Start learning Carnatic vocals"}
+        {
+            "id": "goal-1",
+            "name": "Learn music",
+            "description": "Start learning Carnatic vocals",
+            "life_area": "work",
+        }
     ]
     parsed = {
         "title": "Research Carnatic vocal teachers",
@@ -64,3 +69,35 @@ async def test_parse_with_goal_matching():
 
     assert result.goal_id == "goal-1"
     assert result.effort_category == "deep_work"
+
+
+async def test_parse_defaults_life_area_from_matching_goal():
+    goals = [
+        {
+            "id": "goal-1",
+            "name": "Learn music",
+            "description": "Start learning Carnatic vocals",
+            "life_area": "work",
+        }
+    ]
+    parsed = {
+        "title": "Research Carnatic vocal teachers",
+        "priority": 3,
+        "due_date": None,
+        "scheduled_date": None,
+        "scheduled_time": None,
+        "estimated_minutes": 60,
+        "effort_level": "medium",
+        "effort_category": "deep_work",
+        "goal_id": "goal-1",
+        "ai_reasoning": "Matches 'Learn music' goal — research step",
+    }
+
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(parsed))):
+        from app.ai.llm import LiteLLMClient
+
+        llm = LiteLLMClient(model="test", api_key="test")
+        parser = TaskParser(llm)
+        result = await parser.parse("research carnatic vocal teachers near bangalore", goals=goals)
+
+    assert result.life_area == "work"

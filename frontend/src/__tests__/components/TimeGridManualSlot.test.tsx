@@ -26,6 +26,7 @@ const task: PlannerTaskSummary = {
   effort_category: "deep_work",
   estimated_minutes: 45,
   completed_at: null,
+  life_area: "work",
 };
 
 vi.mock("../../hooks/useOpenTasks", () => ({
@@ -59,6 +60,7 @@ describe("TimeGrid manual slot creation", () => {
     fireEvent.change(screen.getByLabelText("Slot title"), {
       target: { value: "Morning focus" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
     fireEvent.click(
       screen.getByRole("button", { name: /Write launch notes/ }),
     );
@@ -70,6 +72,7 @@ describe("TimeGrid manual slot creation", () => {
       title: "Morning focus",
       starts_at: "2026-05-28T09:00:00",
       ends_at: "2026-05-28T10:30:00",
+      life_area: "work",
       task_ids: ["task-1"],
       effort_category: "deep_work",
     });
@@ -107,6 +110,7 @@ describe("TimeGrid manual slot creation", () => {
       block_type: "personal",
       source: "manual",
       status: "planned",
+      life_area: "personal",
       effort_category: null,
       notes: "Dinner",
       tasks: [],
@@ -124,7 +128,7 @@ describe("TimeGrid manual slot creation", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("Personal")).toBeInTheDocument();
+    expect(screen.getAllByText("Personal")).toHaveLength(2);
   });
 
   it("lets the user nudge the start/end times before saving", () => {

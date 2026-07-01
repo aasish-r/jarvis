@@ -9,7 +9,13 @@ Tests cover all four hard constraints from D-06:
 Plus: soft guideline warnings do NOT reject the plan.
 """
 
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from app.ai.day_planner import DayPlanner
 from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
+from app.ai.llm import LiteLLMClient
 from app.domains.planner.schemas import GuidelineProgressOut, RuleProgress
 from app.domains.planner.validator import validate_proposed_plan
 
@@ -250,3 +256,52 @@ class TestValidatorGuidelines:
         )
         assert result.is_valid is False
         assert result.hard_violations[0].constraint == "hard_guideline"
+
+
+class TestDayPlannerLifeAreaFallback:
+    async def test_generate_derives_missing_block_life_area_from_linked_task(self):
+        day_plan = SimpleNamespace(
+            date=date(2026, 5, 20),
+            scheduled_blocks=[],
+            gcal_events=[],
+            unscheduled_tasks=[
+                SimpleNamespace(
+                    id="task-1",
+                    title="Research taxes",
+                    priority=2,
+                    estimated_minutes=60,
+                    effort_category="deep_work",
+                    due_date=None,
+                    goal_id=None,
+                    life_area="work",
+                )
+            ],
+            guidelines=[],
+        )
+        proposed = ProposedDayPlan(
+            blocks=[
+                ProposedBlock(
+                    starts_at="09:00",
+                    ends_at="10:00",
+                    block_type="task",
+                    effort_category="deep_work",
+                    task_ids=["task-1"],
+                    reasoning="Morning focus",
+                )
+            ],
+            skipped_tasks=[],
+            plan_summary="Test plan",
+        )
+        llm = LiteLLMClient(model="test", api_key="test")
+        llm.complete = AsyncMock(return_value=proposed)
+        planner = DayPlanner(llm)
+
+        with (
+            patch("app.ai.day_planner._get_recent_sleep", new=AsyncMock(return_value=None)),
+            patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
+            patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
+        ):
+            result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
+
+        assert result["error"] is False
+        assert result["proposal"]["blocks"][0]["life_area"] == "work"

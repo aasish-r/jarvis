@@ -1,6 +1,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { completeTask } from "../api/tasks";
+import { LifeAreaChip } from "./LifeAreaChip";
 import type { Task } from "../types/api";
 
 interface Props {
@@ -13,6 +14,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const isDone = task.status === "done";
   const isHighPriority = task.priority <= 2;
   const isAiSuggested = task.ai_reasoning !== null;
+  const lifeArea = task.life_area ?? "personal";
 
   const {
     attributes,
@@ -111,6 +113,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
               &#8627; goal
             </span>
           )}
+          <LifeAreaChip lifeArea={lifeArea} />
           {task.effort_level && task.effort_category && (
             <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
               {task.effort_level} &middot; {task.effort_category}

@@ -1,10 +1,13 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Table, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.models import Base
+
+LifeArea = Literal["work", "personal"]
 
 # M:N junction table — no payload columns (D-08).
 time_block_tasks = Table(
@@ -34,6 +37,9 @@ class TimeBlock(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     block_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    life_area: Mapped[LifeArea] = mapped_column(
+        String(20), nullable=False, default="personal", server_default="personal"
+    )
     source: Mapped[str] = mapped_column(String(50), nullable=False)
     starts_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     ends_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -17,6 +17,8 @@ function makeGoal(overrides: Partial<Goal>): Goal {
     status: "active",
     created_at: "2026-05-01T00:00:00Z",
     updated_at: "2026-05-01T00:00:00Z",
+    life_area: "personal",
+    parent_goal_id: null,
     ...overrides,
   };
 }
@@ -33,6 +35,27 @@ describe("GoalCard", () => {
       />,
     );
     expect(screen.getByText(/I turn 35 next year/)).toBeInTheDocument();
+  });
+
+  it("shows the life area chip and a cross-area parent cue", () => {
+    render(
+      <GoalCard
+        goal={makeGoal({ life_area: "personal", parent_goal_id: "g-parent" })}
+        parentGoal={makeGoal({
+          id: "g-parent",
+          name: "Promotion readiness",
+          life_area: "work",
+        })}
+        isExpanded={false}
+        onExpand={vi.fn()}
+        onCollapse={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Personal")).toBeInTheDocument();
+    expect(screen.getByText(/sub-goal of promotion readiness/i)).toBeInTheDocument();
+    expect(screen.getByText("Work")).toBeInTheDocument();
   });
 
   it("renders subtle prompt when why is empty", () => {
@@ -81,6 +104,8 @@ describe("GoalCard", () => {
       name: "Run a marathon",
       description: "26.2 miles",
       why: "new why",
+      life_area: "personal",
+      parent_goal_id: null,
     });
   });
 

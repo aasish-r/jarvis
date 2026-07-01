@@ -21,12 +21,30 @@ import type {
   PlannerTaskSummary,
   PlannerTimeBlock,
   SlotCreateRequest,
+  LifeArea,
 } from "../types/api";
+
+type LifeAreaFilter = "all" | LifeArea;
+
+const LIFE_AREA_FILTERS: Array<{ value: LifeAreaFilter; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "work", label: "Work" },
+  { value: "personal", label: "Personal" },
+];
+
+function matchesLifeAreaFilter(
+  lifeArea: LifeArea | undefined,
+  filter: LifeAreaFilter,
+): boolean {
+  return filter === "all" || (lifeArea ?? "personal") === filter;
+}
 
 export function Planner() {
   const [selectedDate, setSelectedDate] = useState(
     () => new Date().toISOString().slice(0, 10),
   );
+  const [lifeAreaFilter, setLifeAreaFilter] =
+    useState<LifeAreaFilter>("all");
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
   const { createSlot, updateSlot, deleteSlot } =
@@ -53,6 +71,30 @@ export function Planner() {
     () => buildTaskMap(dayPlan?.unscheduled_tasks ?? []),
     [dayPlan?.unscheduled_tasks],
   );
+  const filteredScheduledBlocks = useMemo(
+    () =>
+      (dayPlan?.scheduled_blocks ?? []).filter((block) =>
+        matchesLifeAreaFilter(block.life_area, lifeAreaFilter),
+      ),
+    [dayPlan?.scheduled_blocks, lifeAreaFilter],
+  );
+  const filteredTaskRailTasks = useMemo(
+    () =>
+      (dayPlan?.unscheduled_tasks ?? []).filter((task) =>
+        matchesLifeAreaFilter(task.life_area, lifeAreaFilter),
+      ),
+    [dayPlan?.unscheduled_tasks, lifeAreaFilter],
+  );
+  const visibleProposedBlockIndices = useMemo(() => {
+    if (!proposal || lifeAreaFilter === "all") return undefined;
+    const visible: number[] = [];
+    proposal.blocks.forEach((block, index) => {
+      if (matchesLifeAreaFilter(block.life_area ?? "personal", lifeAreaFilter)) {
+        visible.push(index);
+      }
+    });
+    return visible;
+  }, [proposal, lifeAreaFilter]);
 
   const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<number | null>(null);
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
@@ -109,6 +151,7 @@ export function Planner() {
           source: "manual",
           starts_at,
           ends_at,
+          life_area: task.life_area,
           task_ids: [task.id],
           effort_category: task.effort_category as SlotCreateRequest["effort_category"],
         });
@@ -177,7 +220,7 @@ export function Planner() {
       >
         {/* Left: Task Rail */}
         <TaskRail
-          unscheduledTasks={dayPlan.unscheduled_tasks}
+          unscheduledTasks={filteredTaskRailTasks}
           guidelines={dayPlan.guidelines}
           selectedDate={selectedDate}
         />
@@ -188,6 +231,29 @@ export function Planner() {
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
           />
+
+          <div className="border-b border-border-subtle px-4 py-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[9px] uppercase tracking-wider text-text-dim">
+                View
+              </span>
+              {LIFE_AREA_FILTERS.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  onClick={() => setLifeAreaFilter(filter.value)}
+                  className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                    lifeAreaFilter === filter.value
+                      ? "border-accent-gold bg-bg-card text-text-primary shadow-sm"
+                      : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
+                  }`}
+                  aria-pressed={lifeAreaFilter === filter.value}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {/* Loading state */}
           {loading && (
@@ -243,7 +309,7 @@ export function Planner() {
           {/* Time grid with data */}
           {!loading && !error && (
             <TimeGrid
-              scheduledBlocks={dayPlan?.scheduled_blocks ?? []}
+              scheduledBlocks={filteredScheduledBlocks}
               gcalEvents={dayPlan?.gcal_events ?? []}
               selectedDate={selectedDate}
               onCreateSlot={createSlot}
@@ -253,6 +319,7 @@ export function Planner() {
               }
               onUpdateBlock={(id, data) => updateSlot({ id, data })}
               proposedBlocks={proposal?.blocks}
+              visibleProposedBlockIndices={visibleProposedBlockIndices}
               blockStatuses={blockStatuses}
               onAcceptBlock={acceptBlock}
               onRejectBlock={(index) => setFeedbackTarget(index)}
@@ -272,6 +339,7 @@ export function Planner() {
           proposal={proposal}
           blockStatuses={blockStatuses}
           unscheduledTasks={dayPlan.unscheduled_tasks}
+          visibleProposedBlockIndices={visibleProposedBlockIndices}
           onHoverBlock={setHighlightedBlockIndex}
           highlightedBlockIndex={highlightedBlockIndex}
           onGenerate={() => generate()}

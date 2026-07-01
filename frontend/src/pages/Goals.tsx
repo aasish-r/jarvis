@@ -12,6 +12,26 @@ async function updateGoalStatus(
   await api.patch(`/goals/${goalId}/status`, { status });
 }
 
+function buildGoalTree(goals: Goal[]) {
+  const byId = new Map(goals.map((goal) => [goal.id, goal]));
+  const childrenByParentId = new Map<string, Goal[]>();
+
+  for (const goal of goals) {
+    const parentId = goal.parent_goal_id;
+    if (!parentId || !byId.has(parentId)) continue;
+    const children = childrenByParentId.get(parentId) ?? [];
+    children.push(goal);
+    childrenByParentId.set(parentId, children);
+  }
+
+  const roots = goals.filter((goal) => {
+    const parentId = goal.parent_goal_id;
+    return !parentId || !byId.has(parentId);
+  });
+
+  return { roots, childrenByParentId };
+}
+
 export function Goals() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,14 +49,69 @@ export function Goals() {
     refresh();
   }, [refresh]);
 
-  async function handleCreate({ name, why }: { name: string; why: string }) {
-    await createGoal({ name, why });
+  async function handleCreate({
+    name,
+    why,
+    life_area,
+    parent_goal_id,
+  }: {
+    name: string;
+    why: string;
+    life_area: Goal["life_area"];
+    parent_goal_id: string | null;
+  }) {
+    await createGoal({ name, why, life_area, parent_goal_id });
     setCreating(false);
     refresh();
   }
 
   const activeGoals = goals.filter((g) => g.status === "active");
   const inactiveGoals = goals.filter((g) => g.status === "inactive");
+  const activeTree = buildGoalTree(activeGoals);
+
+  function renderGoalThread(goal: Goal, parentGoal: Goal | null = null) {
+    return (
+      <div
+        key={goal.id}
+        className={
+          parentGoal
+            ? "group relative ml-4 border-l border-border-subtle pl-3"
+            : "group relative"
+        }
+      >
+        <GoalCard
+          goal={goal}
+          parentGoal={parentGoal}
+          isExpanded={expandedGoalId === goal.id}
+          onExpand={() => setExpandedGoalId(goal.id)}
+          onCollapse={() => setExpandedGoalId(null)}
+          onSave={async (patch) => {
+            await updateGoal(goal.id, patch);
+            setExpandedGoalId(null);
+            refresh();
+          }}
+        />
+        {expandedGoalId !== goal.id && (
+          <button
+            onClick={async () => {
+              await updateGoalStatus(goal.id, goal.status === "active" ? "inactive" : "active");
+              refresh();
+            }}
+            className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-[9px] text-text-dim hover:text-text-primary transition-opacity px-2 py-1 rounded border border-border-default bg-bg-card"
+          >
+            {goal.status === "active" ? "Deactivate" : "Reactivate"}
+          </button>
+        )}
+        {(activeTree.childrenByParentId.get(goal.id) ?? []).length > 0 && (
+          <div className="mt-3 space-y-3">
+            {(activeTree.childrenByParentId.get(goal.id) ?? []).map((child) =>
+              renderGoalThread(child, goal),
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-[640px] mx-auto">
@@ -56,10 +131,7 @@ export function Goals() {
 
       {creating && (
         <div className="mb-6">
-          <CreateGoalForm
-            onSubmit={handleCreate}
-            onCancel={() => setCreating(false)}
-          />
+          <CreateGoalForm goals={goals} onSubmit={handleCreate} onCancel={() => setCreating(false)} />
         </div>
       )}
 
@@ -72,32 +144,7 @@ export function Goals() {
       )}
 
       <div className="space-y-3">
-        {activeGoals.map((goal) => (
-          <div key={goal.id} className="group relative">
-            <GoalCard
-              goal={goal}
-              isExpanded={expandedGoalId === goal.id}
-              onExpand={() => setExpandedGoalId(goal.id)}
-              onCollapse={() => setExpandedGoalId(null)}
-              onSave={async (patch) => {
-                await updateGoal(goal.id, patch);
-                setExpandedGoalId(null);
-                refresh();
-              }}
-            />
-            {expandedGoalId !== goal.id && (
-              <button
-                onClick={async () => {
-                  await updateGoalStatus(goal.id, "inactive");
-                  refresh();
-                }}
-                className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-[9px] text-text-dim hover:text-text-primary transition-opacity px-2 py-1 rounded border border-border-default bg-bg-card"
-              >
-                Deactivate
-              </button>
-            )}
-          </div>
-        ))}
+        {activeTree.roots.map((goal) => renderGoalThread(goal))}
       </div>
 
       {inactiveGoals.length > 0 && (

@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+LifeArea = Literal["work", "personal"]
+
 
 class ExtractedTask(BaseModel):
     title: str
@@ -13,6 +15,7 @@ class ExtractedTask(BaseModel):
     estimated_minutes: int | None = None
     effort_level: str | None = None
     effort_category: str | None = None
+    life_area: LifeArea = "personal"
 
 
 class ExtractedFitness(BaseModel):
@@ -174,6 +177,7 @@ class ParsedTask(BaseModel):
     effort_level: str | None = None
     effort_category: str | None = None
     goal_id: str | None = None
+    life_area: LifeArea = "personal"
     ai_reasoning: str | None = None
 
 
@@ -219,8 +223,9 @@ class TaskAction(BaseModel):
 class ProposedBlock(BaseModel):
     starts_at: str  # "HH:MM" 24h format
     ends_at: str  # "HH:MM" 24h format
-    block_type: Literal["task", "focus", "break", "personal"]
+    block_type: Literal["task", "focus", "break", "personal", "meeting"]
     effort_category: str | None = None
+    life_area: LifeArea = "personal"
     task_ids: list[str] = []
     reasoning: str
     is_existing_move: bool = False

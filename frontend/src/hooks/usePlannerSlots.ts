@@ -39,6 +39,7 @@ export function usePlannerSlots(date: string) {
           block_type: data.block_type,
           source: data.source ?? "manual",
           status: "planned",
+          life_area: data.life_area ?? "personal",
           effort_category: data.effort_category ?? null,
           notes: data.notes ?? null,
           tasks: assignedTasks,
@@ -90,6 +91,7 @@ export function usePlannerSlots(date: string) {
                   ...(data.block_type != null && {
                     block_type: data.block_type,
                   }),
+                  ...(data.life_area != null && { life_area: data.life_area }),
                   ...(data.effort_category !== undefined && {
                     effort_category: data.effort_category,
                   }),

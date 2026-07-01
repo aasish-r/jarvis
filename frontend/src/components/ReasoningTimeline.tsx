@@ -7,6 +7,7 @@ interface Props {
   blocks: ProposedBlock[];
   blockStatuses: Record<number, "pending" | "accepted" | "rejected">;
   unscheduledTasks: PlannerTaskSummary[];
+  visibleProposedBlockIndices?: number[];
   onHoverBlock: (index: number | null) => void;
   highlightedBlockIndex: number | null;
 }
@@ -15,10 +16,18 @@ export function ReasoningTimeline({
   blocks,
   blockStatuses,
   unscheduledTasks,
+  visibleProposedBlockIndices,
   onHoverBlock,
   highlightedBlockIndex,
 }: Props) {
   const taskMap = useMemo(() => buildTaskMap(unscheduledTasks), [unscheduledTasks]);
+  const visibleBlockIndexSet = useMemo(
+    () =>
+      visibleProposedBlockIndices
+        ? new Set(visibleProposedBlockIndices)
+        : null,
+    [visibleProposedBlockIndices],
+  );
 
   return (
     <div className="flex flex-col">
@@ -27,6 +36,9 @@ export function ReasoningTimeline({
       </div>
       <div className="overflow-y-auto flex-1">
         {blocks.map((block, index) => {
+          if (visibleBlockIndexSet && !visibleBlockIndexSet.has(index)) {
+            return null;
+          }
           const taskTitle = resolveBlockTitle(block, taskMap);
           const status = blockStatuses[index] ?? "pending";
           return (

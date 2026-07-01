@@ -45,6 +45,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     status: "scheduled",
     due_date: null,
     goal_id: null,
+    life_area: "personal",
     source_id: null,
     ai_reasoning: null,
     estimated_minutes: null,
@@ -69,6 +70,7 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
     description: null,
     why: "",
     category: null,
+    life_area: "personal",
     target_value: null,
     current_value: null,
     unit: null,
@@ -105,7 +107,10 @@ describe("TaskDetailModal click-to-edit", () => {
     vi.mocked(skipTask).mockReset();
     vi.mocked(deleteTask).mockReset();
     vi.mocked(useGoals).mockReset().mockReturnValue({
-      data: [makeGoal({ id: "g1", name: "Marathon" })],
+      data: [
+        makeGoal({ id: "g1", name: "Marathon", life_area: "work" }),
+        makeGoal({ id: "g2", name: "Home", life_area: "personal" }),
+      ],
       isLoading: false,
     } as unknown as ReturnType<typeof useGoals>);
     vi.mocked(updateTask).mockResolvedValue(makeTask());
@@ -172,7 +177,28 @@ describe("TaskDetailModal click-to-edit", () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByText("None"));
     await waitFor(() =>
-      expect(updateTask).toHaveBeenCalledWith("task-1", { goal_id: null }),
+      expect(updateTask).toHaveBeenCalledWith("task-1", {
+        goal_id: null,
+        life_area: "personal",
+      }),
+    );
+  });
+
+  it("defaults life area from the selected goal and keeps a manual override", async () => {
+    renderModal(makeTask({ goal_id: null, life_area: "personal" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Personal" }));
+    fireEvent.click(screen.getByText("Work"));
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", { life_area: "work" }),
+    );
+
+    fireEvent.click(screen.getByLabelText(/edit goal/i));
+    const trigger = await screen.findByLabelText(/select goal/i);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByText("Marathon"));
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", { goal_id: "g1" }),
     );
   });
 

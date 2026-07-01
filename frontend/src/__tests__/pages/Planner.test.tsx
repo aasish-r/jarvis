@@ -1,0 +1,305 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Planner } from "../../pages/Planner";
+import { plannerPageStore } from "../../stores/plannerPageStore";
+
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  value: vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })),
+});
+
+const mocks = vi.hoisted(() => ({
+  createSlot: vi.fn(),
+  updateSlot: vi.fn(),
+  deleteSlot: vi.fn(),
+  generate: vi.fn(),
+  acceptBlock: vi.fn(),
+  rejectBlock: vi.fn(),
+  approveAll: vi.fn(),
+  rejectAll: vi.fn(),
+  updateSettings: vi.fn(),
+  dayPlan: null as any,
+  aiPlan: null as any,
+}));
+
+vi.mock("../../components/TaskRail", () => ({
+  TaskRail: ({
+    unscheduledTasks,
+  }: {
+    unscheduledTasks: Array<{ title: string }>;
+  }) => (
+    <div data-testid="task-rail">
+      {unscheduledTasks.map((task) => `rail:${task.title}`).join(" | ")}
+    </div>
+  ),
+}));
+
+vi.mock("../../components/TimeGrid", () => ({
+  TimeGrid: ({
+    scheduledBlocks,
+    proposedBlocks,
+    visibleProposedBlockIndices,
+  }: {
+    scheduledBlocks: Array<unknown>;
+    proposedBlocks?: Array<unknown>;
+    visibleProposedBlockIndices?: number[];
+  }) => (
+    <div
+      data-testid="time-grid"
+      data-scheduled={scheduledBlocks.length}
+      data-proposed={proposedBlocks?.length ?? 0}
+      data-visible-proposed={
+        visibleProposedBlockIndices?.length ?? proposedBlocks?.length ?? 0
+      }
+    />
+  ),
+}));
+
+vi.mock("../../components/BulkApproveBar", () => ({
+  BulkApproveBar: () => <div data-testid="bulk-approve-bar" />,
+}));
+
+vi.mock("../../components/PlanLoadingOverlay", () => ({
+  PlanLoadingOverlay: () => null,
+}));
+
+vi.mock("../../components/PlanErrorCard", () => ({
+  PlanErrorCard: () => null,
+}));
+
+vi.mock("../../components/FeedbackModal", () => ({
+  FeedbackModal: () => null,
+}));
+
+vi.mock("../../components/PlannerSetupCard", () => ({
+  PlannerSetupCard: () => null,
+}));
+
+vi.mock("../../hooks/useDayPlan", () => ({
+  useDayPlan: () => mocks.dayPlan,
+}));
+
+vi.mock("../../hooks/usePlannerSlots", () => ({
+  usePlannerSlots: () => ({
+    createSlot: mocks.createSlot,
+    updateSlot: mocks.updateSlot,
+    deleteSlot: mocks.deleteSlot,
+  }),
+}));
+
+vi.mock("../../hooks/useAiPlan", () => ({
+  useAiPlan: () => mocks.aiPlan,
+}));
+
+vi.mock("../../hooks/useSettings", () => ({
+  useSettings: () => ({
+    settings: { show_planner_setup: false },
+    update: mocks.updateSettings,
+  }),
+}));
+
+vi.mock("../../hooks/useAuth", () => ({
+  useAuth: () => ({ user: { id: "user-1" } }),
+}));
+
+function renderPlanner() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <Planner />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  mocks.createSlot.mockReset();
+  mocks.updateSlot.mockReset();
+  mocks.deleteSlot.mockReset();
+  mocks.generate.mockReset();
+  mocks.acceptBlock.mockReset();
+  mocks.rejectBlock.mockReset();
+  mocks.approveAll.mockReset();
+  mocks.rejectAll.mockReset();
+  mocks.updateSettings.mockReset();
+
+  mocks.dayPlan = {
+    dayPlan: {
+      date: "2026-05-28",
+      scheduled_blocks: [
+        {
+          id: "block-work",
+          title: "Work focus",
+          starts_at: "2026-05-28T09:00:00",
+          ends_at: "2026-05-28T10:00:00",
+          block_type: "focus",
+          source: "manual",
+          status: "planned",
+          life_area: "work",
+          effort_category: "deep_work",
+          notes: null,
+          tasks: [],
+        },
+        {
+          id: "block-personal",
+          title: "Personal errand",
+          starts_at: "2026-05-28T11:00:00",
+          ends_at: "2026-05-28T11:30:00",
+          block_type: "personal",
+          source: "manual",
+          status: "planned",
+          life_area: "personal",
+          effort_category: "errand",
+          notes: null,
+          tasks: [],
+        },
+      ],
+      gcal_events: [],
+      unscheduled_tasks: [
+        {
+          id: "task-work",
+          title: "Work task",
+          priority: 1,
+          effort_category: "deep_work",
+          goal_id: null,
+          due_date: null,
+          estimated_minutes: 45,
+          completed_at: null,
+          life_area: "work",
+        },
+        {
+          id: "task-personal",
+          title: "Personal task",
+          priority: 2,
+          effort_category: "errand",
+          goal_id: null,
+          due_date: null,
+          estimated_minutes: 20,
+          completed_at: null,
+          life_area: "personal",
+        },
+      ],
+      guidelines: [],
+    },
+    loading: false,
+    error: null,
+    refetch: vi.fn(),
+  };
+
+  mocks.aiPlan = {
+    proposal: {
+      blocks: [
+        {
+          starts_at: "09:00",
+          ends_at: "09:30",
+          block_type: "task",
+          effort_category: "deep_work",
+          life_area: "work",
+          task_ids: ["task-work"],
+          reasoning: "Keep the work block together.",
+          is_existing_move: false,
+        },
+        {
+          starts_at: "11:30",
+          ends_at: "12:00",
+          block_type: "task",
+          effort_category: "errand",
+          life_area: "personal",
+          task_ids: ["task-personal"],
+          reasoning: "Handle the personal item while the block is free.",
+          is_existing_move: false,
+        },
+      ],
+      skipped_tasks: [],
+      plan_summary: "Two clean blocks.",
+    },
+    blockStatuses: {},
+    generate: mocks.generate,
+    isGenerating: false,
+    generateError: null,
+    generateResult: null,
+    acceptBlock: mocks.acceptBlock,
+    rejectBlock: mocks.rejectBlock,
+    approveAll: mocks.approveAll,
+    rejectAll: mocks.rejectAll,
+  };
+});
+
+describe("Planner", () => {
+  it("filters scheduled blocks, proposed blocks, and the task rail by life area", () => {
+    renderPlanner();
+
+    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-scheduled", "2");
+    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-visible-proposed", "2");
+    expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
+    expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Personal task");
+    expect(screen.getByText("Work task")).toBeInTheDocument();
+    expect(screen.getByText("Personal task")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
+
+    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-scheduled", "1");
+    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-visible-proposed", "1");
+    expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
+    expect(screen.getByTestId("task-rail")).not.toHaveTextContent("rail:Personal task");
+    expect(screen.getByText("Work task")).toBeInTheDocument();
+    expect(screen.queryByText("Personal task")).not.toBeInTheDocument();
+  });
+
+  it("includes the task life area when dragging a backlog task into the grid", async () => {
+    renderPlanner();
+    const today = new Date().toISOString().slice(0, 10);
+
+    await waitFor(() =>
+      expect(plannerPageStore.getSnapshot().onDragEnd).not.toBeNull(),
+    );
+
+    const dragEnd = plannerPageStore.getSnapshot().onDragEnd;
+
+    dragEnd?.({
+      active: {
+        data: {
+          current: {
+            type: "backlog",
+            task: {
+              id: "task-work",
+              estimated_minutes: 45,
+              effort_category: "deep_work",
+              life_area: "work",
+            },
+          },
+        },
+      },
+      over: {
+        data: {
+          current: {
+            zone: "grid-slot",
+            startsAt: "09:00",
+          },
+        },
+      },
+    } as never);
+
+    expect(mocks.createSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task_ids: ["task-work"],
+        life_area: "work",
+        starts_at: `${today}T09:00:00`,
+        ends_at: `${today}T09:45:00`,
+      }),
+    );
+  });
+});

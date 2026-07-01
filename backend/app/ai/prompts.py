@@ -54,6 +54,7 @@ _TASK_PARSED_DATA_SPEC = (
     "'buy'→30; respect user-stated durations like '~2hr'), "
     "effort_level ('light'|'medium'|'heavy'), effort_category "
     "('deep_work'|'errand'|'admin'|'creative'|'social'|'exercise'), "
+    "life_area ('work'|'personal'), "
     "ai_reasoning (brief explanation of how fields were inferred)}. "
     "Use today's date to resolve relative timing ('tomorrow', 'next week'). "
     "If the entry has a section header like 'Today:', 'Works for today:', or "

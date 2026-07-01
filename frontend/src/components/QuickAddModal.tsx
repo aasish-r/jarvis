@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createTask, parseTask } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
+import { lifeAreaLabel } from "../lib/lifeArea";
 import type { ParsedTask } from "../types/api";
 import {
   CyclePill,
@@ -20,6 +21,7 @@ const EFFORT_CATEGORIES = [
   "social",
   "exercise",
 ] as const;
+const LIFE_AREAS = ["work", "personal"] as const;
 
 interface Props {
   onClose: () => void;
@@ -38,12 +40,23 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
   const [effortCategory, setEffortCategory] = useState<string | null>(null);
   const [dueDate, setDueDate] = useState("");
   const [goalId, setGoalId] = useState<string | null>(null);
+  const [lifeArea, setLifeArea] = useState<(typeof LIFE_AREAS)[number]>("personal");
+  const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: goalList = [] } = useGoals();
   const activeGoals = useMemo(
     () => goalList.filter((g) => g.status !== "completed"),
     [goalList],
   );
+  const goalLifeAreaById = useMemo(
+    () => new Map(goalList.map((goal) => [goal.id, goal.life_area ?? "personal"])),
+    [goalList],
+  );
+
+  function defaultLifeAreaForGoal(goalId: string | null): (typeof LIFE_AREAS)[number] {
+    if (!goalId) return "personal";
+    return goalLifeAreaById.get(goalId) ?? "personal";
+  }
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -69,6 +82,8 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       setEffortCategory(parsed.effort_category);
       setDueDate(parsed.due_date ?? "");
       setGoalId(parsed.goal_id ?? null);
+      setLifeArea(parsed.life_area ?? defaultLifeAreaForGoal(parsed.goal_id));
+      setLifeAreaTouched(false);
       if (parsed.scheduled_date) setScheduleDate(parsed.scheduled_date);
       if (parsed.scheduled_time) setScheduleTime(parsed.scheduled_time);
     } finally {
@@ -84,6 +99,7 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       priority,
       due_date: dueDate || undefined,
       goal_id: goalId ?? undefined,
+      life_area: lifeArea,
       estimated_minutes: estimate ?? undefined,
       effort_level: effortLevel ?? undefined,
       effort_category: effortCategory ?? undefined,
@@ -179,8 +195,22 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
                 <GoalSelectPill
                   goals={activeGoals}
                   value={goalId}
-                  onChange={setGoalId}
+                  onChange={(nextGoalId) => {
+                    setGoalId(nextGoalId);
+                    if (!lifeAreaTouched) {
+                      setLifeArea(defaultLifeAreaForGoal(nextGoalId));
+                    }
+                  }}
                   placeholder="goal"
+                />
+                <SelectPill
+                  value={lifeArea}
+                  options={LIFE_AREAS}
+                  format={lifeAreaLabel}
+                  onChange={(nextLifeArea) => {
+                    setLifeArea(nextLifeArea);
+                    setLifeAreaTouched(true);
+                  }}
                 />
                 <div className="relative">
                   <input

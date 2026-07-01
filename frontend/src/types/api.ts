@@ -56,12 +56,16 @@ export interface TendingItem {
   summary: string;
 }
 
-export interface Goal {
+export type LifeArea = "work" | "personal";
+
+export interface GoalResponse {
   id: string;
   name: string;
   description: string | null;
   why: string;
   category: string | null;
+  life_area?: LifeArea;
+  parent_goal_id?: string | null;
   target_value: number | null;
   current_value: number | null;
   unit: string | null;
@@ -71,15 +75,21 @@ export interface Goal {
   updated_at: string;
 }
 
+export type Goal = GoalResponse;
+
 export interface GoalCreate {
   name: string;
   description?: string;
   why?: string;
   category?: string;
+  life_area?: LifeArea;
+  parent_goal_id?: string | null;
   target_value?: number;
   unit?: string;
   deadline?: string;
 }
+
+export type GoalUpdate = Partial<GoalResponse>;
 
 export interface WeeklyWellbeingCategory {
   category: string;
@@ -111,7 +121,7 @@ export interface WeeklySummary {
   wellbeing_week?: WeeklyWellbeing | null;
 }
 
-export interface Task {
+export interface TaskResponse {
   id: string;
   user_id: string;
   title: string;
@@ -120,6 +130,7 @@ export interface Task {
   status: string;
   due_date: string | null;
   goal_id: string | null;
+  life_area?: LifeArea;
   source_id: string | null;
   ai_reasoning: string | null;
   estimated_minutes: number | null;
@@ -134,6 +145,8 @@ export interface Task {
   created_at: string;
   updated_at: string;
 }
+
+export type Task = TaskResponse;
 
 export interface CommentAttachment {
   id: string;
@@ -160,12 +173,15 @@ export interface TaskCreate {
   priority?: number;
   due_date?: string;
   goal_id?: string;
+  life_area?: LifeArea;
   estimated_minutes?: number;
   effort_level?: string;
   effort_category?: string;
   scheduled_date?: string;
   scheduled_time?: string;
 }
+
+export type TaskUpdate = Partial<TaskResponse>;
 
 export interface TaskEvent {
   id: string;
@@ -177,7 +193,7 @@ export interface TaskEvent {
   created_at: string;
 }
 
-export interface ParsedTask {
+export interface ParsedTaskResponse {
   title: string;
   description: string | null;
   priority: number;
@@ -188,8 +204,11 @@ export interface ParsedTask {
   effort_level: string | null;
   effort_category: string | null;
   goal_id: string | null;
+  life_area?: LifeArea;
   ai_reasoning: string | null;
 }
+
+export type ParsedTask = ParsedTaskResponse;
 
 export interface ArrangementItem {
   task_id: string;
@@ -691,29 +710,35 @@ export interface GuidelinePatch {
 
 // ---- Planner API types (Phase 10 — DayPlan boundary) ----
 
-export interface PlannerTaskSummary {
+export interface TaskSummaryOut {
   id: string;
   title: string;
   priority: number;
   effort_category: string | null;
   goal_id: string | null;
+  life_area?: LifeArea;
   due_date: string | null;
   estimated_minutes: number | null;
   completed_at: string | null;
 }
 
-export interface PlannerTimeBlock {
+export type PlannerTaskSummary = TaskSummaryOut;
+
+export interface TimeBlockOut {
   id: string;
   title: string;
   starts_at: string;
   ends_at: string;
-  block_type: "task" | "focus" | "break" | "personal";
+  block_type: "task" | "focus" | "break" | "personal" | "meeting";
   source: "manual" | "ai" | "telegram";
   status: "planned" | "cancelled";
   effort_category: string | null;
+  life_area?: LifeArea;
   notes: string | null;
   tasks: PlannerTaskSummary[];
 }
+
+export type PlannerTimeBlock = TimeBlockOut;
 
 export interface TimeBudgetProgress {
   category: string;
@@ -760,10 +785,11 @@ export interface DayPlan {
 
 export interface SlotCreateRequest {
   title?: string | null;
-  block_type: "task" | "focus" | "break" | "personal";
+  block_type: "task" | "focus" | "break" | "personal" | "meeting";
   source?: "manual" | "ai" | "telegram";
   starts_at: string;
   ends_at: string;
+  life_area?: LifeArea;
   effort_category?:
     | "deep_work"
     | "errand"
@@ -780,7 +806,8 @@ export interface SlotUpdateRequest {
   title?: string | null;
   starts_at?: string | null;
   ends_at?: string | null;
-  block_type?: "task" | "focus" | "break" | "personal" | null;
+  block_type?: "task" | "focus" | "break" | "personal" | "meeting" | null;
+  life_area?: LifeArea;
   effort_category?:
     | "deep_work"
     | "errand"
@@ -800,6 +827,7 @@ export interface ProposedBlock {
   ends_at: string;
   block_type: string;
   effort_category: string | null;
+  life_area?: LifeArea;
   task_ids: string[];
   reasoning: string;
   is_existing_move: boolean;

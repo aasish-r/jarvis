@@ -28,6 +28,7 @@ interface Props {
   onRejectBlock?: (index: number) => void;
   onHoverProposedBlock?: (index: number | null) => void;
   highlightedBlockIndex?: number | null;
+  visibleProposedBlockIndices?: number[];
   taskMap?: Record<string, string>;
 }
 
@@ -59,6 +60,7 @@ export function TimeGrid({
   onRejectBlock,
   onHoverProposedBlock,
   highlightedBlockIndex,
+  visibleProposedBlockIndices,
   taskMap,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -87,6 +89,13 @@ export function TimeGrid({
     return result;
   }, []);
   const isToday = selectedDate === todayStr();
+  const visibleProposedBlockIndexSet = useMemo(
+    () =>
+      visibleProposedBlockIndices
+        ? new Set(visibleProposedBlockIndices)
+        : null,
+    [visibleProposedBlockIndices],
+  );
 
   const updateDraftSelection = (startTime: string, currentTime: string) => {
     const startComesFirst = compareTimes(startTime, currentTime) <= 0;
@@ -242,6 +251,12 @@ export function TimeGrid({
 
         {/* Proposed AI blocks */}
         {proposedBlocks?.map((block, index) => {
+          if (
+            visibleProposedBlockIndexSet &&
+            !visibleProposedBlockIndexSet.has(index)
+          ) {
+            return null;
+          }
           const status = blockStatuses?.[index] ?? "pending";
           // Rejected blocks handle their own fade-out, then unmount.
           // Accepted blocks unmount once the real scheduled slot exists —

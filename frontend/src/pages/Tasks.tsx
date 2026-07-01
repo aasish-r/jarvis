@@ -15,7 +15,7 @@ import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
 import { tasksPageStore } from "../stores/tasksPageStore";
-import type { BoardTasks, Task } from "../types/api";
+import type { BoardTasks, LifeArea, Task } from "../types/api";
 
 function getMonday(d: Date): Date {
   const day = d.getDay();
@@ -23,14 +23,34 @@ function getMonday(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), diff);
 }
 
-function filterBoardByGoal(board: BoardTasks, goalId: string): BoardTasks {
+function matchesLifeArea(task: { life_area?: LifeArea }, area: LifeArea | null) {
+  return area === null || (task.life_area ?? "personal") === area;
+}
+
+function filterBoard(
+  board: BoardTasks,
+  goalId: string | null,
+  area: LifeArea | null,
+): BoardTasks {
   return {
-    pending_review: board.pending_review.filter((t) => t.goal_id === goalId),
-    confirmed: board.confirmed.filter((t) => t.goal_id === goalId),
-    scheduled: board.scheduled.filter((t) => t.goal_id === goalId),
-    in_progress: board.in_progress.filter((t) => t.goal_id === goalId),
-    done: board.done.filter((t) => t.goal_id === goalId),
-    skipped: board.skipped.filter((t) => t.goal_id === goalId),
+    pending_review: board.pending_review.filter(
+      (t) => (goalId ? t.goal_id === goalId : true) && matchesLifeArea(t, area),
+    ),
+    confirmed: board.confirmed.filter(
+      (t) => (goalId ? t.goal_id === goalId : true) && matchesLifeArea(t, area),
+    ),
+    scheduled: board.scheduled.filter(
+      (t) => (goalId ? t.goal_id === goalId : true) && matchesLifeArea(t, area),
+    ),
+    in_progress: board.in_progress.filter(
+      (t) => (goalId ? t.goal_id === goalId : true) && matchesLifeArea(t, area),
+    ),
+    done: board.done.filter(
+      (t) => (goalId ? t.goal_id === goalId : true) && matchesLifeArea(t, area),
+    ),
+    skipped: board.skipped.filter(
+      (t) => (goalId ? t.goal_id === goalId : true) && matchesLifeArea(t, area),
+    ),
   };
 }
 
@@ -40,6 +60,9 @@ export default function Tasks() {
     searchParams.get("view") === "board" ? "board" : "week";
   const isBoard = view === "board";
   const goalFilter = searchParams.get("goal");
+  const areaParam = searchParams.get("area");
+  const lifeAreaFilter: LifeArea | null =
+    areaParam === "work" || areaParam === "personal" ? areaParam : null;
 
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatLocalDate(monday);
@@ -74,16 +97,17 @@ export default function Tasks() {
     for (const t of tasks) {
       if (t.status === "skipped") continue;
       if (goalFilter && t.goal_id !== goalFilter) continue;
+      if (!matchesLifeArea(t, lifeAreaFilter)) continue;
       if (t.scheduled_date && map[t.scheduled_date]) {
         map[t.scheduled_date].push(t);
       }
     }
     return map;
-  }, [tasks, days, goalFilter]);
+  }, [tasks, days, goalFilter, lifeAreaFilter]);
 
   const filteredBoard = useMemo(
-    () => (goalFilter ? filterBoardByGoal(board, goalFilter) : board),
-    [board, goalFilter],
+    () => filterBoard(board, goalFilter, lifeAreaFilter),
+    [board, goalFilter, lifeAreaFilter],
   );
 
   function setView(v: TasksView) {
@@ -97,6 +121,13 @@ export default function Tasks() {
     const next = new URLSearchParams(searchParams);
     if (goalId) next.set("goal", goalId);
     else next.delete("goal");
+    setSearchParams(next, { replace: true });
+  }
+
+  function setLifeAreaFilter(area: LifeArea | null) {
+    const next = new URLSearchParams(searchParams);
+    if (area) next.set("area", area);
+    else next.delete("area");
     setSearchParams(next, { replace: true });
   }
 
@@ -226,7 +257,30 @@ export default function Tasks() {
         </button>
       </div>
 
-      <GoalFilterBar value={goalFilter} onChange={setGoalFilter} />
+      <div className="flex items-center gap-2 mb-4">
+        {([null, "work", "personal"] as const).map((area) => {
+          const active = lifeAreaFilter === area;
+          return (
+            <button
+              key={area ?? "all"}
+              type="button"
+              onClick={() => setLifeAreaFilter(area)}
+              className={`px-3 py-1.5 rounded-full text-[11px] border transition-colors ${
+                active
+                  ? "bg-accent-gold-pale border-accent-gold text-text-primary"
+                  : "bg-bg-chip border-transparent text-text-muted hover:bg-border-subtle"
+              }`}
+            >
+              {area === null ? "All" : area === "work" ? "Work" : "Personal"}
+            </button>
+          );
+        })}
+      </div>
+      <GoalFilterBar
+        value={goalFilter}
+        onChange={setGoalFilter}
+        lifeArea={lifeAreaFilter}
+      />
 
       {isBoard ? (
         <TaskBoard

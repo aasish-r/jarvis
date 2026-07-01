@@ -9,6 +9,49 @@ from app.domains.goals.models import Goal
 logger = logging.getLogger(__name__)
 
 
+async def _get_goal_owned_by_user(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
+    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+    return result.scalar_one_or_none()
+
+
+async def _resolve_parent_goal(
+    db: AsyncSession,
+    user_id: str,
+    goal_id: str | None,
+) -> Goal | None:
+    if goal_id is None:
+        return None
+    return await _get_goal_owned_by_user(db, user_id, goal_id)
+
+
+async def _ensure_goal_parent_is_valid(
+    db: AsyncSession, goal: Goal | None, user_id: str, parent_goal_id: str | None
+) -> Goal | None:
+    if parent_goal_id is None:
+        return None
+    if goal is not None and parent_goal_id == goal.id:
+        raise ValueError("goal cannot parent itself")
+
+    parent = await _resolve_parent_goal(db, user_id, parent_goal_id)
+    if parent is None:
+        raise ValueError("parent goal not found")
+
+    if goal is not None:
+        ancestor = parent
+        seen: set[str] = {goal.id}
+        while ancestor.parent_goal_id is not None:
+            if ancestor.parent_goal_id in seen:
+                raise ValueError("goal parent cycle detected")
+            seen.add(ancestor.id)
+            ancestor = await _resolve_parent_goal(db, user_id, ancestor.parent_goal_id)
+            if ancestor is None:
+                break
+        if ancestor is not None and ancestor.id == goal.id:
+            raise ValueError("goal parent cycle detected")
+
+    return parent
+
+
 async def list_goals(db: AsyncSession, user_id: str) -> list[Goal]:
     result = await db.execute(select(Goal).where(Goal.user_id == user_id))
     goals = list(result.scalars().all())
@@ -22,6 +65,10 @@ async def get_goal(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
 
 
 async def create_goal(db: AsyncSession, user_id: str, data: dict) -> Goal:
+    parent_goal_id = data.get("parent_goal_id")
+    parent = await _ensure_goal_parent_is_valid(db, None, user_id, parent_goal_id)
+    if "life_area" not in data or data.get("life_area") is None:
+        data["life_area"] = parent.life_area if parent is not None else "personal"
     goal = Goal(user_id=user_id, **data)
     db.add(goal)
     await db.flush()
@@ -30,6 +77,13 @@ async def create_goal(db: AsyncSession, user_id: str, data: dict) -> Goal:
 
 
 async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
+    parent_goal_id = data.get("parent_goal_id", goal.parent_goal_id)
+    parent = None
+    if "parent_goal_id" in data:
+        parent = await _ensure_goal_parent_is_valid(db, goal, goal.user_id, parent_goal_id)
+    if "life_area" not in data or data.get("life_area") is None:
+        if "parent_goal_id" in data and parent is not None:
+            data["life_area"] = parent.life_area
     for key, value in data.items():
         if key == "status" and value == "completed" and goal.status != "completed":
             goal.finished_at = datetime.now(UTC)
