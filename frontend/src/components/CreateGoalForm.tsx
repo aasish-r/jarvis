@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Goal, LifeArea } from "../types/api";
 
 interface Props {
@@ -27,18 +27,17 @@ export function CreateGoalForm({
     (goal) => goal.status !== "completed" && !goal.parent_goal_id,
   );
   const selectedParent = parentGoals.find((goal) => goal.id === parentGoalId);
-
-  useEffect(() => {
-    if (!selectedParent || lifeAreaTouched) return;
-    setLifeArea(selectedParent.life_area ?? "personal");
-  }, [lifeAreaTouched, selectedParent]);
+  const resolvedLifeArea =
+    lifeAreaTouched || !selectedParent
+      ? lifeArea
+      : selectedParent.life_area ?? "personal";
 
   function submit() {
     if (!name.trim()) return;
     onSubmit({
       name: name.trim(),
       why: why.trim(),
-      life_area: lifeArea,
+      life_area: resolvedLifeArea,
       parent_goal_id: parentGoalId,
     });
   }
@@ -71,7 +70,7 @@ export function CreateGoalForm({
           Life area
           <select
             aria-label="Life area"
-            value={lifeArea}
+            value={resolvedLifeArea}
             onChange={(e) => {
               setLifeArea(e.target.value as LifeArea);
               setLifeAreaTouched(true);
@@ -88,9 +87,7 @@ export function CreateGoalForm({
             aria-label="Parent goal"
             value={parentGoalId ?? ""}
             onChange={(e) => {
-              const nextParentId = e.target.value || null;
-              setParentGoalId(nextParentId);
-              if (!nextParentId && !lifeAreaTouched) setLifeArea("personal");
+              setParentGoalId(e.target.value || null);
             }}
             className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
           >

@@ -81,9 +81,8 @@ async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
     parent = None
     if "parent_goal_id" in data:
         parent = await _ensure_goal_parent_is_valid(db, goal, goal.user_id, parent_goal_id)
-    if "life_area" not in data or data.get("life_area") is None:
-        if "parent_goal_id" in data and parent is not None:
-            data["life_area"] = parent.life_area
+    if ("life_area" not in data or data.get("life_area") is None) and parent is not None:
+        data["life_area"] = parent.life_area
     for key, value in data.items():
         if key == "status" and value == "completed" and goal.status != "completed":
             goal.finished_at = datetime.now(UTC)
