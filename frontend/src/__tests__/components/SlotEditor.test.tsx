@@ -21,6 +21,23 @@ function makeBlock(overrides: Partial<PlannerTimeBlock> = {}): PlannerTimeBlock 
 }
 
 describe("SlotEditor", () => {
+  it("caps the editor height based on its anchor position", () => {
+    render(
+      <SlotEditor
+        block={makeBlock()}
+        anchorRect={{ top: 10, left: 10, width: 260 }}
+        tasks={[]}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("dialog", { name: "Edit slot" })).toHaveStyle(
+      "max-height: calc(1rem + 100vh - 10px)",
+    );
+  });
+
   it("saves title, time, and block type changes", () => {
     const onUpdate = vi.fn();
 
