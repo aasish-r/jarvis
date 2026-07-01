@@ -163,11 +163,12 @@ export function SlotEditor({
   return (
     <div
       ref={ref}
-      className="fixed min-w-[240px] rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
+      className="fixed min-w-[240px] overflow-y-auto overscroll-contain rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
       style={{
         top: anchorRect.top,
         left: anchorRect.left,
         width: Math.max(anchorRect.width, 260),
+        maxHeight: `calc(100vh - ${anchorRect.top}px - 1rem)`,
         zIndex: 9999,
       }}
       role="dialog"
