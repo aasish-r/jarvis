@@ -7,6 +7,7 @@ import type {
   Learning,
   LearningDetail,
   LearningEvidence,
+  LearningPatch,
 } from "../types/api";
 
 const POLARITIES: EvidencePolarity[] = ["followed", "drifted", "noticed"];
@@ -19,18 +20,25 @@ export function Learnings() {
     setSelectedId,
     loading,
     detailLoading,
+    detailError,
     isError,
     refetch,
+    refetchDetail,
     create,
+    update,
     archive,
     addEvidence,
   } = useLearnings();
   const [createOpen, setCreateOpen] = useState(false);
 
   async function handleCreate(payload: { title: string; lesson: string }) {
-    const created = await create(payload);
-    setSelectedId(created.id);
-    setCreateOpen(false);
+    try {
+      const created = await create(payload);
+      setSelectedId(created.id);
+      setCreateOpen(false);
+    } catch {
+      throw new Error("Could not save learning.");
+    }
   }
 
   if (loading) {
@@ -109,10 +117,22 @@ export function Learnings() {
           <div>
             {detailLoading && !selected ? (
               <p className="text-sm italic text-text-dim">Loading...</p>
+            ) : selectedId && detailError ? (
+              <div className="rounded-md border border-border-default bg-bg-card p-4">
+                <p className="text-sm text-text-muted">Could not load the selected learning.</p>
+                <button
+                  onClick={() => refetchDetail()}
+                  className="mt-2 text-xs text-accent-gold hover:underline"
+                >
+                  Retry
+                </button>
+              </div>
             ) : selected ? (
               <LearningDetailPanel
+                key={selected.id}
                 learning={selected}
                 onAddEvidence={(payload) => addEvidence({ learningId: selected.id, payload })}
+                onUpdate={(patch) => update({ id: selected.id, patch })}
                 onArchive={async () => {
                   await archive(selected.id);
                   setSelectedId(null);
@@ -150,9 +170,13 @@ function LearningCreatePanel({
     }
 
     setError(null);
-    await onCreate({ title: trimmedTitle, lesson: trimmedLesson });
-    setTitle("");
-    setLesson("");
+    try {
+      await onCreate({ title: trimmedTitle, lesson: trimmedLesson });
+      setTitle("");
+      setLesson("");
+    } catch {
+      setError("Could not save learning.");
+    }
   }
 
   return (
@@ -275,6 +299,7 @@ function EvidenceChips({ counts }: { counts: EvidenceCounts }) {
 function LearningDetailPanel({
   learning,
   onAddEvidence,
+  onUpdate,
   onArchive,
 }: {
   learning: LearningDetail;
@@ -285,8 +310,38 @@ function LearningDetailPanel({
     quote: null;
     input_source_id: null;
   }) => Promise<unknown>;
-  onArchive: () => void;
+  onUpdate: (patch: LearningPatch) => Promise<unknown>;
+  onArchive: () => Promise<void>;
 }) {
+  const [editOpen, setEditOpen] = useState(false);
+  const [draft, setDraft] = useState(() => learningToDraft(learning));
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const next = draftToPatch(draft);
+    if (!next.title || !next.lesson) {
+      setError("Add both a title and lesson.");
+      return;
+    }
+
+    setError(null);
+    try {
+      await onUpdate(next);
+      setDraft({
+        title: next.title,
+        lesson: next.lesson,
+        trigger_pattern: next.trigger_pattern ?? "",
+        reframe: next.reframe ?? "",
+        jarvis_reminder: next.jarvis_reminder ?? "",
+        tags: (next.tags ?? []).join(", "),
+      });
+      setEditOpen(false);
+    } catch {
+      setError("Could not save changes.");
+    }
+  }
+
   return (
     <div className="bg-bg-card border border-border-default rounded-md p-5">
       <div className="flex items-start justify-between gap-4">
@@ -296,15 +351,145 @@ function LearningDetailPanel({
           </p>
           <h2 className="font-serif text-[20px] text-text-primary">{learning.title}</h2>
         </div>
-        <button onClick={onArchive} className="text-xs text-text-muted hover:text-accent-red">
-          Archive
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              setEditOpen((open) => {
+                if (open) setDraft(learningToDraft(learning));
+                return !open;
+              });
+              setError(null);
+            }}
+            className="text-xs text-text-muted hover:text-text-primary"
+          >
+            {editOpen ? "Close" : "Edit"}
+          </button>
+          <button
+            onClick={async () => {
+              try {
+                await onArchive();
+              } catch {
+                setError("Could not archive learning.");
+              }
+            }}
+            className="text-xs text-text-muted hover:text-accent-red"
+          >
+            Archive
+          </button>
+        </div>
       </div>
 
-      <Section label="Lesson" value={learning.lesson} />
-      <Section label="Trigger pattern" value={learning.trigger_pattern} />
-      <Section label="Reframe" value={learning.reframe} />
-      <Section label="Jarvis reminder" value={learning.jarvis_reminder} />
+      {error ? <p className="mt-3 text-xs text-accent-red">{error}</p> : null}
+
+      {editOpen ? (
+        <form onSubmit={handleSave} className="mt-4 rounded-md border border-border-subtle bg-bg-edit p-4">
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="block text-[10px] font-medium text-text-muted">
+              Title
+              <input
+                value={draft.title}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, title: event.target.value }))
+                }
+                className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold"
+              />
+            </label>
+            <label className="block text-[10px] font-medium text-text-muted">
+              Tags
+              <input
+                value={draft.tags}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, tags: event.target.value }))
+                }
+                placeholder="focus, planning"
+                className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold"
+              />
+            </label>
+          </div>
+
+          <label className="block mt-3 text-[10px] font-medium text-text-muted">
+            Lesson
+            <textarea
+              value={draft.lesson}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, lesson: event.target.value }))
+              }
+              rows={3}
+              className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold resize-none"
+            />
+          </label>
+
+          <div className="grid gap-3 md:grid-cols-2 mt-3">
+            <label className="block text-[10px] font-medium text-text-muted">
+              Trigger pattern
+              <textarea
+                value={draft.trigger_pattern}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    trigger_pattern: event.target.value,
+                  }))
+                }
+                rows={2}
+                className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold resize-none"
+              />
+            </label>
+            <label className="block text-[10px] font-medium text-text-muted">
+              Reframe
+              <textarea
+                value={draft.reframe}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, reframe: event.target.value }))
+                }
+                rows={2}
+                className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold resize-none"
+              />
+            </label>
+          </div>
+
+          <label className="block mt-3 text-[10px] font-medium text-text-muted">
+            Jarvis reminder
+            <textarea
+              value={draft.jarvis_reminder}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  jarvis_reminder: event.target.value,
+                }))
+              }
+              rows={2}
+              className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold resize-none"
+            />
+          </label>
+
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(learningToDraft(learning));
+                setEditOpen(false);
+                setError(null);
+              }}
+              className="rounded-md border border-border-default px-3 py-1.5 text-xs text-text-muted hover:text-text-primary"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-md bg-accent-gold px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-gold-dark"
+            >
+              Save changes
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <Section label="Lesson" value={learning.lesson} />
+          <Section label="Trigger pattern" value={learning.trigger_pattern} />
+          <Section label="Reframe" value={learning.reframe} />
+          <Section label="Jarvis reminder" value={learning.jarvis_reminder} />
+        </>
+      )}
 
       <div className="grid md:grid-cols-3 gap-3 mt-5">
         {POLARITIES.map((polarity) => (
@@ -325,6 +510,33 @@ function LearningDetailPanel({
       </div>
     </div>
   );
+}
+
+function learningToDraft(learning: LearningDetail) {
+  return {
+    title: learning.title,
+    lesson: learning.lesson,
+    trigger_pattern: learning.trigger_pattern ?? "",
+    reframe: learning.reframe ?? "",
+    jarvis_reminder: learning.jarvis_reminder ?? "",
+    tags: learning.tags.join(", "),
+  };
+}
+
+function draftToPatch(draft: ReturnType<typeof learningToDraft>): LearningPatch {
+  const tags = draft.tags
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+
+  return {
+    title: draft.title.trim(),
+    lesson: draft.lesson.trim(),
+    trigger_pattern: draft.trigger_pattern.trim() || null,
+    reframe: draft.reframe.trim() || null,
+    jarvis_reminder: draft.jarvis_reminder.trim() || null,
+    tags,
+  };
 }
 
 function EvidenceColumn({
@@ -358,16 +570,20 @@ function EvidenceColumn({
     }
 
     setError(null);
-    await onAddEvidence({
-      occurred_on: occurredOn,
-      polarity,
-      summary: trimmedSummary,
-      quote: null,
-      input_source_id: null,
-    });
-    setSummary("");
-    setOccurredOn(todayDate());
-    setFormOpen(false);
+    try {
+      await onAddEvidence({
+        occurred_on: occurredOn,
+        polarity,
+        summary: trimmedSummary,
+        quote: null,
+        input_source_id: null,
+      });
+      setSummary("");
+      setOccurredOn(todayDate());
+      setFormOpen(false);
+    } catch {
+      setError("Could not save evidence.");
+    }
   }
 
   return (

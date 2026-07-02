@@ -10,6 +10,7 @@ import {
 import { useCallback, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useSettings } from "../hooks/useSettings";
+import { PAGE_META } from "../lib/pages";
 import { usePlannerPageStore } from "../stores/plannerPageStore";
 import { useTasksPageStore } from "../stores/tasksPageStore";
 import type { PageId, Task } from "../types/api";
@@ -40,8 +41,10 @@ export function AppShell({ userName, onLogout }: Props) {
   const { onDragEnd: plannerOnDragEnd } = usePlannerPageStore();
   const location = useLocation();
   const pageId = PATH_TO_PAGE[location.pathname] ?? "today";
+  const pageMeta = PAGE_META[pageId] ?? PAGE_META.today;
   const { settings, update } = useSettings();
   const railCollapsed = settings?.rail_collapsed_by_page[pageId] ?? false;
+  const showRail = pageId !== "planner" && pageMeta.supportedWidgets.length > 0;
 
   const toggleRail = useCallback(async () => {
     await update({
@@ -79,8 +82,8 @@ export function AppShell({ userName, onLogout }: Props) {
         userName={userName}
         onLogout={onLogout}
         bellSlot={<BellDropdown />}
-        railCollapsed={railCollapsed}
-        onToggleRail={toggleRail}
+        railCollapsed={showRail ? railCollapsed : undefined}
+        onToggleRail={showRail ? toggleRail : undefined}
       />
       <DndContext
         sensors={sensors}
@@ -94,7 +97,7 @@ export function AppShell({ userName, onLogout }: Props) {
             <main className="flex-1 min-w-0 px-6 py-8 md:px-12 md:py-10">
               <Outlet />
             </main>
-            <CompanionRail />
+            {showRail ? <CompanionRail /> : null}
           </div>
         )}
         <DragOverlay>

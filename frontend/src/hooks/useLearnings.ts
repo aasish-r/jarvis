@@ -81,11 +81,13 @@ export function useLearnings() {
     setSelectedId,
     loading: listQuery.isLoading,
     detailLoading: detailQuery.isLoading,
+    detailError: detailQuery.isError,
     isError: listQuery.isError,
     create: create.mutateAsync,
     update: update.mutateAsync,
     archive: archive.mutateAsync,
     addEvidence: addEvidence.mutateAsync,
     refetch: listQuery.refetch,
+    refetchDetail: detailQuery.refetch,
   };
 }

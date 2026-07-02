@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -95,7 +96,10 @@ async def approve_suggestion_route(
                 "message": f"Suggestion is already {suggestion.status}",
             },
         )
-    created = await approve_suggestion(db, suggestion)
+    try:
+        created = await approve_suggestion(db, suggestion)
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid suggestion data") from exc
     return {"approved": True, "created_record": created}
 
 
