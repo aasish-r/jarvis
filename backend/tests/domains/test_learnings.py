@@ -1,6 +1,6 @@
 import pytest
 
-from app.ai.extraction import _active_learnings_context
+from app.domains.learnings.service import active_learnings_context
 
 _TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
@@ -134,7 +134,7 @@ async def test_active_learnings_context_excludes_archived_items(client, auth_hea
     archived_res = await client.delete(f"/api/learnings/{archived_id}", headers=auth_headers)
     assert archived_res.status_code == 200, archived_res.text
 
-    context = await _active_learnings_context(db, user_id)
+    context = await active_learnings_context(db, user_id)
     assert [item["title"] for item in context] == ["Keep starts small"]
 
 

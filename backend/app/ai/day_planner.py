@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
@@ -78,6 +79,44 @@ DAY_PLAN_SYSTEM = (
 
 MAX_ATTEMPTS = 3
 _VALID_LIFE_AREAS = {"work", "personal"}
+_LEARNING_CONTEXT_LIMIT = 8
+_LEARNING_MATCH_STOPWORDS = frozenset(
+    {
+        "about",
+        "after",
+        "before",
+        "being",
+        "count",
+        "counts",
+        "could",
+        "every",
+        "first",
+        "from",
+        "have",
+        "into",
+        "just",
+        "more",
+        "other",
+        "should",
+        "still",
+        "suggest",
+        "than",
+        "that",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "this",
+        "use",
+        "useful",
+        "very",
+        "when",
+        "with",
+        "work",
+        "your",
+    }
+)
 
 
 def _clean_life_area(value: str | None) -> str | None:
@@ -155,7 +194,7 @@ class DayPlanner:
         if feedback_context:
             user_msg += f"\n\nRecent plan feedback (last 7 days):\n{feedback_context}"
 
-        learnings_context = await _get_active_learnings_context(db, user_id)
+        learnings_context = await _get_active_learnings_context(db, user_id, user_msg)
         if learnings_context:
             user_msg += f"\n\nRelevant learnings:\n{learnings_context}"
 
@@ -455,21 +494,63 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
     return json.dumps(feedback_entries, indent=2)
 
 
-async def _get_active_learnings_context(db: AsyncSession, user_id: str) -> str | None:
+async def _get_active_learnings_context(
+    db: AsyncSession, user_id: str, context_text: str
+) -> str | None:
     from app.domains.learnings.service import active_learnings_context
 
-    learnings = await active_learnings_context(db, user_id)
+    learnings = await active_learnings_context(db, user_id, limit=None)
     if not learnings:
         return None
-    formatted = [
-        {
-            "title": item["title"],
-            "lesson": item["lesson"],
-            "trigger_pattern": item.get("trigger_pattern"),
-            "reframe": item.get("reframe"),
-            "jarvis_reminder": item.get("jarvis_reminder"),
-            "recent_evidence": item.get("recent_evidence", []),
-        }
-        for item in learnings
-    ]
+    return _serialize_relevant_learnings(learnings, context_text)
+
+
+def _serialize_relevant_learnings(learnings: list[dict], context_text: str) -> str | None:
+    context_tokens = _tokenize_learning_text(context_text)
+    if not context_tokens:
+        return None
+
+    formatted = []
+    for item in learnings:
+        learning_tokens = _tokenize_learning_text(
+            " ".join(
+                str(value)
+                for value in (
+                    item.get("title"),
+                    item.get("lesson"),
+                    item.get("trigger_pattern"),
+                    item.get("reframe"),
+                    item.get("jarvis_reminder"),
+                    " ".join(
+                        str(evidence.get("summary", "")) for evidence in item.get("recent_evidence", [])
+                    ),
+                )
+                if value
+            )
+        )
+        if not (context_tokens & learning_tokens):
+            continue
+        formatted.append(
+            {
+                "title": item["title"],
+                "lesson": item["lesson"],
+                "trigger_pattern": item.get("trigger_pattern"),
+                "reframe": item.get("reframe"),
+                "jarvis_reminder": item.get("jarvis_reminder"),
+                "recent_evidence": item.get("recent_evidence", []),
+            }
+        )
+        if len(formatted) >= _LEARNING_CONTEXT_LIMIT:
+            break
+
+    if not formatted:
+        return None
     return json.dumps(formatted, indent=2)
+
+
+def _tokenize_learning_text(text: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[a-z0-9]+", text.lower())
+        if len(token) >= 3 and token not in _LEARNING_MATCH_STOPWORDS
+    }

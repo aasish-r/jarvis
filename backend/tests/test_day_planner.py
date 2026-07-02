@@ -301,6 +301,7 @@ class TestDayPlannerLifeAreaFallback:
         with (
             patch("app.ai.day_planner._get_recent_sleep", new=AsyncMock(return_value=None)),
             patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
+            patch("app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)),
             patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
         ):
             result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
@@ -313,7 +314,7 @@ class TestDayPlannerLifeAreaFallback:
 async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sample_user):
     captured = {}
 
-    async def fake_context(db, user_id, limit=8):
+    async def fake_context(db, user_id, limit=None):
         return [
             {
                 "id": "learn-1",
@@ -322,6 +323,15 @@ async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sam
                 "trigger_pattern": "Waiting for a perfect 1 hour session.",
                 "reframe": "Starting small beats skipping.",
                 "jarvis_reminder": "Suggest a shorter recovery block.",
+                "recent_evidence": [],
+            },
+            {
+                "id": "learn-2",
+                "title": "Plan dinner before the grocery run",
+                "lesson": "List ingredients before leaving.",
+                "trigger_pattern": "Forgetting pantry basics.",
+                "reframe": "Do a quick kitchen check first.",
+                "jarvis_reminder": "Bundle groceries with meal prep.",
                 "recent_evidence": [],
             }
         ]
@@ -341,7 +351,21 @@ async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sam
         date=date(2026, 7, 1),
         scheduled_blocks=[],
         gcal_events=[],
-        unscheduled_tasks=[],
+        unscheduled_tasks=[
+            SimpleNamespace(
+                id="task-1",
+                title="Start project draft with a 30 minute block",
+                estimated_minutes=30,
+                priority=1,
+                life_area="work",
+                effort_category="deep_work",
+                status="pending",
+                goal_id=None,
+                due_date=None,
+                parent_goal_title=None,
+                completed_at=None,
+            )
+        ],
         guidelines=[],
     )
     result = await planner.generate(db, sample_user.id, day_plan)
@@ -349,3 +373,4 @@ async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sam
     assert result["error"] is False
     assert "Relevant learnings" in captured["prompt"]
     assert "Don't put a high bar to start" in captured["prompt"]
+    assert "Plan dinner before the grocery run" not in captured["prompt"]

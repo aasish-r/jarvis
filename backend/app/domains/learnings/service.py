@@ -151,14 +151,16 @@ async def delete_evidence(db: AsyncSession, evidence: LearningEvidence) -> None:
 
 
 async def active_learnings_context(
-    db: AsyncSession, user_id: str, limit: int = 8
+    db: AsyncSession, user_id: str, limit: int | None = 8
 ) -> list[dict]:
-    result = await db.execute(
+    stmt = (
         select(Learning)
         .where(Learning.user_id == user_id, Learning.status == "active")
         .order_by(Learning.updated_at.desc())
-        .limit(limit)
     )
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    result = await db.execute(stmt)
     learnings = list(result.scalars().all())
     if not learnings:
         return []
