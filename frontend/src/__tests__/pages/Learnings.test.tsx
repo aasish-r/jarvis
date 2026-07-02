@@ -7,6 +7,7 @@ import {
   createLearning,
   createLearningEvidence,
 } from "../../api/learnings";
+import { todayLocalIso } from "../../lib/dates";
 import type { Learning, LearningDetail, LearningEvidence } from "../../types/api";
 
 type EvidencePolarity = "followed" | "drifted" | "noticed";
@@ -213,7 +214,9 @@ test("each evidence column can add new evidence", async () => {
 
   for (const item of cases) {
     fireEvent.click(screen.getByRole("button", { name: item.button }));
-    fireEvent.change(screen.getByLabelText("Occurred on"), {
+    const occurredOnInput = screen.getByLabelText("Occurred on");
+    expect(occurredOnInput).toHaveValue(todayLocalIso());
+    fireEvent.change(occurredOnInput, {
       target: { value: item.date },
     });
     fireEvent.change(screen.getByLabelText("Summary"), {

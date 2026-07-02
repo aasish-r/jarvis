@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useLearnings } from "../hooks/useLearnings";
+import { todayLocalIso } from "../lib/dates";
 import type {
   EvidenceCounts,
   EvidencePolarity,
@@ -448,7 +449,7 @@ function EvidenceColumn({
 }
 
 function todayDate() {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function Section({ label, value }: { label: string; value: string | null }) {
