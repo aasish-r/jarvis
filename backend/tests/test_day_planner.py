@@ -9,15 +9,16 @@ Tests cover all four hard constraints from D-06:
 Plus: soft guideline warnings do NOT reject the plan.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.ai.day_planner import DayPlanner
+from app.ai.day_planner import DayPlanner, _get_recent_feedback
 from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
+from app.domains.audit.models import AiAuditLog
 from app.domains.planner.schemas import DayPlan, GuidelineProgressOut, RuleProgress
 from app.domains.planner.validator import validate_proposed_plan
 
@@ -383,3 +384,100 @@ async def test_day_planner_prompt_includes_only_day_relevant_active_learnings(
     assert "Recent plan feedback" in captured["prompt"]
     assert "Don't put a high bar to start" in captured["prompt"]
     assert "Plan dinner before the grocery run" not in captured["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_day_planner_prompt_uses_sleep_context_for_learning_relevance(
+    monkeypatch, db, sample_user
+):
+    captured = {}
+
+    async def fake_context(db, user_id, limit=None):
+        return [
+            {
+                "id": "learn-sleep",
+                "title": "Guard low-sleep days",
+                "lesson": "After poor sleep, shorten the first focus block.",
+                "trigger_pattern": "Low sleep quality and groggy mornings.",
+                "reframe": "Reduce activation energy before demanding deep work.",
+                "jarvis_reminder": "Start with a short block when sleep was rough.",
+                "recent_evidence": [],
+            },
+            {
+                "id": "learn-errand",
+                "title": "Batch errands after lunch",
+                "lesson": "Errands go better after the main work block.",
+                "trigger_pattern": "Scattered midday errands.",
+                "reframe": "Protect the morning first.",
+                "jarvis_reminder": "Push errands later in the day.",
+                "recent_evidence": [],
+            },
+        ]
+
+    async def fake_complete(prompt, response_model, system_prompt=None, temperature=0.3):
+        captured["prompt"] = prompt
+        return response_model(
+            blocks=[],
+            skipped_tasks=[],
+            plan_summary="Plan lightly.",
+        )
+
+    monkeypatch.setattr("app.domains.learnings.service.active_learnings_context", fake_context)
+    monkeypatch.setattr(
+        "app.ai.day_planner._get_recent_sleep",
+        AsyncMock(return_value="Quality: 2/5, Notes: slept late and feel groggy"),
+    )
+    monkeypatch.setattr("app.ai.day_planner._get_recent_feedback", AsyncMock(return_value=None))
+    planner = DayPlanner(SimpleNamespace(complete=fake_complete, model="test"))
+
+    day_plan = DayPlan(
+        date=date(2026, 7, 1),
+        scheduled_blocks=[],
+        gcal_events=[],
+        unscheduled_tasks=[
+            SimpleNamespace(
+                id="task-1",
+                title="Handle inbox cleanup",
+                estimated_minutes=20,
+                priority=2,
+                life_area="work",
+                effort_category="admin",
+                status="pending",
+                goal_id=None,
+                due_date=None,
+                parent_goal_title=None,
+                completed_at=None,
+            )
+        ],
+        guidelines=[],
+    )
+
+    result = await planner.generate(db, sample_user.id, day_plan)
+
+    assert result["error"] is False
+    assert "Relevant learnings" in captured["prompt"]
+    assert "Guard low-sleep days" in captured["prompt"]
+    assert "Batch errands after lunch" not in captured["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_recent_feedback_serializes_utc_timestamps(db, sample_user):
+    db.add(
+        AiAuditLog(
+            user_id=sample_user.id,
+            source_id=None,
+            action_type="day_plan_feedback",
+            input_summary="planner",
+            output_data={"action": "rejected", "reason": "Too aggressive"},
+            user_decision=None,
+            user_edits=None,
+            model_used="test",
+            created_at=datetime(2026, 7, 1, 6, 30, tzinfo=timezone.utc),
+        )
+    )
+    await db.flush()
+
+    feedback = await _get_recent_feedback(db, sample_user.id)
+
+    assert feedback is not None
+    assert '"created_at": "2026-07-01T06:30:00Z"' in feedback
