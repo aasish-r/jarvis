@@ -43,6 +43,8 @@ DAY_PLAN_SYSTEM = (
     "in skipped_tasks with reasoning\n"
     "- Mix effort categories within the day — alternate deep work with lighter tasks\n"
     "- Include breaks between intense focus blocks (at least 15min every 90min)\n"
+    "- Use relevant learnings as gentle context when they directly match the day's constraints; "
+    "do not mention every learning.\n"
     "- Consider sleep quality and energy levels when placing demanding tasks\n\n"
     "Output JSON with this exact structure:\n"
     "{\n"
@@ -152,6 +154,10 @@ class DayPlanner:
         feedback_context = await _get_recent_feedback(db, user_id)
         if feedback_context:
             user_msg += f"\n\nRecent plan feedback (last 7 days):\n{feedback_context}"
+
+        learnings_context = await _get_active_learnings_context(db, user_id)
+        if learnings_context:
+            user_msg += f"\n\nRelevant learnings:\n{learnings_context}"
 
         # Retry loop (D-07: up to 2 retries = 3 total attempts)
         attempts = 0
@@ -447,3 +453,23 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
         feedback_entries.append(entry)
 
     return json.dumps(feedback_entries, indent=2)
+
+
+async def _get_active_learnings_context(db: AsyncSession, user_id: str) -> str | None:
+    from app.domains.learnings.service import active_learnings_context
+
+    learnings = await active_learnings_context(db, user_id)
+    if not learnings:
+        return None
+    formatted = [
+        {
+            "title": item["title"],
+            "lesson": item["lesson"],
+            "trigger_pattern": item.get("trigger_pattern"),
+            "reframe": item.get("reframe"),
+            "jarvis_reminder": item.get("jarvis_reminder"),
+            "recent_evidence": item.get("recent_evidence", []),
+        }
+        for item in learnings
+    ]
+    return json.dumps(formatted, indent=2)

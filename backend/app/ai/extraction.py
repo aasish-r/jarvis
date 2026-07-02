@@ -2,10 +2,7 @@
 
 import asyncio
 import logging
-from collections import defaultdict
 from datetime import date
-
-from sqlalchemy import select
 
 from app.ai.extractors.generic import GenericExtractor
 from app.ai.extractors.meal import MealExtractor
@@ -13,55 +10,13 @@ from app.ai.llm import LiteLLMClient
 from app.ai.prompts import extraction_prompt, triage_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult, TriageResult
 from app.core.time import today as today_helper
-from app.domains.learnings.models import Learning, LearningEvidence
+from app.domains.learnings.service import active_learnings_context
 
 logger = logging.getLogger(__name__)
 
 
 async def _active_learnings_context(db, user_id: str) -> list[dict]:
-    learnings_result = await db.execute(
-        select(Learning)
-        .where(Learning.user_id == user_id, Learning.status == "active")
-        .order_by(Learning.updated_at.desc())
-    )
-    learnings = list(learnings_result.scalars().all())
-    if not learnings:
-        return []
-
-    learning_ids = [learning.id for learning in learnings]
-    evidence_result = await db.execute(
-        select(LearningEvidence)
-        .where(
-            LearningEvidence.user_id == user_id,
-            LearningEvidence.learning_id.in_(learning_ids),
-        )
-        .order_by(LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
-    )
-    recent_by_learning: dict[str, list[dict]] = defaultdict(list)
-    for evidence in evidence_result.scalars().all():
-        items = recent_by_learning[evidence.learning_id]
-        if len(items) >= 3:
-            continue
-        items.append(
-            {
-                "polarity": evidence.polarity,
-                "summary": evidence.summary,
-                "occurred_on": evidence.occurred_on.isoformat(),
-            }
-        )
-
-    return [
-        {
-            "id": learning.id,
-            "title": learning.title,
-            "lesson": learning.lesson,
-            "trigger_pattern": learning.trigger_pattern,
-            "reframe": learning.reframe,
-            "jarvis_reminder": learning.jarvis_reminder,
-            "recent_evidence": recent_by_learning.get(learning.id, []),
-        }
-        for learning in learnings
-    ]
+    return await active_learnings_context(db, user_id)
 
 
 class ExtractionEngine:
