@@ -11,12 +11,8 @@ function currentMonthIso() {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function isActiveParentGoal(goal: Goal, allGoals: Goal[]) {
-  return (
-    !goal.parent_goal_id &&
-    goal.status === "active" &&
-    allGoals.some((child) => child.parent_goal_id === goal.id && child.status === "active")
-  );
+function isActiveGoal(goal: Goal) {
+  return goal.status === "active";
 }
 
 export function Progress() {
@@ -26,26 +22,26 @@ export function Progress() {
     staleTime: 60_000,
   });
   const goals = useMemo(() => goalsQ.data ?? [], [goalsQ.data]);
-  const parentGoals = useMemo(
-    () => goals.filter((goal) => isActiveParentGoal(goal, goals)),
+  const activeGoals = useMemo(
+    () => goals.filter((goal) => isActiveGoal(goal)),
     [goals],
   );
   const [userGoalId, setUserGoalId] = useState<string | null>(null);
   const [visibleMonth, setVisibleMonth] = useState(currentMonthIso());
 
-  // Derive effective goal: prefer user selection, auto-pick first parent.
+  // Derive effective goal: prefer user selection, auto-pick first active goal.
   const selectedGoalId = useMemo(() => {
     if (userGoalId != null) return userGoalId;
-    if (parentGoals.length > 0) return parentGoals[0].id;
+    if (activeGoals.length > 0) return activeGoals[0].id;
     return null;
-  }, [userGoalId, parentGoals]);
+  }, [userGoalId, activeGoals]);
 
   // Sync visible month when auto-selecting (user hasn't overridden).
   const effectiveMonth = useMemo(() => {
     if (userGoalId != null) return visibleMonth;
-    if (parentGoals.length > 0) return parentGoals[0].created_at.slice(0, 7);
+    if (activeGoals.length > 0) return activeGoals[0].created_at.slice(0, 7);
     return visibleMonth;
-  }, [userGoalId, visibleMonth, parentGoals]);
+  }, [userGoalId, visibleMonth, activeGoals]);
 
   const calendarQ = useQuery({
     queryKey: ["progress", "transformation-calendar", selectedGoalId, effectiveMonth],
@@ -83,14 +79,14 @@ export function Progress() {
     );
   }
 
-  if (parentGoals.length === 0) {
+  if (activeGoals.length === 0) {
     return (
       <div className="max-w-[760px] mx-auto">
         <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-6">
           Progress
         </h1>
         <p className="text-sm text-text-dim italic">
-          Create one parent goal to start a transformation calendar.
+          Create a goal to start tracking your progress.
         </p>
       </div>
     );
@@ -122,14 +118,14 @@ export function Progress() {
             onChange={(event) => {
               const nextId = event.target.value || null;
               setUserGoalId(nextId);
-              const nextGoal = parentGoals.find((goal) => goal.id === nextId);
+              const nextGoal = activeGoals.find((goal) => goal.id === nextId);
               if (nextGoal) {
                 setVisibleMonth(nextGoal.created_at.slice(0, 7));
               }
             }}
             className="rounded-full border border-border-default bg-bg-card px-3 py-1 text-xs text-text-secondary"
           >
-            {parentGoals.map((goal) => (
+            {activeGoals.map((goal) => (
               <option key={goal.id} value={goal.id}>
                 {goal.name}
               </option>
@@ -146,4 +142,3 @@ export function Progress() {
     </div>
   );
 }
-

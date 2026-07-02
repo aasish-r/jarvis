@@ -57,22 +57,22 @@ async def _load_user_goals(db: AsyncSession, user_id: str) -> list[Goal]:
     return list(result.scalars().all())
 
 
-def _active_parent_with_children(goals: list[Goal], goal_id: str | None) -> Goal | None:
+def _active_goal(goals: list[Goal], goal_id: str | None) -> Goal | None:
+    """Resolve an active goal. Prefers parent goals with children, but falls back
+    to any active goal so the progress page works for flat goal structures."""
     by_id = {goal.id: goal for goal in goals}
     if goal_id is not None:
         selected = by_id.get(goal_id)
         if selected is None:
             return None
+        # If a child goal was requested, walk up to its parent.
         if selected.parent_goal_id is not None:
             selected = by_id.get(selected.parent_goal_id)
         if selected is None or selected.status != "active":
             return None
-        if not any(
-            child.parent_goal_id == selected.id and child.status == "active" for child in goals
-        ):
-            return None
         return selected
 
+    # Auto-pick: prefer a parent with active children, then any active goal.
     for goal in goals:
         if (
             goal.parent_goal_id is None
@@ -80,14 +80,18 @@ def _active_parent_with_children(goals: list[Goal], goal_id: str | None) -> Goal
             and any(child.parent_goal_id == goal.id and child.status == "active" for child in goals)
         ):
             return goal
+
+    for goal in goals:
+        if goal.status == "active":
+            return goal
     return None
 
 
-async def resolve_selected_parent_goal(
+async def resolve_selected_goal(
     db: AsyncSession, user_id: str, *, goal_id: str | None
 ) -> Goal | None:
     goals = await _load_user_goals(db, user_id)
-    return _active_parent_with_children(goals, goal_id)
+    return _active_goal(goals, goal_id)
 
 
 async def build_empty_transformation_calendar(
@@ -183,8 +187,11 @@ def _goal_response(goal: Goal) -> ProgressGoal:
 
 
 def _fronts_for_goal(goals: list[Goal], goal: Goal) -> list[ProgressFront]:
-    fronts = [g for g in goals if g.parent_goal_id == goal.id and g.status == "active"]
-    return [ProgressFront(id=front.id, name=front.name, icon=_goal_icon(front)) for front in fronts]
+    children = [g for g in goals if g.parent_goal_id == goal.id and g.status == "active"]
+    if children:
+        return [ProgressFront(id=f.id, name=f.name, icon=_goal_icon(f)) for f in children]
+    # Flat goal with no children — treat the goal itself as its own front.
+    return [ProgressFront(id=goal.id, name=goal.name, icon=_goal_icon(goal))]
 
 
 async def build_transformation_calendar(
