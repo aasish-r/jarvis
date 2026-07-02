@@ -4,8 +4,8 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.mental.service import get_focus_dashboard
@@ -67,14 +67,19 @@ def _active_parent_with_children(goals: list[Goal], goal_id: str | None) -> Goal
             selected = by_id.get(selected.parent_goal_id)
         if selected is None or selected.status != "active":
             return None
-        if not any(child.parent_goal_id == selected.id and child.status == "active" for child in goals):
+        if not any(
+            child.parent_goal_id == selected.id and child.status == "active" for child in goals
+        ):
             return None
         return selected
 
     for goal in goals:
-        if goal.parent_goal_id is None and goal.status == "active":
-            if any(child.parent_goal_id == goal.id and child.status == "active" for child in goals):
-                return goal
+        if (
+            goal.parent_goal_id is None
+            and goal.status == "active"
+            and any(child.parent_goal_id == goal.id and child.status == "active" for child in goals)
+        ):
+            return goal
     return None
 
 
@@ -139,9 +144,7 @@ async def _load_goal_progress(
     return list(result.scalars().all())
 
 
-async def _load_completed_tasks(
-    db: AsyncSession, user_id: str, goal_ids: set[str]
-) -> list[Task]:
+async def _load_completed_tasks(db: AsyncSession, user_id: str, goal_ids: set[str]) -> list[Task]:
     result = await db.execute(
         select(Task).where(
             Task.user_id == user_id,
@@ -153,9 +156,7 @@ async def _load_completed_tasks(
     return list(result.scalars().all())
 
 
-async def _load_slots(
-    db: AsyncSession, user_id: str, start: date, end: date
-) -> list[TimeBlock]:
+async def _load_slots(db: AsyncSession, user_id: str, start: date, end: date) -> list[TimeBlock]:
     start_dt = datetime.combine(start, datetime.min.time(), tzinfo=UTC)
     end_dt = datetime.combine(end, datetime.min.time(), tzinfo=UTC) + timedelta(days=1)
     result = await db.execute(
@@ -183,10 +184,7 @@ def _goal_response(goal: Goal) -> ProgressGoal:
 
 def _fronts_for_goal(goals: list[Goal], goal: Goal) -> list[ProgressFront]:
     fronts = [g for g in goals if g.parent_goal_id == goal.id and g.status == "active"]
-    return [
-        ProgressFront(id=front.id, name=front.name, icon=_goal_icon(front))
-        for front in fronts
-    ]
+    return [ProgressFront(id=front.id, name=front.name, icon=_goal_icon(front)) for front in fronts]
 
 
 async def build_transformation_calendar(
@@ -292,7 +290,9 @@ async def build_transformation_calendar(
         linked_completed_tasks = 0
         for slot in day_slots:
             slot_titles.append(slot.title)
-            slot_goal_ids = {task.goal_id for task in slot.tasks if task.goal_id in relevant_goal_ids}
+            slot_goal_ids = {
+                task.goal_id for task in slot.tasks if task.goal_id in relevant_goal_ids
+            }
             if slot_goal_ids:
                 front_ids_for_day.extend(gid for gid in slot_goal_ids if gid in front_ids)
             if any(task.completed_at is not None and task.status == "done" for task in slot.tasks):
@@ -304,9 +304,13 @@ async def build_transformation_calendar(
         top_distractions = focus.get("top_distractions", [])
         top_distraction = top_distractions[0]["label"] if top_distractions else None
         clean_focus_blocks = planned_focus_minutes > 0 and slipped_minutes <= 5
-        distraction_leakage_low = planned_focus_minutes > 0 and slipped_minutes <= max(5, planned_focus_minutes // 4)
+        distraction_leakage_low = planned_focus_minutes > 0 and slipped_minutes <= max(
+            5, planned_focus_minutes // 4
+        )
 
-        goal_evidence = bool(day_progress or day_tasks or front_ids_for_day or planned_focus_minutes)
+        goal_evidence = bool(
+            day_progress or day_tasks or front_ids_for_day or planned_focus_minutes
+        )
         plan_integrity = bool(linked_completed_tasks or clean_focus_blocks)
         focus_depth = bool(planned_focus_minutes > 0 and distraction_leakage_low)
         proof_today = goal_evidence or plan_integrity or focus_depth
@@ -332,8 +336,7 @@ async def build_transformation_calendar(
                     body=(
                         captions[0]
                         if captions
-                        else top_distraction
-                        or "Recovered with visible proof."
+                        else top_distraction or "Recovered with visible proof."
                     ),
                 )
             )

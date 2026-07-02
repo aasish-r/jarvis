@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listGoals } from "../api/goals";
 import { getTransformationCalendar } from "../api/progress";
@@ -25,29 +25,32 @@ export function Progress() {
     queryFn: listGoals,
     staleTime: 60_000,
   });
-  const goals = goalsQ.data ?? [];
+  const goals = useMemo(() => goalsQ.data ?? [], [goalsQ.data]);
   const parentGoals = useMemo(
     () => goals.filter((goal) => isActiveParentGoal(goal, goals)),
     [goals],
   );
-  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const [userGoalId, setUserGoalId] = useState<string | null>(null);
   const [visibleMonth, setVisibleMonth] = useState(currentMonthIso());
 
-  useEffect(() => {
-    if (!parentGoals.length) {
-      setSelectedGoalId(null);
-      return;
-    }
-    if (selectedGoalId) return;
-    const first = parentGoals[0];
-    setSelectedGoalId(first.id);
-    setVisibleMonth(first.created_at.slice(0, 7));
-  }, [parentGoals, selectedGoalId]);
+  // Derive effective goal: prefer user selection, auto-pick first parent.
+  const selectedGoalId = useMemo(() => {
+    if (userGoalId != null) return userGoalId;
+    if (parentGoals.length > 0) return parentGoals[0].id;
+    return null;
+  }, [userGoalId, parentGoals]);
+
+  // Sync visible month when auto-selecting (user hasn't overridden).
+  const effectiveMonth = useMemo(() => {
+    if (userGoalId != null) return visibleMonth;
+    if (parentGoals.length > 0) return parentGoals[0].created_at.slice(0, 7);
+    return visibleMonth;
+  }, [userGoalId, visibleMonth, parentGoals]);
 
   const calendarQ = useQuery({
-    queryKey: ["progress", "transformation-calendar", selectedGoalId, visibleMonth],
+    queryKey: ["progress", "transformation-calendar", selectedGoalId, effectiveMonth],
     queryFn: () => {
-      const { start, end } = monthWindow(visibleMonth);
+      const { start, end } = monthWindow(effectiveMonth);
       return getTransformationCalendar({
         goalId: selectedGoalId,
         start,
@@ -118,7 +121,7 @@ export function Progress() {
             value={selectedGoalId ?? ""}
             onChange={(event) => {
               const nextId = event.target.value || null;
-              setSelectedGoalId(nextId);
+              setUserGoalId(nextId);
               const nextGoal = parentGoals.find((goal) => goal.id === nextId);
               if (nextGoal) {
                 setVisibleMonth(nextGoal.created_at.slice(0, 7));

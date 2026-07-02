@@ -30,8 +30,8 @@ from app.domains.learnings.router import router as learnings_router
 from app.domains.mental.router import router as mental_router
 from app.domains.nutrition.router import router as nutrition_router
 from app.domains.planner.router import router as planner_router
-from app.domains.progress.router import router as progress_router
 from app.domains.profiles.router import router as profile_router
+from app.domains.progress.router import router as progress_router
 from app.domains.settings.router import router as settings_router
 from app.domains.sleep.router import router as sleep_router
 from app.domains.suggestions.router import router as suggestions_router

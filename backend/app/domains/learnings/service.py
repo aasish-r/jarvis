@@ -90,9 +90,7 @@ async def create_learning(db: AsyncSession, user_id: str, data: dict) -> Learnin
     return learning
 
 
-async def materialize_learning_suggestion(
-    db: AsyncSession, user_id: str, data: dict
-) -> Learning:
+async def materialize_learning_suggestion(db: AsyncSession, user_id: str, data: dict) -> Learning:
     validated = LearningCreate.model_validate(data)
     return await create_learning(db, user_id, validated.model_dump())
 
@@ -222,7 +220,11 @@ async def active_learnings_context(
         select(LearningEvidence)
         .join(ranked_evidence, LearningEvidence.id == ranked_evidence.c.id)
         .where(ranked_evidence.c.rank <= 3)
-        .order_by(LearningEvidence.learning_id, LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
+        .order_by(
+            LearningEvidence.learning_id,
+            LearningEvidence.occurred_on.desc(),
+            LearningEvidence.created_at.desc(),
+        )
     )
     recent_by_learning: dict[str, list[dict]] = defaultdict(list)
     for evidence in evidence_result.scalars().all():
