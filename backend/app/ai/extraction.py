@@ -2,7 +2,10 @@
 
 import asyncio
 import logging
+from collections import defaultdict
 from datetime import date
+
+from sqlalchemy import select
 
 from app.ai.extractors.generic import GenericExtractor
 from app.ai.extractors.meal import MealExtractor
@@ -10,8 +13,55 @@ from app.ai.llm import LiteLLMClient
 from app.ai.prompts import extraction_prompt, triage_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult, TriageResult
 from app.core.time import today as today_helper
+from app.domains.learnings.models import Learning, LearningEvidence
 
 logger = logging.getLogger(__name__)
+
+
+async def _active_learnings_context(db, user_id: str) -> list[dict]:
+    learnings_result = await db.execute(
+        select(Learning)
+        .where(Learning.user_id == user_id, Learning.status == "active")
+        .order_by(Learning.updated_at.desc())
+    )
+    learnings = list(learnings_result.scalars().all())
+    if not learnings:
+        return []
+
+    learning_ids = [learning.id for learning in learnings]
+    evidence_result = await db.execute(
+        select(LearningEvidence)
+        .where(
+            LearningEvidence.user_id == user_id,
+            LearningEvidence.learning_id.in_(learning_ids),
+        )
+        .order_by(LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
+    )
+    recent_by_learning: dict[str, list[dict]] = defaultdict(list)
+    for evidence in evidence_result.scalars().all():
+        items = recent_by_learning[evidence.learning_id]
+        if len(items) >= 3:
+            continue
+        items.append(
+            {
+                "polarity": evidence.polarity,
+                "summary": evidence.summary,
+                "occurred_on": evidence.occurred_on.isoformat(),
+            }
+        )
+
+    return [
+        {
+            "id": learning.id,
+            "title": learning.title,
+            "lesson": learning.lesson,
+            "trigger_pattern": learning.trigger_pattern,
+            "reframe": learning.reframe,
+            "jarvis_reminder": learning.jarvis_reminder,
+            "recent_evidence": recent_by_learning.get(learning.id, []),
+        }
+        for learning in learnings
+    ]
 
 
 class ExtractionEngine:
@@ -36,6 +86,7 @@ class ExtractionEngine:
         today: date | None = None,
         active_tasks: list[dict] | None = None,
         wellbeing_context: dict | None = None,
+        active_learnings: list[dict] | None = None,
         *,
         db=None,
         user_id: str | None = None,
@@ -65,6 +116,7 @@ class ExtractionEngine:
             today=resolved_today,
             active_tasks=active_tasks or [],
             wellbeing_context=wellbeing_context,
+            active_learnings=active_learnings or [],
         )
         result = await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
@@ -118,6 +170,14 @@ class ExtractionEngine:
             except Exception:
                 logger.exception("Failed to load wellbeing context user=%s", user_id)
 
+        active_learnings: list[dict] = []
+        if triage.has_journal_reflection and db is not None and user_id:
+            try:
+                active_learnings = await _active_learnings_context(db, user_id)
+            except Exception:
+                logger.exception("Failed to load learnings context user=%s", user_id)
+                active_learnings = []
+
         tasks: list = []
         if triage.has_nutrition:
             tasks.append(self.meal_extractor.extract(text, today, db=db, user_id=user_id))
@@ -130,6 +190,7 @@ class ExtractionEngine:
                     today,
                     active_tasks=active_tasks,
                     wellbeing_context=wellbeing_context,
+                    active_learnings=active_learnings,
                     db=db,
                     user_id=user_id,
                 )
