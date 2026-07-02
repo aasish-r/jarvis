@@ -10,6 +10,7 @@ import { RailWidget } from "./RailWidget";
 const PATH_TO_PAGE: Record<string, PageId> = {
   "/": "today",
   "/journal": "journal",
+  "/learnings": "learnings",
   "/goals": "goals",
   "/progress": "progress",
   "/weekly-summary": "weekly_summary",
