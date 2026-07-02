@@ -14,6 +14,7 @@ from app.domains.learnings.service import active_learnings_context
 
 logger = logging.getLogger(__name__)
 
+
 class ExtractionEngine:
     def __init__(self, llm: LiteLLMClient):
         self.llm = llm

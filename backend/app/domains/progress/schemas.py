@@ -59,4 +59,3 @@ class TransformationCalendarResponse(BaseModel):
     days: list[ProgressDay]
     weekly_wins: list[ProgressWin]
     recovery_notes: list[ProgressRecoveryNote]
-

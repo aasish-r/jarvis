@@ -6,7 +6,11 @@ async def auth_headers(client):
     # pragma: allowlist secret
     res = await client.post(
         "/api/auth/register",
-        json={"email": "alpha@example.com", "password": "pass1234", "name": "Alpha"},  # pragma: allowlist secret
+        json={
+            "email": "alpha@example.com",
+            "password": "pass1234",  # pragma: allowlist secret
+            "name": "Alpha",
+        },
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
@@ -16,7 +20,11 @@ async def auth_and_calendar_seed(client):
     # pragma: allowlist secret
     res = await client.post(
         "/api/auth/register",
-        json={"email": "nova@example.com", "password": "pass1234", "name": "Nova"},  # pragma: allowlist secret
+        json={
+            "email": "nova@example.com",
+            "password": "pass1234",  # pragma: allowlist secret
+            "name": "Nova",
+        },
     )
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     parent = await client.post(
@@ -74,5 +82,12 @@ async def test_transformation_calendar_uses_parent_goal_and_evidence(
         )
     ).json()
     assert body["goal"]["name"] == "Become unrecognisable in 6 months"
-    assert body["fronts"][0]["icon"] in {"dumbbell", "briefcase", "target", "book", "wallet", "flag"}
+    assert body["fronts"][0]["icon"] in {
+        "dumbbell",
+        "briefcase",
+        "target",
+        "book",
+        "wallet",
+        "flag",
+    }
     assert any(day["quality"]["goal_evidence"] for day in body["days"])
