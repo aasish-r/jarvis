@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -183,18 +183,22 @@ class DayPlanner:
         """
         # Assemble context sections
         user_msg = self._build_prompt(day_plan, day_start, day_end)
+        learning_match_context = user_msg
         task_life_areas = _collect_task_life_areas(day_plan)
 
         # Add conditional cross-domain context
         sleep_context = await _get_recent_sleep(db, user_id, day_plan.date)
         if sleep_context:
             user_msg += f"\n\nLast night's sleep:\n{sleep_context}"
+            learning_match_context += f"\n\nLast night's sleep:\n{sleep_context}"
 
         feedback_context = await _get_recent_feedback(db, user_id)
         if feedback_context:
             user_msg += f"\n\nRecent plan feedback (last 7 days):\n{feedback_context}"
 
-        learnings_context = await _get_active_learnings_context(db, user_id, user_msg)
+        learnings_context = await _get_active_learnings_context(
+            db, user_id, learning_match_context
+        )
         if learnings_context:
             user_msg += f"\n\nRelevant learnings:\n{learnings_context}"
 
@@ -467,7 +471,7 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
     """Query ai_audit_logs for recent day_plan_feedback (D-12)."""
     from app.domains.audit.models import AiAuditLog
 
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     result = await db.execute(
         select(AiAuditLog)
         .where(
