@@ -1,5 +1,7 @@
 import pytest
 
+from app.ai.extraction import _active_learnings_context
+
 _TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
 
@@ -108,6 +110,32 @@ async def test_archive_hides_learning_from_active_list(client, auth_headers):
     all_items = await client.get("/api/learnings?status=archived", headers=auth_headers)
     assert all_items.status_code == 200, all_items.text
     assert all_items.json()[0]["status"] == "archived"
+
+
+async def test_active_learnings_context_excludes_archived_items(client, auth_headers, db):
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+
+    active = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Keep starts small", "lesson": "Small starts count."},
+    )
+    assert active.status_code == 200, active.text
+
+    archived = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Old lesson", "lesson": "This should stay archived."},
+    )
+    assert archived.status_code == 200, archived.text
+    archived_id = archived.json()["id"]
+
+    archived_res = await client.delete(f"/api/learnings/{archived_id}", headers=auth_headers)
+    assert archived_res.status_code == 200, archived_res.text
+
+    context = await _active_learnings_context(db, user_id)
+    assert [item["title"] for item in context] == ["Keep starts small"]
 
 
 async def test_invalid_evidence_polarity_rejected(client, auth_headers):

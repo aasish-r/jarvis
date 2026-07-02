@@ -120,8 +120,10 @@ def extraction_prompt(
             "Do NOT fabricate tasks or events from it."
         )
 
+    journal_reflection = triaged_domains.get("has_journal_reflection")
+
     learnings_block = ""
-    if active_learnings:
+    if journal_reflection and active_learnings:
         learnings_block = (
             "\n\nActive learnings from prior journal reflection:\n"
             f"{json.dumps(active_learnings, indent=2, default=str)}\n"
@@ -132,6 +134,19 @@ def extraction_prompt(
             "Do not infer learnings from vague mood alone."
         )
 
+    item_types = (
+        '"task", "task_action", "workout", "weight", "meal", "meal_skip", '
+        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone"'
+    )
+    learning_guidance = ""
+    if journal_reflection:
+        item_types += ', "learning", "learning_evidence"'
+        learning_guidance = (
+            "  - learning: {title, lesson, trigger_pattern, reframe, jarvis_reminder, tags}\n"
+            "  - learning_evidence: {learning_id, occurred_on (YYYY-MM-DD or null), "
+            "polarity ('followed'|'drifted'|'noticed'), summary, quote}\n"
+        )
+
     system = (
         f"{WITNESS_FRAMING}\n\n"
         "Extract structured data from this journal entry. "
@@ -139,9 +154,7 @@ def extraction_prompt(
         f"Today's date: {today_str}\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
-        '- type: one of "task", "task_action", "workout", "weight", "meal", "meal_skip", '
-        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone", '
-        '"learning", "learning_evidence"\n'
+        f'- type: one of {item_types}\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         f"{_TASK_PARSED_DATA_SPEC}"
@@ -246,9 +259,7 @@ def extraction_prompt(
         "  - event: {event_type, category, data}\n"
         "  - goal_progress: {sentiment (1-5, where 1=frustrated 3=neutral 5=elated), "
         "note (what the user said about their progress)}\n"
-        "  - learning: {title, lesson, trigger_pattern, reframe, jarvis_reminder, tags}\n"
-        "  - learning_evidence: {learning_id, occurred_on (YYYY-MM-DD or null), "
-        "polarity ('followed'|'drifted'|'noticed'), summary, quote}\n"
+        f"{learning_guidance}"
         "- goal_id: if the item clearly relates to a user goal, include the "
         "goal id. Otherwise omit. For tasks, also include goal_id inside parsed_data "
         "when it matches a goal.\n\n"

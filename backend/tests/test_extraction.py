@@ -321,6 +321,25 @@ def test_extraction_prompt_includes_active_learnings_context():
     assert "followed | drifted | noticed" in system
 
 
+def test_non_journal_extraction_prompt_omits_learning_guidance():
+    system, _ = extraction_prompt(
+        "Need to call amma tomorrow.",
+        {"has_tasks": True},
+        goals=[],
+        today=None,
+        active_learnings=[
+            {
+                "id": "learn-1",
+                "title": "Don't put a high bar to start",
+                "lesson": "A 30 minute start is still useful momentum.",
+            }
+        ],
+    )
+    assert "Active learnings" not in system
+    assert '"learning"' not in system
+    assert '"learning_evidence"' not in system
+
+
 def test_suggestion_judge_prompt_shape():
     from app.ai.prompts import suggestion_judge_prompt
 
