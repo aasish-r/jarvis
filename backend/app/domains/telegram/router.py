@@ -3,6 +3,7 @@ from datetime import date
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from sqlalchemy import select
+from pydantic import ValidationError
 
 from app.ai.llm import LiteLLMClient
 from app.config import settings as app_settings
@@ -417,7 +418,17 @@ async def _handle_callback(update: TelegramUpdate) -> None:
             return
 
         if action == "approve":
-            await approve_suggestion(db, suggestion)
+            try:
+                await approve_suggestion(db, suggestion)
+            except (ValidationError, ValueError) as exc:
+                logger.warning(
+                    "Failed to approve suggestion id=%s user=%s: %s",
+                    suggestion.id,
+                    settings.user_id,
+                    exc,
+                )
+                await client.answer_callback_query(callback.id, text="Invalid suggestion")
+                return
             await client.answer_callback_query(callback.id, text="✓ Approved")
             if chat_id and message_id:
                 await client.edit_message_text(

@@ -35,6 +35,7 @@ class GenericExtractor:
         today: date | None = None,
         active_tasks: list[dict] | None = None,
         wellbeing_context: dict | None = None,
+        active_learnings: list[dict] | None = None,
         *,
         db=None,
         user_id: str | None = None,
@@ -52,6 +53,7 @@ class GenericExtractor:
             today=resolved_today,
             active_tasks=active_tasks or [],
             wellbeing_context=wellbeing_context,
+            active_learnings=active_learnings or [],
         )
         return await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system

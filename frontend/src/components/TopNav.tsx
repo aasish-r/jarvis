@@ -16,9 +16,10 @@ const VERBS = [
     defaultPath: "/journal",
     items: [
       { label: "Journal", path: "/journal" },
+      { label: "Learnings", path: "/learnings" },
       { label: "Weekly summary", path: "/weekly-summary" },
     ],
-    matchPaths: ["/journal", "/weekly-summary"],
+    matchPaths: ["/journal", "/learnings", "/weekly-summary"],
   },
   {
     label: "Track",
@@ -161,14 +162,27 @@ export function TopNav({
       {mobileMenuOpen && (
         <div className="md:hidden absolute top-14 left-0 right-0 bg-bg-card border-b border-border-default z-50 px-4 py-3 space-y-2">
           {VERBS.map((verb) => (
-            <Link
-              key={verb.defaultPath}
-              to={verb.defaultPath}
-              onClick={() => setMobileMenuOpen(false)}
-              className="block text-sm text-text-secondary py-1"
-            >
-              {verb.label}
-            </Link>
+            <div key={verb.label} className="space-y-1">
+              <Link
+                to={verb.defaultPath}
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-sm text-text-primary py-1"
+              >
+                {verb.label}
+              </Link>
+              <div className="pl-3 space-y-1 border-l border-border-subtle">
+                {verb.items.map((item) => (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block text-xs text-text-secondary py-1"
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
           ))}
           <Link
             to="/settings"

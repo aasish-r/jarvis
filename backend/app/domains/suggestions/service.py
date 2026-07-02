@@ -3,6 +3,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import ValidationError
 
 from app.ai.extraction import ExtractionEngine
 from app.ai.goal_nudge_composer import GoalNudgeComposer
@@ -399,6 +400,50 @@ def _materialize_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
     return None
 
 
+async def _materialize_learning(db: AsyncSession, user_id: str, suggestion: Suggestion):
+    from app.domains.learnings.service import materialize_learning_suggestion
+
+    return await materialize_learning_suggestion(db, user_id, suggestion.parsed_data or {})
+
+
+async def _materialize_learning_evidence(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+):
+    from app.core.models import InputSource
+    from app.domains.learnings.service import (
+        get_learning,
+        materialize_learning_evidence_suggestion,
+    )
+
+    parsed = dict(suggestion.parsed_data or {})
+    occurred_on = _parse_date(parsed.get("occurred_on"))
+    if occurred_on is None:
+        fallback_date = date.today()
+        if suggestion.input_source_id:
+            result = await db.execute(
+                select(InputSource).where(
+                    InputSource.id == suggestion.input_source_id,
+                    InputSource.user_id == user_id,
+                )
+            )
+            source = result.scalar_one_or_none()
+            if source and source.date:
+                fallback_date = source.date
+        occurred_on = fallback_date
+    learning_id = parsed.get("learning_id")
+    if not learning_id or not await get_learning(db, user_id, learning_id):
+        raise ValueError("Invalid learning_id for learning_evidence")
+    parsed["occurred_on"] = occurred_on
+    parsed["input_source_id"] = suggestion.input_source_id
+    return await materialize_learning_evidence_suggestion(
+        db,
+        user_id,
+        parsed,
+        input_source_id=suggestion.input_source_id,
+        fallback_date=occurred_on,
+    )
+
+
 async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> None:
     parsed = suggestion.parsed_data or {}
     target_goal_id = parsed.get("target_goal_id")
@@ -472,6 +517,8 @@ MATERIALIZE_MAP = {
     "fitness_milestone": ("events", _materialize_fitness_milestone),
     "goal_progress": ("goal_progress", _materialize_goal_progress),
     "goal_nudge": ("goals", _materialize_goal_nudge),
+    "learning": ("learnings", _materialize_learning),
+    "learning_evidence": ("learning_evidence", _materialize_learning_evidence),
 }
 
 
@@ -514,7 +561,16 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
             await dismiss_suggestion(db, suggestion)
             processed += 1
         elif action_data["action"] == "approve":
-            await approve_suggestion(db, suggestion)
+            try:
+                await approve_suggestion(db, suggestion)
+            except (ValidationError, ValueError):
+                logger.warning(
+                    "Skipping invalid suggestion during bulk approve id=%s type=%s user=%s",
+                    suggestion.id,
+                    suggestion.type,
+                    user_id,
+                )
+                continue
             processed += 1
     logger.info("Bulk action processed=%d user=%s", processed, user_id)
     return processed

@@ -193,6 +193,8 @@ describe("BellCard", () => {
           type: "learning_evidence",
           body_text: "Skipped because there was no full hour.",
           parsed_data: {
+            learning_id: "learn-1",
+            learning_title: "Don't put a high bar to start",
             polarity: "drifted",
             summary: "Skipped because there was no full hour.",
             quote: "no full hour",
@@ -210,6 +212,7 @@ describe("BellCard", () => {
       />,
     );
     expect(screen.getByText("drifted")).toBeInTheDocument();
+    expect(screen.getByText("Don't put a high bar to start")).toBeInTheDocument();
     expect(
       screen.getAllByText("Skipped because there was no full hour."),
     ).toHaveLength(2);

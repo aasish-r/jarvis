@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 from app.ai.extraction import ExtractionEngine
 from app.ai.llm import LiteLLMClient
+from app.ai.prompts import extraction_prompt
 from app.ai.schemas import FullExtractionResult, TriageResult
 
 
@@ -288,6 +289,55 @@ def test_milestone_rules_in_prompt():
     system, _ = extraction_prompt("first pull-up", triaged, [], today=date(2026, 5, 15))
     assert "fitness_milestone" in system
     assert "first time" in system
+
+
+def test_extraction_prompt_includes_active_learnings_context():
+    system, _ = extraction_prompt(
+        "I skipped because I did not have a full hour.",
+        {"has_journal_reflection": True},
+        goals=[],
+        today=None,
+        active_learnings=[
+            {
+                "id": "learn-1",
+                "title": "Don't put a high bar to start",
+                "lesson": "A 30 minute start is still useful momentum.",
+                "trigger_pattern": "Waiting for a perfect 1 hour session.",
+                "reframe": "Starting small beats skipping.",
+                "jarvis_reminder": "Suggest a shorter recovery block.",
+                "recent_evidence": [
+                    {
+                        "polarity": "followed",
+                        "summary": "Did 30 minutes and got moving.",
+                        "occurred_on": "2026-06-28",
+                    }
+                ],
+            }
+        ],
+    )
+    assert "Active learnings" in system
+    assert "learning_evidence" in system
+    assert "Don't put a high bar to start" in system
+    assert "followed | drifted | noticed" in system
+
+
+def test_non_journal_extraction_prompt_omits_learning_guidance():
+    system, _ = extraction_prompt(
+        "Need to call amma tomorrow.",
+        {"has_tasks": True},
+        goals=[],
+        today=None,
+        active_learnings=[
+            {
+                "id": "learn-1",
+                "title": "Don't put a high bar to start",
+                "lesson": "A 30 minute start is still useful momentum.",
+            }
+        ],
+    )
+    assert "Active learnings" not in system
+    assert '"learning"' not in system
+    assert '"learning_evidence"' not in system
 
 
 def test_suggestion_judge_prompt_shape():
