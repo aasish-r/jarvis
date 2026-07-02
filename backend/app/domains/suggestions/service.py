@@ -1,9 +1,9 @@
 import logging
 from datetime import UTC, date, datetime, time, timedelta
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import ValidationError
 
 from app.ai.extraction import ExtractionEngine
 from app.ai.goal_nudge_composer import GoalNudgeComposer
@@ -406,9 +406,7 @@ async def _materialize_learning(db: AsyncSession, user_id: str, suggestion: Sugg
     return await materialize_learning_suggestion(db, user_id, suggestion.parsed_data or {})
 
 
-async def _materialize_learning_evidence(
-    db: AsyncSession, user_id: str, suggestion: Suggestion
-):
+async def _materialize_learning_evidence(db: AsyncSession, user_id: str, suggestion: Suggestion):
     from app.core.models import InputSource
     from app.domains.learnings.service import (
         get_learning,

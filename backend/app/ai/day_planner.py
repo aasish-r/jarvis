@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -196,9 +196,7 @@ class DayPlanner:
         if feedback_context:
             user_msg += f"\n\nRecent plan feedback (last 7 days):\n{feedback_context}"
 
-        learnings_context = await _get_active_learnings_context(
-            db, user_id, learning_match_context
-        )
+        learnings_context = await _get_active_learnings_context(db, user_id, learning_match_context)
         if learnings_context:
             user_msg += f"\n\nRelevant learnings:\n{learnings_context}"
 
@@ -472,7 +470,7 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
     from app.domains.audit.models import AiAuditLog
 
     # Audit rows are stored as naive UTC datetimes, so compare with the same shape.
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).replace(tzinfo=None)
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).replace(tzinfo=None)
     result = await db.execute(
         select(AiAuditLog)
         .where(
@@ -492,9 +490,9 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
         created_at = log.created_at
         if created_at:
             if created_at.tzinfo is None:
-                created_at = created_at.replace(tzinfo=timezone.utc)
+                created_at = created_at.replace(tzinfo=UTC)
             else:
-                created_at = created_at.astimezone(timezone.utc)
+                created_at = created_at.astimezone(UTC)
         entry = {
             "created_at": created_at.isoformat().replace("+00:00", "Z") if created_at else "",
             "action": log.output_data.get("action", "unknown") if log.output_data else "unknown",
@@ -533,7 +531,8 @@ def _serialize_relevant_learnings(learnings: list[dict], context_text: str) -> s
                     item.get("reframe"),
                     item.get("jarvis_reminder"),
                     " ".join(
-                        str(evidence.get("summary", "")) for evidence in item.get("recent_evidence", [])
+                        str(evidence.get("summary", ""))
+                        for evidence in item.get("recent_evidence", [])
                     ),
                 )
                 if value

@@ -128,9 +128,11 @@ def extraction_prompt(
             "\n\nActive learnings from prior journal reflection:\n"
             f"{json.dumps(active_learnings, indent=2, default=str)}\n"
             "You may emit `learning_evidence` when this entry clearly follows, drifts from, "
-            "or notices an existing learning. Use polarity exactly as followed | drifted | noticed. "
-            "Set parsed_data.learning_id, parsed_data.polarity, parsed_data.summary, "
-            "and optional parsed_data.quote. You may emit `learning` for a genuinely new durable lesson. "
+            "or notices an existing learning. Use polarity exactly as "
+            "followed | drifted | noticed. "
+            "Set parsed_data.learning_id, parsed_data.polarity, "
+            "parsed_data.summary, and optional parsed_data.quote. "
+            "You may emit `learning` for a genuinely new durable lesson. "
             "Do not infer learnings from vague mood alone."
         )
 
@@ -154,7 +156,7 @@ def extraction_prompt(
         f"Today's date: {today_str}\n"
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
-        f'- type: one of {item_types}\n'
+        f"- type: one of {item_types}\n"
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         f"{_TASK_PARSED_DATA_SPEC}"

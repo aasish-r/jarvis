@@ -9,7 +9,7 @@ Tests cover all four hard constraints from D-06:
 Plus: soft guideline warnings do NOT reject the plan.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -302,7 +302,9 @@ class TestDayPlannerLifeAreaFallback:
         with (
             patch("app.ai.day_planner._get_recent_sleep", new=AsyncMock(return_value=None)),
             patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
-            patch("app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)),
+            patch(
+                "app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)
+            ),
             patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
         ):
             result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
@@ -336,7 +338,7 @@ async def test_day_planner_prompt_includes_only_day_relevant_active_learnings(
                 "reframe": "Do a quick kitchen check first.",
                 "jarvis_reminder": "Bundle groceries with meal prep.",
                 "recent_evidence": [],
-            }
+            },
         ]
 
     async def fake_complete(prompt, response_model, system_prompt=None, temperature=0.3):
@@ -472,7 +474,7 @@ async def test_recent_feedback_serializes_utc_timestamps(db, sample_user):
             user_decision=None,
             user_edits=None,
             model_used="test",
-            created_at=datetime(2026, 7, 1, 6, 30, tzinfo=timezone.utc),
+            created_at=datetime(2026, 7, 1, 6, 30, tzinfo=UTC),
         )
     )
     await db.flush()
@@ -486,15 +488,11 @@ async def test_recent_feedback_serializes_utc_timestamps(db, sample_user):
 @pytest.mark.asyncio
 async def test_recent_feedback_normalizes_non_utc_offsets():
     log = SimpleNamespace(
-        created_at=datetime(
-            2026, 7, 1, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))
-        ),
+        created_at=datetime(2026, 7, 1, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))),
         output_data={"action": "accepted", "reason": "Good fit"},
     )
     db = AsyncMock()
-    db.execute.return_value = SimpleNamespace(
-        scalars=lambda: SimpleNamespace(all=lambda: [log])
-    )
+    db.execute.return_value = SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [log]))
 
     feedback = await _get_recent_feedback(db, "user-1")
 

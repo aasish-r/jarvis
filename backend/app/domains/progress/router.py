@@ -1,6 +1,7 @@
-from datetime import date as Date, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from datetime import date as Date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -28,7 +29,7 @@ async def transformation_calendar_route(
     if goal is None:
         return await build_empty_transformation_calendar(start, end)
     if start is None or end is None:
-        today = datetime.now(timezone.utc).date()
+        today = datetime.now(UTC).date()
         start = Date(today.year, today.month, 1)
         if today.month == 12:
             end = Date(today.year, 12, 31)

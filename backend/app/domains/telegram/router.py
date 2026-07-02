@@ -2,8 +2,8 @@ import logging
 from datetime import date
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from sqlalchemy import select
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.ai.llm import LiteLLMClient
 from app.config import settings as app_settings
