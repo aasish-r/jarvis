@@ -172,3 +172,21 @@ Output summary:
 
 - `16 passed in 0.67s`
 - `0 warnings`
+
+## 2026-07-02 task-review follow-up 4
+
+Addressed the final query-shape concern from Task 3 review:
+
+- changed the recent-feedback cutoff comparison to use naive UTC, matching the `AiAuditLog.created_at` column shape
+- kept UTC normalization at serialization time for both naive and aware timestamps
+
+Focused verification command:
+
+```bash
+backend/.venv/bin/pytest backend/tests/test_day_planner.py -q
+```
+
+Output summary:
+
+- `16 passed in 0.64s`
+- `0 warnings`

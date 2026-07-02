@@ -471,7 +471,8 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
     """Query ai_audit_logs for recent day_plan_feedback (D-12)."""
     from app.domains.audit.models import AiAuditLog
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    # Audit rows are stored as naive UTC datetimes, so compare with the same shape.
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).replace(tzinfo=None)
     result = await db.execute(
         select(AiAuditLog)
         .where(
