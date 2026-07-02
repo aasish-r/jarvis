@@ -12,6 +12,7 @@ from app.domains.learnings.schemas import (
     LearningCreate,
     LearningDetailResponse,
     LearningResponse,
+    LearningStatus,
     LearningUpdate,
 )
 from app.domains.learnings.service import (
@@ -38,7 +39,7 @@ def _learning_response(learning, counts) -> LearningResponse:
 
 @router.get("", response_model=list[LearningResponse])
 async def list_learnings_route(
-    status: str | None = "active",
+    status: LearningStatus | None = "active",
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):

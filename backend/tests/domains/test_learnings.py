@@ -126,3 +126,115 @@ async def test_invalid_evidence_polarity_rejected(client, auth_headers):
         },
     )
     assert res.status_code == 422
+
+
+async def test_update_learning_route_persists_changes(client, auth_headers):
+    created = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Start smaller", "lesson": "Small starts count."},
+    )
+    learning_id = created.json()["id"]
+
+    updated = await client.patch(
+        f"/api/learnings/{learning_id}",
+        headers=auth_headers,
+        json={
+            "title": "Start much smaller",
+            "status": "archived",
+            "tags": ["focus"],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["title"] == "Start much smaller"
+    assert updated.json()["status"] == "archived"
+    assert updated.json()["tags"] == ["focus"]
+
+
+async def test_update_and_delete_evidence_refresh_counts(client, auth_headers):
+    created = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Trust the start", "lesson": "The fear is not evidence."},
+    )
+    learning_id = created.json()["id"]
+
+    evidence = await client.post(
+        f"/api/learnings/{learning_id}/evidence",
+        headers=auth_headers,
+        json={
+            "occurred_on": "2026-07-01",
+            "polarity": "noticed",
+            "summary": "Paused before starting.",
+        },
+    )
+    assert evidence.status_code == 200, evidence.text
+    evidence_id = evidence.json()["id"]
+
+    updated = await client.patch(
+        f"/api/learnings/{learning_id}/evidence/{evidence_id}",
+        headers=auth_headers,
+        json={
+            "polarity": "followed",
+            "summary": "Started anyway.",
+            "quote": "The fear passed after five minutes.",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["polarity"] == "followed"
+    assert updated.json()["summary"] == "Started anyway."
+    assert updated.json()["quote"] == "The fear passed after five minutes."
+
+    detail = await client.get(f"/api/learnings/{learning_id}", headers=auth_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["evidence_counts"] == {
+        "followed": 1,
+        "drifted": 0,
+        "noticed": 0,
+    }
+
+    deleted = await client.delete(
+        f"/api/learnings/{learning_id}/evidence/{evidence_id}",
+        headers=auth_headers,
+    )
+    assert deleted.status_code == 200, deleted.text
+
+    detail_after_delete = await client.get(f"/api/learnings/{learning_id}", headers=auth_headers)
+    assert detail_after_delete.status_code == 200, detail_after_delete.text
+    assert detail_after_delete.json()["evidence"] == []
+    assert detail_after_delete.json()["evidence_counts"] == {
+        "followed": 0,
+        "drifted": 0,
+        "noticed": 0,
+    }
+
+
+async def test_invalid_status_query_rejected(client, auth_headers):
+    res = await client.get("/api/learnings?status=bad", headers=auth_headers)
+    assert res.status_code == 422
+
+
+async def test_foreign_user_cannot_update_learning(client, auth_headers):
+    created = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Trust the start", "lesson": "The fear is not evidence."},
+    )
+    learning_id = created.json()["id"]
+
+    other_user = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "other-learnings@example.com",
+            "password": _TEST_PASSWORD,
+            "name": "Other",
+        },
+    )
+    other_headers = {"Authorization": f"Bearer {other_user.json()['token']}"}
+
+    updated = await client.patch(
+        f"/api/learnings/{learning_id}",
+        headers=other_headers,
+        json={"title": "Should not work"},
+    )
+    assert updated.status_code == 404

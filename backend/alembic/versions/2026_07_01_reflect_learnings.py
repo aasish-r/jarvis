@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("status", sa.String(20), nullable=False, server_default="active"),
         sa.Column("created_at", sa.DateTime(), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.func.now(), nullable=False),
+        sa.CheckConstraint("status IN ('active', 'archived')", name="ck_learnings_status"),
     )
     op.create_index("ix_learnings_user_status", "learnings", ["user_id", "status"])
 
@@ -49,6 +50,10 @@ def upgrade() -> None:
         sa.Column("summary", sa.Text(), nullable=False),
         sa.Column("quote", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.func.now(), nullable=False),
+        sa.CheckConstraint(
+            "polarity IN ('followed', 'drifted', 'noticed')",
+            name="ck_learning_evidence_polarity",
+        ),
     )
     op.create_index(
         "ix_learning_evidence_user_learning_date",

@@ -1,15 +1,24 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.models import Base
 
+LEARNING_STATUSES = ("active", "archived")
+EVIDENCE_POLARITIES = ("followed", "drifted", "noticed")
+
 
 class Learning(Base):
     __tablename__ = "learnings"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'archived')",
+            name="ck_learnings_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -32,6 +41,12 @@ class Learning(Base):
 
 class LearningEvidence(Base):
     __tablename__ = "learning_evidence"
+    __table_args__ = (
+        CheckConstraint(
+            "polarity IN ('followed', 'drifted', 'noticed')",
+            name="ck_learning_evidence_polarity",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     learning_id: Mapped[str] = mapped_column(
