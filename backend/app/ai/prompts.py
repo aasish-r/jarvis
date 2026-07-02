@@ -123,15 +123,18 @@ def extraction_prompt(
     journal_reflection = triaged_domains.get("has_journal_reflection")
 
     learnings_block = ""
-    if journal_reflection and active_learnings:
-        learnings_block = (
-            "\n\nActive learnings from prior journal reflection:\n"
-            f"{json.dumps(active_learnings, indent=2, default=str)}\n"
-            "You may emit `learning_evidence` when this entry clearly follows, drifts from, "
-            "or notices an existing learning. Use polarity exactly as "
-            "followed | drifted | noticed. "
-            "Set parsed_data.learning_id, parsed_data.polarity, "
-            "parsed_data.summary, and optional parsed_data.quote. "
+    if journal_reflection:
+        if active_learnings:
+            learnings_block = (
+                "\n\nActive learnings from prior journal reflection:\n"
+                f"{json.dumps(active_learnings, indent=2, default=str)}\n"
+                "You may emit `learning_evidence` when this entry clearly follows, drifts from, "
+                "or notices an existing learning. Use polarity exactly as "
+                "followed | drifted | noticed. "
+                "Set parsed_data.learning_id, parsed_data.polarity, "
+                "parsed_data.summary, and optional parsed_data.quote.\n"
+            )
+        learnings_block += (
             "You may emit `learning` for a genuinely new durable lesson. "
             "Do not infer learnings from vague mood alone."
         )
