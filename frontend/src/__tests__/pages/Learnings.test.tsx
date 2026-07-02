@@ -27,6 +27,17 @@ const baseLearning: Learning = {
   updated_at: "2026-07-01T00:00:00",
 };
 
+const secondLearning: Learning = {
+  ...baseLearning,
+  id: "learn-2",
+  title: "Keep errands after deep work",
+  lesson: "Protect the first work block before context switching.",
+  reframe: "Errands can wait until after the main work push.",
+  evidence_counts: { followed: 0, drifted: 0, noticed: 0 },
+  created_at: "2026-07-02T00:00:00",
+  updated_at: "2026-07-02T00:00:00",
+};
+
 const baseEvidence: LearningEvidence[] = [
   {
     id: "ev-1",
@@ -48,10 +59,13 @@ let evidenceCounter = 2;
 vi.mock("../../api/learnings", () => ({
   listLearnings: vi.fn(async () => learningsData),
   getLearning: vi.fn(async (id: string) => {
-    if (id !== detailData.id) {
-      throw new Error(`Unknown learning: ${id}`);
+    if (id === detailData.id) {
+      return detailData;
     }
-    return detailData;
+    if (id === secondLearning.id) {
+      return { ...secondLearning, evidence: [] };
+    }
+    throw new Error(`Unknown learning: ${id}`);
   }),
   createLearning: vi.fn(async ({ title, lesson }: { title: string; lesson: string }) => {
     const created = {
@@ -137,6 +151,7 @@ test("renders learning cards and evidence counts", async () => {
   expect(
     await screen.findByText("Don't put a high bar to start"),
   ).toBeInTheDocument();
+  expect(screen.getByText("3 entries")).toBeInTheDocument();
   expect(screen.getByText("Followed 1")).toBeInTheDocument();
   expect(screen.getByText("Drifted 1")).toBeInTheDocument();
   expect(screen.getByText("Noticed 1")).toBeInTheDocument();
@@ -235,4 +250,24 @@ test("each evidence column can add new evidence", async () => {
     );
     expect(await screen.findByText(item.summary)).toBeInTheDocument();
   }
+});
+
+test("switching selected learnings resets evidence draft state", async () => {
+  learningsData = [{ ...baseLearning }, { ...secondLearning }];
+  detailData = { ...baseLearning, evidence: [...baseEvidence] };
+  vi.mocked(createLearningEvidence).mockClear();
+
+  renderPage();
+
+  fireEvent.click(await screen.findByText("Don't put a high bar to start"));
+  fireEvent.click(screen.getByRole("button", { name: "Add followed evidence" }));
+  fireEvent.change(screen.getByLabelText("Summary"), {
+    target: { value: "Draft that should not leak." },
+  });
+
+  fireEvent.click(screen.getByText("Keep errands after deep work"));
+  await screen.findByText("Protect the first work block before context switching.");
+
+  expect(screen.queryByDisplayValue("Draft that should not leak.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save evidence" })).not.toBeInTheDocument();
 });

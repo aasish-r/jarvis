@@ -245,7 +245,7 @@ function LearningCard({
       <div className="flex items-start justify-between gap-3">
         <h2 className="text-sm font-medium text-text-primary">{learning.title}</h2>
         <span className="text-[11px] text-text-dim">
-          {Object.values(learning.evidence_counts).reduce((a, b) => a + b, 0)} notices
+          {Object.values(learning.evidence_counts).reduce((a, b) => a + b, 0)} entries
         </span>
       </div>
       <p className="text-xs text-text-muted mt-2 line-clamp-2">
@@ -309,7 +309,7 @@ function LearningDetailPanel({
       <div className="grid md:grid-cols-3 gap-3 mt-5">
         {POLARITIES.map((polarity) => (
           <EvidenceColumn
-            key={polarity}
+            key={`${learning.id}-${polarity}`}
             polarity={polarity}
             evidence={learning.evidence}
             onAddEvidence={onAddEvidence}

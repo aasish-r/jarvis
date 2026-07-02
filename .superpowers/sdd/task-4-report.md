@@ -149,6 +149,28 @@ Observed results:
 - `tsc -b` passed
 - focused eslint check passed with no findings
 
+## Review fix follow-up 3
+
+Addressed the remaining Task 4 evidence-composer issue:
+
+- keyed each evidence column by both `learning.id` and `polarity`, so local draft state resets when the user switches selected learnings
+- corrected the aggregate counter label from `notices` to `entries`
+- added a regression test that opens an evidence form on one learning, switches selection, and proves the stale draft does not leak into the newly selected learning
+
+Focused verification:
+
+```bash
+cd frontend && npm test -- --run src/__tests__/pages/Learnings.test.tsx
+cd frontend && npm run typecheck
+cd frontend && npx eslint src/pages/Learnings.tsx src/__tests__/pages/Learnings.test.tsx
+```
+
+Observed results:
+
+- `1 passed`, `6 tests passed`
+- `tsc -b` passed
+- focused eslint check passed with no findings
+
 ## Review fix follow-up 2
 
 Addressed the remaining Task 4 review issue:
