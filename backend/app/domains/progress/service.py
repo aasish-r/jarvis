@@ -1,0 +1,390 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import UTC, date, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.goals.models import Goal, GoalProgress
+from app.domains.mental.service import get_focus_dashboard
+from app.domains.planner.models import TimeBlock
+from app.domains.progress.schemas import (
+    ProgressDay,
+    ProgressDayQuality,
+    ProgressFront,
+    ProgressGoal,
+    ProgressRecoveryNote,
+    ProgressSummary,
+    ProgressWin,
+    TransformationCalendarResponse,
+)
+from app.domains.tasks.models import Task
+
+
+def _day_bounds(day: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
+    return start, start + timedelta(days=1)
+
+
+def _goal_icon(goal: Goal) -> str:
+    text = f"{goal.category} {goal.name}".lower()
+    if any(word in text for word in ("body", "weight", "fitness", "health", "run", "lift", "move")):
+        return "dumbbell"
+    if any(word in text for word in ("work", "career", "job", "business", "project")):
+        return "briefcase"
+    if any(word in text for word in ("money", "finance", "budget", "cash")):
+        return "wallet"
+    if any(word in text for word in ("learn", "study", "book", "read", "course")):
+        return "book"
+    if any(word in text for word in ("family", "home", "relationship", "life")):
+        return "flag"
+    return "target"
+
+
+def _short_text(text: str, limit: int = 90) -> str:
+    clean = " ".join(text.split()).strip()
+    if len(clean) <= limit:
+        return clean
+    return clean[: limit - 1].rstrip() + "…"
+
+
+async def _load_user_goals(db: AsyncSession, user_id: str) -> list[Goal]:
+    result = await db.execute(
+        select(Goal).where(Goal.user_id == user_id).order_by(Goal.created_at.asc(), Goal.id.asc())
+    )
+    return list(result.scalars().all())
+
+
+def _active_parent_with_children(goals: list[Goal], goal_id: str | None) -> Goal | None:
+    by_id = {goal.id: goal for goal in goals}
+    if goal_id is not None:
+        selected = by_id.get(goal_id)
+        if selected is None:
+            return None
+        if selected.parent_goal_id is not None:
+            selected = by_id.get(selected.parent_goal_id)
+        if selected is None or selected.status != "active":
+            return None
+        if not any(child.parent_goal_id == selected.id and child.status == "active" for child in goals):
+            return None
+        return selected
+
+    for goal in goals:
+        if goal.parent_goal_id is None and goal.status == "active":
+            if any(child.parent_goal_id == goal.id and child.status == "active" for child in goals):
+                return goal
+    return None
+
+
+async def resolve_selected_parent_goal(
+    db: AsyncSession, user_id: str, *, goal_id: str | None
+) -> Goal | None:
+    goals = await _load_user_goals(db, user_id)
+    return _active_parent_with_children(goals, goal_id)
+
+
+async def build_empty_transformation_calendar(
+    start: date | None = None, end: date | None = None
+) -> TransformationCalendarResponse:
+    days: list[ProgressDay] = []
+    if start is not None and end is not None:
+        for offset in range((end - start).days + 1):
+            current = start + timedelta(days=offset)
+            days.append(
+                ProgressDay(
+                    date=current,
+                    front_ids=[],
+                    day_type=None,
+                    quality=ProgressDayQuality(
+                        goal_evidence=False,
+                        plan_integrity=False,
+                        focus_depth=False,
+                        recovery=False,
+                    ),
+                    caption=None,
+                    wins=[],
+                    challenge=None,
+                )
+            )
+    return TransformationCalendarResponse(
+        goal=None,
+        fronts=[],
+        summary=ProgressSummary(
+            days_with_proof=0,
+            multi_front_days=0,
+            recovery_days=0,
+            protected_focus_minutes=0,
+        ),
+        days=days,
+        weekly_wins=[],
+        recovery_notes=[],
+    )
+
+
+async def _load_goal_progress(
+    db: AsyncSession, user_id: str, goal_ids: set[str], start: date, end: date
+) -> list[GoalProgress]:
+    result = await db.execute(
+        select(GoalProgress)
+        .where(
+            GoalProgress.user_id == user_id,
+            GoalProgress.goal_id.in_(goal_ids),
+            GoalProgress.date >= start,
+            GoalProgress.date <= end,
+        )
+        .order_by(GoalProgress.date.asc(), GoalProgress.created_at.asc())
+    )
+    return list(result.scalars().all())
+
+
+async def _load_completed_tasks(
+    db: AsyncSession, user_id: str, goal_ids: set[str]
+) -> list[Task]:
+    result = await db.execute(
+        select(Task).where(
+            Task.user_id == user_id,
+            Task.goal_id.in_(goal_ids),
+            Task.status == "done",
+            Task.completed_at.is_not(None),
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def _load_slots(
+    db: AsyncSession, user_id: str, start: date, end: date
+) -> list[TimeBlock]:
+    start_dt = datetime.combine(start, datetime.min.time(), tzinfo=UTC)
+    end_dt = datetime.combine(end, datetime.min.time(), tzinfo=UTC) + timedelta(days=1)
+    result = await db.execute(
+        select(TimeBlock)
+        .options(selectinload(TimeBlock.tasks))
+        .where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.status == "planned",
+            TimeBlock.starts_at >= start_dt,
+            TimeBlock.starts_at < end_dt,
+        )
+        .order_by(TimeBlock.starts_at.asc())
+    )
+    return list(result.scalars().unique().all())
+
+
+def _goal_response(goal: Goal) -> ProgressGoal:
+    return ProgressGoal(
+        id=goal.id,
+        name=goal.name,
+        start_date=goal.created_at.date(),
+        deadline=goal.deadline,
+    )
+
+
+def _fronts_for_goal(goals: list[Goal], goal: Goal) -> list[ProgressFront]:
+    fronts = [g for g in goals if g.parent_goal_id == goal.id and g.status == "active"]
+    return [
+        ProgressFront(id=front.id, name=front.name, icon=_goal_icon(front))
+        for front in fronts
+    ]
+
+
+async def build_transformation_calendar(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    goal: Goal,
+    start: date,
+    end: date,
+) -> TransformationCalendarResponse:
+    goals = await _load_user_goals(db, user_id)
+    fronts = _fronts_for_goal(goals, goal)
+    front_ids = {front.id for front in fronts}
+    relevant_goal_ids = front_ids | {goal.id}
+
+    progress_entries = await _load_goal_progress(db, user_id, relevant_goal_ids, start, end)
+    completed_tasks = await _load_completed_tasks(db, user_id, relevant_goal_ids)
+    slots = await _load_slots(db, user_id, start, end)
+
+    progress_by_day: dict[date, list[GoalProgress]] = defaultdict(list)
+    for entry in progress_entries:
+        progress_by_day[entry.date].append(entry)
+
+    tasks_by_day: dict[date, list[Task]] = defaultdict(list)
+    for task in completed_tasks:
+        if task.completed_at is None:
+            continue
+        tasks_by_day[task.completed_at.date()].append(task)
+
+    slots_by_day: dict[date, list[TimeBlock]] = defaultdict(list)
+    for slot in slots:
+        slots_by_day[slot.starts_at.date()].append(slot)
+
+    days: list[ProgressDay] = []
+    weekly_wins_by_front: dict[str, ProgressWin] = {}
+    recovery_notes: list[ProgressRecoveryNote] = []
+    days_with_proof = 0
+    multi_front_days = 0
+    recovery_days = 0
+    protected_focus_minutes = 0
+    last_proof_day: date | None = None
+    today = datetime.now(UTC).date()
+
+    for offset in range((end - start).days + 1):
+        current = start + timedelta(days=offset)
+        if current > today:
+            days.append(
+                ProgressDay(
+                    date=current,
+                    front_ids=[],
+                    day_type=None,
+                    quality=ProgressDayQuality(
+                        goal_evidence=False,
+                        plan_integrity=False,
+                        focus_depth=False,
+                        recovery=False,
+                    ),
+                    caption=None,
+                    wins=[],
+                    challenge=None,
+                )
+            )
+            continue
+
+        day_progress = progress_by_day.get(current, [])
+        day_tasks = tasks_by_day.get(current, [])
+        day_slots = slots_by_day.get(current, [])
+        focus = await get_focus_dashboard(db, user_id, current)
+
+        front_ids_for_day: list[str] = []
+        captions: list[str] = []
+        wins: list[str] = []
+
+        for entry in day_progress:
+            if entry.note.strip():
+                captions.append(_short_text(entry.note))
+                wins.append(_short_text(entry.note, 60))
+            if entry.goal_id in front_ids:
+                front_ids_for_day.append(entry.goal_id)
+                weekly_wins_by_front.setdefault(
+                    entry.goal_id,
+                    ProgressWin(
+                        front_id=entry.goal_id,
+                        title=_short_text(entry.note, 60),
+                        body=_short_text(entry.note, 110),
+                    ),
+                )
+
+        for task in day_tasks:
+            wins.append(_short_text(task.title, 60))
+            if task.goal_id in front_ids:
+                front_ids_for_day.append(task.goal_id)
+                weekly_wins_by_front.setdefault(
+                    task.goal_id,
+                    ProgressWin(
+                        front_id=task.goal_id,
+                        title=_short_text(task.title, 60),
+                        body=_short_text(task.title, 110),
+                    ),
+                )
+
+        slot_titles = []
+        linked_completed_tasks = 0
+        for slot in day_slots:
+            slot_titles.append(slot.title)
+            slot_goal_ids = {task.goal_id for task in slot.tasks if task.goal_id in relevant_goal_ids}
+            if slot_goal_ids:
+                front_ids_for_day.extend(gid for gid in slot_goal_ids if gid in front_ids)
+            if any(task.completed_at is not None and task.status == "done" for task in slot.tasks):
+                linked_completed_tasks += 1
+
+        stats = focus.get("stats", {})
+        planned_focus_minutes = int(stats.get("planned_focus_minutes", 0) or 0)
+        slipped_minutes = int(stats.get("slipped_minutes", 0) or 0)
+        top_distractions = focus.get("top_distractions", [])
+        top_distraction = top_distractions[0]["label"] if top_distractions else None
+        clean_focus_blocks = planned_focus_minutes > 0 and slipped_minutes <= 5
+        distraction_leakage_low = planned_focus_minutes > 0 and slipped_minutes <= max(5, planned_focus_minutes // 4)
+
+        goal_evidence = bool(day_progress or day_tasks or front_ids_for_day or planned_focus_minutes)
+        plan_integrity = bool(linked_completed_tasks or clean_focus_blocks)
+        focus_depth = bool(planned_focus_minutes > 0 and distraction_leakage_low)
+        proof_today = goal_evidence or plan_integrity or focus_depth
+        recovery = bool(
+            proof_today
+            and (
+                (last_proof_day is not None and (current - last_proof_day).days > 1)
+                or (goal_evidence and not plan_integrity)
+                or slipped_minutes >= 15
+            )
+        )
+
+        if proof_today:
+            days_with_proof += 1
+            last_proof_day = current
+        if len(set(front_ids_for_day)) > 1:
+            multi_front_days += 1
+        if recovery:
+            recovery_days += 1
+            recovery_notes.append(
+                ProgressRecoveryNote(
+                    date=current,
+                    body=(
+                        captions[0]
+                        if captions
+                        else top_distraction
+                        or "Recovered with visible proof."
+                    ),
+                )
+            )
+        if focus_depth:
+            protected_focus_minutes += planned_focus_minutes
+
+        if goal_evidence and focus_depth and plan_integrity:
+            day_type = "deep"
+        elif recovery:
+            day_type = "recover"
+        elif goal_evidence and plan_integrity:
+            day_type = "build"
+        elif goal_evidence:
+            day_type = "maintain"
+        else:
+            day_type = None
+
+        caption = captions[0] if captions else (top_distraction if recovery else None)
+        challenge = None
+        if slipped_minutes > 0:
+            challenge = top_distraction or f"{slipped_minutes}m slipped"
+        elif not plan_integrity and goal_evidence:
+            challenge = "Plan was thin"
+
+        days.append(
+            ProgressDay(
+                date=current,
+                front_ids=sorted(set(front_ids_for_day)),
+                day_type=day_type,
+                quality=ProgressDayQuality(
+                    goal_evidence=goal_evidence,
+                    plan_integrity=plan_integrity,
+                    focus_depth=focus_depth,
+                    recovery=recovery,
+                ),
+                caption=caption,
+                wins=sorted(set(wins)),
+                challenge=challenge,
+            )
+        )
+
+    return TransformationCalendarResponse(
+        goal=_goal_response(goal),
+        fronts=fronts,
+        summary=ProgressSummary(
+            days_with_proof=days_with_proof,
+            multi_front_days=multi_front_days,
+            recovery_days=recovery_days,
+            protected_focus_minutes=protected_focus_minutes,
+        ),
+        days=days,
+        weekly_wins=list(weekly_wins_by_front.values()),
+        recovery_notes=recovery_notes,
+    )
