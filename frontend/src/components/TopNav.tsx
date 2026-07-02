@@ -16,9 +16,10 @@ const VERBS = [
     defaultPath: "/journal",
     items: [
       { label: "Journal", path: "/journal" },
+      { label: "Learnings", path: "/learnings" },
       { label: "Weekly summary", path: "/weekly-summary" },
     ],
-    matchPaths: ["/journal", "/weekly-summary"],
+    matchPaths: ["/journal", "/learnings", "/weekly-summary"],
   },
   {
     label: "Track",
