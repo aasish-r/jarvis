@@ -311,7 +311,9 @@ class TestDayPlannerLifeAreaFallback:
 
 
 @pytest.mark.asyncio
-async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sample_user):
+async def test_day_planner_prompt_includes_only_day_relevant_active_learnings(
+    monkeypatch, db, sample_user
+):
     captured = {}
 
     async def fake_context(db, user_id, limit=None):
@@ -345,6 +347,12 @@ async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sam
         )
 
     monkeypatch.setattr("app.domains.learnings.service.active_learnings_context", fake_context)
+    monkeypatch.setattr(
+        "app.ai.day_planner._get_recent_feedback",
+        AsyncMock(
+            return_value='[{"date":"2026-06-30","action":"rejected","reason":"Forgot dinner before grocery run again."}]'
+        ),
+    )
     planner = DayPlanner(SimpleNamespace(complete=fake_complete, model="test"))
 
     day_plan = DayPlan(
@@ -372,5 +380,6 @@ async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sam
 
     assert result["error"] is False
     assert "Relevant learnings" in captured["prompt"]
+    assert "Recent plan feedback" in captured["prompt"]
     assert "Don't put a high bar to start" in captured["prompt"]
     assert "Plan dinner before the grocery run" not in captured["prompt"]

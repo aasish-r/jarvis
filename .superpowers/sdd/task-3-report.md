@@ -114,3 +114,23 @@ Output summary:
 
 - `24 passed`
 - `1 warning` (`datetime.utcnow()` deprecation in `backend/app/ai/day_planner.py`, pre-existing and out of scope for this review fix)
+
+## 2026-07-02 review-fix stale-feedback regression
+
+Addressed the remaining Task 3 review findings in the scoped planner files:
+
+- changed planner learning relevance matching to use only the day-specific prompt context built before recent feedback is appended
+- kept same-day sleep context eligible for matching by carrying it in the dedicated learning-match context
+- replaced `datetime.utcnow()` in the recent-feedback helper with `datetime.now(timezone.utc)` so the focused test run is warning-free
+- extended the planner regression test so recent feedback mentions the irrelevant grocery learning while the current day still only matches the short-start learning
+
+Focused verification command:
+
+```bash
+backend/.venv/bin/pytest backend/tests/test_day_planner.py -q
+```
+
+Output summary:
+
+- `13 passed in 0.48s`
+- `0 warnings`
