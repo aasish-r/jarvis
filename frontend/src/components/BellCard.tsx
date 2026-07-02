@@ -278,11 +278,16 @@ function LearningEvidenceDetails({
 }: {
   parsedData: Record<string, unknown>;
 }) {
+  const learningValue =
+    (parsedData.learning_title as string | null | undefined) ??
+    (parsedData.learning_name as string | null | undefined) ??
+    (parsedData.learning_id as string | null | undefined);
   return (
     <div className="text-xs text-text-secondary space-y-2">
       <span className="inline-flex px-2 py-0.5 rounded-full bg-bg-chip text-text-muted">
         {formatValue(parsedData.polarity)}
       </span>
+      <DetailLine label="Learning" value={learningValue} />
       <DetailLine label="Summary" value={parsedData.summary} />
       <DetailLine label="Quote" value={parsedData.quote} />
     </div>

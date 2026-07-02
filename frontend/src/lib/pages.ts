@@ -38,6 +38,11 @@ export const PAGE_META: Record<PageId, PageMeta> = {
       "wellbeing_today",
     ],
   },
+  learnings: {
+    id: "learnings",
+    supportedWidgets: [],
+    defaultRailWidgets: [],
+  },
   goals: {
     id: "goals",
     supportedWidgets: [

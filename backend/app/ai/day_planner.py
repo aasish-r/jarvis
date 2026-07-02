@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime, timedelta
+import re
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +44,8 @@ DAY_PLAN_SYSTEM = (
     "in skipped_tasks with reasoning\n"
     "- Mix effort categories within the day — alternate deep work with lighter tasks\n"
     "- Include breaks between intense focus blocks (at least 15min every 90min)\n"
+    "- Use relevant learnings as gentle context when they directly match the day's constraints; "
+    "do not mention every learning.\n"
     "- Consider sleep quality and energy levels when placing demanding tasks\n\n"
     "Output JSON with this exact structure:\n"
     "{\n"
@@ -76,6 +79,44 @@ DAY_PLAN_SYSTEM = (
 
 MAX_ATTEMPTS = 3
 _VALID_LIFE_AREAS = {"work", "personal"}
+_LEARNING_CONTEXT_LIMIT = 8
+_LEARNING_MATCH_STOPWORDS = frozenset(
+    {
+        "about",
+        "after",
+        "before",
+        "being",
+        "count",
+        "counts",
+        "could",
+        "every",
+        "first",
+        "from",
+        "have",
+        "into",
+        "just",
+        "more",
+        "other",
+        "should",
+        "still",
+        "suggest",
+        "than",
+        "that",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "this",
+        "use",
+        "useful",
+        "very",
+        "when",
+        "with",
+        "work",
+        "your",
+    }
+)
 
 
 def _clean_life_area(value: str | None) -> str | None:
@@ -142,16 +183,24 @@ class DayPlanner:
         """
         # Assemble context sections
         user_msg = self._build_prompt(day_plan, day_start, day_end)
+        learning_match_context = user_msg
         task_life_areas = _collect_task_life_areas(day_plan)
 
         # Add conditional cross-domain context
         sleep_context = await _get_recent_sleep(db, user_id, day_plan.date)
         if sleep_context:
             user_msg += f"\n\nLast night's sleep:\n{sleep_context}"
+            learning_match_context += f"\n\nLast night's sleep:\n{sleep_context}"
 
         feedback_context = await _get_recent_feedback(db, user_id)
         if feedback_context:
             user_msg += f"\n\nRecent plan feedback (last 7 days):\n{feedback_context}"
+
+        learnings_context = await _get_active_learnings_context(
+            db, user_id, learning_match_context
+        )
+        if learnings_context:
+            user_msg += f"\n\nRelevant learnings:\n{learnings_context}"
 
         # Retry loop (D-07: up to 2 retries = 3 total attempts)
         attempts = 0
@@ -422,7 +471,8 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
     """Query ai_audit_logs for recent day_plan_feedback (D-12)."""
     from app.domains.audit.models import AiAuditLog
 
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    # Audit rows are stored as naive UTC datetimes, so compare with the same shape.
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).replace(tzinfo=None)
     result = await db.execute(
         select(AiAuditLog)
         .where(
@@ -439,11 +489,79 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
 
     feedback_entries = []
     for log in logs:
+        created_at = log.created_at
+        if created_at:
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            else:
+                created_at = created_at.astimezone(timezone.utc)
         entry = {
-            "date": log.created_at.strftime("%Y-%m-%d") if log.created_at else "",
+            "created_at": created_at.isoformat().replace("+00:00", "Z") if created_at else "",
             "action": log.output_data.get("action", "unknown") if log.output_data else "unknown",
             "reason": log.output_data.get("reason", "") if log.output_data else "",
         }
         feedback_entries.append(entry)
 
     return json.dumps(feedback_entries, indent=2)
+
+
+async def _get_active_learnings_context(
+    db: AsyncSession, user_id: str, context_text: str
+) -> str | None:
+    from app.domains.learnings.service import active_learnings_context
+
+    learnings = await active_learnings_context(db, user_id)
+    if not learnings:
+        return None
+    return _serialize_relevant_learnings(learnings, context_text)
+
+
+def _serialize_relevant_learnings(learnings: list[dict], context_text: str) -> str | None:
+    context_tokens = _tokenize_learning_text(context_text)
+    if not context_tokens:
+        return None
+
+    formatted = []
+    for item in learnings:
+        learning_tokens = _tokenize_learning_text(
+            " ".join(
+                str(value)
+                for value in (
+                    item.get("title"),
+                    item.get("lesson"),
+                    item.get("trigger_pattern"),
+                    item.get("reframe"),
+                    item.get("jarvis_reminder"),
+                    " ".join(
+                        str(evidence.get("summary", "")) for evidence in item.get("recent_evidence", [])
+                    ),
+                )
+                if value
+            )
+        )
+        if not (context_tokens & learning_tokens):
+            continue
+        formatted.append(
+            {
+                "title": item["title"],
+                "lesson": item["lesson"],
+                "trigger_pattern": item.get("trigger_pattern"),
+                "reframe": item.get("reframe"),
+                "jarvis_reminder": item.get("jarvis_reminder"),
+                "recent_evidence": item.get("recent_evidence", []),
+            }
+        )
+        if len(formatted) >= _LEARNING_CONTEXT_LIMIT:
+            break
+
+    if not formatted:
+        return None
+    return json.dumps(formatted, indent=2)
+
+
+def _tokenize_learning_text(text: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[a-z0-9]+", text.lower())
+        if len(token) >= 3 and token not in _LEARNING_MATCH_STOPWORDS
+    }
