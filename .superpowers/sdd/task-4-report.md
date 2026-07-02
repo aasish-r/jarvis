@@ -113,3 +113,38 @@ Results:
 ## Commit(s) created
 
 - Pending at report write time; commit created after final verification.
+
+## Review fix follow-up
+
+Addressed the frontend review findings without widening scope:
+
+- replaced the `window.prompt` creation path in `frontend/src/pages/Learnings.tsx` with a compact in-page create form that keeps the existing Jarvis shell styling
+- wired `addEvidence` into the page and added per-column evidence creation controls for `followed`, `drifted`, and `noticed`
+- expanded `frontend/src/__tests__/pages/Learnings.test.tsx` to cover manual create, archive fallback to empty state, and evidence creation across all three polarities
+
+### Focused red -> green evidence
+
+Red, before the page fix:
+
+```bash
+cd frontend && npm test -- --run src/__tests__/pages/Learnings.test.tsx
+```
+
+Observed failures:
+
+- `Not implemented: Window's prompt() method`
+- missing in-app controls for create and evidence actions caused the new page tests to fail
+
+Green, after the page fix:
+
+```bash
+cd frontend && npm test -- --run src/__tests__/pages/Learnings.test.tsx
+cd frontend && npm run typecheck
+cd frontend && npx eslint src/pages/Learnings.tsx src/__tests__/pages/Learnings.test.tsx
+```
+
+Observed results:
+
+- `1 passed`, `5 tests passed`
+- `tsc -b` passed
+- focused eslint check passed with no findings
