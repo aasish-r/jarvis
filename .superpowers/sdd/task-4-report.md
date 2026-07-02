@@ -148,3 +148,24 @@ Observed results:
 - `1 passed`, `5 tests passed`
 - `tsc -b` passed
 - focused eslint check passed with no findings
+
+## Review fix follow-up 2
+
+Addressed the remaining Task 4 review issue:
+
+- changed the evidence form's default date to use the repo's local-date helper instead of `toISOString()`, so new evidence defaults to the user's local day
+- pinned that behavior in the page test by asserting the date input starts at `todayLocalIso()`
+
+Focused verification:
+
+```bash
+cd frontend && npm test -- --run src/__tests__/pages/Learnings.test.tsx
+cd frontend && npm run typecheck
+cd frontend && npx eslint src/pages/Learnings.tsx src/__tests__/pages/Learnings.test.tsx
+```
+
+Observed results:
+
+- `1 passed`, `5 tests passed`
+- `tsc -b` passed
+- focused eslint check passed with no findings
