@@ -70,6 +70,7 @@ def extraction_prompt(
     today: date | None = None,
     active_tasks: list[dict] | None = None,
     wellbeing_context: dict | None = None,
+    active_learnings: list[dict] | None = None,
 ) -> tuple[str, str]:
     active_domains = [k.replace("has_", "") for k, v in triaged_domains.items() if v]
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
@@ -119,6 +120,18 @@ def extraction_prompt(
             "Do NOT fabricate tasks or events from it."
         )
 
+    learnings_block = ""
+    if active_learnings:
+        learnings_block = (
+            "\n\nActive learnings from prior journal reflection:\n"
+            f"{json.dumps(active_learnings, indent=2, default=str)}\n"
+            "You may emit `learning_evidence` when this entry clearly follows, drifts from, "
+            "or notices an existing learning. Use polarity exactly as followed | drifted | noticed. "
+            "Set parsed_data.learning_id, parsed_data.polarity, parsed_data.summary, "
+            "and optional parsed_data.quote. You may emit `learning` for a genuinely new durable lesson. "
+            "Do not infer learnings from vague mood alone."
+        )
+
     system = (
         f"{WITNESS_FRAMING}\n\n"
         "Extract structured data from this journal entry. "
@@ -127,7 +140,8 @@ def extraction_prompt(
         f"Domains to extract: {', '.join(active_domains)}\n\n"
         "For each extracted item, return:\n"
         '- type: one of "task", "task_action", "workout", "weight", "meal", "meal_skip", '
-        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone"\n'
+        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone", '
+        '"learning", "learning_evidence"\n'
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         f"{_TASK_PARSED_DATA_SPEC}"
@@ -232,6 +246,9 @@ def extraction_prompt(
         "  - event: {event_type, category, data}\n"
         "  - goal_progress: {sentiment (1-5, where 1=frustrated 3=neutral 5=elated), "
         "note (what the user said about their progress)}\n"
+        "  - learning: {title, lesson, trigger_pattern, reframe, jarvis_reminder, tags}\n"
+        "  - learning_evidence: {learning_id, occurred_on (YYYY-MM-DD or null), "
+        "polarity ('followed'|'drifted'|'noticed'), summary, quote}\n"
         "- goal_id: if the item clearly relates to a user goal, include the "
         "goal id. Otherwise omit. For tasks, also include goal_id inside parsed_data "
         "when it matches a goal.\n\n"
@@ -245,6 +262,7 @@ def extraction_prompt(
         f"User's active goals:\n{goals_block}"
         f"{task_action_block}"
         f"{wellbeing_block}"
+        f"{learnings_block}"
     )
     user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user

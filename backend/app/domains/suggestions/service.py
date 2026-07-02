@@ -399,6 +399,42 @@ def _materialize_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
     return None
 
 
+async def _materialize_learning(db: AsyncSession, user_id: str, suggestion: Suggestion):
+    from app.domains.learnings.service import create_learning
+
+    return await create_learning(db, user_id, suggestion.parsed_data or {})
+
+
+async def _materialize_learning_evidence(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+):
+    from app.core.models import InputSource
+    from app.domains.learnings.service import create_evidence, get_learning
+
+    parsed = dict(suggestion.parsed_data or {})
+    occurred_on = _parse_date(parsed.get("occurred_on"))
+    if occurred_on is None:
+        fallback_date = date.today()
+        if suggestion.input_source_id:
+            result = await db.execute(
+                select(InputSource).where(
+                    InputSource.id == suggestion.input_source_id,
+                    InputSource.user_id == user_id,
+                )
+            )
+            source = result.scalar_one_or_none()
+            if source and source.date:
+                fallback_date = source.date
+        occurred_on = fallback_date
+    learning_id = parsed.get("learning_id")
+    if not learning_id or not await get_learning(db, user_id, learning_id):
+        raise ValueError("Invalid learning_id for learning_evidence")
+    parsed.pop("learning_id", None)
+    parsed["occurred_on"] = occurred_on
+    parsed["input_source_id"] = suggestion.input_source_id
+    return await create_evidence(db, user_id, learning_id, parsed)
+
+
 async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> None:
     parsed = suggestion.parsed_data or {}
     target_goal_id = parsed.get("target_goal_id")
@@ -472,6 +508,8 @@ MATERIALIZE_MAP = {
     "fitness_milestone": ("events", _materialize_fitness_milestone),
     "goal_progress": ("goal_progress", _materialize_goal_progress),
     "goal_nudge": ("goals", _materialize_goal_nudge),
+    "learning": ("learnings", _materialize_learning),
+    "learning_evidence": ("learning_evidence", _materialize_learning_evidence),
 }
 
 

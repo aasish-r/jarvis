@@ -238,3 +238,69 @@ async def test_foreign_user_cannot_update_learning(client, auth_headers):
         json={"title": "Should not work"},
     )
     assert updated.status_code == 404
+
+
+async def test_approve_learning_suggestion_creates_learning(client, auth_headers, db):
+    from app.domains.suggestions.models import Suggestion
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="learning",
+        body_text="Don't put a high bar to start",
+        parsed_data={
+            "title": "Don't put a high bar to start",
+            "lesson": "A 30 minute start is still useful momentum.",
+            "trigger_pattern": "Waiting for a perfect 1 hour session.",
+            "reframe": "Starting small beats skipping.",
+            "jarvis_reminder": "Suggest a shorter recovery block.",
+            "tags": ["focus", "planning"],
+        },
+    )
+    db.add(suggestion)
+    await db.flush()
+    suggestion_id = suggestion.id
+
+    approved = await client.post(f"/api/suggestions/{suggestion_id}/approve", headers=auth_headers)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["created_record"]["table"] == "learnings"
+
+    listed = await client.get("/api/learnings", headers=auth_headers)
+    assert listed.json()[0]["title"] == "Don't put a high bar to start"
+
+
+async def test_approve_learning_evidence_suggestion_creates_evidence(client, auth_headers, db):
+    from app.domains.suggestions.models import Suggestion
+
+    learning = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Start smaller", "lesson": "Small starts count."},
+    )
+    learning_id = learning.json()["id"]
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="learning_evidence",
+        body_text="Skipped because there was no full hour.",
+        parsed_data={
+            "learning_id": learning_id,
+            "occurred_on": "2026-07-01",
+            "polarity": "drifted",
+            "summary": "Skipped because there was no full hour.",
+            "quote": "no full hour",
+        },
+    )
+    db.add(suggestion)
+    await db.flush()
+    suggestion_id = suggestion.id
+
+    approved = await client.post(f"/api/suggestions/{suggestion_id}/approve", headers=auth_headers)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["created_record"]["table"] == "learning_evidence"
+
+    detail = await client.get(f"/api/learnings/{learning_id}", headers=auth_headers)
+    assert detail.json()["evidence_counts"]["drifted"] == 1
