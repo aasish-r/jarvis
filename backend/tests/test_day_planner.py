@@ -9,7 +9,7 @@ Tests cover all four hard constraints from D-06:
 Plus: soft guideline warnings do NOT reject the plan.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -478,6 +478,25 @@ async def test_recent_feedback_serializes_utc_timestamps(db, sample_user):
     await db.flush()
 
     feedback = await _get_recent_feedback(db, sample_user.id)
+
+    assert feedback is not None
+    assert '"created_at": "2026-07-01T06:30:00Z"' in feedback
+
+
+@pytest.mark.asyncio
+async def test_recent_feedback_normalizes_non_utc_offsets():
+    log = SimpleNamespace(
+        created_at=datetime(
+            2026, 7, 1, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))
+        ),
+        output_data={"action": "accepted", "reason": "Good fit"},
+    )
+    db = AsyncMock()
+    db.execute.return_value = SimpleNamespace(
+        scalars=lambda: SimpleNamespace(all=lambda: [log])
+    )
+
+    feedback = await _get_recent_feedback(db, "user-1")
 
     assert feedback is not None
     assert '"created_at": "2026-07-01T06:30:00Z"' in feedback

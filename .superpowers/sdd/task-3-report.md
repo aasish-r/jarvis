@@ -153,3 +153,22 @@ Output summary:
 
 - `15 passed in 0.62s`
 - `0 warnings`
+
+## 2026-07-02 task-review follow-up 3
+
+Addressed the last remaining Task 3 review item:
+
+- normalized timezone-aware feedback timestamps with `astimezone(timezone.utc)` before serialization
+- kept naive timestamps treated as UTC for SQLite-backed local rows
+- added a focused regression test that exercises a non-UTC aware audit timestamp through a mocked audit row, since the SQLite test fixture drops timezone offsets on round-trip
+
+Focused verification command:
+
+```bash
+backend/.venv/bin/pytest backend/tests/test_day_planner.py -q
+```
+
+Output summary:
+
+- `16 passed in 0.67s`
+- `0 warnings`
