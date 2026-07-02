@@ -510,7 +510,7 @@ async def _get_active_learnings_context(
 ) -> str | None:
     from app.domains.learnings.service import active_learnings_context
 
-    learnings = await active_learnings_context(db, user_id, limit=None)
+    learnings = await active_learnings_context(db, user_id)
     if not learnings:
         return None
     return _serialize_relevant_learnings(learnings, context_text)

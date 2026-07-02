@@ -123,7 +123,7 @@ class ExtractionEngine:
         active_learnings: list[dict] = []
         if triage.has_journal_reflection and db is not None and user_id:
             try:
-                active_learnings = await active_learnings_context(db, user_id, limit=None)
+                active_learnings = await active_learnings_context(db, user_id)
             except Exception:
                 logger.exception("Failed to load learnings context user=%s", user_id)
                 active_learnings = []

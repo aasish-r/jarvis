@@ -1,10 +1,11 @@
 from collections import Counter, defaultdict
+from datetime import date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.learnings.models import Learning, LearningEvidence
-from app.domains.learnings.schemas import LearningStatus
+from app.domains.learnings.schemas import EvidenceCreate, LearningCreate, LearningStatus
 
 POLARITIES = ("followed", "drifted", "noticed")
 _UPDATABLE_LEARNING_FIELDS = frozenset(
@@ -89,6 +90,13 @@ async def create_learning(db: AsyncSession, user_id: str, data: dict) -> Learnin
     return learning
 
 
+async def materialize_learning_suggestion(
+    db: AsyncSession, user_id: str, data: dict
+) -> Learning:
+    validated = LearningCreate.model_validate(data)
+    return await create_learning(db, user_id, validated.model_dump())
+
+
 async def update_learning(db: AsyncSession, learning: Learning, data: dict) -> Learning:
     if not data:
         return learning
@@ -113,9 +121,32 @@ async def create_evidence(
 ) -> LearningEvidence:
     evidence = LearningEvidence(user_id=user_id, learning_id=learning_id, **data)
     db.add(evidence)
+    await _touch_learning(db, learning_id)
     await db.flush()
     await db.refresh(evidence)
     return evidence
+
+
+async def materialize_learning_evidence_suggestion(
+    db: AsyncSession,
+    user_id: str,
+    data: dict,
+    *,
+    input_source_id: str | None = None,
+    fallback_date: date | None = None,
+) -> LearningEvidence:
+    payload = dict(data)
+    learning_id = payload.pop("learning_id", None)
+    if not payload.get("occurred_on"):
+        if fallback_date is None:
+            raise ValueError("occurred_on is required for learning evidence")
+        payload["occurred_on"] = fallback_date
+    if input_source_id is not None:
+        payload["input_source_id"] = input_source_id
+    if not learning_id:
+        raise ValueError("learning_id is required for learning evidence")
+    validated = EvidenceCreate.model_validate(payload)
+    return await create_evidence(db, user_id, learning_id, validated.model_dump())
 
 
 async def get_evidence(
@@ -140,12 +171,14 @@ async def update_evidence(
         if key not in _UPDATABLE_EVIDENCE_FIELDS:
             continue
         setattr(evidence, key, value)
+    await _touch_learning(db, evidence.learning_id)
     await db.flush()
     await db.refresh(evidence)
     return evidence
 
 
 async def delete_evidence(db: AsyncSession, evidence: LearningEvidence) -> None:
+    await _touch_learning(db, evidence.learning_id)
     await db.delete(evidence)
     await db.flush()
 
@@ -166,19 +199,34 @@ async def active_learnings_context(
         return []
 
     learning_ids = [learning.id for learning in learnings]
-    evidence_result = await db.execute(
-        select(LearningEvidence)
+    ranked_evidence = (
+        select(
+            LearningEvidence.id.label("id"),
+            func.row_number()
+            .over(
+                partition_by=LearningEvidence.learning_id,
+                order_by=(
+                    LearningEvidence.occurred_on.desc(),
+                    LearningEvidence.created_at.desc(),
+                ),
+            )
+            .label("rank"),
+        )
         .where(
             LearningEvidence.user_id == user_id,
             LearningEvidence.learning_id.in_(learning_ids),
         )
-        .order_by(LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
+        .subquery()
+    )
+    evidence_result = await db.execute(
+        select(LearningEvidence)
+        .join(ranked_evidence, LearningEvidence.id == ranked_evidence.c.id)
+        .where(ranked_evidence.c.rank <= 3)
+        .order_by(LearningEvidence.learning_id, LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
     )
     recent_by_learning: dict[str, list[dict]] = defaultdict(list)
     for evidence in evidence_result.scalars().all():
         items = recent_by_learning[evidence.learning_id]
-        if len(items) >= 3:
-            continue
         items.append(
             {
                 "polarity": evidence.polarity,
@@ -199,3 +247,10 @@ async def active_learnings_context(
         }
         for learning in learnings
     ]
+
+
+async def _touch_learning(db: AsyncSession, learning_id: str) -> None:
+    result = await db.execute(select(Learning).where(Learning.id == learning_id))
+    learning = result.scalar_one_or_none()
+    if learning is not None:
+        learning.updated_at = datetime.now()

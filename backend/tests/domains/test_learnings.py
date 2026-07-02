@@ -138,6 +138,39 @@ async def test_active_learnings_context_excludes_archived_items(client, auth_hea
     assert [item["title"] for item in context] == ["Keep starts small"]
 
 
+async def test_active_learnings_context_prioritizes_recent_evidence(client, auth_headers, db):
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+
+    created_ids: list[str] = []
+    for idx in range(9):
+        res = await client.post(
+            "/api/learnings",
+            headers=auth_headers,
+            json={
+                "title": f"Learning {idx + 1}",
+                "lesson": f"Lesson {idx + 1}",
+            },
+        )
+        assert res.status_code == 200, res.text
+        created_ids.append(res.json()["id"])
+
+    evidence_res = await client.post(
+        f"/api/learnings/{created_ids[0]}/evidence",
+        headers=auth_headers,
+        json={
+            "occurred_on": "2026-07-02",
+            "polarity": "followed",
+            "summary": "Fresh evidence for learning 1",
+        },
+    )
+    assert evidence_res.status_code == 200, evidence_res.text
+
+    context = await active_learnings_context(db, user_id)
+    assert len(context) == 8
+    assert context[0]["title"] == "Learning 1"
+
+
 async def test_invalid_evidence_polarity_rejected(client, auth_headers):
     created = await client.post(
         "/api/learnings",
@@ -298,6 +331,27 @@ async def test_approve_learning_suggestion_creates_learning(client, auth_headers
     assert listed.json()[0]["title"] == "Don't put a high bar to start"
 
 
+async def test_approve_invalid_learning_suggestion_rejected(client, auth_headers, db):
+    from app.domains.suggestions.models import Suggestion
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="learning",
+        body_text="Invalid learning",
+        parsed_data={
+            "title": " ",
+            "lesson": "   ",
+        },
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=auth_headers)
+    assert res.status_code == 400, res.text
+
+
 async def test_approve_learning_evidence_suggestion_creates_evidence(client, auth_headers, db):
     from app.domains.suggestions.models import Suggestion
 
@@ -332,3 +386,91 @@ async def test_approve_learning_evidence_suggestion_creates_evidence(client, aut
 
     detail = await client.get(f"/api/learnings/{learning_id}", headers=auth_headers)
     assert detail.json()["evidence_counts"]["drifted"] == 1
+
+
+async def test_bulk_approve_skips_invalid_learning_suggestion(client, auth_headers, db):
+    from app.domains.suggestions.models import Suggestion
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+    valid = Suggestion(
+        user_id=user_id,
+        type="learning",
+        body_text="Valid learning",
+        parsed_data={
+            "title": "Valid learning",
+            "lesson": "A valid lesson.",
+        },
+    )
+    invalid = Suggestion(
+        user_id=user_id,
+        type="learning",
+        body_text="Invalid learning",
+        parsed_data={
+            "title": " ",
+            "lesson": "   ",
+        },
+    )
+    db.add_all([valid, invalid])
+    await db.flush()
+
+    res = await client.post(
+        "/api/suggestions/bulk",
+        headers=auth_headers,
+        json={
+            "actions": [
+                {"id": invalid.id, "action": "approve"},
+                {"id": valid.id, "action": "approve"},
+            ]
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["processed"] == 1
+
+
+async def test_approve_learning_evidence_suggestion_uses_source_date_when_missing_occurred_on(
+    client, auth_headers, db
+):
+    from datetime import date
+
+    from app.core.models import InputSource
+    from app.domains.suggestions.models import Suggestion
+
+    learning = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Start smaller", "lesson": "Small starts count."},
+    )
+    learning_id = learning.json()["id"]
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+    source = InputSource(
+        user_id=user_id,
+        type="journal",
+        content="Journal reflection",
+        date=date(2026, 7, 2),
+        extraction_status="done",
+    )
+    db.add(source)
+    await db.flush()
+
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="learning_evidence",
+        body_text="Skipped because there was no full hour.",
+        input_source_id=source.id,
+        parsed_data={
+            "learning_id": learning_id,
+            "polarity": "drifted",
+            "summary": "Skipped because there was no full hour.",
+        },
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    approved = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=auth_headers)
+    assert approved.status_code == 200, approved.text
+
+    detail = await client.get(f"/api/learnings/{learning_id}", headers=auth_headers)
+    assert detail.json()["evidence"][0]["occurred_on"] == "2026-07-02"

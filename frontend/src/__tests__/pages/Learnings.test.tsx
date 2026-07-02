@@ -6,6 +6,7 @@ import {
   archiveLearning,
   createLearning,
   createLearningEvidence,
+  updateLearning,
 } from "../../api/learnings";
 import { todayLocalIso } from "../../lib/dates";
 import type { Learning, LearningDetail, LearningEvidence } from "../../types/api";
@@ -55,10 +56,14 @@ const baseEvidence: LearningEvidence[] = [
 let learningsData: Learning[] = [baseLearning];
 let detailData: LearningDetail = { ...baseLearning, evidence: [...baseEvidence] };
 let evidenceCounter = 2;
+let detailFailureId: string | null = null;
 
 vi.mock("../../api/learnings", () => ({
   listLearnings: vi.fn(async () => learningsData),
   getLearning: vi.fn(async (id: string) => {
+    if (id === detailFailureId) {
+      throw new Error(`Failed to load learning: ${id}`);
+    }
     if (id === detailData.id) {
       return detailData;
     }
@@ -82,7 +87,38 @@ vi.mock("../../api/learnings", () => ({
     detailData = { ...created, evidence: [] };
     return created;
   }),
-  updateLearning: vi.fn(),
+  updateLearning: vi.fn(
+    async (
+      id: string,
+      patch: Partial<{
+        title: string;
+        lesson: string;
+        trigger_pattern?: string | null;
+        reframe?: string | null;
+        jarvis_reminder?: string | null;
+        tags?: string[];
+      }>,
+    ) => {
+      const next = {
+        ...detailData,
+        ...patch,
+        id,
+        evidence: detailData.evidence,
+        evidence_counts: detailData.evidence_counts,
+      } as LearningDetail;
+      detailData = next;
+      learningsData = learningsData.map((learning) =>
+        learning.id === id
+          ? {
+              ...learning,
+              ...patch,
+              evidence_counts: next.evidence_counts,
+            }
+          : learning,
+      );
+      return next;
+    },
+  ),
   archiveLearning: vi.fn(async (id: string) => {
     learningsData = learningsData.filter((learning) => learning.id !== id);
     if (detailData.id === id) {
@@ -143,6 +179,7 @@ beforeEach(() => {
   learningsData = [{ ...baseLearning }];
   detailData = { ...baseLearning, evidence: [...baseEvidence] };
   evidenceCounter = 2;
+  detailFailureId = null;
   vi.clearAllMocks();
 });
 
@@ -184,7 +221,24 @@ test("manual create uses the in-app form and adds the learning", async () => {
       lesson: "A short draft keeps momentum alive.",
     }),
   );
-  expect(await screen.findByText("Make the first draft smaller")).toBeInTheDocument();
+  expect(await screen.findAllByText("Make the first draft smaller")).toHaveLength(2);
+});
+
+test("create failure shows an inline error", async () => {
+  vi.mocked(createLearning).mockRejectedValueOnce(new Error("boom"));
+
+  renderPage();
+
+  fireEvent.click(await screen.findByRole("button", { name: "+ New learning" }));
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Failing learning" },
+  });
+  fireEvent.change(screen.getByLabelText("Lesson"), {
+    target: { value: "This should fail." },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save learning" }));
+
+  expect(await screen.findByText("Could not save learning.")).toBeInTheDocument();
 });
 
 test("archiving the selected learning falls back to the empty state", async () => {
@@ -195,6 +249,44 @@ test("archiving the selected learning falls back to the empty state", async () =
 
   await waitFor(() => expect(archiveLearning).toHaveBeenCalledWith("learn-1"));
   expect(await screen.findByText("No learnings yet")).toBeInTheDocument();
+});
+
+test("editing the selected learning saves changes in place", async () => {
+  renderPage();
+
+  fireEvent.click(await screen.findByText("Don't put a high bar to start"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Start smaller and sooner" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() =>
+    expect(updateLearning).toHaveBeenCalledWith("learn-1", {
+      title: "Start smaller and sooner",
+      lesson: "A 30 minute start is still useful momentum.",
+      trigger_pattern: "Waiting for a perfect 1 hour session.",
+      reframe: "Starting small beats skipping.",
+      jarvis_reminder: "Suggest a shorter recovery block.",
+      tags: ["focus"],
+    }),
+  );
+  expect(await screen.findAllByText("Start smaller and sooner")).toHaveLength(2);
+});
+
+test("edit failure shows an inline error", async () => {
+  vi.mocked(updateLearning).mockRejectedValueOnce(new Error("boom"));
+
+  renderPage();
+
+  fireEvent.click(await screen.findByText("Don't put a high bar to start"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "New title that fails" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(await screen.findByText("Could not save changes.")).toBeInTheDocument();
 });
 
 test("each evidence column can add new evidence", async () => {
@@ -270,4 +362,18 @@ test("switching selected learnings resets evidence draft state", async () => {
 
   expect(screen.queryByDisplayValue("Draft that should not leak.")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save evidence" })).not.toBeInTheDocument();
+});
+
+test("detail loading failures show an error and retry path", async () => {
+  learningsData = [{ ...baseLearning }, { ...secondLearning }];
+  detailFailureId = secondLearning.id;
+
+  renderPage();
+
+  fireEvent.click(await screen.findByText("Keep errands after deep work"));
+
+  expect(
+    await screen.findByText("Could not load the selected learning."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });
