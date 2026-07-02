@@ -134,3 +134,22 @@ Output summary:
 
 - `13 passed in 0.48s`
 - `0 warnings`
+
+## 2026-07-02 task-review follow-up 2
+
+Addressed the remaining Task 3 review gaps without broadening scope:
+
+- changed recent planner feedback serialization to emit `created_at` as a full UTC ISO timestamp instead of a date-only field
+- added a focused regression test that proves sleep context alone can make a learning relevant to the planner prompt
+- added a focused regression test for `_get_recent_feedback(...)` UTC timestamp serialization
+
+Focused verification command:
+
+```bash
+backend/.venv/bin/pytest backend/tests/test_day_planner.py -q
+```
+
+Output summary:
+
+- `15 passed in 0.62s`
+- `0 warnings`
