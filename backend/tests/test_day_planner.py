@@ -13,10 +13,12 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from app.ai.day_planner import DayPlanner
 from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
-from app.domains.planner.schemas import GuidelineProgressOut, RuleProgress
+from app.domains.planner.schemas import DayPlan, GuidelineProgressOut, RuleProgress
 from app.domains.planner.validator import validate_proposed_plan
 
 
@@ -305,3 +307,45 @@ class TestDayPlannerLifeAreaFallback:
 
         assert result["error"] is False
         assert result["proposal"]["blocks"][0]["life_area"] == "work"
+
+
+@pytest.mark.asyncio
+async def test_day_planner_prompt_includes_active_learnings(monkeypatch, db, sample_user):
+    captured = {}
+
+    async def fake_context(db, user_id, limit=8):
+        return [
+            {
+                "id": "learn-1",
+                "title": "Don't put a high bar to start",
+                "lesson": "A 30 minute start is still useful momentum.",
+                "trigger_pattern": "Waiting for a perfect 1 hour session.",
+                "reframe": "Starting small beats skipping.",
+                "jarvis_reminder": "Suggest a shorter recovery block.",
+                "recent_evidence": [],
+            }
+        ]
+
+    async def fake_complete(prompt, response_model, system_prompt=None, temperature=0.3):
+        captured["prompt"] = prompt
+        return response_model(
+            blocks=[],
+            skipped_tasks=[],
+            plan_summary="Plan lightly.",
+        )
+
+    monkeypatch.setattr("app.domains.learnings.service.active_learnings_context", fake_context)
+    planner = DayPlanner(SimpleNamespace(complete=fake_complete, model="test"))
+
+    day_plan = DayPlan(
+        date=date(2026, 7, 1),
+        scheduled_blocks=[],
+        gcal_events=[],
+        unscheduled_tasks=[],
+        guidelines=[],
+    )
+    result = await planner.generate(db, sample_user.id, day_plan)
+
+    assert result["error"] is False
+    assert "Relevant learnings" in captured["prompt"]
+    assert "Don't put a high bar to start" in captured["prompt"]

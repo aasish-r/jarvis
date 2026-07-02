@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -148,3 +148,52 @@ async def update_evidence(
 async def delete_evidence(db: AsyncSession, evidence: LearningEvidence) -> None:
     await db.delete(evidence)
     await db.flush()
+
+
+async def active_learnings_context(
+    db: AsyncSession, user_id: str, limit: int = 8
+) -> list[dict]:
+    result = await db.execute(
+        select(Learning)
+        .where(Learning.user_id == user_id, Learning.status == "active")
+        .order_by(Learning.updated_at.desc())
+        .limit(limit)
+    )
+    learnings = list(result.scalars().all())
+    if not learnings:
+        return []
+
+    learning_ids = [learning.id for learning in learnings]
+    evidence_result = await db.execute(
+        select(LearningEvidence)
+        .where(
+            LearningEvidence.user_id == user_id,
+            LearningEvidence.learning_id.in_(learning_ids),
+        )
+        .order_by(LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
+    )
+    recent_by_learning: dict[str, list[dict]] = defaultdict(list)
+    for evidence in evidence_result.scalars().all():
+        items = recent_by_learning[evidence.learning_id]
+        if len(items) >= 3:
+            continue
+        items.append(
+            {
+                "polarity": evidence.polarity,
+                "summary": evidence.summary,
+                "occurred_on": evidence.occurred_on.isoformat(),
+            }
+        )
+
+    return [
+        {
+            "id": learning.id,
+            "title": learning.title,
+            "lesson": learning.lesson,
+            "trigger_pattern": learning.trigger_pattern,
+            "reframe": learning.reframe,
+            "jarvis_reminder": learning.jarvis_reminder,
+            "recent_evidence": recent_by_learning.get(learning.id, []),
+        }
+        for learning in learnings
+    ]
