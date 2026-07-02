@@ -76,7 +76,7 @@ async def get_learning_detail(
             LearningEvidence.user_id == user_id,
             LearningEvidence.learning_id == learning.id,
         )
-        .order_by(LearningEvidence.occurred_on.asc(), LearningEvidence.created_at.asc())
+        .order_by(LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
     )
     return learning, counts.get(learning.id, _empty_counts()), list(result.scalars().all())
 

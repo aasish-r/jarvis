@@ -65,12 +65,16 @@ async def test_learning_detail_splits_evidence(client, auth_headers):
     assert created.status_code == 200, created.text
     learning_id = created.json()["id"]
 
-    for polarity in ["followed", "drifted", "noticed"]:
+    for occurred_on, polarity in [
+        ("2026-07-01", "followed"),
+        ("2026-07-03", "drifted"),
+        ("2026-07-02", "noticed"),
+    ]:
         res = await client.post(
             f"/api/learnings/{learning_id}/evidence",
             headers=auth_headers,
             json={
-                "occurred_on": "2026-07-01",
+                "occurred_on": occurred_on,
                 "polarity": polarity,
                 "summary": f"{polarity} example",
             },
@@ -79,10 +83,10 @@ async def test_learning_detail_splits_evidence(client, auth_headers):
 
     detail = await client.get(f"/api/learnings/{learning_id}", headers=auth_headers)
     assert detail.status_code == 200, detail.text
-    assert [e["polarity"] for e in detail.json()["evidence"]] == [
-        "followed",
-        "drifted",
-        "noticed",
+    assert [(e["occurred_on"], e["polarity"]) for e in detail.json()["evidence"]] == [
+        ("2026-07-03", "drifted"),
+        ("2026-07-02", "noticed"),
+        ("2026-07-01", "followed"),
     ]
 
 
