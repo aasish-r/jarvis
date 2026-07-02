@@ -489,8 +489,11 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
     feedback_entries = []
     for log in logs:
         created_at = log.created_at
-        if created_at and created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
+        if created_at:
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            else:
+                created_at = created_at.astimezone(timezone.utc)
         entry = {
             "created_at": created_at.isoformat().replace("+00:00", "Z") if created_at else "",
             "action": log.output_data.get("action", "unknown") if log.output_data else "unknown",
