@@ -171,6 +171,9 @@ function SuggestionDetails({ suggestion }: DetailsProps) {
   const { type, parsed_data } = suggestion;
   if (type === "task") return <TaskDetails parsedData={parsed_data} />;
   if (type === "meal") return <MealDetails suggestion={suggestion} />;
+  if (type === "learning") return <LearningDetails parsedData={parsed_data} />;
+  if (type === "learning_evidence")
+    return <LearningEvidenceDetails parsedData={parsed_data} />;
   if (type === "weight") return <WeightDetails parsedData={parsed_data} />;
   if (type === "workout") return <WorkoutDetails parsedData={parsed_data} />;
   if (type === "fitness_milestone")
@@ -251,6 +254,37 @@ function WorkoutDetails({
         durationMinutes={dur}
         source={source}
       />
+    </div>
+  );
+}
+
+function LearningDetails({
+  parsedData,
+}: {
+  parsedData: Record<string, unknown>;
+}) {
+  return (
+    <div className="text-xs text-text-secondary space-y-2">
+      <DetailLine label="Lesson" value={parsedData.lesson} />
+      <DetailLine label="Trigger" value={parsedData.trigger_pattern} />
+      <DetailLine label="Reframe" value={parsedData.reframe} />
+      <DetailLine label="Reminder" value={parsedData.jarvis_reminder} />
+    </div>
+  );
+}
+
+function LearningEvidenceDetails({
+  parsedData,
+}: {
+  parsedData: Record<string, unknown>;
+}) {
+  return (
+    <div className="text-xs text-text-secondary space-y-2">
+      <span className="inline-flex px-2 py-0.5 rounded-full bg-bg-chip text-text-muted">
+        {formatValue(parsedData.polarity)}
+      </span>
+      <DetailLine label="Summary" value={parsedData.summary} />
+      <DetailLine label="Quote" value={parsedData.quote} />
     </div>
   );
 }
@@ -336,5 +370,15 @@ function Field({ label, value }: { label: string; value: string }) {
       <span className="text-text-dim block mb-1">{label}</span>
       <span className="text-text-primary">{value}</span>
     </div>
+  );
+}
+
+function DetailLine({ label, value }: { label: string; value: unknown }) {
+  if (value === null || value === undefined || value === "") return null;
+  return (
+    <p>
+      <span className="text-text-dim">{label}: </span>
+      {formatValue(value)}
+    </p>
   );
 }
