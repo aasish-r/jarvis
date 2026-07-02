@@ -154,4 +154,64 @@ describe("BellCard", () => {
     expect(screen.getByText("45")).toBeInTheDocument();
     expect(screen.getByText("true")).toBeInTheDocument();
   });
+
+  it("renders learning suggestion details", () => {
+    render(
+      <BellCard
+        suggestion={{
+          id: "s1",
+          type: "learning",
+          body_text: "Don't put a high bar to start",
+          parsed_data: {
+            lesson: "A 30 minute start is still useful momentum.",
+            trigger_pattern: "Waiting for a perfect 1 hour session.",
+            reframe: "Starting small beats skipping.",
+          },
+          goal_id: null,
+          goal_name: null,
+          input_source_id: "journal-1",
+          created_at: new Date().toISOString(),
+        }}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("A 30 minute start is still useful momentum."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Starting small beats skipping.")).toBeInTheDocument();
+  });
+
+  it("renders learning evidence suggestion details", () => {
+    render(
+      <BellCard
+        suggestion={{
+          id: "s2",
+          type: "learning_evidence",
+          body_text: "Skipped because there was no full hour.",
+          parsed_data: {
+            polarity: "drifted",
+            summary: "Skipped because there was no full hour.",
+            quote: "no full hour",
+          },
+          goal_id: null,
+          goal_name: null,
+          input_source_id: "journal-1",
+          created_at: new Date().toISOString(),
+        }}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("drifted")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Skipped because there was no full hour."),
+    ).toHaveLength(2);
+  });
 });
