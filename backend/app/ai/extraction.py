@@ -14,11 +14,6 @@ from app.domains.learnings.service import active_learnings_context
 
 logger = logging.getLogger(__name__)
 
-
-async def _active_learnings_context(db, user_id: str) -> list[dict]:
-    return await active_learnings_context(db, user_id)
-
-
 class ExtractionEngine:
     def __init__(self, llm: LiteLLMClient):
         self.llm = llm
@@ -128,7 +123,7 @@ class ExtractionEngine:
         active_learnings: list[dict] = []
         if triage.has_journal_reflection and db is not None and user_id:
             try:
-                active_learnings = await _active_learnings_context(db, user_id)
+                active_learnings = await active_learnings_context(db, user_id, limit=None)
             except Exception:
                 logger.exception("Failed to load learnings context user=%s", user_id)
                 active_learnings = []
