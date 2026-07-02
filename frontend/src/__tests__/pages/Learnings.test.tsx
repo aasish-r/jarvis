@@ -1,56 +1,116 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, test, vi } from "vitest";
 import { Learnings } from "../../pages/Learnings";
+import {
+  archiveLearning,
+  createLearning,
+  createLearningEvidence,
+} from "../../api/learnings";
+import type { Learning, LearningDetail, LearningEvidence } from "../../types/api";
+
+type EvidencePolarity = "followed" | "drifted" | "noticed";
+
+const baseLearning: Learning = {
+  id: "learn-1",
+  user_id: "user-1",
+  title: "Don't put a high bar to start",
+  lesson: "A 30 minute start is still useful momentum.",
+  trigger_pattern: "Waiting for a perfect 1 hour session.",
+  reframe: "Starting small beats skipping.",
+  jarvis_reminder: "Suggest a shorter recovery block.",
+  tags: ["focus"],
+  status: "active",
+  evidence_counts: { followed: 1, drifted: 1, noticed: 1 },
+  created_at: "2026-07-01T00:00:00",
+  updated_at: "2026-07-01T00:00:00",
+};
+
+const baseEvidence: LearningEvidence[] = [
+  {
+    id: "ev-1",
+    learning_id: "learn-1",
+    user_id: "user-1",
+    input_source_id: null,
+    occurred_on: "2026-07-01",
+    polarity: "followed" as const,
+    summary: "Did 30 minutes and got moving.",
+    quote: null,
+    created_at: "2026-07-01T00:00:00",
+  },
+];
+
+let learningsData: Learning[] = [baseLearning];
+let detailData: LearningDetail = { ...baseLearning, evidence: [...baseEvidence] };
+let evidenceCounter = 2;
 
 vi.mock("../../api/learnings", () => ({
-  listLearnings: vi.fn(async () => [
-    {
-      id: "learn-1",
-      user_id: "user-1",
-      title: "Don't put a high bar to start",
-      lesson: "A 30 minute start is still useful momentum.",
-      trigger_pattern: "Waiting for a perfect 1 hour session.",
-      reframe: "Starting small beats skipping.",
-      jarvis_reminder: "Suggest a shorter recovery block.",
-      tags: ["focus"],
-      status: "active",
-      evidence_counts: { followed: 1, drifted: 1, noticed: 1 },
-      created_at: "2026-07-01T00:00:00",
-      updated_at: "2026-07-01T00:00:00",
-    },
-  ]),
-  getLearning: vi.fn(async () => ({
-    id: "learn-1",
-    user_id: "user-1",
-    title: "Don't put a high bar to start",
-    lesson: "A 30 minute start is still useful momentum.",
-    trigger_pattern: "Waiting for a perfect 1 hour session.",
-    reframe: "Starting small beats skipping.",
-    jarvis_reminder: "Suggest a shorter recovery block.",
-    tags: ["focus"],
-    status: "active",
-    evidence_counts: { followed: 1, drifted: 1, noticed: 1 },
-    created_at: "2026-07-01T00:00:00",
-    updated_at: "2026-07-01T00:00:00",
-    evidence: [
-      {
-        id: "ev-1",
-        learning_id: "learn-1",
+  listLearnings: vi.fn(async () => learningsData),
+  getLearning: vi.fn(async (id: string) => {
+    if (id !== detailData.id) {
+      throw new Error(`Unknown learning: ${id}`);
+    }
+    return detailData;
+  }),
+  createLearning: vi.fn(async ({ title, lesson }: { title: string; lesson: string }) => {
+    const created = {
+      ...baseLearning,
+      id: "learn-2",
+      title,
+      lesson,
+      reframe: lesson,
+      evidence_counts: { followed: 0, drifted: 0, noticed: 0 },
+      created_at: "2026-07-02T00:00:00",
+      updated_at: "2026-07-02T00:00:00",
+    };
+    learningsData = [...learningsData, created];
+    detailData = { ...created, evidence: [] };
+    return created;
+  }),
+  updateLearning: vi.fn(),
+  archiveLearning: vi.fn(async (id: string) => {
+    learningsData = learningsData.filter((learning) => learning.id !== id);
+    if (detailData.id === id) {
+      const next = learningsData[0];
+      if (next) {
+        detailData = { ...next, evidence: [] };
+      }
+    }
+  }),
+  createLearningEvidence: vi.fn(
+    async (
+      learningId: string,
+      payload: {
+        occurred_on: string;
+        polarity: EvidencePolarity;
+        summary: string;
+      },
+    ) => {
+      const created = {
+        id: `ev-${evidenceCounter++}`,
+        learning_id: learningId,
         user_id: "user-1",
         input_source_id: null,
-        occurred_on: "2026-07-01",
-        polarity: "followed",
-        summary: "Did 30 minutes and got moving.",
+        occurred_on: payload.occurred_on,
+        polarity: payload.polarity,
+        summary: payload.summary,
         quote: null,
-        created_at: "2026-07-01T00:00:00",
-      },
-    ],
-  })),
-  createLearning: vi.fn(),
-  updateLearning: vi.fn(),
-  archiveLearning: vi.fn(),
-  createLearningEvidence: vi.fn(),
+        created_at: "2026-07-02T00:00:00",
+      };
+      detailData = {
+        ...detailData,
+        evidence: [...detailData.evidence, created],
+        evidence_counts: {
+          ...detailData.evidence_counts,
+          [payload.polarity]: detailData.evidence_counts[payload.polarity] + 1,
+        },
+      };
+      learningsData = learningsData.map((learning) =>
+        learning.id === learningId ? { ...learning, evidence_counts: detailData.evidence_counts } : learning,
+      );
+      return created;
+    },
+  ),
 }));
 
 function renderPage() {
@@ -63,6 +123,13 @@ function renderPage() {
     </QueryClientProvider>,
   );
 }
+
+beforeEach(() => {
+  learningsData = [{ ...baseLearning }];
+  detailData = { ...baseLearning, evidence: [...baseEvidence] };
+  evidenceCounter = 2;
+  vi.clearAllMocks();
+});
 
 test("renders learning cards and evidence counts", async () => {
   renderPage();
@@ -81,4 +148,88 @@ test("selecting learning shows detail evidence", async () => {
     await screen.findByText("Did 30 minutes and got moving."),
   ).toBeInTheDocument();
   expect(screen.getByText("Jarvis reminder")).toBeInTheDocument();
+});
+
+test("manual create uses the in-app form and adds the learning", async () => {
+  renderPage();
+
+  fireEvent.click(await screen.findByRole("button", { name: "+ New learning" }));
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Make the first draft smaller" },
+  });
+  fireEvent.change(screen.getByLabelText("Lesson"), {
+    target: { value: "A short draft keeps momentum alive." },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save learning" }));
+
+  await waitFor(() =>
+    expect(createLearning).toHaveBeenCalledWith({
+      title: "Make the first draft smaller",
+      lesson: "A short draft keeps momentum alive.",
+    }),
+  );
+  expect(await screen.findByText("Make the first draft smaller")).toBeInTheDocument();
+});
+
+test("archiving the selected learning falls back to the empty state", async () => {
+  renderPage();
+
+  fireEvent.click(await screen.findByText("Don't put a high bar to start"));
+  fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+
+  await waitFor(() => expect(archiveLearning).toHaveBeenCalledWith("learn-1"));
+  expect(await screen.findByText("No learnings yet")).toBeInTheDocument();
+});
+
+test("each evidence column can add new evidence", async () => {
+  renderPage();
+  fireEvent.click(await screen.findByText("Don't put a high bar to start"));
+
+  const cases: Array<{
+    button: string;
+    polarity: EvidencePolarity;
+    date: string;
+    summary: string;
+  }> = [
+    {
+      button: "Add followed evidence",
+      polarity: "followed",
+      date: "2026-07-02",
+      summary: "Started with a 20 minute block anyway.",
+    },
+    {
+      button: "Add drifted evidence",
+      polarity: "drifted",
+      date: "2026-07-03",
+      summary: "Kept waiting for the perfect hour and skipped.",
+    },
+    {
+      button: "Add noticed evidence",
+      polarity: "noticed",
+      date: "2026-07-04",
+      summary: "Caught myself raising the bar before starting.",
+    },
+  ];
+
+  for (const item of cases) {
+    fireEvent.click(screen.getByRole("button", { name: item.button }));
+    fireEvent.change(screen.getByLabelText("Occurred on"), {
+      target: { value: item.date },
+    });
+    fireEvent.change(screen.getByLabelText("Summary"), {
+      target: { value: item.summary },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save evidence" }));
+
+    await waitFor(() =>
+      expect(createLearningEvidence).toHaveBeenCalledWith("learn-1", {
+        occurred_on: item.date,
+        polarity: item.polarity,
+        summary: item.summary,
+        quote: null,
+        input_source_id: null,
+      }),
+    );
+    expect(await screen.findByText(item.summary)).toBeInTheDocument();
+  }
 });
