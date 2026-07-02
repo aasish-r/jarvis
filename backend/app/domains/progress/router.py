@@ -11,7 +11,7 @@ from app.domains.progress.schemas import TransformationCalendarResponse
 from app.domains.progress.service import (
     build_empty_transformation_calendar,
     build_transformation_calendar,
-    resolve_selected_parent_goal,
+    resolve_selected_goal,
 )
 
 router = APIRouter(prefix="/api/progress", tags=["progress"])
@@ -25,7 +25,7 @@ async def transformation_calendar_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    goal = await resolve_selected_parent_goal(db, current_user.id, goal_id=goal_id)
+    goal = await resolve_selected_goal(db, current_user.id, goal_id=goal_id)
     if goal is None:
         return await build_empty_transformation_calendar(start, end)
     if start is None or end is None:
