@@ -24,7 +24,7 @@ function renderProgress() {
 }
 
 describe("Progress page", () => {
-  it("shows the empty state when no parent goal exists", async () => {
+  it("shows the empty state when no active goal exists", async () => {
     vi.mocked(listGoals).mockResolvedValue([]);
     vi.mocked(getTransformationCalendar).mockResolvedValue({
       goal: null,
@@ -42,7 +42,7 @@ describe("Progress page", () => {
 
     renderProgress();
 
-    expect(await screen.findByText(/Create one parent goal/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Create a goal to start tracking your progress/i)).toBeInTheDocument();
   });
 });
 
