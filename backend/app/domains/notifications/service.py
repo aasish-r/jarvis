@@ -1,0 +1,136 @@
+"""Notification service primitives used by notification-producing features."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.notifications.models import Notification, NotificationChannel
+
+
+def _payload(title: str, body: str) -> dict[str, str]:
+    title_value = title.strip()
+    body_value = body.strip()
+    if not title_value:
+        raise ValueError("title must be non-empty")
+    if not body_value:
+        raise ValueError("body must be non-empty")
+    return {"title": title_value, "body": body_value}
+
+
+async def schedule(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    deep_link: str,
+    send_at: datetime,
+    ref_id: str | None = None,
+) -> Notification:
+    if ref_id is not None:
+        await db.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == user_id,
+                Notification.kind == kind,
+                Notification.ref_id == ref_id,
+                Notification.status == "pending",
+            )
+            .values(status="cancelled")
+        )
+    notification = Notification(
+        user_id=user_id,
+        kind=kind,
+        payload=_payload(title, body),
+        deep_link=deep_link,
+        send_at=send_at,
+        ref_id=ref_id,
+    )
+    db.add(notification)
+    await db.flush()
+    return notification
+
+
+async def cancel_by_ref(db: AsyncSession, user_id: str, kind: str, ref_id: str) -> int:
+    result = await db.execute(
+        update(Notification)
+        .where(
+            Notification.user_id == user_id,
+            Notification.kind == kind,
+            Notification.ref_id == ref_id,
+            Notification.status == "pending",
+        )
+        .values(status="cancelled")
+    )
+    return result.rowcount or 0
+
+
+async def send_now(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    deep_link: str,
+) -> Notification:
+    return await schedule(
+        db,
+        user_id,
+        kind=kind,
+        title=title,
+        body=body,
+        deep_link=deep_link,
+        send_at=datetime.now(UTC),
+    )
+
+
+async def enroll_channel(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    kind: str,
+    token: str,
+    platform: str | None = None,
+) -> NotificationChannel:
+    existing = await db.scalar(
+        select(NotificationChannel).where(
+            NotificationChannel.user_id == user_id, NotificationChannel.token == token
+        )
+    )
+    if existing is not None:
+        existing.kind = kind
+        existing.platform = platform
+        await db.flush()
+        return existing
+
+    channel = NotificationChannel(user_id=user_id, kind=kind, token=token, platform=platform)
+    db.add(channel)
+    await db.flush()
+    return channel
+
+
+async def list_channels(db: AsyncSession, user_id: str) -> list[NotificationChannel]:
+    rows = await db.execute(
+        select(NotificationChannel)
+        .where(NotificationChannel.user_id == user_id)
+        .order_by(NotificationChannel.created_at, NotificationChannel.id)
+    )
+    return list(rows.scalars().all())
+
+
+async def remove_channel(db: AsyncSession, user_id: str, channel_id: str) -> bool:
+    channel = await db.scalar(
+        select(NotificationChannel).where(
+            NotificationChannel.user_id == user_id, NotificationChannel.id == channel_id
+        )
+    )
+    if channel is None:
+        return False
+    await db.delete(channel)
+    await db.flush()
+    return True

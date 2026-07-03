@@ -46,6 +46,31 @@ async def _gcal_ping_job() -> None:
         logger.exception("GCal ping job failed")
 
 
+async def _auto_miss_sweep_job() -> None:
+    """Hourly auto-miss sweep."""
+    try:
+        from app.core.db import async_session
+        from app.domains.planner.service import sweep_auto_missed
+
+        async with async_session() as db:
+            await sweep_auto_missed(db)
+            await db.commit()
+    except Exception:
+        logger.exception("Auto-miss sweep job failed")
+
+
+async def _dispatch_notifications_job() -> None:
+    try:
+        from app.core.db import async_session
+        from app.domains.notifications.dispatch import dispatch_due
+
+        async with async_session() as db:
+            await dispatch_due(db)
+            await db.commit()
+    except Exception:
+        logger.exception("Notifications dispatch job failed")
+
+
 def register_jobs() -> None:
     """Idempotently register all in-process cron jobs.
 
@@ -57,6 +82,22 @@ def register_jobs() -> None:
         _gcal_ping_job,
         trigger=CronTrigger.from_crontab("0 4 * * *"),
         id="gcal_ping",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _auto_miss_sweep_job,
+        trigger=CronTrigger.from_crontab("5 * * * *"),
+        id="auto_miss_sweep",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _dispatch_notifications_job,
+        trigger=CronTrigger.from_crontab("* * * * *"),
+        id="notifications_dispatch",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

@@ -22,10 +22,12 @@ from app.core.time import _user_tz, day_bounds, week_bounds
 from app.domains.gcal.service import list_events_for_day as gcal_list_events
 from app.domains.guidelines.models import Guideline
 from app.domains.guidelines.service import list_guidelines
+from app.domains.mental.reality_overlay import get_reality_overlay
 from app.domains.planner.models import TimeBlock
 from app.domains.planner.schemas import (
     DayPlan,
     GuidelineProgressOut,
+    RealityBlock,
     RuleProgress,
     RuleViolation,
     TaskSummaryOut,
@@ -42,7 +44,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     """Compute the full day plan for a user on a given date.
 
     Returns a DayPlan Pydantic model with four data cuts:
-    1. scheduled_blocks - planned time slots for the day
+    1. scheduled_blocks - visible time slots for the day
     2. gcal_events - verbatim GCal events (pass-through)
     3. unscheduled_tasks - pending tasks with no scheduled_date
     4. guidelines - progress evaluation for active guidelines
@@ -50,9 +52,17 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     # 1. Get day window in UTC
     start_utc, end_utc = await day_bounds(db, user_id, d)
 
-    # 2. Load scheduled blocks (planned only, via service)
+    # 2. Load scheduled blocks (planned + resolved, via service)
     day_blocks = await list_slots_for_day(db, user_id, start_utc, end_utc)
-    blocks_out = [TimeBlockOut.model_validate(block) for block in day_blocks]
+    reality_map = await get_reality_overlay(db, user_id, d)
+    blocks_out = []
+    for block in day_blocks:
+        block_out = TimeBlockOut.model_validate(block)
+        if block.block_type in {"focus", "task"}:
+            reality = reality_map.get(str(block.id))
+            if reality and reality["total_opens"] > 0:
+                block_out.reality = RealityBlock(**reality)
+        blocks_out.append(block_out)
 
     # 3. Load GCal events (verbatim pass-through, D-05)
     gcal_events = await gcal_list_events(db, user_id, d)

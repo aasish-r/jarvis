@@ -1,13 +1,15 @@
 import logging
 from datetime import date as Date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.domains.mental.coach_service import get_focus_coach
 from app.domains.mental.schemas import (
+    FocusCoachResponse,
     FocusDashboardResponse,
     FocusHabitCreate,
     FocusHabitResponse,
@@ -184,3 +186,12 @@ async def focus_dashboard_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await get_focus_dashboard(db, current_user.id, date)
+
+
+@router.get("/focus-coach", response_model=FocusCoachResponse)
+async def focus_coach_route(
+    weeks: int = Query(default=2, ge=1, le=8),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_focus_coach(db, current_user.id, weeks=weeks)

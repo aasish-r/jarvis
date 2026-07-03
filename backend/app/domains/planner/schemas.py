@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 LifeArea = Literal["work", "personal"]
+SessionStatus = Literal["planned", "done", "missed", "cancelled"]
 
 # --- Response schemas ---
 
@@ -37,6 +38,25 @@ class GoalSummaryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RealityOpen(BaseModel):
+    at: str
+    label: str
+    duration_seconds: int
+    big: bool
+
+
+class RealityBlock(BaseModel):
+    opens: list[RealityOpen]
+    small_count: int
+    small_seconds: int
+    big_count: int
+    big_seconds: int
+    total_lost_seconds: int
+    total_opens: int
+    focused_seconds: int
+    planned_seconds: int
+
+
 class TimeBlockOut(BaseModel):
     id: str
     title: str
@@ -45,11 +65,24 @@ class TimeBlockOut(BaseModel):
     block_type: Literal["task", "focus", "break", "personal", "meeting"]
     life_area: LifeArea
     source: Literal["manual", "ai", "telegram"]
-    status: Literal["planned", "cancelled"]
+    status: SessionStatus
     effort_category: str | None
     notes: str | None
     goal: GoalSummaryOut | None = None
     tasks: list[TaskSummaryOut]
+    feedback: "SessionFeedbackOut | None" = None
+    reality: "RealityBlock | None" = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SessionFeedbackOut(BaseModel):
+    id: str
+    time_block_id: str
+    focus_rating: int
+    work_rating: int
+    note: str | None
+    learning_id: str | None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -84,6 +117,18 @@ class SlotUpdateRequest(BaseModel):
     notes: str | None = None
     task_ids: list[str] | None = None
     goal_id: str | None = None
+
+
+class SessionFeedbackCreate(BaseModel):
+    focus_rating: int = Field(ge=1, le=5)
+    work_rating: int = Field(ge=1, le=5)
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class SessionFeedbackUpdate(BaseModel):
+    focus_rating: int | None = Field(default=None, ge=1, le=5)
+    work_rating: int | None = Field(default=None, ge=1, le=5)
+    note: str | None = Field(default=None, max_length=4000)
 
 
 # --- Guideline progress schemas (consumed by compute_day in Plan 02) ---
@@ -131,3 +176,6 @@ class DayPlan(BaseModel):
     gcal_events: list[dict]
     unscheduled_tasks: list[TaskSummaryOut]
     guidelines: list[GuidelineProgressOut]
+
+
+TimeBlockOut.model_rebuild()

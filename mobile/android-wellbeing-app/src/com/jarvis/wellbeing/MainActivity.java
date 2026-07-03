@@ -198,6 +198,7 @@ public final class MainActivity extends Activity {
                             .putString(PREF_SERVER_URL, serverUrl)
                             .apply();
                     scheduleAutoSyncIfReady(MainActivity.this, prefs);
+                    maybeRegisterFcmToken(serverUrl, payload.getString("token"));
                     refreshUiState();
                     refreshPendingEvents();
                     setStatus("Paired");
@@ -417,6 +418,62 @@ public final class MainActivity extends Activity {
         String body = readBody(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
         connection.disconnect();
         return new HttpResponse(code, body);
+    }
+
+    private void maybeRegisterFcmToken(final String serverUrl, final String bearerToken) {
+        try {
+            Class<?> messagingClass = Class.forName("com.google.firebase.messaging.FirebaseMessaging");
+            Object messaging = messagingClass.getMethod("getInstance").invoke(null);
+            Object task = messagingClass.getMethod("getToken").invoke(messaging);
+            Class<?> taskClass = Class.forName("com.google.android.gms.tasks.Task");
+            Class<?> listenerClass = Class.forName("com.google.android.gms.tasks.OnCompleteListener");
+            Object listener = java.lang.reflect.Proxy.newProxyInstance(
+                    listenerClass.getClassLoader(),
+                    new Class<?>[]{listenerClass},
+                    (proxy, method, args) -> {
+                        if (!"onComplete".equals(method.getName()) || args == null || args.length == 0) {
+                            return null;
+                        }
+                        Object completedTask = args[0];
+                        Boolean success = (Boolean) taskClass.getMethod("isSuccessful").invoke(completedTask);
+                        if (!Boolean.TRUE.equals(success)) {
+                            Log.w(TAG, "FCM token registration skipped: task unsuccessful");
+                            return null;
+                        }
+                        String token = (String) taskClass.getMethod("getResult").invoke(completedTask);
+                        if (TextUtils.isEmpty(token)) {
+                            return null;
+                        }
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    JSONObject body = new JSONObject();
+                                    body.put("kind", "fcm");
+                                    body.put("token", token);
+                                    body.put("platform", "android");
+                                    HttpResponse response = postJson(
+                                            serverUrl + "/api/notifications/enroll",
+                                            body.toString(),
+                                            bearerToken
+                                    );
+                                    if (response.code >= 400) {
+                                        Log.w(TAG, "FCM enroll failed: HTTP " + response.code + " " + response.body);
+                                    }
+                                } catch (Exception e) {
+                                    Log.w(TAG, "FCM enroll failed", e);
+                                }
+                            }
+                        }).start();
+                        return null;
+                    }
+            );
+            taskClass.getMethod("addOnCompleteListener", listenerClass).invoke(task, listener);
+        } catch (ClassNotFoundException e) {
+            Log.i(TAG, "Firebase Messaging SDK not present; skipping token registration");
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to register FCM token", e);
+        }
     }
 
     private static String readBody(InputStream stream) throws IOException {

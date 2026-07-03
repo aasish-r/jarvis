@@ -18,11 +18,27 @@ from app.core.time import today
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.schemas import (
     DayPlan,
+    SessionFeedbackCreate,
+    SessionFeedbackOut,
+    SessionFeedbackUpdate,
     SlotCreateRequest,
     SlotUpdateRequest,
     TimeBlockOut,
 )
-from app.domains.planner.service import cancel_slot, create_slot, get_slot, update_slot
+from app.domains.planner.service import (
+    assert_block_accepts_feedback,
+    cancel_slot,
+    create_session_feedback,
+    create_slot,
+    delete_session_feedback,
+    extract_and_attach_learning,
+    get_session_feedback,
+    get_slot,
+    mark_session_done,
+    mark_session_missed,
+    update_session_feedback,
+    update_slot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +122,136 @@ async def cancel_slot_route(
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     await cancel_slot(db, current_user.id, block)
+    return {"ok": True}
+
+
+def _resolve_feedback_block_or_raise(block) -> None:
+    try:
+        assert_block_accepts_feedback(block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+
+
+@router.post("/sessions/{block_id}/done", response_model=TimeBlockOut)
+async def mark_done_route(
+    block_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, current_user.id, block_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        updated = await mark_session_done(db, current_user.id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
+    return TimeBlockOut.model_validate(updated)
+
+
+@router.post("/sessions/{block_id}/missed", response_model=TimeBlockOut)
+async def mark_missed_route(
+    block_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, current_user.id, block_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        updated = await mark_session_missed(db, current_user.id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
+    return TimeBlockOut.model_validate(updated)
+
+
+@router.post("/sessions/{block_id}/feedback", response_model=SessionFeedbackOut)
+async def create_feedback_route(
+    block_id: str,
+    req: SessionFeedbackCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, current_user.id, block_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    existing = await get_session_feedback(db, current_user.id, block.id)
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Feedback already exists for this session. Use PATCH to edit.",
+        )
+    _resolve_feedback_block_or_raise(block)
+    feedback = await create_session_feedback(
+        db,
+        current_user.id,
+        block,
+        focus_rating=req.focus_rating,
+        work_rating=req.work_rating,
+        note=req.note,
+    )
+    await db.commit()
+    try:
+        await extract_and_attach_learning(db, current_user.id, block, feedback)
+        await db.commit()
+    except Exception:
+        logger.exception("Feedback to learning extraction failed block=%s", block.id)
+    return SessionFeedbackOut.model_validate(feedback)
+
+
+@router.patch("/sessions/{block_id}/feedback", response_model=SessionFeedbackOut)
+async def update_feedback_route(
+    block_id: str,
+    req: SessionFeedbackUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    feedback = await get_session_feedback(db, current_user.id, block_id)
+    if feedback is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback not found")
+    note_changed = req.note is not None and req.note != feedback.note
+    block = await get_slot(db, current_user.id, block_id)
+    updated = await update_session_feedback(
+        db,
+        feedback,
+        focus_rating=req.focus_rating,
+        work_rating=req.work_rating,
+        note=req.note,
+    )
+    await db.commit()
+    if note_changed and block is not None:
+        try:
+            await extract_and_attach_learning(db, current_user.id, block, updated)
+            await db.commit()
+        except Exception:
+            logger.exception("Feedback to learning re-extraction failed block=%s", block_id)
+    return SessionFeedbackOut.model_validate(updated)
+
+
+@router.get("/sessions/{block_id}/feedback", response_model=SessionFeedbackOut)
+async def get_feedback_route(
+    block_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    feedback = await get_session_feedback(db, current_user.id, block_id)
+    if feedback is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback not found")
+    return SessionFeedbackOut.model_validate(feedback)
+
+
+@router.delete("/sessions/{block_id}/feedback")
+async def delete_feedback_route(
+    block_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    feedback = await get_session_feedback(db, current_user.id, block_id)
+    if feedback is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback not found")
+    await delete_session_feedback(db, feedback)
+    await db.commit()
     return {"ok": True}
 
 

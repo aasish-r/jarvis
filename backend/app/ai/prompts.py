@@ -309,6 +309,29 @@ def reparse_prompt(body_text: str, goals: list[dict], today: date | None = None)
     return system, user
 
 
+def feedback_learning_prompt(block: dict, feedback: dict) -> tuple[str, str]:
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        "You extract ONE durable Learning from a post-session reflection note, "
+        "reusing this schema: title, lesson, trigger_pattern, reframe, "
+        "jarvis_reminder, tags. The lesson should be generalisable beyond this "
+        "single session.\n\n"
+        "If the note is empty, purely factual, or expresses nothing generalisable, "
+        "set extracted=false and leave the other fields null or empty. Never invent a "
+        "lesson from a vague mood alone.\n\n"
+        'Return JSON: {"extracted": true|false, "title": str, "lesson": str, '
+        '"trigger_pattern": str|null, "reframe": str|null, '
+        '"jarvis_reminder": str|null, "tags": [str]}'
+    )
+    user = (
+        "Session context:\n"
+        f"{json.dumps(block, indent=2, default=str)}\n\n"
+        "Reflection:\n"
+        f"{json.dumps(feedback, indent=2, default=str)}"
+    )
+    return system, user
+
+
 def narration_prompt(
     user_name: str,
     push_level: int,

@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Table, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.models import Base
 
+if TYPE_CHECKING:
+    from app.domains.tasks.models import Task
+
 LifeArea = Literal["work", "personal"]
+SessionStatus = Literal["planned", "done", "missed", "cancelled"]
 
 # M:N junction table — no payload columns (D-08).
 time_block_tasks = Table(
@@ -57,6 +61,31 @@ class TimeBlock(Base):
         DateTime, server_default=func.now(), onupdate=func.now()
     )
 
-    tasks: Mapped[list["app.domains.tasks.models.Task"]] = relationship(  # noqa: F821
-        "Task", secondary=time_block_tasks, lazy="selectin"
+    tasks: Mapped[list[Task]] = relationship("Task", secondary=time_block_tasks, lazy="selectin")
+    feedback: Mapped[SessionFeedback | None] = relationship(
+        back_populates="time_block",
+        uselist=False,
+        lazy="selectin",
+        cascade="all, delete-orphan",
     )
+
+
+class SessionFeedback(Base):
+    __tablename__ = "session_feedback"
+    __table_args__ = (Index("ix_session_feedback_user", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    time_block_id: Mapped[str] = mapped_column(
+        ForeignKey("time_blocks.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    focus_rating: Mapped[int] = mapped_column(nullable=False)
+    work_rating: Mapped[int] = mapped_column(nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    learning_id: Mapped[str | None] = mapped_column(ForeignKey("learnings.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )
+
+    time_block: Mapped[TimeBlock] = relationship(back_populates="feedback")

@@ -2,13 +2,16 @@
 
 import logging
 import uuid
-from datetime import datetime
+from datetime import date as date_type
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
 from app.domains.goals.models import Goal
-from app.domains.planner.models import TimeBlock, time_block_tasks
+from app.domains.learnings.service import create_evidence, create_learning
+from app.domains.planner.models import SessionFeedback, TimeBlock, time_block_tasks
 from app.domains.tasks.models import Task
 from app.domains.tasks.service import schedule_task
 
@@ -27,6 +30,10 @@ _DEFAULT_TITLES = {
     "break": "Break",
     "personal": "Personal Block",
 }
+_FEEDBACK_BLOCK_TYPES = ("focus", "task")
+_FEEDBACK_STATUSES = ("done", "missed")
+AUTO_MISS_GRACE_MINUTES = 90
+_AUTO_MISSABLE_TYPES = ("focus", "task")
 
 
 def _normalize_title(title: str | None) -> str | None:
@@ -180,14 +187,14 @@ async def get_slot(db: AsyncSession, user_id: str, slot_id: str) -> TimeBlock | 
 async def list_slots_for_day(
     db: AsyncSession, user_id: str, start_utc: datetime, end_utc: datetime
 ) -> list[TimeBlock]:
-    """Return planned slots whose starts_at falls within [start_utc, end_utc)."""
+    """Return visible day slots whose starts_at falls within [start_utc, end_utc)."""
     result = await db.execute(
         select(TimeBlock)
         .where(
             TimeBlock.user_id == user_id,
             TimeBlock.starts_at >= start_utc,
             TimeBlock.starts_at < end_utc,
-            TimeBlock.status == "planned",
+            TimeBlock.status.in_(["planned", "done", "missed"]),
         )
         .order_by(TimeBlock.starts_at)
     )
@@ -345,3 +352,176 @@ async def cancel_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeB
     await db.refresh(block)
     logger.info("Slot cancelled id=%s user=%s", block.id, user_id)
     return block
+
+
+def _assert_planned(block: TimeBlock, target: str) -> None:
+    if block.status != "planned":
+        raise ValueError(
+            f"Cannot mark a {block.status} block as {target}; only planned blocks can transition."
+        )
+
+
+async def mark_session_done(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+    _assert_planned(block, "done")
+    block.status = "done"
+    await db.flush()
+    await db.refresh(block)
+    logger.info("Session marked done id=%s user=%s", block.id, user_id)
+    return block
+
+
+async def mark_session_missed(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+    _assert_planned(block, "missed")
+    block.status = "missed"
+    await db.flush()
+    await db.refresh(block)
+    logger.info("Session marked missed id=%s user=%s", block.id, user_id)
+    return block
+
+
+def assert_block_accepts_feedback(block: TimeBlock) -> None:
+    if block.block_type not in _FEEDBACK_BLOCK_TYPES:
+        raise ValueError(
+            f"Feedback is only available on focus/task blocks, not {block.block_type}."
+        )
+    if block.status not in _FEEDBACK_STATUSES:
+        raise ValueError(f"Feedback requires the session to be done or missed, not {block.status}.")
+
+
+async def get_session_feedback(
+    db: AsyncSession, user_id: str, block_id: str
+) -> SessionFeedback | None:
+    result = await db.execute(
+        select(SessionFeedback).where(
+            SessionFeedback.time_block_id == block_id,
+            SessionFeedback.user_id == user_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def create_session_feedback(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    *,
+    focus_rating: int,
+    work_rating: int,
+    note: str | None,
+) -> SessionFeedback:
+    assert_block_accepts_feedback(block)
+    feedback = SessionFeedback(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        time_block_id=block.id,
+        focus_rating=focus_rating,
+        work_rating=work_rating,
+        note=note,
+    )
+    db.add(feedback)
+    await db.flush()
+    await db.refresh(feedback)
+    logger.info("Session feedback created block=%s user=%s", block.id, user_id)
+    return feedback
+
+
+async def update_session_feedback(
+    db: AsyncSession,
+    feedback: SessionFeedback,
+    *,
+    focus_rating: int | None,
+    work_rating: int | None,
+    note: str | None,
+) -> SessionFeedback:
+    if focus_rating is not None:
+        feedback.focus_rating = focus_rating
+    if work_rating is not None:
+        feedback.work_rating = work_rating
+    if note is not None:
+        feedback.note = note
+    await db.flush()
+    await db.refresh(feedback)
+    return feedback
+
+
+async def delete_session_feedback(db: AsyncSession, feedback: SessionFeedback) -> None:
+    await db.delete(feedback)
+    await db.flush()
+
+
+async def extract_and_attach_learning(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    feedback: SessionFeedback,
+    *,
+    llm=None,
+) -> str | None:
+    if llm is None:
+        from app.ai.llm import LiteLLMClient
+        from app.config import settings
+
+        llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+
+    extractor = FeedbackLearningExtractor(llm)
+    block_ctx = {
+        "title": block.title,
+        "block_type": block.block_type,
+        "effort_category": block.effort_category,
+        "starts_at": block.starts_at.isoformat() if block.starts_at else None,
+    }
+    feedback_ctx = {
+        "focus_rating": feedback.focus_rating,
+        "work_rating": feedback.work_rating,
+        "note": feedback.note,
+    }
+    draft = await extractor.extract(block_ctx, feedback_ctx)
+    if draft is None:
+        return None
+
+    learning = await create_learning(db, user_id, draft.model_dump(exclude={"extracted"}))
+    feedback.learning_id = learning.id
+    await db.flush()
+
+    polarity = derive_polarity(feedback.focus_rating, feedback.work_rating)
+    await create_evidence(
+        db,
+        user_id,
+        learning.id,
+        {
+            "occurred_on": block.starts_at.date() if block.starts_at else date_type.today(),
+            "polarity": polarity,
+            "summary": (feedback.note or "Session reflection").strip()[:500],
+            "quote": feedback.note,
+        },
+    )
+    await db.flush()
+    logger.info(
+        "Feedback to learning attached block=%s learning=%s polarity=%s",
+        block.id,
+        learning.id,
+        polarity,
+    )
+    return learning.id
+
+
+async def sweep_auto_missed(
+    db: AsyncSession, *, now: datetime | None = None, grace_minutes: int = AUTO_MISS_GRACE_MINUTES
+) -> int:
+    if now is None:
+        now = datetime.now()
+    cutoff = now - timedelta(minutes=grace_minutes)
+    result = await db.execute(
+        select(TimeBlock).where(
+            TimeBlock.status == "planned",
+            TimeBlock.block_type.in_(_AUTO_MISSABLE_TYPES),
+            TimeBlock.ends_at < cutoff,
+        )
+    )
+    blocks = list(result.scalars().all())
+    for block in blocks:
+        block.status = "missed"
+    if blocks:
+        await db.flush()
+    logger.info("Auto-miss sweep flipped %d blocks (cutoff=%s)", len(blocks), cutoff.isoformat())
+    return len(blocks)
