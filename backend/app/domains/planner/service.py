@@ -423,6 +423,7 @@ async def create_session_feedback(
     db.add(feedback)
     await db.flush()
     await db.refresh(feedback)
+    block.feedback = feedback
     logger.info("Session feedback created block=%s user=%s", block.id, user_id)
     return feedback
 
