@@ -93,6 +93,76 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${formatTime(startsAt)} - ${formatTime(endsAt)}`;
 }
 
+function formatMinutes(seconds: number): string {
+  return `${Math.round(seconds / 60)}m`;
+}
+
+function RealityOverlay({ block }: { block: PlannerTimeBlock }) {
+  const reality = block.reality;
+  if (!reality) return null;
+
+  const startMs = new Date(block.starts_at).getTime();
+  const endMs = new Date(block.ends_at).getTime();
+  const durationMs = Math.max(1, endMs - startMs);
+  const positionPercent = (iso: string) =>
+    ((new Date(iso).getTime() - startMs) / durationMs) * 100;
+
+  return (
+    <>
+      <div className="absolute inset-0 rounded-md bg-accent-blue/30" />
+      {reality.opens
+        .filter((open) => open.big)
+        .map((open, index) => (
+          <div
+            key={`reality-stripe-${index}`}
+            data-testid="reality-stripe"
+            className="absolute left-0 right-0"
+            style={{
+              top: `${positionPercent(open.at)}%`,
+              height: `${(open.duration_seconds * 1000 * 100) / durationMs}%`,
+              backgroundImage:
+                "repeating-linear-gradient(45deg, rgba(224,108,60,0.32) 0 5px, rgba(224,108,60,0.14) 5px 10px)",
+            }}
+          />
+        ))}
+      {reality.opens.map((open, index) => (
+        <div
+          key={`reality-tick-${index}`}
+          data-testid="reality-tick"
+          className="absolute top-0 h-[14px] w-[2px] rounded-b-sm bg-accent-gold"
+          style={{ left: `${positionPercent(open.at)}%` }}
+        />
+      ))}
+      <div
+        data-testid="reality-chip"
+        className="absolute top-1 right-1 z-20 w-[110px] rounded-md border border-border-subtle bg-white/85 px-2 py-1 text-left"
+      >
+        <div className="text-[8px] uppercase tracking-wide text-text-muted">
+          Time lost
+        </div>
+        <div className="text-base leading-none font-bold text-accent-gold">
+          {formatMinutes(reality.total_lost_seconds)}
+        </div>
+        <div className="mt-1 border-t border-border-subtle pt-1 text-[9px] text-text-muted">
+          ruptures ({reality.total_opens})
+        </div>
+        <div className="flex justify-between text-[9px] text-text-muted">
+          <span>small &lt;5m</span>
+          <b className="text-text-primary">
+            {reality.small_count} {formatMinutes(reality.small_seconds)}
+          </b>
+        </div>
+        <div className="flex justify-between text-[9px] text-text-muted">
+          <span>big ≥5m</span>
+          <b className="text-text-primary">
+            {reality.big_count} {formatMinutes(reality.big_seconds)}
+          </b>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function GridBlock({
   block,
   type,
@@ -106,18 +176,30 @@ export function GridBlock({
   const { startsAt, endsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
   const title = getBlockTitle(block, type);
+  const isTask = type === "task";
   const blockTypeLabel = isPlannerBlock(type)
     ? formatBlockType(block as PlannerTimeBlock)
     : null;
-  const lifeArea = isPlannerBlock(type)
-    ? (block as PlannerTimeBlock).life_area ?? "personal"
-    : undefined;
+  const plannerBlock = isPlannerBlock(type) ? (block as PlannerTimeBlock) : null;
+  const lifeArea = plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
+  const status = plannerBlock?.status ?? "planned";
+  const statusLabel =
+    status === "done" ? "Done" : status === "missed" ? "Missed" : null;
+  const isResolved =
+    status === "done" || status === "missed" || status === "cancelled";
+  const titleClassName =
+    status === "missed"
+      ? "line-through text-text-dim"
+      : isResolved
+        ? "text-text-dim"
+        : isTask
+          ? "font-medium text-text-primary"
+          : "font-normal text-text-muted";
 
   const topPx = timeToPixel(startsAt);
   const bottomPx = timeToPixel(endsAt);
   const heightPx = Math.max(bottomPx - topPx, MIN_TIME_BLOCK_HEIGHT_PX);
 
-  const isTask = type === "task";
   const [isHovered, setIsHovered] = useState(false);
   const [isFlyingBack, setIsFlyingBack] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
@@ -248,18 +330,30 @@ export function GridBlock({
       `}</style>
 
       <div className="p-1.5 h-full flex flex-col justify-center relative overflow-hidden">
+        {plannerBlock &&
+        (plannerBlock.block_type === "focus" || plannerBlock.block_type === "task") ? (
+          <RealityOverlay block={plannerBlock} />
+        ) : null}
         <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className={`min-w-0 flex-1 truncate text-[11px] leading-tight ${
-              isTask
-                ? "font-medium text-text-primary"
-                : "font-normal text-text-muted"
-            }`}
+            className={`relative z-10 min-w-0 flex-1 truncate text-[11px] leading-tight ${titleClassName}`}
           >
             {title}
           </span>
+          {statusLabel && (
+            <span
+              aria-label={statusLabel}
+              className="relative z-10 shrink-0 text-[10px] text-text-dim"
+            >
+              {status === "done" ? "✓" : "×"}
+            </span>
+          )}
         </div>
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+        <div
+          className={`relative z-10 mt-0.5 flex min-w-0 items-center gap-1.5 ${
+            isResolved ? "opacity-80" : ""
+          }`}
+        >
           {blockTypeLabel && (
             <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
               {blockTypeLabel}
@@ -268,32 +362,32 @@ export function GridBlock({
           {lifeArea && <LifeAreaChip lifeArea={lifeArea} />}
         </div>
         {/* Goal pill — task blocks only */}
-        {isTask && (block as PlannerTimeBlock).goal && heightPx >= 60 && (
-          <div className="mt-0.5 flex min-w-0 items-center">
-            <span className="inline-flex items-center rounded-full bg-accent-gold/15 px-1.5 py-0.5 text-[9px] font-medium text-accent-gold-dark truncate max-w-full">
-              {(block as PlannerTimeBlock).goal!.name}
+        {isTask && plannerBlock?.goal && heightPx >= 60 && (
+          <div className="relative z-10 mt-0.5 flex min-w-0 items-center">
+            <span className="inline-flex max-w-full items-center truncate rounded-full bg-accent-gold/15 px-1.5 py-0.5 text-[9px] font-medium text-accent-gold-dark">
+              {plannerBlock.goal.name}
             </span>
           </div>
         )}
         {/* Task chips — task blocks only */}
-        {isTask && (block as PlannerTimeBlock).tasks.length > 0 && heightPx >= 80 && (
-          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-0.5">
-            {(block as PlannerTimeBlock).tasks.slice(0, 2).map((task) => (
+        {isTask && plannerBlock && plannerBlock.tasks.length > 0 && heightPx >= 80 && (
+          <div className="relative z-10 mt-0.5 flex min-w-0 flex-wrap items-center gap-0.5">
+            {plannerBlock.tasks.slice(0, 2).map((task) => (
               <span
                 key={task.id}
-                className="inline-flex items-center rounded bg-bg-chip px-1 py-0.5 text-[9px] text-text-primary truncate max-w-[100px]"
+                className="inline-flex max-w-[100px] items-center truncate rounded bg-bg-chip px-1 py-0.5 text-[9px] text-text-primary"
               >
                 {task.title}
               </span>
             ))}
-            {(block as PlannerTimeBlock).tasks.length > 2 && (
+            {plannerBlock.tasks.length > 2 && (
               <span className="text-[9px] text-text-dim">
-                +{(block as PlannerTimeBlock).tasks.length - 2}
+                +{plannerBlock.tasks.length - 2}
               </span>
             )}
           </div>
         )}
-        <span className="text-[10px] text-text-dim mt-0.5">
+        <span className="relative z-10 mt-0.5 text-[10px] text-text-dim">
           {formatTimeRange(startsAt, endsAt)}
         </span>
 
