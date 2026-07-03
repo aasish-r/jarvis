@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import select
 
+from app.core.inputs.service import create_input_source
 from app.domains.fitness.calories import estimate_calories
 from app.domains.fitness.met_models import ExerciseMetValue
 from app.domains.fitness.met_seed import seed_met_values
@@ -364,6 +365,67 @@ async def test_materialize_fitness_populates_calories(db, user_id):
     assert record.calories_burned == 343.0
     assert record.met_value == 9.8
     assert record.calorie_source == "table"
+
+
+async def test_materialize_fitness_uses_input_source_date_when_parsed_date_missing(db, user_id):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
+    source = await create_input_source(
+        db,
+        user_id,
+        {
+            "type": "journal",
+            "content": "Backfilled workout",
+            "date": date(2026, 5, 10),
+        },
+    )
+    s = Suggestion(
+        user_id=user_id,
+        input_source_id=source.id,
+        type="workout",
+        body_text="ran 30 min",
+        parsed_data={
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+        },
+        status="pending",
+    )
+    db.add(s)
+    await db.flush()
+    record = await _materialize_fitness(db, user_id, s)
+    assert record.date == date(2026, 5, 10)
+
+
+async def test_materialize_fitness_prefers_parsed_date_over_input_source_date(db, user_id):
+    await seed_met_values(db)
+    await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
+    source = await create_input_source(
+        db,
+        user_id,
+        {
+            "type": "fitness_page",
+            "content": "Logged on May 10, said yesterday",
+            "date": date(2026, 5, 10),
+        },
+    )
+    s = Suggestion(
+        user_id=user_id,
+        input_source_id=source.id,
+        type="workout",
+        body_text="Yesterday I ran 30 min",
+        parsed_data={
+            "log_type": "workout",
+            "exercise_name": "running",
+            "duration_minutes": 30,
+            "date": "2026-05-09",
+        },
+        status="pending",
+    )
+    db.add(s)
+    await db.flush()
+    record = await _materialize_fitness(db, user_id, s)
+    assert record.date == date(2026, 5, 9)
 
 
 async def test_capture_workout_includes_calorie_preview(client, auth_headers, db, user_id):

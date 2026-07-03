@@ -1,5 +1,5 @@
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,8 @@ from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ExtractedItem
 from app.config import settings as app_settings
 from app.core.inputs.service import create_input_source, find_telegram_input_source
+from app.core.time import _user_tz
+from app.core.time import today as user_today
 from app.domains.goals.service import list_goals
 from app.domains.journal.service import append_entry
 from app.domains.nutrition.service import MAIN_MEAL_TYPES
@@ -44,14 +46,24 @@ def _format_confirmation(item: ExtractedItem) -> str:
     return "\n".join(lines)
 
 
+async def resolve_message_date(
+    db: AsyncSession, user_id: str, message_timestamp: int | None = None
+) -> date:
+    if message_timestamp is None:
+        return await user_today(db, user_id)
+    tz = await _user_tz(db, user_id)
+    return datetime.fromtimestamp(message_timestamp, UTC).astimezone(tz).date()
+
+
 async def process_message(
     db: AsyncSession,
     user_id: str,
     text: str,
     message_id: int,
     chat_id: str,
+    message_timestamp: int | None = None,
 ) -> dict:
-    today = date.today()
+    resolved_date = await resolve_message_date(db, user_id, message_timestamp)
 
     # Idempotency: Telegram retries webhooks (every few seconds) when the first
     # attempt 5xx's. Without this short-circuit, a partially-committed first
@@ -82,7 +94,7 @@ async def process_message(
         {
             "type": "telegram",
             "content": text,
-            "date": today,
+            "date": resolved_date,
             "metadata": {"telegram_message_id": message_id, "chat_id": chat_id},
         },
     )
@@ -98,7 +110,7 @@ async def process_message(
 
     try:
         extraction = await engine.run(
-            text, goals=goals_context, today=today, db=db, user_id=user_id
+            text, goals=goals_context, today=resolved_date, db=db, user_id=user_id
         )
     except Exception:
         # Extraction raised (typically an LLM timeout / 5xx after retry). Keep
@@ -108,11 +120,11 @@ async def process_message(
         # they'd see for a successful log and won't know their meal/task wasn't
         # captured.
         logger.error("Extraction failed for telegram message user=%s", user_id, exc_info=True)
-        await append_entry(db, user_id, today, text)
+        await append_entry(db, user_id, resolved_date, text)
         return {"committed": 0, "journal_appended": True, "items": [], "error": True}
 
     if not extraction.items:
-        await append_entry(db, user_id, today, text)
+        await append_entry(db, user_id, resolved_date, text)
         return {"committed": 0, "journal_appended": True, "items": []}
 
     # Enrich meals (resolve ingredients via FoodLookup → kcal/macros). This is

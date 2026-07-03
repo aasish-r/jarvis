@@ -1,5 +1,4 @@
 import logging
-from datetime import date
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import ValidationError
@@ -18,7 +17,7 @@ from app.domains.tasks.service import get_task
 from app.domains.telegram import outbound_messages, pending_actions
 from app.domains.telegram.action_messages import format_action_confirmation
 from app.domains.telegram.client import TelegramClient
-from app.domains.telegram.inbound import process_message
+from app.domains.telegram.inbound import process_message, resolve_message_date
 from app.domains.telegram.inbound_reply import handle_reply
 from app.domains.telegram.linking import complete_linking
 from app.domains.telegram.outbound import get_telegram_client
@@ -155,12 +154,18 @@ async def _handle_message(update: TelegramUpdate) -> None:
             return
 
         if len(text) > 2000:
-            await append_entry(db, settings.user_id, date.today(), text)
+            entry_date = await resolve_message_date(db, settings.user_id, message.date)
+            await append_entry(db, settings.user_id, entry_date, text)
             await client.send_message(chat_id=chat_id, text="Noted ✓")
             return
 
         result = await process_message(
-            db, settings.user_id, text, message_id=message.message_id, chat_id=chat_id
+            db,
+            settings.user_id,
+            text,
+            message_id=message.message_id,
+            chat_id=chat_id,
+            message_timestamp=message.date,
         )
 
     if result.get("duplicate"):
@@ -175,7 +180,7 @@ async def _handle_message(update: TelegramUpdate) -> None:
         await client.send_message(
             chat_id=chat_id,
             text=(
-                "⚠️ Saved your message to today's journal, but I couldn't auto-process it "
+                "⚠️ Saved your message to your journal, but I couldn't auto-process it "
                 "(model timed out). Resend it in a moment if it was a meal or task."
             ),
         )

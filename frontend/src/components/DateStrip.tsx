@@ -40,8 +40,11 @@ function dayOfMonth(dateStr: string): number {
 
 export function DateStrip({ entryDates, selectedDate, onSelect, allNavigable = false }: Props) {
   const today = todayDate();
-  const [weekCenter, setWeekCenter] = useState(today);
-  const weekDates = getWeekDates(weekCenter);
+  const [weekCenter, setWeekCenter] = useState(selectedDate);
+  const visibleWeekCenter = getWeekDates(weekCenter).includes(selectedDate)
+    ? weekCenter
+    : selectedDate;
+  const weekDates = getWeekDates(visibleWeekCenter);
 
   function handleClick(date: string) {
     const hasEntry = entryDates.has(date);
@@ -105,7 +108,7 @@ export function DateStrip({ entryDates, selectedDate, onSelect, allNavigable = f
   return (
     <div className="flex items-center gap-3 mb-4">
       <button
-        onClick={() => setWeekCenter(shiftWeek(weekCenter, -1))}
+        onClick={() => setWeekCenter(shiftWeek(visibleWeekCenter, -1))}
         className="hidden md:block text-text-dim hover:text-text-primary text-base"
         aria-label="Previous week"
       >
@@ -135,7 +138,7 @@ export function DateStrip({ entryDates, selectedDate, onSelect, allNavigable = f
       </div>
 
       <button
-        onClick={() => setWeekCenter(shiftWeek(weekCenter, 1))}
+        onClick={() => setWeekCenter(shiftWeek(visibleWeekCenter, 1))}
         className="hidden md:block text-text-dim hover:text-text-primary text-base"
         aria-label="Next week"
       >
