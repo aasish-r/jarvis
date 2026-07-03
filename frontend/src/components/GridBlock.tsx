@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type {
+  Goal,
   GCalEvent,
   PlannerTaskSummary,
   PlannerTimeBlock,
@@ -18,6 +19,7 @@ interface Props {
   type: "task" | "gcal";
   gridStartHour?: number;
   tasks?: PlannerTaskSummary[];
+  goals?: Goal[];
   otherLinkedIds?: Set<string>;
   onDelete?: (id: string) => void;
   onResize?: (id: string, newEndsAt: string) => void;
@@ -95,6 +97,7 @@ export function GridBlock({
   block,
   type,
   tasks: linkableTasks = [],
+  goals = [],
   otherLinkedIds,
   onDelete,
   onResize,
@@ -244,7 +247,7 @@ export function GridBlock({
         }
       `}</style>
 
-      <div className="p-1.5 h-full flex flex-col justify-center relative">
+      <div className="p-1.5 h-full flex flex-col justify-center relative overflow-hidden">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
             className={`min-w-0 flex-1 truncate text-[11px] leading-tight ${
@@ -264,6 +267,32 @@ export function GridBlock({
           )}
           {lifeArea && <LifeAreaChip lifeArea={lifeArea} />}
         </div>
+        {/* Goal pill — task blocks only */}
+        {isTask && (block as PlannerTimeBlock).goal && heightPx >= 60 && (
+          <div className="mt-0.5 flex min-w-0 items-center">
+            <span className="inline-flex items-center rounded-full bg-accent-gold/15 px-1.5 py-0.5 text-[9px] font-medium text-accent-gold-dark truncate max-w-full">
+              {(block as PlannerTimeBlock).goal!.name}
+            </span>
+          </div>
+        )}
+        {/* Task chips — task blocks only */}
+        {isTask && (block as PlannerTimeBlock).tasks.length > 0 && heightPx >= 80 && (
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-0.5">
+            {(block as PlannerTimeBlock).tasks.slice(0, 2).map((task) => (
+              <span
+                key={task.id}
+                className="inline-flex items-center rounded bg-bg-chip px-1 py-0.5 text-[9px] text-text-primary truncate max-w-[100px]"
+              >
+                {task.title}
+              </span>
+            ))}
+            {(block as PlannerTimeBlock).tasks.length > 2 && (
+              <span className="text-[9px] text-text-dim">
+                +{(block as PlannerTimeBlock).tasks.length - 2}
+              </span>
+            )}
+          </div>
+        )}
         <span className="text-[10px] text-text-dim mt-0.5">
           {formatTimeRange(startsAt, endsAt)}
         </span>
@@ -316,7 +345,7 @@ export function GridBlock({
       )}
 
       {/* Slot duration editor popover — rendered via portal to escape overflow-hidden */}
-      {isTask &&
+              {isTask &&
         showEditor &&
         editorRect &&
         createPortal(
@@ -324,6 +353,7 @@ export function GridBlock({
             block={block as PlannerTimeBlock}
             anchorRect={editorRect}
             tasks={linkableTasks}
+            goals={goals}
             otherLinkedIds={otherLinkedIds}
             onUpdate={(id, data) => {
               if (onUpdate) {

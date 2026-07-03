@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  Goal,
   GCalEvent,
   PlannerTimeBlock,
   ProposedBlock as ProposedBlockType,
@@ -30,6 +31,7 @@ interface Props {
   highlightedBlockIndex?: number | null;
   visibleProposedBlockIndices?: number[];
   taskMap?: Record<string, string>;
+  goals?: Goal[];
 }
 
 function todayStr(): string {
@@ -62,6 +64,7 @@ export function TimeGrid({
   highlightedBlockIndex,
   visibleProposedBlockIndices,
   taskMap,
+  goals,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectionStartRef = useRef<string | null>(null);
@@ -211,6 +214,7 @@ export function TimeGrid({
                     startTime={time}
                     endTime={activeCreateDraft.endTime}
                     tasks={openTasks}
+                    goals={goals ?? []}
                     otherLinkedIds={otherLinkedIds}
                     onCreate={onCreateSlot}
                     onClose={() => setActiveCreateDraft(null)}
@@ -231,6 +235,7 @@ export function TimeGrid({
             block={block}
             type="task"
             tasks={openTasks}
+            goals={goals ?? []}
             otherLinkedIds={otherLinkedIds}
             onDelete={onDeleteBlock}
             onResize={onResizeBlock}
