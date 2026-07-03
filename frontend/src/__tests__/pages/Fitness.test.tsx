@@ -87,6 +87,51 @@ vi.mock("../../api/mental", () => ({
   patchFocusHabit: vi.fn(async () => undefined),
   deleteFocusHabit: vi.fn(async () => undefined),
 }));
+vi.mock("../../api/focusCoach", () => ({
+  getFocusCoach: vi.fn(async () => ({
+    suggestions: [
+      {
+        kind: "time_of_day_quality",
+        headline: "Your mornings are sharper",
+        body: "Mean focus 4.5 in the morning vs 2.9 overall.",
+        evidence: "focus_rating by time-of-day, last 2 weeks",
+        composed: true,
+      },
+    ],
+    trend: {
+      days: [
+        {
+          day: "2026-06-27",
+          focus_quality: 4.5,
+          work_quality: 4.1,
+          planned_min: 240,
+          focused_min: 200,
+          opens: 24,
+          below_baseline: false,
+        },
+      ],
+      follow_through: { done: 8, missed: 2, rate: 0.8 },
+      top_ruptures: [{ label: "x.com", opens: 18 }],
+      plan_vs_reality: {
+        planned_min: 240,
+        focused_min: 200,
+        note: "52 minutes slipped from plan.",
+      },
+    },
+    today: {
+      sessions: [
+        {
+          block_id: "block-1",
+          title: "Deep work: Planner polish",
+          start: "09:00",
+          end: "10:30",
+          status: "done",
+          feedback: { focus_rating: 4, work_rating: 4, note: "in the zone" },
+        },
+      ],
+    },
+  })),
+}));
 vi.mock("../../api/profile", () => ({
   getProfile: vi.fn(async () => ({
     user_id: "u1",
@@ -127,8 +172,9 @@ describe("Fitness page", () => {
 
   it("renders the Mental focus dashboard when ?tab=mental", async () => {
     render(wrap("/fitness?tab=mental"));
-    expect(await screen.findByText(/Focus Blocks vs Distractions/i)).toBeInTheDocument();
-    expect(screen.getByText("Focus time")).toBeInTheDocument();
+    expect(await screen.findByText(/Your mornings are sharper/i)).toBeInTheDocument();
+    expect(screen.getByText("Trend")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
     expect(screen.getByText(/Deep work: Planner polish/i)).toBeInTheDocument();
   });
 

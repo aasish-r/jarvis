@@ -28,6 +28,7 @@ describe("GoalCard", () => {
     render(
       <GoalCard
         goal={makeGoal({ why: "I turn 35 next year" })}
+        allGoals={[]}
         isExpanded={false}
         onExpand={vi.fn()}
         onCollapse={vi.fn()}
@@ -41,6 +42,7 @@ describe("GoalCard", () => {
     render(
       <GoalCard
         goal={makeGoal({ life_area: "personal", parent_goal_id: "g-parent" })}
+        allGoals={[]}
         parentGoal={makeGoal({
           id: "g-parent",
           name: "Promotion readiness",
@@ -62,6 +64,7 @@ describe("GoalCard", () => {
     render(
       <GoalCard
         goal={makeGoal({ why: "" })}
+        allGoals={[]}
         isExpanded={false}
         onExpand={vi.fn()}
         onCollapse={vi.fn()}
@@ -76,6 +79,7 @@ describe("GoalCard", () => {
     render(
       <GoalCard
         goal={makeGoal({})}
+        allGoals={[]}
         isExpanded={false}
         onExpand={onExpand}
         onCollapse={vi.fn()}
@@ -91,6 +95,7 @@ describe("GoalCard", () => {
     render(
       <GoalCard
         goal={makeGoal({ why: "old why" })}
+        allGoals={[]}
         isExpanded={true}
         onExpand={vi.fn()}
         onCollapse={vi.fn()}
@@ -114,6 +119,7 @@ describe("GoalCard", () => {
     render(
       <GoalCard
         goal={makeGoal({ why: "old why" })}
+        allGoals={[]}
         isExpanded={true}
         onExpand={vi.fn()}
         onCollapse={onCollapse}

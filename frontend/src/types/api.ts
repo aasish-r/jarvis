@@ -420,6 +420,71 @@ export interface MentalFocusDashboard {
   habits: MentalFocusHabitState[];
 }
 
+export interface FocusSuggestion {
+  kind: string;
+  headline: string;
+  body: string;
+  evidence: string;
+  composed: boolean;
+}
+
+export interface FocusTrendDay {
+  day: string;
+  focus_quality: number | null;
+  work_quality: number | null;
+  planned_min: number;
+  focused_min: number;
+  opens: number;
+  below_baseline: boolean;
+}
+
+export interface FocusFollowThrough {
+  done: number;
+  missed: number;
+  rate: number;
+}
+
+export interface FocusRupture {
+  label: string;
+  opens: number;
+}
+
+export interface FocusPlanVsReality {
+  planned_min: number;
+  focused_min: number;
+  note: string | null;
+}
+
+export interface FocusTrend {
+  days: FocusTrendDay[];
+  follow_through: FocusFollowThrough;
+  top_ruptures: FocusRupture[];
+  plan_vs_reality: FocusPlanVsReality;
+}
+
+export interface FocusCoachTodaySession {
+  block_id: string;
+  title: string;
+  start: string;
+  end: string;
+  status: string | null;
+  feedback: {
+    focus_rating: number;
+    work_rating: number;
+    note: string | null;
+  } | null;
+}
+
+export interface FocusCoachToday {
+  sessions: FocusCoachTodaySession[];
+}
+
+export interface FocusCoachResponse {
+  suggestions: FocusSuggestion[];
+  trend: FocusTrend;
+  today: FocusCoachToday;
+}
+
 // ---- Fitness API types (spec §4) ----
 
 export type CaptureSourceType = "fitness_page" | "telegram";
@@ -856,15 +921,57 @@ export interface TimeBlockOut {
   ends_at: string;
   block_type: "task" | "focus" | "break" | "personal" | "meeting";
   source: "manual" | "ai" | "telegram";
-  status: "planned" | "cancelled";
+  status: "planned" | "done" | "missed" | "cancelled";
   effort_category: string | null;
   life_area?: LifeArea;
   notes: string | null;
-  goal: GoalSummary | null;
+  goal?: GoalSummary | null;
   tasks: PlannerTaskSummary[];
+  reality?: RealityBlock | null;
+  feedback?: SessionFeedbackOut | null;
 }
 
 export type PlannerTimeBlock = TimeBlockOut;
+
+export interface RealityOpen {
+  at: string;
+  label: string;
+  duration_seconds: number;
+  big: boolean;
+}
+
+export interface RealityBlock {
+  opens: RealityOpen[];
+  small_count: number;
+  small_seconds: number;
+  big_count: number;
+  big_seconds: number;
+  total_lost_seconds: number;
+  total_opens: number;
+  focused_seconds: number;
+  planned_seconds: number;
+}
+
+export interface SessionFeedbackOut {
+  id: string;
+  time_block_id: string;
+  focus_rating: number;
+  work_rating: number;
+  note: string | null;
+  learning_id: string | null;
+}
+
+export interface SessionFeedbackCreate {
+  focus_rating: number;
+  work_rating: number;
+  note?: string | null;
+}
+
+export interface SessionFeedbackUpdate {
+  focus_rating?: number;
+  work_rating?: number;
+  note?: string | null;
+}
 
 export interface TimeBudgetProgress {
   category: string;

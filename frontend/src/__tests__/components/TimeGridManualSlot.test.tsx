@@ -73,6 +73,7 @@ describe("TimeGrid manual slot creation", () => {
       starts_at: "2026-05-28T09:00:00",
       ends_at: "2026-05-28T10:30:00",
       life_area: "work",
+      goal_id: null,
       task_ids: ["task-1"],
       effort_category: "deep_work",
     });

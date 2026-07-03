@@ -26,6 +26,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock()}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
         tasks={[]}
         onUpdate={vi.fn()}
         onDelete={vi.fn()}
@@ -45,6 +46,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock()}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
         tasks={[]}
         onUpdate={onUpdate}
         onDelete={vi.fn()}
@@ -73,6 +75,7 @@ describe("SlotEditor", () => {
       ends_at: "2026-05-28T10:30:00",
       block_type: "personal",
       life_area: "work",
+      goal_id: null,
       task_ids: [],
       effort_category: null,
     });
@@ -85,6 +88,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock()}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
         tasks={[]}
         onUpdate={onUpdate}
         onDelete={vi.fn()}
@@ -108,6 +112,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock()}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
         tasks={[]}
         onUpdate={vi.fn()}
         onDelete={onDelete}
@@ -137,6 +142,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock({ tasks: [linkedTask] })}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
         tasks={[linkedTask]}
         onUpdate={onUpdate}
         onDelete={vi.fn()}
@@ -173,6 +179,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock({ block_type: "task", tasks: [] })}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
         tasks={[newTask]}
         onUpdate={onUpdate}
         onDelete={vi.fn()}
@@ -223,6 +230,7 @@ describe("SlotEditor", () => {
       <SlotEditor
         block={makeBlock({ tasks: [workTask] })}
         anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
         tasks={[workTask, personalTask]}
         onUpdate={vi.fn()}
         onDelete={vi.fn()}
