@@ -20,6 +20,7 @@ class ExtractedTask(BaseModel):
 
 class ExtractedFitness(BaseModel):
     log_type: str
+    date: str | None = None
     exercise_name: str | None = None
     duration_minutes: int | None = None
     value: float | None = None
@@ -50,6 +51,7 @@ class ExtractedNutrition(BaseModel):
     # logic in `app.ai.enrich.is_low_quality_meal_extraction` decides whether
     # to auto-commit or stage for review.
     meal_type: str | None = None
+    date: str | None = None
     meal_name: str | None = None
     description: str | None = None
     consumed_at_time: str | None = None  # "HH:MM"

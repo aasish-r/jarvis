@@ -1,8 +1,11 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
 from app.ai.schemas import ExtractedItem, FullExtractionResult
+from app.core.models import InputSource
+from app.domains.suggestions.models import Suggestion
 
 
 @pytest.fixture
@@ -170,3 +173,27 @@ async def test_capture_user_declared_workout_kcal_flows_to_suggestion(client, au
     assert pd["calories_burned"] == 250
     assert pd["calorie_source"] == "user_declared"
     assert pd["met_value"] is None
+
+
+async def test_capture_uses_explicit_request_date_for_input_source_and_extraction_context(
+    client, auth_headers, db
+):
+    fake = FullExtractionResult(items=[])
+    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)) as run_mock:
+        r = await client.post(
+            "/api/fitness/capture",
+            headers=auth_headers,
+            json={
+                "text": "Lunch was paneer",
+                "source_type": "fitness_page",
+                "date": "2026-05-09",
+            },
+        )
+    assert r.status_code == 200, r.text
+    assert run_mock.await_args.kwargs["today"].isoformat() == "2026-05-09"
+    source = (
+        await db.execute(select(InputSource).order_by(InputSource.created_at.desc()))
+    ).scalar_one()
+    assert source.date.isoformat() == "2026-05-09"
+    suggestions = (await db.execute(select(Suggestion))).scalars().all()
+    assert suggestions == []

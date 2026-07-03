@@ -1,7 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { extractEntry } from "../api/journal";
 
 vi.mock("../api/journal", () => ({
   getEntry: vi.fn(async () => ({
@@ -39,6 +40,10 @@ describe("useJournal.extract", () => {
 
   afterAll(() => {
     vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
 
   it("invalidates the suggestions and count queries after a successful extract", async () => {
@@ -82,5 +87,41 @@ describe("useJournal.extract", () => {
     });
 
     expect(result.current.extractResult).toEqual({ count: 2 });
+  });
+
+  it("allows editing text for a past selected date", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const { result } = renderHook(() => useJournal("2026-05-10"), {
+      wrapper: ({ children }) => wrapper({ children, queryClient }),
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.handleChange("Backfilled journal entry");
+    });
+
+    expect(result.current.text).toBe("Backfilled journal entry");
+  });
+
+  it("extracts insights for a past selected date", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const { result } = renderHook(() => useJournal("2026-05-10"), {
+      wrapper: ({ children }) => wrapper({ children, queryClient }),
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.extract();
+    });
+
+    expect(extractEntry).toHaveBeenCalledWith("2026-05-10");
   });
 });

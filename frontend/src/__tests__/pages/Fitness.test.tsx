@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -146,7 +146,7 @@ vi.mock("../../api/profile", () => ({
   putProfile: vi.fn(),
 }));
 
-import { getMeals } from "../../api/fitness";
+import { getDashboard, getMeals, postCapture } from "../../api/fitness";
 import { Fitness } from "../../pages/Fitness";
 
 function wrap(initial = "/fitness") {
@@ -247,5 +247,66 @@ describe("Fitness page", () => {
     // title above contains "paneer salad" which is a different element.)
     const ingredientName = await screen.findByText("paneer");
     expect(ingredientName).toBeInTheDocument();
+  });
+
+  it("uses the selected date for the physical day dashboard and capture submission", async () => {
+    vi.mocked(getDashboard).mockImplementation(async (date) => ({
+      date,
+      weight: { weight_kg: 72.4, change_7d: -0.3, ma7_kg: 72.6 },
+      kcal: {
+        consumed: 1840,
+        target: 2100,
+        deficit_today: 260,
+        deficit_week_cum: 1100,
+        deficit_week_needed: 3500,
+        protein_g: 90,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
+      },
+      workout: { minutes_today: 0, calories_burned: 0, exercise_names: [] },
+      cheat_budget: {
+        meals_used: 0,
+        meals_limit: 2,
+        workouts_skipped_used: 0,
+        workouts_skipped_limit: 1,
+        week_start: "2026-05-19",
+      },
+      meals: [],
+      workouts: [],
+    }));
+    vi.mocked(postCapture).mockResolvedValueOnce({
+      input_source_id: "src-1",
+      suggestions: [],
+      resolution_issues: [],
+    });
+
+    render(wrap("/fitness?date=2026-05-20"));
+
+    expect(await screen.findByText(/meals · wed, may 20/i)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(getDashboard).toHaveBeenCalledWith("2026-05-20"),
+    );
+
+    fireEvent.change(
+      screen.getByPlaceholderText(/log a meal, weight, workout/i),
+      {
+        target: { value: "Lunch was paneer and rice" },
+      },
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /capture/i })).not.toBeDisabled(),
+    );
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("button", { name: /capture/i }).closest("form")!);
+    });
+
+    await waitFor(() => expect(postCapture).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(postCapture).mock.calls[0]?.[0]).toEqual({
+      text: "Lunch was paneer and rice",
+      source_type: "fitness_page",
+      date: "2026-05-20",
+    });
+    expect(getDashboard).toHaveBeenCalledWith("2026-05-20");
   });
 });
