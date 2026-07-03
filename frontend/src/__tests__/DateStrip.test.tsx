@@ -128,4 +128,32 @@ describe("DateStrip", () => {
       .filter((b) => b.getAttribute("data-date"));
     expect(buttons).toHaveLength(7);
   });
+
+  it("allows selecting an empty past day when allNavigable is enabled", () => {
+    const onSelect = vi.fn();
+    const emptyPastDate = "2026-04-30";
+    render(
+      <DateStrip
+        entryDates={new Set()}
+        selectedDate={today()}
+        onSelect={onSelect}
+        allNavigable
+      />,
+    );
+    fireEvent.click(screen.getByTestId(`date-${emptyPastDate}`));
+    expect(onSelect).toHaveBeenCalledWith(emptyPastDate);
+  });
+
+  it("renders the week containing the selected past date", () => {
+    const pastDate = "2026-04-22";
+    render(
+      <DateStrip
+        entryDates={new Set([pastDate])}
+        selectedDate={pastDate}
+        onSelect={vi.fn()}
+        allNavigable
+      />,
+    );
+    expect(screen.getByTestId(`date-${pastDate}`)).toBeInTheDocument();
+  });
 });

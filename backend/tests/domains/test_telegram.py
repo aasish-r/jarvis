@@ -269,6 +269,60 @@ async def test_process_message_empty_extraction_appends_journal(db):
     assert "this work is hard" in entry.content
 
 
+async def test_process_message_empty_extraction_uses_message_local_date(db):
+    user = await _create_user(db, "inbound2dated@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "555560"
+    await db.flush()
+
+    extracted = FullExtractionResult(items=[])
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+
+        result = await process_message(
+            db,
+            user.id,
+            "this work is hard",
+            message_id=430,
+            chat_id="555560",
+            message_timestamp=1783128600,
+        )
+
+    assert result["committed"] == 0
+    assert result["journal_appended"] is True
+
+    entry = await get_entry(db, user.id, date(2026, 7, 4))
+    assert "this work is hard" in entry.content
+
+
+async def test_process_message_extraction_context_uses_message_local_date(db):
+    user = await _create_user(db, "inbound_context@test.com")
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    settings = settings_result.scalar_one()
+    settings.telegram_chat_id = "555561"
+    await db.flush()
+
+    extracted = FullExtractionResult(items=[])
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine = mock_engine_cls.return_value
+        mock_engine.run = AsyncMock(return_value=extracted)
+
+        await process_message(
+            db,
+            user.id,
+            "yesterday I worked out",
+            message_id=431,
+            chat_id="555561",
+            message_timestamp=1783128600,
+        )
+
+    assert mock_engine.run.await_args.kwargs["today"] == date(2026, 7, 4)
+
+
 async def test_process_message_extraction_timeout_signals_error_and_preserves_text(db):
     """Regression for prod 2026-05-28: a deepseek read-timeout dropped a meal
     ("Had 400g watermelon pulp...") to a silent journal append. The user got
