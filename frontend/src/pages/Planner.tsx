@@ -14,6 +14,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { useSettings } from "../hooks/useSettings";
+import { useGoals } from "../hooks/useGoals";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { plannerPageStore } from "../stores/plannerPageStore";
 import type {
@@ -51,6 +52,7 @@ export function Planner() {
     usePlannerSlots(selectedDate);
   const { settings, update: updateSettings } = useSettings();
   const { user } = useAuth();
+  const { data: goals = [] } = useGoals();
 
   // AI plan state
   const {
@@ -312,6 +314,7 @@ export function Planner() {
               scheduledBlocks={filteredScheduledBlocks}
               gcalEvents={dayPlan?.gcal_events ?? []}
               selectedDate={selectedDate}
+              goals={goals}
               onCreateSlot={createSlot}
               onDeleteBlock={deleteSlot}
               onResizeBlock={(id, newEndsAt) =>

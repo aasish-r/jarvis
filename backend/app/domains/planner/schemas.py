@@ -28,6 +28,15 @@ class TaskSummaryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class GoalSummaryOut(BaseModel):
+    id: str
+    name: str
+    life_area: LifeArea
+    status: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class TimeBlockOut(BaseModel):
     id: str
     title: str
@@ -39,6 +48,7 @@ class TimeBlockOut(BaseModel):
     status: Literal["planned", "cancelled"]
     effort_category: str | None
     notes: str | None
+    goal: GoalSummaryOut | None = None
     tasks: list[TaskSummaryOut]
 
     model_config = ConfigDict(from_attributes=True)
@@ -59,6 +69,7 @@ class SlotCreateRequest(BaseModel):
     ) = None
     notes: str | None = None
     task_ids: list[str] = Field(default_factory=list)
+    goal_id: str | None = None
 
 
 class SlotUpdateRequest(BaseModel):
@@ -72,6 +83,7 @@ class SlotUpdateRequest(BaseModel):
     ) = None
     notes: str | None = None
     task_ids: list[str] | None = None
+    goal_id: str | None = None
 
 
 # --- Guideline progress schemas (consumed by compute_day in Plan 02) ---

@@ -6,17 +6,20 @@ import {
 } from "../lib/plannerSlots";
 import { lifeAreaLabel } from "../lib/lifeArea";
 import type {
+  Goal,
   PlannerTaskSummary,
   PlannerTimeBlock,
   SlotUpdateRequest,
   LifeArea,
 } from "../types/api";
+import { GoalLinkPicker } from "./GoalLinkPicker";
 import { TaskLinkPicker } from "./TaskLinkPicker";
 
 interface SlotEditorProps {
   block: PlannerTimeBlock;
   anchorRect: { top: number; left: number; width: number };
   tasks: PlannerTaskSummary[];
+  goals: Goal[];
   otherLinkedIds?: Set<string>;
   onUpdate: (id: string, data: SlotUpdateRequest) => void;
   onDelete: (id: string) => void;
@@ -51,6 +54,7 @@ export function SlotEditor({
   block,
   anchorRect,
   tasks,
+  goals,
   otherLinkedIds,
   onUpdate,
   onDelete,
@@ -68,6 +72,9 @@ export function SlotEditor({
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>(
     () => block.tasks.map((task) => task.id),
+  );
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(
+    () => block.goal?.id ?? null,
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -106,6 +113,21 @@ export function SlotEditor({
     lifeAreaTouched || selectedLifeAreas.size !== 1
       ? lifeArea
       : (Array.from(selectedLifeAreas)[0] as LifeArea);
+
+  const autoDerivedGoalId = useMemo(() => {
+    const selectedTasksList = selectedTaskIds
+      .map((id) => tasksById.get(id))
+      .filter((t): t is PlannerTaskSummary => Boolean(t));
+    const goalsFromTasks = selectedTasksList
+      .map((t) => t.goal_id)
+      .filter((g): g is string => g !== null);
+    if (goalsFromTasks.length > 0 && new Set(goalsFromTasks).size === 1) {
+      return goalsFromTasks[0];
+    }
+    return null;
+  }, [selectedTaskIds, tasksById]);
+  const isGoalReadOnly = selectedTaskIds.length > 0 && autoDerivedGoalId !== null;
+  const effectiveGoalId = isGoalReadOnly ? autoDerivedGoalId : selectedGoalId;
 
   // Click-outside handler
   useEffect(() => {
@@ -152,6 +174,7 @@ export function SlotEditor({
       block_type: blockType,
       life_area: resolvedLifeArea,
       task_ids: selectedTaskIds,
+      goal_id: effectiveGoalId,
       effort_category:
         blockType === "task"
           ? (derivedEffortCategory as SlotUpdateRequest["effort_category"])
@@ -287,6 +310,15 @@ export function SlotEditor({
             selectedIds={selectedTaskIds}
             onChange={setSelectedTaskIds}
             otherLinkedIds={otherLinkedIds}
+          />
+        </div>
+
+        <div className="mb-3">
+          <GoalLinkPicker
+            goals={goals}
+            selectedGoalId={effectiveGoalId}
+            onChange={setSelectedGoalId}
+            readOnly={isGoalReadOnly}
           />
         </div>
 

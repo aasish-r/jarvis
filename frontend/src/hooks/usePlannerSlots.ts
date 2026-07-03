@@ -43,6 +43,7 @@ export function usePlannerSlots(date: string) {
           effort_category: data.effort_category ?? null,
           notes: data.notes ?? null,
           tasks: assignedTasks,
+          goal: null, // Will be populated after server response
         };
         return {
           ...old,
@@ -96,6 +97,16 @@ export function usePlannerSlots(date: string) {
                     effort_category: data.effort_category,
                   }),
                   ...(data.notes !== undefined && { notes: data.notes }),
+                  ...(data.goal_id !== undefined && {
+                    goal: data.goal_id
+                      ? {
+                          id: data.goal_id,
+                          name: "", // Will be resolved on server response
+                          life_area: "personal",
+                          status: "active",
+                        }
+                      : null,
+                  }),
                 } as PlannerTimeBlock)
               : block,
           ),
