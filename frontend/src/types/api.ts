@@ -77,6 +77,13 @@ export interface GoalResponse {
 
 export type Goal = GoalResponse;
 
+export interface GoalSummary {
+  id: string;
+  name: string;
+  life_area: LifeArea;
+  status: string;
+}
+
 export interface ProgressGoal {
   id: string;
   name: string;
@@ -853,6 +860,7 @@ export interface TimeBlockOut {
   effort_category: string | null;
   life_area?: LifeArea;
   notes: string | null;
+  goal: GoalSummary | null;
   tasks: PlannerTaskSummary[];
 }
 
@@ -918,6 +926,7 @@ export interface SlotCreateRequest {
     | null;
   notes?: string | null;
   task_ids?: string[];
+  goal_id?: string | null;
 }
 
 export interface SlotUpdateRequest {
@@ -936,6 +945,7 @@ export interface SlotUpdateRequest {
     | null;
   notes?: string | null;
   task_ids?: string[] | null;
+  goal_id?: string | null;
 }
 
 // ---- AI Day Planner types (Phase 11) ----
