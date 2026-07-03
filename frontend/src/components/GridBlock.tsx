@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type {
+  Goal,
   GCalEvent,
   PlannerTaskSummary,
   PlannerTimeBlock,
@@ -18,6 +19,7 @@ interface Props {
   type: "task" | "gcal";
   gridStartHour?: number;
   tasks?: PlannerTaskSummary[];
+  goals?: Goal[];
   otherLinkedIds?: Set<string>;
   onDelete?: (id: string) => void;
   onResize?: (id: string, newEndsAt: string) => void;
@@ -95,6 +97,7 @@ export function GridBlock({
   block,
   type,
   tasks: linkableTasks = [],
+  goals = [],
   otherLinkedIds,
   onDelete,
   onResize,
@@ -316,7 +319,7 @@ export function GridBlock({
       )}
 
       {/* Slot duration editor popover — rendered via portal to escape overflow-hidden */}
-      {isTask &&
+              {isTask &&
         showEditor &&
         editorRect &&
         createPortal(
@@ -324,6 +327,7 @@ export function GridBlock({
             block={block as PlannerTimeBlock}
             anchorRect={editorRect}
             tasks={linkableTasks}
+            goals={goals}
             otherLinkedIds={otherLinkedIds}
             onUpdate={(id, data) => {
               if (onUpdate) {
