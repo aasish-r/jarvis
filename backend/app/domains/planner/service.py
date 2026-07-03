@@ -250,6 +250,7 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
     requested_goal_id: str | None | object = _UNSET
     if "goal_id" in data:
         requested_goal_id = data.pop("goal_id")
+    title_explicitly_set = "title" in data
 
     # Apply scalar field changes (allowlist).
     starts_at_changed = False
@@ -318,6 +319,18 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             block.goal_id = goal_id
         if requested_life_area is not None:
             block.life_area = requested_life_area
+
+    # Re-derive title if goal_id or task_ids changed (unless title was explicitly set)
+    if (requested_goal_id is not _UNSET or task_ids is not None) and not title_explicitly_set:
+        block.title = await _derive_slot_title(
+            db,
+            user_id,
+            title=None,
+            block_type=block.block_type,
+            effort_category=block.effort_category,
+            tasks=block.tasks,
+            goal_id=block.goal_id,
+        )
 
     await db.flush()
     await db.refresh(block)
