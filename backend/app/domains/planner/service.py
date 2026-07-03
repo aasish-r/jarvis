@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
 from app.domains.goals.models import Goal
@@ -190,6 +191,7 @@ async def list_slots_for_day(
     """Return visible day slots whose starts_at falls within [start_utc, end_utc)."""
     result = await db.execute(
         select(TimeBlock)
+        .options(selectinload(TimeBlock.feedback))
         .where(
             TimeBlock.user_id == user_id,
             TimeBlock.starts_at >= start_utc,
