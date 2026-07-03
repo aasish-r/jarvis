@@ -4,6 +4,9 @@
 - Prefers meaningful generated planner slot titles based on work type, goal context, or grouped tasks instead of generic or empty titles.
 - Expects daily planner editing to include time/duration, attached tasks, notes, and effort category.
 
+## Rules
+- Always run linters before committing: `cd backend && uv run ruff check . && uv run ruff format .` and `cd frontend && npm run lint`. Fix any errors before proceeding with the commit.
+
 ## Learned Workspace Facts
 - Daily planner slots should support manual creation from the grid, including focus, personal, break, and task slots with optional linked tasks.
 - Planner calendar interactions should follow the existing warm Jarvis frontend styling.

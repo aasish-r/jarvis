@@ -27,7 +27,7 @@ export function Progress() {
     [goals],
   );
   const [userGoalId, setUserGoalId] = useState<string | null>(null);
-  const [visibleMonth, setVisibleMonth] = useState(currentMonthIso());
+  const [visibleMonth, setVisibleMonth] = useState<string | null>(null);
 
   // Derive effective goal: prefer user selection, auto-pick first active goal.
   const selectedGoalId = useMemo(() => {
@@ -36,12 +36,13 @@ export function Progress() {
     return null;
   }, [userGoalId, activeGoals]);
 
-  // Sync visible month when auto-selecting (user hasn't overridden).
+  // Derive the month to display: prefer user's navigated month,
+  // then the first active goal's creation month, then current month.
   const effectiveMonth = useMemo(() => {
-    if (userGoalId != null) return visibleMonth;
+    if (visibleMonth != null) return visibleMonth;
     if (activeGoals.length > 0) return activeGoals[0].created_at.slice(0, 7);
-    return visibleMonth;
-  }, [userGoalId, visibleMonth, activeGoals]);
+    return currentMonthIso();
+  }, [visibleMonth, activeGoals]);
 
   const calendarQ = useQuery({
     queryKey: ["progress", "transformation-calendar", selectedGoalId, effectiveMonth],
@@ -118,6 +119,7 @@ export function Progress() {
             onChange={(event) => {
               const nextId = event.target.value || null;
               setUserGoalId(nextId);
+              setVisibleMonth(null);
               const nextGoal = activeGoals.find((goal) => goal.id === nextId);
               if (nextGoal) {
                 setVisibleMonth(nextGoal.created_at.slice(0, 7));
@@ -136,7 +138,7 @@ export function Progress() {
 
       <ProgressTransformationCalendar
         response={response}
-        monthIso={visibleMonth}
+        monthIso={effectiveMonth}
         onMonthChange={(nextMonth) => setVisibleMonth(nextMonth)}
       />
     </div>
