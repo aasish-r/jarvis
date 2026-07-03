@@ -6,10 +6,12 @@ import {
 } from "../lib/plannerSlots";
 import { lifeAreaLabel } from "../lib/lifeArea";
 import type {
+  Goal,
   PlannerTaskSummary,
   SlotCreateRequest,
   LifeArea,
 } from "../types/api";
+import { GoalLinkPicker } from "./GoalLinkPicker";
 import { TaskLinkPicker } from "./TaskLinkPicker";
 
 type BlockType = SlotCreateRequest["block_type"];
@@ -19,6 +21,7 @@ interface Props {
   startTime: string;
   endTime: string;
   tasks: PlannerTaskSummary[];
+  goals: Goal[];
   otherLinkedIds?: Set<string>;
   onCreate: (data: SlotCreateRequest) => void;
   onClose: () => void;
@@ -39,6 +42,7 @@ export function ManualSlotPopover({
   startTime: initialStartTime,
   endTime: initialEndTime,
   tasks,
+  goals,
   otherLinkedIds,
   onCreate,
   onClose,
@@ -50,6 +54,7 @@ export function ManualSlotPopover({
   const [lifeArea, setLifeArea] = useState<LifeArea>("personal");
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const selectedTasks = tasks.filter((task) => selectedTaskIds.includes(task.id));
@@ -69,6 +74,19 @@ export function ManualSlotPopover({
     lifeAreaTouched || selectedLifeAreas.size !== 1
       ? lifeArea
       : (Array.from(selectedLifeAreas)[0] as LifeArea);
+
+  // Auto-derive goal from tasks: if all selected tasks share one goal, auto-set
+  const autoDerivedGoalId = useMemo(() => {
+    const goalsFromTasks = selectedTasks
+      .map((t) => t.goal_id)
+      .filter((g): g is string => g !== null);
+    if (goalsFromTasks.length > 0 && new Set(goalsFromTasks).size === 1) {
+      return goalsFromTasks[0];
+    }
+    return null;
+  }, [selectedTasks]);
+  const isGoalReadOnly = selectedTaskIds.length > 0 && autoDerivedGoalId !== null;
+  const effectiveGoalId = isGoalReadOnly ? autoDerivedGoalId : selectedGoalId;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -90,6 +108,7 @@ export function ManualSlotPopover({
         ends_at: buildDateTime(selectedDate, endTime),
         life_area: resolvedLifeArea,
         task_ids: selectedTaskIds,
+        goal_id: effectiveGoalId,
         effort_category: effortCategory as SlotCreateRequest["effort_category"],
       });
     onClose();
@@ -218,6 +237,15 @@ export function ManualSlotPopover({
           />
         </div>
       )}
+
+      <div className="mb-3">
+        <GoalLinkPicker
+          goals={goals}
+          selectedGoalId={effectiveGoalId}
+          onChange={setSelectedGoalId}
+          readOnly={isGoalReadOnly}
+        />
+      </div>
 
       {error && <p className="mb-2 text-[10px] text-accent-red">{error}</p>}
 
