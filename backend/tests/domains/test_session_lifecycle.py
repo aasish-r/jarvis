@@ -81,6 +81,20 @@ async def test_create_feedback_persists_ratings(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_create_feedback_updates_block_relationship(db, sample_user):
+    block = await _block(db, sample_user, status="done")
+    feedback = await create_session_feedback(
+        db,
+        sample_user.id,
+        block,
+        focus_rating=4,
+        work_rating=5,
+        note="flowed",
+    )
+    assert block.feedback is feedback
+
+
+@pytest.mark.asyncio
 async def test_create_feedback_rejects_planned_block(db, sample_user):
     block = await _block(db, sample_user, status="planned")
     with pytest.raises(ValueError):
