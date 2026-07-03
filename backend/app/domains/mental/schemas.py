@@ -1,5 +1,6 @@
 from datetime import date as Date
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -113,3 +114,72 @@ class FocusDashboardResponse(BaseModel):
     blocks: list[FocusDashboardBlock]
     top_distractions: list[FocusDashboardDistraction]
     habits: list[FocusHabitCompletionResponse]
+
+
+class FocusSignal(BaseModel):
+    kind: str
+    headline: str
+    body: str
+    evidence: str
+    comparison: dict[str, Any] = {}
+
+
+class FocusTrendDay(BaseModel):
+    day: str
+    focus_quality: float | None = None
+    work_quality: float | None = None
+    planned_min: int = 0
+    focused_min: int = 0
+    opens: int = 0
+    below_baseline: bool = False
+
+
+class FocusFollowThrough(BaseModel):
+    done: int
+    missed: int
+    rate: float
+
+
+class FocusRupture(BaseModel):
+    label: str
+    opens: int
+
+
+class FocusPlanVsReality(BaseModel):
+    planned_min: int
+    focused_min: int
+    note: str | None = None
+
+
+class FocusTrend(BaseModel):
+    days: list[FocusTrendDay]
+    follow_through: FocusFollowThrough
+    top_ruptures: list[FocusRupture]
+    plan_vs_reality: FocusPlanVsReality
+
+
+class FocusCoachTodaySession(BaseModel):
+    block_id: str
+    title: str
+    start: str
+    end: str
+    status: str | None = None
+    feedback: dict[str, Any] | None = None
+
+
+class FocusCoachToday(BaseModel):
+    sessions: list[FocusCoachTodaySession]
+
+
+class FocusSuggestion(BaseModel):
+    kind: str
+    headline: str
+    body: str
+    evidence: str
+    composed: bool = False
+
+
+class FocusCoachResponse(BaseModel):
+    suggestions: list[FocusSuggestion]
+    trend: FocusTrend
+    today: FocusCoachToday

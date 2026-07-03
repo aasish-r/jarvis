@@ -24,6 +24,8 @@ dependencies = [
     "google-api-python-client>=2.196,<3",
     "apscheduler>=3.11,<4",
     "cryptography>=43,<49",
+    "pywebpush>=2.3.0",
+    "firebase-admin>=7.5.0",
 ]
 
 [tool.setuptools.packages.find]

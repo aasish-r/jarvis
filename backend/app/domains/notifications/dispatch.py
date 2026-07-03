@@ -1,0 +1,85 @@
+"""Dispatch due notifications to all enrolled channels."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.notifications.channels import fcm, web_push
+from app.domains.notifications.channels.web_push import SubscriptionExpired
+from app.domains.notifications.models import Notification, NotificationChannel
+
+logger = logging.getLogger(__name__)
+
+
+async def _send_one(channel: NotificationChannel, *, title: str, body: str, deep_link: str) -> bool:
+    if channel.kind == "web_push":
+        await web_push.send(channel.token, title=title, body=body, deep_link=deep_link)
+        return True
+    if channel.kind == "fcm":
+        await fcm.send(channel.token, title=title, body=body, deep_link=deep_link)
+        return True
+    logger.warning("Unknown notification channel kind %s", channel.kind)
+    return False
+
+
+async def dispatch_due(db: AsyncSession) -> None:
+    now = datetime.now(UTC)
+    rows = (
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.status == "pending",
+                    Notification.send_at <= now,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    for notification in rows:
+        try:
+            channels = (
+                (
+                    await db.execute(
+                        select(NotificationChannel).where(
+                            NotificationChannel.user_id == notification.user_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            results = await asyncio.gather(
+                *[
+                    _send_one(
+                        channel,
+                        title=notification.payload["title"],
+                        body=notification.payload["body"],
+                        deep_link=notification.deep_link or "/",
+                    )
+                    for channel in channels
+                ],
+                return_exceptions=True,
+            )
+
+            stale_ids = [
+                channel.id
+                for channel, result in zip(channels, results, strict=False)
+                if isinstance(result, SubscriptionExpired)
+            ]
+            if stale_ids:
+                await db.execute(
+                    delete(NotificationChannel).where(NotificationChannel.id.in_(stale_ids))
+                )
+
+            notification.status = "sent" if any(result is True for result in results) else "failed"
+            notification.sent_at = now
+            await db.flush()
+        except Exception:
+            logger.exception("Notification dispatch failed id=%s", notification.id)

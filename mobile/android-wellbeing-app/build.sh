@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 SRC_DIR="$ROOT_DIR/src"
 RES_DIR="$ROOT_DIR/res"
+LIB_DIR="$ROOT_DIR/libs"
 MANIFEST="$ROOT_DIR/AndroidManifest.xml"
 ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-36.1/android.jar"
@@ -23,14 +24,46 @@ UNSIGNED_APK="$BUILD_DIR/jarvis-wellbeing-unsigned.apk"
 ALIGNED_APK="$BUILD_DIR/jarvis-wellbeing-aligned.apk"
 FINAL_APK="$BUILD_DIR/jarvis-wellbeing.apk"
 
+EXTRA_JARS=()
+while IFS= read -r jar_path; do
+  EXTRA_JARS+=("$jar_path")
+done < <(find "$LIB_DIR" -type f -name '*.jar' 2>/dev/null | sort)
+
+JAVAC_CP="$ANDROID_JAR"
+if [ ${#EXTRA_JARS[@]} -gt 0 ]; then
+  for jar_path in "${EXTRA_JARS[@]}"; do
+    JAVAC_CP="$JAVAC_CP:$jar_path"
+  done
+fi
+
+JAVA_SOURCES=()
+while IFS= read -r source_path; do
+  JAVA_SOURCES+=("$source_path")
+done < <(find "$SRC_DIR" -name '*.java' | sort)
+
+if [ ${#EXTRA_JARS[@]} -eq 0 ]; then
+  FILTERED_SOURCES=()
+  for source_path in "${JAVA_SOURCES[@]}"; do
+    if [[ "$source_path" == *"/JarvisMessagingService.java" ]]; then
+      continue
+    fi
+    FILTERED_SOURCES+=("$source_path")
+  done
+  JAVA_SOURCES=("${FILTERED_SOURCES[@]}")
+fi
+
 rm -rf "$BUILD_DIR"
 mkdir -p "$CLASSES_DIR" "$DEX_DIR" "$GEN_DIR"
 
-javac -source 8 -target 8 -cp "$ANDROID_JAR" -d "$CLASSES_DIR" $(find "$SRC_DIR" -name '*.java' | sort)
+javac -source 8 -target 8 -cp "$JAVAC_CP" -d "$CLASSES_DIR" "${JAVA_SOURCES[@]}"
 
 jar --create --file "$CLASSES_JAR" -C "$CLASSES_DIR" .
 
-"$D8" --lib "$ANDROID_JAR" --output "$DEX_DIR" "$CLASSES_JAR"
+D8_INPUTS=("$CLASSES_JAR")
+if [ ${#EXTRA_JARS[@]} -gt 0 ]; then
+  D8_INPUTS+=("${EXTRA_JARS[@]}")
+fi
+"$D8" --lib "$ANDROID_JAR" --output "$DEX_DIR" "${D8_INPUTS[@]}"
 
 if [ -d "$RES_DIR" ]; then
   "$AAPT2" compile --dir "$RES_DIR" -o "$COMPILED_RES"
