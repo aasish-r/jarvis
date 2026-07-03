@@ -82,6 +82,7 @@ export function Goals() {
         <GoalCard
           goal={goal}
           parentGoal={parentGoal}
+          allGoals={goals}
           isExpanded={expandedGoalId === goal.id}
           onExpand={() => setExpandedGoalId(goal.id)}
           onCollapse={() => setExpandedGoalId(null)}

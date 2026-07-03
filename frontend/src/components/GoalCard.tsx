@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type { Goal } from "../types/api";
 
 interface Props {
   goal: Goal;
   parentGoal?: Goal | null;
+  allGoals: Goal[];
   isExpanded: boolean;
   onExpand: () => void;
   onCollapse: () => void;
@@ -19,7 +20,7 @@ interface Props {
 
 interface EditFormProps {
   goal: Goal;
-  parentGoal?: Goal | null;
+  allGoals: Goal[];
   onCollapse: () => void;
   onSave: (patch: {
     name: string;
@@ -30,13 +31,64 @@ interface EditFormProps {
   }) => Promise<void>;
 }
 
-function GoalEditForm({ goal, parentGoal, onCollapse, onSave }: EditFormProps) {
+function getDescendantIds(
+  goalId: string,
+  childrenByParentId: Map<string, Goal[]>,
+): Set<string> {
+  const ids = new Set<string>();
+  const stack = childrenByParentId.get(goalId) ?? [];
+  while (stack.length > 0) {
+    const child = stack.pop()!;
+    if (ids.has(child.id)) continue;
+    ids.add(child.id);
+    const grandchildren = childrenByParentId.get(child.id);
+    if (grandchildren) stack.push(...grandchildren);
+  }
+  return ids;
+}
+
+function GoalEditForm({
+  goal,
+  allGoals,
+  onCollapse,
+  onSave,
+}: EditFormProps) {
   const [name, setName] = useState(goal.name);
   const [description, setDescription] = useState(goal.description ?? "");
   const [why, setWhy] = useState(goal.why);
+  const [parentGoalId, setParentGoalId] = useState<string | null>(
+    goal.parent_goal_id ?? null,
+  );
+
   const lifeArea = goal.life_area ?? "personal";
-  const parentLifeArea = parentGoal?.life_area ?? "personal";
-  const isCrossArea = parentGoal && parentLifeArea !== lifeArea;
+
+  // Memoize eligible parent computation to avoid rebuilding on every keystroke
+  const eligibleParents = useMemo(() => {
+    const childrenByParentId = new Map<string, Goal[]>();
+    for (const g of allGoals) {
+      const pid = g.parent_goal_id;
+      if (pid) {
+        const children = childrenByParentId.get(pid) ?? [];
+        children.push(g);
+        childrenByParentId.set(pid, children);
+      }
+    }
+    const descendantIds = getDescendantIds(goal.id, childrenByParentId);
+    return allGoals.filter(
+      (g) =>
+        g.status === "active" &&
+        g.id !== goal.id &&
+        !descendantIds.has(g.id),
+    );
+  }, [allGoals, goal.id]);
+
+  // Look up from allGoals (not just eligibleParents) so an inactive
+  // current parent still displays correctly in the "Sub-goal of" label
+  const selectedParentGoal = parentGoalId
+    ? allGoals.find((g) => g.id === parentGoalId)
+    : null;
+  const parentLifeArea = selectedParentGoal?.life_area ?? "personal";
+  const isCrossArea = selectedParentGoal && parentLifeArea !== lifeArea;
 
   return (
     <div className="bg-bg-card border border-border-focus rounded-lg px-4 py-3.5">
@@ -47,9 +99,9 @@ function GoalEditForm({ goal, parentGoal, onCollapse, onSave }: EditFormProps) {
             onChange={(e) => setName(e.target.value)}
             className="w-full bg-transparent font-serif text-sm font-medium text-text-primary focus:outline-none"
           />
-          {parentGoal && (
+          {parentGoalId && selectedParentGoal && (
             <p className="mt-1 text-[11px] text-text-dim">
-              Sub-goal of {parentGoal.name}
+              Sub-goal of {selectedParentGoal.name}
               {isCrossArea && (
                 <>
                   {" "}
@@ -77,6 +129,36 @@ function GoalEditForm({ goal, parentGoal, onCollapse, onSave }: EditFormProps) {
         rows={2}
         className="w-full bg-transparent text-xs italic text-text-muted leading-relaxed placeholder:text-text-dim placeholder:italic mt-2 border-t border-border-subtle pt-2 resize-none focus:outline-none"
       />
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="block text-[10px] font-medium uppercase tracking-wider text-text-dim">
+          Life area
+          <select
+            aria-label="Life area"
+            value={lifeArea}
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            disabled
+          >
+            <option value="personal">Personal</option>
+            <option value="work">Work</option>
+          </select>
+        </label>
+        <label className="block text-[10px] font-medium uppercase tracking-wider text-text-dim">
+          Parent goal
+          <select
+            aria-label="Parent goal"
+            value={parentGoalId ?? ""}
+            onChange={(e) => setParentGoalId(e.target.value || null)}
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+          >
+            <option value="">None</option>
+            {eligibleParents.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className="flex items-center gap-2 mt-2">
         <button
           onClick={async () => {
@@ -86,7 +168,7 @@ function GoalEditForm({ goal, parentGoal, onCollapse, onSave }: EditFormProps) {
               description: description.trim(),
               why: why.trim(),
               life_area: lifeArea,
-              parent_goal_id: parentGoal?.id ?? null,
+              parent_goal_id: parentGoalId,
             });
           }}
           disabled={!name.trim()}
@@ -108,6 +190,7 @@ function GoalEditForm({ goal, parentGoal, onCollapse, onSave }: EditFormProps) {
 export function GoalCard({
   goal,
   parentGoal = null,
+  allGoals,
   isExpanded,
   onExpand,
   onCollapse,
@@ -132,7 +215,7 @@ export function GoalCard({
       <GoalEditForm
         key={goal.id}
         goal={goal}
-        parentGoal={parentGoal}
+        allGoals={allGoals}
         onCollapse={onCollapse}
         onSave={onSave}
       />
