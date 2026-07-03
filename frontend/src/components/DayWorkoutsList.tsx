@@ -7,15 +7,19 @@ import type { FitnessWorkoutItem } from "../types/api";
 
 interface Props {
   workouts: FitnessWorkoutItem[];
+  heading?: string;
 }
 
-export function DayWorkoutsList({ workouts }: Props) {
+export function DayWorkoutsList({
+  workouts,
+  heading = "Today's workouts",
+}: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   return (
     <section className="mb-6">
       <h2 className="text-xs uppercase tracking-wide text-text-dim mb-2">
-        Today's workouts
+        {heading}
       </h2>
       {workouts.length === 0 ? (
         <p className="italic text-sm text-text-dim py-4">

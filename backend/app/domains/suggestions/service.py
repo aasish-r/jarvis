@@ -9,6 +9,8 @@ from app.ai.extraction import ExtractionEngine
 from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import LiteLLMClient
 from app.config import settings
+from app.core.models import InputSource
+from app.core.time import today as user_today
 from app.domains.events.models import GenericEvent
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.goals.models import Goal, GoalProgress
@@ -168,6 +170,27 @@ def _parse_date(val: str | None) -> date | None:
         return None
 
 
+async def _resolve_suggestion_log_date(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> date:
+    parsed = suggestion.parsed_data or {}
+    parsed_date = _parse_date(parsed.get("date"))
+    if parsed_date is not None:
+        return parsed_date
+    if suggestion.input_source_id:
+        source_date = (
+            await db.execute(
+                select(InputSource.date).where(
+                    InputSource.id == suggestion.input_source_id,
+                    InputSource.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if source_date is not None:
+            return source_date
+    return await user_today(db, user_id)
+
+
 def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) -> Task:
     parsed = suggestion.parsed_data or {}
     scheduled_date = _parse_date(parsed.get("scheduled_date"))
@@ -203,7 +226,7 @@ async def _materialize_fitness(
     record = PhysicalFitnessLog(
         user_id=user_id,
         source_id=suggestion.input_source_id,
-        date=date.today(),
+        date=await _resolve_suggestion_log_date(db, user_id, suggestion),
         log_type=parsed.get("log_type", "workout"),
         exercise_name=parsed.get("exercise_name"),
         duration_minutes=parsed.get("duration_minutes"),
@@ -235,7 +258,7 @@ def _materialize_nutrition(db: AsyncSession, user_id: str, suggestion: Suggestio
     record = NutritionLog(
         user_id=user_id,
         source_id=suggestion.input_source_id,
-        date=date.today(),
+        date=_parse_date(parsed.get("date")) or date.today(),
         meal_type=(parsed.get("meal_type") or "meal"),
         description=suggestion.body_text,
         total_kcal=parsed.get("total_kcal", parsed.get("calories")),
@@ -259,7 +282,7 @@ async def _materialize_nutrition_async(
         user_id,
         parsed,
         source_id=suggestion.input_source_id,
-        log_date=date.today(),
+        log_date=await _resolve_suggestion_log_date(db, user_id, suggestion),
     )
 
 
@@ -274,7 +297,9 @@ async def _materialize_nutrition_skip(
     from app.domains.nutrition.service import MAIN_MEAL_TYPES, create_skip
 
     parsed = suggestion.parsed_data or {}
-    log_date = _parse_date(parsed.get("date")) or date.today()
+    log_date = _parse_date(parsed.get("date")) or await _resolve_suggestion_log_date(
+        db, user_id, suggestion
+    )
     meal_type = (parsed.get("meal_type") or "").strip()
     if meal_type not in MAIN_MEAL_TYPES:
         raise ValueError(f"Invalid meal_type for skip: {meal_type!r}")
@@ -285,7 +310,9 @@ async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: 
     from app.domains.fitness.weight_service import upsert_weight
 
     parsed = suggestion.parsed_data or {}
-    log_date = _parse_date(parsed.get("date")) or date.today()
+    log_date = _parse_date(parsed.get("date")) or await _resolve_suggestion_log_date(
+        db, user_id, suggestion
+    )
     return await upsert_weight(
         db,
         user_id,
@@ -303,7 +330,7 @@ def _materialize_fitness_milestone(
     record = GenericEvent(
         user_id=user_id,
         source_id=suggestion.input_source_id,
-        date=date.today(),
+        date=_parse_date(parsed.get("date")) or date.today(),
         event_type="fitness_milestone",
         category=parsed.get("category"),
         title=parsed.get("title") or suggestion.body_text,

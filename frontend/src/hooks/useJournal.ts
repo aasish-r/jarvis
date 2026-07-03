@@ -54,28 +54,26 @@ export function useJournal(selectedDate?: string) {
 
   const save = useCallback(
     async (content: string) => {
-      if (!isToday) return;
       setSaveStatus("saving");
       await saveEntry(date, content);
       setSaveStatus("saved");
       setLastSaved(new Date());
     },
-    [date, isToday],
+    [date],
   );
 
   const handleChange = useCallback(
     (content: string) => {
-      if (!isToday) return;
       setText(content);
       setSaveStatus("idle");
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => save(content), 3000);
     },
-    [save, isToday],
+    [save],
   );
 
   const extract = useCallback(async () => {
-    if (!isToday || text.trim().length === 0) return;
+    if (text.trim().length === 0) return;
     await save(text);
     setExtracting(true);
     setExtractResult(null);
@@ -87,7 +85,7 @@ export function useJournal(selectedDate?: string) {
     } finally {
       setExtracting(false);
     }
-  }, [text, save, date, isToday, queryClient]);
+  }, [text, save, date, queryClient]);
 
   const dismissExtractResult = useCallback(() => setExtractResult(null), []);
 

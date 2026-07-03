@@ -38,12 +38,12 @@ export function Fitness() {
 
   const rawDateParam = params.get("date");
   // Defensive: clamp invalid or future dates back to today.
-  const mealDate =
+  const selectedDate =
     rawDateParam && isValidIsoDate(rawDateParam) && rawDateParam <= today
       ? rawDateParam
       : today;
 
-  function setMealDate(next: string) {
+  function setSelectedDate(next: string) {
     const nextParams = new URLSearchParams(params);
     if (next === today) {
       nextParams.delete("date");
@@ -59,19 +59,16 @@ export function Fitness() {
     setParams(nextParams);
   }
 
-  // Primary dashboard query — always today. Drives stat row and is the read-write
-  // target for newly approved meals so the optimistic kcal cache lookup keeps working.
-  const { data: dashboard } = useFitnessDashboard(today);
+  const { data: dashboard } = useFitnessDashboard(selectedDate);
 
-  // Meal list query — follows the date picker. Returns full
-  // NutritionLogWithIngredients per /api/fitness/meals (Plan 04-03 wire contract).
-  // Charts and stat row remain anchored to `dashboard` (today), no regressions there.
+  // Meal list query follows the selected physical day. Returns full
+  // NutritionLogWithIngredients per /api/fitness/meals.
   const { data: mealDayMeals, isLoading: mealsLoading } =
-    useMealsByDate(mealDate);
+    useMealsByDate(selectedDate);
 
   const { profile } = useProfile();
   const capture = useCapture();
-  const approve = useApproveSuggestion(today);
+  const approve = useApproveSuggestion(selectedDate);
   const update = useUpdateSuggestion();
   const [pending, setPending] = useState<Suggestion[]>([]);
 
@@ -101,6 +98,7 @@ export function Fitness() {
           const res = await capture.mutateAsync({
             text,
             source_type: "fitness_page",
+            date: selectedDate,
           });
           // Only meal suggestions render inline; workout / weight / fitness_milestone
           // are reviewed in the bell, where their type-specific cards already exist.
@@ -131,19 +129,34 @@ export function Fitness() {
       ))}
 
       {dashboard && <FitnessStatRow dashboard={dashboard} />}
-      {dashboard && <DayWorkoutsList workouts={dashboard.workouts} />}
+      {dashboard && (
+        <DayWorkoutsList
+          workouts={dashboard.workouts}
+          heading={
+            selectedDate === today
+              ? "Today's workouts"
+              : `Workouts · ${new Date(
+                  selectedDate + "T12:00:00",
+                ).toLocaleDateString("en-US", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                })}`
+          }
+        />
+      )}
       <WeightChart />
       <DietChart />
       <DeficitChart />
       <WorkoutHeatmap />
       <DayMealsList
-        selectedDate={mealDate}
+        selectedDate={selectedDate}
         today={today}
         headerControl={
           <MealDatePicker
-            selectedDate={mealDate}
+            selectedDate={selectedDate}
             today={today}
-            onSelect={setMealDate}
+            onSelect={setSelectedDate}
           />
         }
         meals={mealsLoading ? [] : meals}
