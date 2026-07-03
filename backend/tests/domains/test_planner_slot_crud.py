@@ -371,3 +371,209 @@ async def test_user_isolation(client, auth_and_user):
     # User B cannot DELETE user A's slot.
     del_res = await client.delete(f"/api/planner/slots/{slot_id}", headers=headers_b)
     assert del_res.status_code == 404
+
+
+# ---- Goal linking ----
+
+
+@pytest.fixture
+async def goal_id(client, auth_and_user):
+    """Create a goal and return its id."""
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Fitness", "category": "health", "life_area": "personal"},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()["id"]
+
+
+async def test_create_slot_with_explicit_goal(client, auth_and_user, goal_id):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-07-03T09:00:00",
+            "ends_at": "2026-07-03T10:00:00",
+            "goal_id": goal_id,
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["goal"]["id"] == goal_id
+    assert body["goal"]["name"] == "Fitness"
+    assert body["title"] == "Fitness"  # title derived from goal
+
+
+async def test_create_slot_auto_derives_goal_from_single_task(client, auth_and_user, goal_id):
+    headers, _ = auth_and_user
+    # Create a task linked to the goal
+    task_res = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Morning run", "goal_id": goal_id},
+    )
+    assert task_res.status_code == 200, task_res.text
+    task_id = task_res.json()["id"]
+
+    # Create slot with that task, no explicit goal
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-07-03T07:00:00",
+            "ends_at": "2026-07-03T08:00:00",
+            "task_ids": [task_id],
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["goal"]["id"] == goal_id
+    assert body["title"] == "Fitness"
+
+
+async def test_create_slot_no_goal_when_tasks_have_conflicting_goals(client, auth_and_user):
+    headers, _ = auth_and_user
+    goal_a = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Goal A", "category": "work", "life_area": "work"},
+    )
+    goal_b = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Goal B", "category": "home", "life_area": "personal"},
+    )
+    task_a = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Task A", "goal_id": goal_a.json()["id"]},
+    )
+    task_b = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Task B", "goal_id": goal_b.json()["id"]},
+    )
+
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-07-03T14:00:00",
+            "ends_at": "2026-07-03T15:00:00",
+            "task_ids": [task_a.json()["id"], task_b.json()["id"]],
+            "life_area": "work",
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["goal"] is None
+
+
+async def test_update_slot_set_goal(client, auth_and_user):
+    headers, _ = auth_and_user
+    # Create slot without goal
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-07-03T09:00:00",
+            "ends_at": "2026-07-03T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200
+    slot_id = create_res.json()["id"]
+    assert create_res.json()["goal"] is None
+
+    goal_res = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Reading", "category": "personal", "life_area": "personal"},
+    )
+    assert goal_res.status_code == 200
+
+    # Update to set goal
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers,
+        json={"goal_id": goal_res.json()["id"]},
+    )
+    assert patch_res.status_code == 200
+    body = patch_res.json()
+    assert body["goal"]["id"] == goal_res.json()["id"]
+    assert body["title"] == "Reading"
+
+
+async def test_update_slot_clear_goal(client, auth_and_user, goal_id):
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-07-03T09:00:00",
+            "ends_at": "2026-07-03T10:00:00",
+            "goal_id": goal_id,
+        },
+    )
+    assert create_res.status_code == 200
+    slot_id = create_res.json()["id"]
+
+    # Clear goal
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers,
+        json={"goal_id": None},
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["goal"] is None
+
+
+async def test_update_slot_nonexistent_goal_returns_400(client, auth_and_user):
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-07-03T09:00:00",
+            "ends_at": "2026-07-03T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200
+    slot_id = create_res.json()["id"]
+
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers,
+        json={"goal_id": "nonexistent-goal-id"},
+    )
+    assert patch_res.status_code == 400
+
+
+async def test_create_slot_with_goal_derives_life_area(client, auth_and_user):
+    headers, _ = auth_and_user
+    goal_res = await client.post(
+        "/api/goals",
+        headers=headers,
+        json={"name": "Career Growth", "category": "career", "life_area": "work"},
+    )
+    assert goal_res.status_code == 200
+
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-07-03T09:00:00",
+            "ends_at": "2026-07-03T10:00:00",
+            "goal_id": goal_res.json()["id"],
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["life_area"] == "work"
