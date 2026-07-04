@@ -5,6 +5,7 @@ import pytest
 from app.domains.mental.reality_overlay import get_reality_overlay
 from app.domains.planner.models import TimeBlock
 from app.domains.wellbeing.models import WellbeingDevice, WellbeingEvent
+from app.domains.wellbeing.service import planner_day_wellbeing
 
 _TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
@@ -267,3 +268,68 @@ async def test_day_read_reality_null_for_break_block(client, auth_and_user, mock
     blocks = response.json()["scheduled_blocks"]
     break_block = next(block for block in blocks if block["block_type"] == "break")
     assert break_block["reality"] is None
+
+
+@pytest.mark.asyncio
+async def test_planner_day_wellbeing_returns_segments_and_totals(db, sample_user):
+    device = await _seed_device(db, sample_user.id)
+    start = datetime(2026, 7, 4, 10, 0, 0)
+    await _seed_event(db, sample_user.id, device.id, occurred_at=start, domain="x.com")
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=start + timedelta(minutes=7),
+        domain="x.com",
+        event_type="tab_blurred",
+    )
+
+    payload = await planner_day_wellbeing(db, sample_user.id, start.date())
+
+    assert payload["totals"]["lost_minutes"] == 7
+    assert payload["totals"]["opens"] == 1
+    assert payload["segments"][0]["label"] == "x.com"
+    assert payload["segments"][0]["active_minutes"] == 7
+
+
+@pytest.mark.asyncio
+async def test_planner_day_wellbeing_marks_focus_overlap_and_merges_youtube(db, sample_user):
+    device = await _seed_device(db, sample_user.id)
+    start = datetime(2026, 7, 4, 11, 0, 0)
+    focus_window = [(start, start + timedelta(minutes=30))]
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=start + timedelta(minutes=2),
+        domain="youtube.com",
+    )
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=start + timedelta(minutes=8),
+        domain="youtube.com",
+        event_type="tab_blurred",
+    )
+
+    payload = await planner_day_wellbeing(
+        db,
+        sample_user.id,
+        start.date(),
+        focus_blocks=focus_window,
+    )
+
+    assert payload["segments"][0]["overlaps_planned_focus"] is True
+    assert payload["top_distractions"][0]["domain"] == "youtube.com"
+
+
+@pytest.mark.asyncio
+async def test_planner_day_wellbeing_future_day_returns_empty_totals(db, sample_user):
+    payload = await planner_day_wellbeing(db, sample_user.id, datetime(2026, 7, 5).date())
+
+    assert payload["totals"]["lost_minutes"] == 0
+    assert payload["totals"]["opens"] == 0
+    assert payload["segments"] == []
+    assert payload["top_distractions"] == []
+    assert payload["focus_block_compliance"] == []

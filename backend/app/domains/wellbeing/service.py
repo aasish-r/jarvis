@@ -18,6 +18,8 @@ from sqlalchemy import delete, select
 from sqlalchemy import func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import day_bounds
+from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.models import (
     WellbeingDailyRollup,
     WellbeingDevice,
@@ -33,6 +35,7 @@ from app.domains.wellbeing.rollups import (
     TERMINATOR_EVENTS,
     UNTERMINATED_GRACE_SECONDS,
     _compute_active_seconds,
+    _compute_android_active_seconds,
     _ensure_utc,
 )
 
@@ -47,6 +50,202 @@ def _range_bounds(start: date, end: date) -> tuple[datetime, datetime]:
         datetime.combine(start, time(0, 0, 0), tzinfo=UTC),
         datetime.combine(end, time(0, 0, 0), tzinfo=UTC) + timedelta(days=1),
     )
+
+
+def _source_label_for_event(event: WellbeingEvent) -> str | None:
+    if event.domain:
+        return event.domain.lower()
+    if event.app_package:
+        return event.app_package.lower()
+    return None
+
+
+def _group_session_events(
+    events: list[WellbeingEvent],
+) -> dict[tuple[str, str], list[WellbeingEvent]]:
+    grouped: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
+    for event in events:
+        label = _source_label_for_event(event)
+        if label is None:
+            continue
+        grouped[(event.device_id, label)].append(event)
+    for grouped_events in grouped.values():
+        grouped_events.sort(key=lambda event: _ensure_utc(event.occurred_at))
+    return grouped
+
+
+def _segment_overlaps_focus(
+    start_dt: datetime, end_dt: datetime, focus_blocks: list[tuple[datetime, datetime]]
+) -> bool:
+    return any(
+        start_dt < _ensure_utc(block_end) and end_dt > _ensure_utc(block_start)
+        for block_start, block_end in focus_blocks
+    )
+
+
+def _segment_window(events: list[WellbeingEvent], day_end: datetime) -> tuple[datetime, datetime]:
+    start_dt = _ensure_utc(events[0].occurred_at)
+    if events[0].app_package:
+        open_at: datetime | None = None
+        end_dt = start_dt
+        for event in events:
+            ts = _ensure_utc(event.occurred_at)
+            if event.event_type == ANDROID_FOCUS_EVENT:
+                if open_at is not None:
+                    end_ts = min(open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS), ts)
+                    end_dt = max(end_dt, end_ts)
+                open_at = ts
+            elif event.event_type == ANDROID_BLUR_EVENT and open_at is not None:
+                end_dt = ts
+                open_at = None
+        if open_at is not None:
+            end_dt = min(open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS), day_end)
+            return start_dt, max(start_dt, end_dt)
+        return start_dt, max(start_dt, end_dt)
+
+    open_at = None
+    last_activity: datetime | None = None
+    end_dt = start_dt
+    for event in events:
+        ts = _ensure_utc(event.occurred_at)
+        if event.event_type == "tab_focused":
+            if open_at is not None:
+                end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+                end_ts = min(end_ts, ts)
+                end_dt = max(end_dt, end_ts)
+            open_at = ts
+            last_activity = ts
+        elif event.event_type in TERMINATOR_EVENTS and open_at is not None:
+            end_dt = max(end_dt, ts)
+            open_at = None
+            last_activity = None
+        elif event.event_type in ACTIVITY_EVENTS and open_at is not None:
+            last_activity = ts
+    if open_at is not None:
+        end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+        end_ts = min(end_ts, day_end)
+        end_dt = max(end_dt, end_ts)
+    return start_dt, end_dt
+
+
+def _events_to_segment(
+    events: list[WellbeingEvent],
+    *,
+    day_end: datetime,
+    category: str,
+    focus_blocks: list[tuple[datetime, datetime]],
+    active_seconds: int,
+) -> dict | None:
+    if not events:
+        return None
+
+    start_dt, end_dt = _segment_window(events, day_end)
+    opens = sum(1 for event in events if event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT})
+    if opens == 0:
+        return None
+
+    return {
+        "start": start_dt,
+        "end": end_dt,
+        "label": _source_label_for_event(events[0]) or "unknown",
+        "opens": opens,
+        "active_minutes": round(active_seconds / 60),
+        "category": category,
+        "overlaps_planned_focus": _segment_overlaps_focus(start_dt, end_dt, focus_blocks),
+    }
+
+
+async def planner_day_wellbeing(
+    db: AsyncSession,
+    user_id: str,
+    day: date,
+    *,
+    focus_blocks: list[tuple[datetime, datetime]] | None = None,
+) -> dict:
+    start_dt, end_dt = await day_bounds(db, user_id, day)
+    focus_blocks = focus_blocks or []
+    summary_payload = await summary(db, user_id, day, day, focus_blocks=focus_blocks)
+
+    category_by_source: dict[tuple[str | None, str], str] = {}
+    for row in summary_payload["by_domain"]:
+        label = row.get("domain") or row.get("app_package")
+        if not label:
+            continue
+        category_by_source[(row.get("platform"), label.lower())] = row["category"]
+
+    result = await db.execute(
+        select(WellbeingEvent)
+        .where(
+            WellbeingEvent.user_id == user_id,
+            WellbeingEvent.occurred_at >= start_dt,
+            WellbeingEvent.occurred_at < end_dt,
+        )
+        .order_by(WellbeingEvent.occurred_at.asc())
+    )
+    events = list(result.scalars().all())
+
+    segments: list[dict] = []
+    top_distractions_by_source: dict[tuple[str, str], dict] = {}
+    total_active_seconds = 0
+    total_opens = 0
+    for (_, source_label), events_for_source in _group_session_events(events).items():
+        first_event = events_for_source[0]
+        platform = "android" if first_event.app_package else "web"
+        if platform == "android":
+            active_seconds = _compute_android_active_seconds(events_for_source, end_dt)
+        else:
+            active_seconds = _compute_active_seconds(events_for_source, end_dt)
+        total_active_seconds += active_seconds
+        total_opens += sum(
+            1
+            for event in events_for_source
+            if event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
+        )
+        category = category_by_source.get((platform, source_label))
+        if category is None:
+            category = (
+                classify(app_package=source_label)
+                if platform == "android"
+                else categorize(source_label)
+            )
+        segment = _events_to_segment(
+            events_for_source,
+            day_end=end_dt,
+            category=category,
+            focus_blocks=focus_blocks,
+            active_seconds=active_seconds,
+        )
+        if segment is not None:
+            segments.append(segment)
+        distraction_key = (platform, source_label)
+        if distraction_key not in top_distractions_by_source:
+            top_distractions_by_source[distraction_key] = {
+                "domain": source_label if platform == "web" else None,
+                "platform": platform,
+                "app_package": source_label if platform == "android" else None,
+                "active_seconds": 0,
+                "top_titles": []
+                if platform == "android"
+                else await _top_titles(db, user_id, source_label, start_dt, end_dt),
+            }
+        top_distractions_by_source[distraction_key]["active_seconds"] += active_seconds
+
+    segments.sort(key=lambda segment: (segment["start"], segment["label"]))
+    top_distractions = sorted(
+        top_distractions_by_source.values(),
+        key=lambda item: item["active_seconds"],
+        reverse=True,
+    )
+
+    return {
+        "totals": {
+            "lost_minutes": round(total_active_seconds / 60),
+            "opens": total_opens,
+        },
+        "segments": segments,
+        "top_distractions": summary_payload["top_distractions"] or top_distractions,
+        "focus_block_compliance": await _focus_block_compliance(db, user_id, focus_blocks),
+    }
 
 
 async def _by_hour_from_events(
@@ -190,12 +389,20 @@ async def _focus_block_compliance(
             continue
         by_key: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
         for ev in events:
-            by_key[(ev.device_id, ev.domain.lower())].append(ev)
+            label = _source_label_for_event(ev)
+            if label is None:
+                continue
+            by_key[(ev.device_id, label)].append(ev)
         seconds_by_domain: dict[str, int] = defaultdict(int)
         for (_, dom), evs in by_key.items():
             evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
-            seconds_by_domain[dom] += _compute_active_seconds(evs, be)
-        opens_during = sum(1 for e in events if e.event_type == "tab_focused")
+            if evs[0].app_package:
+                seconds_by_domain[dom] += _compute_android_active_seconds(evs, be)
+            else:
+                seconds_by_domain[dom] += _compute_active_seconds(evs, be)
+        opens_during = sum(
+            1 for e in events if e.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
+        )
         top_domain = (
             max(seconds_by_domain.items(), key=lambda kv: kv[1])[0] if seconds_by_domain else None
         )
