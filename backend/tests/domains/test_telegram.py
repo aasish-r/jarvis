@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.core.inputs.service import create_input_source
 from app.core.models import User
+from app.core.time import today as user_today
 from app.domains.journal.service import append_entry, get_entry, upsert_entry
 from app.domains.settings.models import UserSettings
 from app.domains.suggestions.models import Suggestion
@@ -264,8 +265,9 @@ async def test_process_message_empty_extraction_appends_journal(db):
     assert result["committed"] == 0
     assert result["journal_appended"] is True
 
-    # Verify journal entry exists
-    entry = await get_entry(db, user.id, date.today())
+    # Verify journal entry exists (use user_today to match the date process_message resolved)
+    resolved = await user_today(db, user.id)
+    entry = await get_entry(db, user.id, resolved)
     assert "this work is hard" in entry.content
 
 
@@ -354,7 +356,8 @@ async def test_process_message_extraction_timeout_signals_error_and_preserves_te
     assert result["committed"] == 0
 
     # Fail-safe: the text is still saved in today's journal so nothing is lost.
-    entry = await get_entry(db, user.id, date.today())
+    resolved = await user_today(db, user.id)
+    entry = await get_entry(db, user.id, resolved)
     assert "watermelon pulp" in entry.content
 
 
