@@ -83,8 +83,15 @@ class RuleParams(BaseModel):
         return self
 
 
+class GenericParams(BaseModel):
+    """generic kind params: free text."""
+
+    kind: Literal["generic"] = "generic"
+    text: str = Field(min_length=3)
+
+
 GuidelineParams = Annotated[
-    TimeBudgetParams | RuleParams,
+    TimeBudgetParams | RuleParams | GenericParams,
     Field(discriminator="kind"),
 ]
 
@@ -104,7 +111,7 @@ def _validate_dow_mask(value: str) -> str:
 class GuidelineCreate(BaseModel):
     """Create payload — kind discriminator must equal params.kind (D-01)."""
 
-    kind: Literal["time_budget", "rule"]
+    kind: Literal["time_budget", "rule", "generic"]
     params: GuidelineParams
     is_hard: bool = False
     dow_mask: str = "MTWTFSS"
@@ -126,7 +133,7 @@ class GuidelineCreate(BaseModel):
 class GuidelineUpdate(BaseModel):
     """Partial PATCH payload — every field optional; uses model_dump(exclude_unset=True)."""
 
-    kind: Literal["time_budget", "rule"] | None = None
+    kind: Literal["time_budget", "rule", "generic"] | None = None
     params: GuidelineParams | None = None
     is_hard: bool | None = None
     dow_mask: str | None = None

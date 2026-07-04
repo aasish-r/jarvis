@@ -247,6 +247,45 @@ class DayPlanner:
                 day_end_time=day_end,
             )
 
+            active_generic = [
+                g for g in day_plan.guidelines if g.kind == "generic" and g.dow_applies_today
+            ]
+            if active_generic:
+                from app.ai.guideline_evaluator import validate_generic_plan
+                from app.domains.planner.validator import HardViolation, SoftWarning
+
+                generic_violations = await validate_generic_plan(
+                    self.llm, result.blocks, active_generic
+                )
+
+                for v in generic_violations:
+                    target_g = None
+                    for g in active_generic:
+                        if str(g.guideline_id) == str(v.gcal_event_id):
+                            target_g = g
+                            break
+
+                    import contextlib
+
+                    block_idx = 0
+                    if v.time_block_id:
+                        with contextlib.suppress(ValueError):
+                            block_idx = int(v.time_block_id)
+
+                    if target_g and target_g.is_hard:
+                        validation.hard_violations.append(
+                            HardViolation(
+                                block_index=block_idx, constraint="hard_guideline", detail=v.reason
+                            )
+                        )
+                    else:
+                        g_id = target_g.guideline_id if target_g else (v.gcal_event_id or "")
+                        validation.soft_warnings.append(
+                            SoftWarning(block_index=block_idx, guideline_id=g_id, detail=v.reason)
+                        )
+
+                validation.is_valid = len(validation.hard_violations) == 0
+
             if validation.is_valid:
                 # Log success (AIPLAN-08)
                 await log_llm_call(
@@ -415,6 +454,8 @@ def _format_guidelines(guidelines: list[GuidelineProgressOut]) -> str:
                 rule_desc += f" end={g.rule.end_time}"
             active = "active today" if g.dow_applies_today else "not today"
             lines.append(f"- [{'HARD' if g.is_hard else 'soft'}] Rule: {rule_desc} ({active})")
+        elif g.kind == "generic" and g.generic:
+            lines.append(f"- [{'HARD' if g.is_hard else 'soft'}] {g.generic.text}")
     return "\n".join(lines) if lines else "No active guidelines."
 
 

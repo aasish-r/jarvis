@@ -169,6 +169,10 @@ class RuleProgress(BaseModel):
     end_time: str | None = None
 
 
+class GenericProgress(BaseModel):
+    text: str
+
+
 class RuleViolation(BaseModel):
     gcal_event_id: str | None = None
     time_block_id: str | None = None
@@ -178,11 +182,12 @@ class RuleViolation(BaseModel):
 
 class GuidelineProgressOut(BaseModel):
     guideline_id: str
-    kind: Literal["time_budget", "rule"]
+    kind: Literal["time_budget", "rule", "generic"]
     is_hard: bool
     dow_applies_today: bool
     time_budget: TimeBudgetProgress | None = None
     rule: RuleProgress | None = None
+    generic: GenericProgress | None = None
     rule_violations: list[RuleViolation] = Field(default_factory=list)
 
 

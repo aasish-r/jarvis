@@ -164,13 +164,70 @@ async def _evaluate_guidelines(
             progress = await _evaluate_time_budget(
                 guideline, day_blocks, db, user_id, d, dow_applies_today
             )
+            results.append(progress)
         elif guideline.kind == "rule":
             progress = _evaluate_rule(guideline, day_blocks, gcal_events, d, tz, dow_applies_today)
-        else:
-            # Unknown kind — skip gracefully
-            continue
+            results.append(progress)
+        elif guideline.kind == "generic":
+            if not dow_applies_today:
+                from app.domains.planner.schemas import GenericProgress
 
-        results.append(progress)
+                results.append(
+                    GuidelineProgressOut(
+                        guideline_id=guideline.id,
+                        kind="generic",
+                        is_hard=guideline.is_hard,
+                        dow_applies_today=False,
+                        generic=GenericProgress(text=guideline.params.get("text", "")),
+                        rule_violations=[],
+                    )
+                )
+
+    # Process active generic guidelines that apply today
+    active_generic_today = [
+        g for g in guidelines if g.kind == "generic" and _check_dow_mask(g.dow_mask, weekday_index)
+    ]
+    if active_generic_today:
+        from app.ai.guideline_evaluator import audit_generic_reality
+        from app.ai.llm import LiteLLMClient
+        from app.config import settings
+        from app.domains.planner.schemas import GenericProgress, RuleViolation
+        from app.domains.sleep.models import SleepLog
+
+        llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+
+        sleep_log_result = await db.execute(
+            select(SleepLog).where(SleepLog.user_id == user_id, SleepLog.date == d)
+        )
+        sleep_log = sleep_log_result.scalars().first()
+
+        audit_results = await audit_generic_reality(
+            llm=llm,
+            day_blocks=day_blocks,
+            sleep_logs=sleep_log,
+            generic_guidelines=active_generic_today,
+        )
+
+        for guideline in active_generic_today:
+            audit = audit_results.get(guideline.id, {"status": "compliant", "reasoning": ""})
+            violations = []
+            if audit.get("status") == "violated":
+                violations.append(
+                    RuleViolation(
+                        summary=guideline.params.get("text", ""),
+                        reason=audit.get("reasoning", ""),
+                    )
+                )
+            results.append(
+                GuidelineProgressOut(
+                    guideline_id=guideline.id,
+                    kind="generic",
+                    is_hard=guideline.is_hard,
+                    dow_applies_today=True,
+                    generic=GenericProgress(text=guideline.params.get("text", "")),
+                    rule_violations=violations,
+                )
+            )
 
     return results
 
