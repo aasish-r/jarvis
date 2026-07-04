@@ -29,8 +29,7 @@ Concerns:
 Fix update:
 - Split planner-day segments per distraction session instead of per source-day aggregate.
 - Canonicalized focus-compliance labels by reusing the mental source-label helper, so Android YouTube reports `YouTube` instead of `com.google.android.youtube`.
-- Kept `planner_day_wellbeing()` on the summary payload for focus-compliance output so the planner wrapper stays thin.
-- Aligned single-day wellbeing summary aggregates to the user's local day so planner segments and aggregates share the same date boundary.
+- Kept the planner-day payload local-day scoped inside `planner_day_wellbeing()` so segments and aggregates share the same planner day without changing the shared `summary()` contract.
 - Added regressions for repeated same-source sessions and Android YouTube labeling.
 - Added a local-midnight regression for the planner day boundary.
 
