@@ -293,6 +293,39 @@ async def test_planner_day_wellbeing_returns_segments_and_totals(db, sample_user
 
 
 @pytest.mark.asyncio
+async def test_planner_day_wellbeing_splits_repeated_sessions(db, sample_user):
+    device = await _seed_device(db, sample_user.id)
+    start = datetime(2026, 7, 4, 10, 0, 0)
+    await _seed_event(db, sample_user.id, device.id, occurred_at=start, domain="x.com")
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=start + timedelta(minutes=7),
+        domain="x.com",
+        event_type="tab_blurred",
+    )
+    second_start = datetime(2026, 7, 4, 16, 0, 0)
+    await _seed_event(db, sample_user.id, device.id, occurred_at=second_start, domain="x.com")
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=second_start + timedelta(minutes=5),
+        domain="x.com",
+        event_type="tab_blurred",
+    )
+
+    payload = await planner_day_wellbeing(db, sample_user.id, start.date())
+
+    assert len(payload["segments"]) == 2
+    assert payload["segments"][0]["start"] < payload["segments"][1]["start"]
+    assert payload["segments"][0]["label"] == "x.com"
+    assert payload["segments"][1]["label"] == "x.com"
+    assert payload["totals"]["opens"] == 2
+
+
+@pytest.mark.asyncio
 async def test_planner_day_wellbeing_marks_focus_overlap_and_merges_youtube(db, sample_user):
     device = await _seed_device(db, sample_user.id)
     start = datetime(2026, 7, 4, 11, 0, 0)
@@ -322,6 +355,41 @@ async def test_planner_day_wellbeing_marks_focus_overlap_and_merges_youtube(db, 
 
     assert payload["segments"][0]["overlaps_planned_focus"] is True
     assert payload["top_distractions"][0]["domain"] == "youtube.com"
+
+
+@pytest.mark.asyncio
+async def test_planner_day_wellbeing_canonicalizes_android_youtube_label(db, sample_user):
+    device = await _seed_device(db, sample_user.id)
+    start = datetime(2026, 7, 4, 11, 0, 0)
+    focus_window = [(start, start + timedelta(minutes=30))]
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=start + timedelta(minutes=2),
+        domain=None,
+        app_package="com.google.android.youtube",
+        platform="android",
+    )
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=start + timedelta(minutes=8),
+        domain=None,
+        app_package="com.google.android.youtube",
+        platform="android",
+        event_type="app_blurred",
+    )
+
+    payload = await planner_day_wellbeing(
+        db,
+        sample_user.id,
+        start.date(),
+        focus_blocks=focus_window,
+    )
+
+    assert payload["focus_block_compliance"][0]["top_domain"] == "YouTube"
 
 
 @pytest.mark.asyncio
