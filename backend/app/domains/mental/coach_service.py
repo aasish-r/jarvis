@@ -86,6 +86,8 @@ async def _day_ratings(
     )
     buckets: dict[date, dict[str, list[int]]] = {}
     for starts_at, focus_rating, work_rating in rows.all():
+        if focus_rating is None or work_rating is None:
+            continue
         key = starts_at.date()
         bucket = buckets.setdefault(key, {"focus": [], "work": []})
         bucket["focus"].append(int(focus_rating))
@@ -197,6 +199,7 @@ async def build_today_drillin(db: AsyncSession, user_id: str, day: date) -> Focu
                     {
                         "focus_rating": feedback.focus_rating,
                         "work_rating": feedback.work_rating,
+                        "missed_reason": feedback.missed_reason,
                         "note": feedback.note,
                     }
                     if feedback is not None

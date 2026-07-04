@@ -134,7 +134,19 @@ export function FocusCoachDashboard({ weeks = 2 }: { weeks?: number }) {
                   </div>
                   {session.feedback ? (
                     <div className="mt-2 text-sm text-text-muted">
-                      Focus {session.feedback.focus_rating}/5 · Work {session.feedback.work_rating}/5
+                      {session.feedback.focus_rating !== null &&
+                      session.feedback.work_rating !== null ? (
+                        <>
+                          Focus {session.feedback.focus_rating}/5 · Work {session.feedback.work_rating}/5
+                        </>
+                      ) : session.feedback.missed_reason ? (
+                        <>
+                          Missed:{" "}
+                          {session.feedback.missed_reason.replaceAll("_", " ")}
+                        </>
+                      ) : (
+                        "Feedback saved."
+                      )}
                       {session.feedback.note ? (
                         <p className="mt-1 text-text-primary">{session.feedback.note}</p>
                       ) : null}

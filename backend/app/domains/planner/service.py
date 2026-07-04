@@ -407,17 +407,29 @@ async def create_session_feedback(
     user_id: str,
     block: TimeBlock,
     *,
-    focus_rating: int,
-    work_rating: int,
+    focus_rating: int | None = None,
+    work_rating: int | None = None,
+    missed_reason: str | None = None,
     note: str | None,
 ) -> SessionFeedback:
     assert_block_accepts_feedback(block)
+    if block.status == "missed":
+        if not missed_reason:
+            raise ValueError("Missed sessions require a reason.")
+        focus_rating = None
+        work_rating = None
+    else:
+        if focus_rating is None or work_rating is None:
+            raise ValueError("Done sessions require focus and work ratings.")
+    if block.status == "done" and missed_reason is not None:
+        raise ValueError("Done sessions do not accept a missed reason.")
     feedback = SessionFeedback(
         id=str(uuid.uuid4()),
         user_id=user_id,
         time_block_id=block.id,
         focus_rating=focus_rating,
         work_rating=work_rating,
+        missed_reason=missed_reason,
         note=note,
     )
     db.add(feedback)
@@ -430,16 +442,24 @@ async def create_session_feedback(
 
 async def update_session_feedback(
     db: AsyncSession,
+    block: TimeBlock,
     feedback: SessionFeedback,
     *,
-    focus_rating: int | None,
-    work_rating: int | None,
+    focus_rating: int | None = None,
+    work_rating: int | None = None,
+    missed_reason: str | None = None,
     note: str | None,
 ) -> SessionFeedback:
+    if block.status == "missed" and not missed_reason and feedback.missed_reason is None:
+        raise ValueError("Missed sessions require a reason.")
+    if block.status == "done" and missed_reason is not None:
+        raise ValueError("Done sessions do not accept a missed reason.")
     if focus_rating is not None:
         feedback.focus_rating = focus_rating
     if work_rating is not None:
         feedback.work_rating = work_rating
+    if missed_reason is not None:
+        feedback.missed_reason = missed_reason
     if note is not None:
         feedback.note = note
     await db.flush()
@@ -476,6 +496,7 @@ async def extract_and_attach_learning(
     feedback_ctx = {
         "focus_rating": feedback.focus_rating,
         "work_rating": feedback.work_rating,
+        "missed_reason": feedback.missed_reason,
         "note": feedback.note,
     }
     draft = await extractor.extract(block_ctx, feedback_ctx)
@@ -486,7 +507,7 @@ async def extract_and_attach_learning(
     feedback.learning_id = learning.id
     await db.flush()
 
-    polarity = derive_polarity(feedback.focus_rating, feedback.work_rating)
+    polarity = derive_polarity(feedback.focus_rating, feedback.work_rating, feedback.missed_reason)
     await create_evidence(
         db,
         user_id,

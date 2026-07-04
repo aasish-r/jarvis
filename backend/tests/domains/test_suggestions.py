@@ -17,7 +17,11 @@ def _mock_llm_response(content: str) -> AsyncMock:
 async def auth_and_user(client):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "test@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
+        json={
+            "email": "test@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },  # pragma: allowlist secret
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
 
@@ -120,11 +124,19 @@ async def test_update_body_text(client, seed_suggestions):
 async def test_suggestions_user_scoped(client, db):
     r1 = await client.post(
         "/api/auth/register",
-        json={"email": "u1@example.com", "password": "secret", "name": "U1"},  # pragma: allowlist secret
+        json={
+            "email": "u1@example.com",
+            "password": "secret",  # pragma: allowlist secret
+            "name": "U1",
+        },  # pragma: allowlist secret
     )
     r2 = await client.post(
         "/api/auth/register",
-        json={"email": "u2@example.com", "password": "secret", "name": "U2"},  # pragma: allowlist secret
+        json={
+            "email": "u2@example.com",
+            "password": "secret",  # pragma: allowlist secret
+            "name": "U2",
+        },  # pragma: allowlist secret
     )
     h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
     h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
@@ -220,7 +232,11 @@ async def test_approve_task_with_scheduled_date_creates_scheduled_task(client, d
     as a scheduled task (not confirmed/unscheduled)."""
     res = await client.post(
         "/api/auth/register",
-        json={"email": "sched@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
+        json={
+            "email": "sched@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },  # pragma: allowlist secret
     )
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     user_id = res.json()["user"]["id"]
@@ -259,7 +275,11 @@ async def test_approve_task_without_scheduled_date_stays_confirmed(client, db):
     (unscheduled backlog)."""
     res = await client.post(
         "/api/auth/register",
-        json={"email": "noschd@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
+        json={
+            "email": "noschd@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },  # pragma: allowlist secret
     )
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     user_id = res.json()["user"]["id"]
@@ -324,7 +344,11 @@ async def test_approve_orphan_goal_progress_does_not_500(client, db, auth_and_us
 async def test_approve_goal_progress_creates_progress_record(client, db):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "gp@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
+        json={
+            "email": "gp@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },  # pragma: allowlist secret
     )
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     user_id = res.json()["user"]["id"]
@@ -365,7 +389,11 @@ async def test_list_by_input_source_returns_all_statuses(client, db):
     # Register user
     res = await client.post(
         "/api/auth/register",
-        json={"email": "lbis1@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
+        json={
+            "email": "lbis1@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },  # pragma: allowlist secret
     )
     user_id = res.json()["user"]["id"]
 
@@ -429,13 +457,21 @@ async def test_list_by_input_source_user_scoped(client, db):
     # Register two users
     res1 = await client.post(
         "/api/auth/register",
-        json={"email": "lbis2a@example.com", "password": "secret123", "name": "User1"},  # pragma: allowlist secret
+        json={
+            "email": "lbis2a@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "User1",
+        },  # pragma: allowlist secret
     )
     user1_id = res1.json()["user"]["id"]
 
     res2 = await client.post(
         "/api/auth/register",
-        json={"email": "lbis2b@example.com", "password": "secret123", "name": "User2"},  # pragma: allowlist secret
+        json={
+            "email": "lbis2b@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "User2",
+        },  # pragma: allowlist secret
     )
     user2_id = res2.json()["user"]["id"]
 

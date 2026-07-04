@@ -10,6 +10,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 LifeArea = Literal["work", "personal"]
+MissedReason = Literal[
+    "tired",
+    "interrupted",
+    "avoiding",
+    "unclear_what_to_do",
+    "chose_something_else",
+]
 SessionStatus = Literal["planned", "done", "missed", "cancelled"]
 
 # --- Response schemas ---
@@ -79,8 +86,9 @@ class TimeBlockOut(BaseModel):
 class SessionFeedbackOut(BaseModel):
     id: str
     time_block_id: str
-    focus_rating: int
-    work_rating: int
+    focus_rating: int | None
+    work_rating: int | None
+    missed_reason: MissedReason | None
     note: str | None
     learning_id: str | None
 
@@ -120,14 +128,16 @@ class SlotUpdateRequest(BaseModel):
 
 
 class SessionFeedbackCreate(BaseModel):
-    focus_rating: int = Field(ge=1, le=5)
-    work_rating: int = Field(ge=1, le=5)
+    focus_rating: int | None = Field(default=None, ge=1, le=5)
+    work_rating: int | None = Field(default=None, ge=1, le=5)
+    missed_reason: MissedReason | None = None
     note: str | None = Field(default=None, max_length=4000)
 
 
 class SessionFeedbackUpdate(BaseModel):
     focus_rating: int | None = Field(default=None, ge=1, le=5)
     work_rating: int | None = Field(default=None, ge=1, le=5)
+    missed_reason: MissedReason | None = None
     note: str | None = Field(default=None, max_length=4000)
 
 

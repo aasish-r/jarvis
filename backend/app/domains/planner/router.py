@@ -183,14 +183,18 @@ async def create_feedback_route(
             detail="Feedback already exists for this session. Use PATCH to edit.",
         )
     _resolve_feedback_block_or_raise(block)
-    feedback = await create_session_feedback(
-        db,
-        current_user.id,
-        block,
-        focus_rating=req.focus_rating,
-        work_rating=req.work_rating,
-        note=req.note,
-    )
+    try:
+        feedback = await create_session_feedback(
+            db,
+            current_user.id,
+            block,
+            focus_rating=req.focus_rating,
+            work_rating=req.work_rating,
+            missed_reason=req.missed_reason,
+            note=req.note,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     await db.commit()
     try:
         await extract_and_attach_learning(db, current_user.id, block, feedback)
@@ -214,9 +218,11 @@ async def update_feedback_route(
     block = await get_slot(db, current_user.id, block_id)
     updated = await update_session_feedback(
         db,
+        block,
         feedback,
         focus_rating=req.focus_rating,
         work_rating=req.work_rating,
+        missed_reason=req.missed_reason,
         note=req.note,
     )
     await db.commit()

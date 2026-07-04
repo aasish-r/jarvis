@@ -14,6 +14,13 @@ if TYPE_CHECKING:
 
 LifeArea = Literal["work", "personal"]
 SessionStatus = Literal["planned", "done", "missed", "cancelled"]
+MissedReason = Literal[
+    "tired",
+    "interrupted",
+    "avoiding",
+    "unclear_what_to_do",
+    "chose_something_else",
+]
 
 # M:N junction table — no payload columns (D-08).
 time_block_tasks = Table(
@@ -79,8 +86,9 @@ class SessionFeedback(Base):
     time_block_id: Mapped[str] = mapped_column(
         ForeignKey("time_blocks.id", ondelete="CASCADE"), nullable=False, unique=True
     )
-    focus_rating: Mapped[int] = mapped_column(nullable=False)
-    work_rating: Mapped[int] = mapped_column(nullable=False)
+    focus_rating: Mapped[int | None] = mapped_column(nullable=True)
+    work_rating: Mapped[int | None] = mapped_column(nullable=True)
+    missed_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     learning_id: Mapped[str | None] = mapped_column(ForeignKey("learnings.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

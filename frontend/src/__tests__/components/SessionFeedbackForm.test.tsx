@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { createSessionFeedback } from "../../api/sessionFeedback";
+import {
+  createSessionFeedback,
+  markSessionDone,
+  markSessionMissed,
+} from "../../api/sessionFeedback";
 import { SessionFeedbackForm } from "../../components/SessionFeedbackForm";
 
 vi.mock("../../api/sessionFeedback", () => ({
@@ -10,7 +14,14 @@ vi.mock("../../api/sessionFeedback", () => ({
     focus_rating: 4,
     work_rating: 5,
     note: "flowed",
+    missed_reason: null,
     learning_id: null,
+  })),
+  markSessionDone: vi.fn(async () => ({
+    id: "b1",
+  })),
+  markSessionMissed: vi.fn(async () => ({
+    id: "b1",
   })),
 }));
 
@@ -20,14 +31,16 @@ describe("SessionFeedbackForm", () => {
 
     render(<SessionFeedbackForm blockId="b1" onSaved={onSaved} />);
 
+    fireEvent.click(screen.getByRole("button", { name: /^done$/i }));
     fireEvent.click(screen.getByLabelText(/focus quality 4/i));
     fireEvent.click(screen.getByLabelText(/work done 5/i));
-    fireEvent.change(screen.getByPlaceholderText(/what could/i), {
+    fireEvent.change(screen.getByPlaceholderText(/optional note/i), {
       target: { value: "flowed" },
     });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(markSessionDone).toHaveBeenCalledWith("b1");
     expect(createSessionFeedback).toHaveBeenCalledWith("b1", {
       focus_rating: 4,
       work_rating: 5,
@@ -39,5 +52,25 @@ describe("SessionFeedbackForm", () => {
     render(<SessionFeedbackForm blockId="b1" />);
 
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
+  });
+
+  it("saves a missed reason and note", async () => {
+    const onSaved = vi.fn();
+
+    render(<SessionFeedbackForm blockId="b1" onSaved={onSaved} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^missed$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /interrupted/i }));
+    fireEvent.change(screen.getByPlaceholderText(/what happened/i), {
+      target: { value: "A call came in." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(markSessionMissed).toHaveBeenCalledWith("b1");
+    expect(createSessionFeedback).toHaveBeenCalledWith("b1", {
+      missed_reason: "interrupted",
+      note: "A call came in.",
+    });
   });
 });

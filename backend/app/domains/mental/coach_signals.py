@@ -45,6 +45,7 @@ async def detect_time_of_day_quality(
             SessionFeedback.user_id == user_id,
             TimeBlock.starts_at >= _start_of_day(start),
             TimeBlock.starts_at < _end_exclusive(end),
+            SessionFeedback.focus_rating.is_not(None),
         )
     )
     by_bucket: dict[str, list[int]] = defaultdict(list)

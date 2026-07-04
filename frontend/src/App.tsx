@@ -11,6 +11,7 @@ import { Journal } from "./pages/Journal";
 import { Learnings } from "./pages/Learnings";
 import { Login } from "./pages/Login";
 import { Planner } from "./pages/Planner";
+import { SessionResolutionPage } from "./pages/SessionResolutionPage";
 import { Progress } from "./pages/Progress";
 import { Register } from "./pages/Register";
 import { Today } from "./pages/Today";
@@ -57,6 +58,10 @@ function App() {
             <Route path="/weekly-summary" element={<WeeklySummary />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/planner" element={<Planner />} />
+            <Route
+              path="/planner/sessions/:blockId"
+              element={<SessionResolutionPage />}
+            />
             <Route path="/fitness" element={<Fitness />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
