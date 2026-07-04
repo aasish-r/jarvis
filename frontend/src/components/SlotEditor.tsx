@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   buildDateTime,
   compareTimes,
@@ -17,7 +24,7 @@ import { TaskLinkPicker } from "./TaskLinkPicker";
 
 interface SlotEditorProps {
   block: PlannerTimeBlock;
-  anchorRect: { top: number; left: number; width: number };
+  anchorRect: { top: number; bottom?: number; left: number; width: number };
   tasks: PlannerTaskSummary[];
   goals: Goal[];
   otherLinkedIds?: Set<string>;
@@ -78,6 +85,54 @@ export function SlotEditor({
     () => block.goal?.id ?? null,
   );
   const [error, setError] = useState<string | null>(null);
+
+  const [positionStyle, setPositionStyle] = useState<React.CSSProperties>(
+    () => {
+      const isLegacy = anchorRect.bottom === undefined;
+      const initialTop = isLegacy ? anchorRect.top : anchorRect.bottom + 4;
+      return {
+        top: initialTop,
+        left: anchorRect.left,
+        width: Math.max(anchorRect.width, 260),
+        maxHeight: `calc(100vh - ${initialTop}px - 1rem)`,
+        zIndex: 9999,
+      };
+    },
+  );
+
+  useLayoutEffect(() => {
+    if (ref.current) {
+      const rect = ref.current.getBoundingClientRect();
+      if (rect.height === 0) return; // Skip in JSDOM / hidden state
+
+      const anchorBottom =
+        anchorRect.bottom !== undefined
+          ? anchorRect.bottom
+          : anchorRect.top + 48;
+      const defaultTop = anchorBottom + 4;
+      const spaceBelow = window.innerHeight - defaultTop;
+      const defaultMaxHeightBelow = spaceBelow - 16;
+      const spaceAbove = anchorRect.top - 16;
+
+      if (rect.height > spaceBelow && spaceAbove > spaceBelow) {
+        setPositionStyle({
+          bottom: window.innerHeight - anchorRect.top + 4,
+          left: anchorRect.left,
+          width: Math.max(anchorRect.width, 260),
+          maxHeight: `${spaceAbove}px`,
+          zIndex: 9999,
+        });
+      } else {
+        setPositionStyle({
+          top: defaultTop,
+          left: anchorRect.left,
+          width: Math.max(anchorRect.width, 260),
+          maxHeight: `${defaultMaxHeightBelow}px`,
+          zIndex: 9999,
+        });
+      }
+    }
+  }, [anchorRect]);
 
   const tasksById = useMemo(() => {
     const map = new Map<string, PlannerTaskSummary>();
@@ -189,13 +244,7 @@ export function SlotEditor({
     <div
       ref={ref}
       className="fixed min-w-[240px] overflow-y-auto overscroll-contain rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
-      style={{
-        top: anchorRect.top,
-        left: anchorRect.left,
-        width: Math.max(anchorRect.width, 260),
-        maxHeight: `calc(100vh - ${anchorRect.top}px - 1rem)`,
-        zIndex: 9999,
-      }}
+      style={positionStyle}
       role="dialog"
       aria-label="Edit slot"
     >

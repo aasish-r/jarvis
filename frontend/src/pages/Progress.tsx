@@ -37,7 +37,7 @@ export function Progress() {
   const effectiveParentId = useMemo(() => {
     if (selectedParentId !== null) return selectedParentId;
     const parentWithChildren = parentGoals.find((parent) =>
-      activeGoals.some((child) => child.parent_goal_id === parent.id)
+      activeGoals.some((child) => child.parent_goal_id === parent.id),
     );
     if (parentWithChildren) return parentWithChildren.id;
     if (parentGoals.length > 0) return parentGoals[0].id;
@@ -148,7 +148,9 @@ export function Progress() {
                 setSelectedParentId(nextParentId);
                 setSelectedChildId("all");
                 setVisibleMonth(null);
-                const parentGoal = activeGoals.find((goal) => goal.id === nextParentId);
+                const parentGoal = activeGoals.find(
+                  (goal) => goal.id === nextParentId,
+                );
                 if (parentGoal) {
                   setVisibleMonth(parentGoal.created_at.slice(0, 7));
                 }
@@ -172,8 +174,11 @@ export function Progress() {
                   const nextChildId = event.target.value || "all";
                   setSelectedChildId(nextChildId);
                   setVisibleMonth(null);
-                  const targetGoalId = nextChildId === "all" ? effectiveParentId : nextChildId;
-                  const targetGoal = activeGoals.find((goal) => goal.id === targetGoalId);
+                  const targetGoalId =
+                    nextChildId === "all" ? effectiveParentId : nextChildId;
+                  const targetGoal = activeGoals.find(
+                    (goal) => goal.id === targetGoalId,
+                  );
                   if (targetGoal) {
                     setVisibleMonth(targetGoal.created_at.slice(0, 7));
                   }

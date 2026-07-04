@@ -270,11 +270,12 @@ export function GridBlock({
       const dy = e.clientY - pointerDownPos.current.y;
       if (Math.sqrt(dx * dx + dy * dy) > 6) return;
     }
-    // Position the editor below the block using fixed screen coordinates
+    // Position the editor relative to the block using fixed screen coordinates
     if (blockRef.current) {
       const rect = blockRef.current.getBoundingClientRect();
       setEditorRect({
-        top: rect.bottom + 4,
+        top: rect.top,
+        bottom: rect.bottom,
         left: rect.left,
         width: rect.width,
       });
