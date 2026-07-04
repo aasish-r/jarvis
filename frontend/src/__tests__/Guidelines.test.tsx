@@ -4,7 +4,9 @@ import { GuidelineCard } from "../components/GuidelineCard";
 import { GuidelineModal } from "../components/GuidelineModal";
 import type { Guideline } from "../types/api";
 
-function makeTimeBudgetGuideline(overrides: Partial<Guideline> = {}): Guideline {
+function makeTimeBudgetGuideline(
+  overrides: Partial<Guideline> = {},
+): Guideline {
   return {
     id: "g-1",
     user_id: "u-1",
@@ -118,7 +120,9 @@ describe("GuidelineModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add guideline/i }));
 
     // Banner appears with role="alert" and the louder copy.
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn’t save/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Couldn’t save/i,
+    );
 
     // Cutoff input has the red border class.
     const cutoff = screen.getByLabelText(/Cutoff time/i);
@@ -220,13 +224,17 @@ describe("GuidelineModal", () => {
     // Click every day chip off (default mask is MTWTFSS).
     const chips = screen
       .getAllByRole("button")
-      .filter((btn) => /^Toggle day [1-7]$/.test(btn.getAttribute("aria-label") ?? ""));
+      .filter((btn) =>
+        /^Toggle day [1-7]$/.test(btn.getAttribute("aria-label") ?? ""),
+      );
     expect(chips).toHaveLength(7);
     chips.forEach((c) => fireEvent.click(c));
 
     fireEvent.click(screen.getByRole("button", { name: /Add guideline/i }));
 
-    expect(await screen.findByText("Pick at least one day.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Pick at least one day."),
+    ).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -306,9 +314,9 @@ describe("GuidelineCard", () => {
         onArchive={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: /Strictness:/i })).toHaveTextContent(
-      "hard",
-    );
+    expect(
+      screen.getByRole("button", { name: /Strictness:/i }),
+    ).toHaveTextContent("hard");
     const card = container.querySelector('[role="article"]');
     expect(card?.className).toContain("border-l-accent-red");
   });
@@ -323,9 +331,9 @@ describe("GuidelineCard", () => {
         onArchive={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: /Strictness:/i })).toHaveTextContent(
-      "soft",
-    );
+    expect(
+      screen.getByRole("button", { name: /Strictness:/i }),
+    ).toHaveTextContent("soft");
   });
 
   it("calls onTogglePill on pill click without bubbling to onEdit", () => {

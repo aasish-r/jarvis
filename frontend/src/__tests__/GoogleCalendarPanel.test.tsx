@@ -17,7 +17,13 @@ vi.mock("../api/gcal", () => ({
 
 import { useGCalConnection } from "../hooks/useGCalConnection";
 import { useGCalCalendars } from "../hooks/useGCalCalendars";
-import { disconnectGCal, getConnectAuthUrl, saveCalendarSelection, type GCalCalendar, type GCalConnection } from "../api/gcal";
+import {
+  disconnectGCal,
+  getConnectAuthUrl,
+  saveCalendarSelection,
+  type GCalCalendar,
+  type GCalConnection,
+} from "../api/gcal";
 import { GoogleCalendarPanel } from "../components/GoogleCalendarPanel";
 import { OAuthCallbackToast } from "../components/OAuthCallbackToast";
 
@@ -93,7 +99,9 @@ describe("GoogleCalendarPanel", () => {
     fireEvent.click(btn);
     await waitFor(() => {
       expect(getConnectAuthUrl).toHaveBeenCalled();
-      expect(window.location.href).toBe("https://accounts.google.com/o/oauth2/auth?stub=1");
+      expect(window.location.href).toBe(
+        "https://accounts.google.com/o/oauth2/auth?stub=1",
+      );
     });
   });
 
@@ -132,17 +140,23 @@ describe("GoogleCalendarPanel", () => {
     ]);
     renderPanel();
     // Connected header shows the email prominently
-    expect(screen.getAllByText("alex@example.com").length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByText("alex@example.com").length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Connected as/)).toBeInTheDocument();
     expect(screen.getByText("Your calendars")).toBeInTheDocument();
     expect(screen.getByLabelText("Toggle calendar Work")).toBeChecked();
-    expect(screen.getByLabelText("Toggle calendar Holidays in India")).not.toBeChecked();
+    expect(
+      screen.getByLabelText("Toggle calendar Holidays in India"),
+    ).not.toBeChecked();
     // role tags rendered for non-primary
     expect(screen.getByText("Writer")).toBeInTheDocument();
     expect(screen.getByText("Reader")).toBeInTheDocument();
     const saveBtn = screen.getByRole("button", { name: "Save" });
     expect(saveBtn).toBeDisabled();
-    const disconnectBtn = screen.getByRole("button", { name: "Disconnect Google Calendar" });
+    const disconnectBtn = screen.getByRole("button", {
+      name: "Disconnect Google Calendar",
+    });
     expect(disconnectBtn).toBeEnabled();
   });
 
@@ -225,7 +239,9 @@ describe("GoogleCalendarPanel", () => {
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["gcal"] });
     });
-    expect(await screen.findByText("Calendar selection saved.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Calendar selection saved."),
+    ).toBeInTheDocument();
   });
 
   it("Test 5: disconnect mutation calls disconnectGCal and invalidates ['gcal']", async () => {
@@ -238,13 +254,19 @@ describe("GoogleCalendarPanel", () => {
     mockCalendars([]);
     const { qc } = renderPanel();
     const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect Google Calendar" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Disconnect Google Calendar" }),
+    );
     await waitFor(() => expect(disconnectGCal).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["gcal"] }),
     );
-    expect(await screen.findByText(/Disconnected from Google\./)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reconnect" })).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Disconnected from Google\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Reconnect" }),
+    ).toBeInTheDocument();
   });
 
   it("Test 6: reauth_required state renders inline banner + dimmed list + disabled Save", () => {
@@ -279,7 +301,9 @@ describe("GoogleCalendarPanel", () => {
     mockConnection(undefined, true);
     renderPanel();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Connect Google Calendar" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Connect Google Calendar" }),
+    ).toBeNull();
   });
 });
 
@@ -296,7 +320,9 @@ describe("OAuthCallbackToast", () => {
     renderToast("/settings?gcal=connected");
     const status = screen.getByRole("status");
     expect(status).toHaveAttribute("aria-live", "polite");
-    expect(screen.getByText("Connected to Google Calendar.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Connected to Google Calendar."),
+    ).toBeInTheDocument();
   });
 
   it("Test 9: error reason mapping covers the 4 documented cases + fallback", () => {

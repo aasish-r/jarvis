@@ -9,7 +9,11 @@ import {
   updateLearning,
 } from "../../api/learnings";
 import { todayLocalIso } from "../../lib/dates";
-import type { Learning, LearningDetail, LearningEvidence } from "../../types/api";
+import type {
+  Learning,
+  LearningDetail,
+  LearningEvidence,
+} from "../../types/api";
 
 type EvidencePolarity = "followed" | "drifted" | "noticed";
 
@@ -54,7 +58,10 @@ const baseEvidence: LearningEvidence[] = [
 ];
 
 let learningsData: Learning[] = [baseLearning];
-let detailData: LearningDetail = { ...baseLearning, evidence: [...baseEvidence] };
+let detailData: LearningDetail = {
+  ...baseLearning,
+  evidence: [...baseEvidence],
+};
 let evidenceCounter = 2;
 let detailFailureId: string | null = null;
 
@@ -72,21 +79,23 @@ vi.mock("../../api/learnings", () => ({
     }
     throw new Error(`Unknown learning: ${id}`);
   }),
-  createLearning: vi.fn(async ({ title, lesson }: { title: string; lesson: string }) => {
-    const created = {
-      ...baseLearning,
-      id: "learn-2",
-      title,
-      lesson,
-      reframe: lesson,
-      evidence_counts: { followed: 0, drifted: 0, noticed: 0 },
-      created_at: "2026-07-02T00:00:00",
-      updated_at: "2026-07-02T00:00:00",
-    };
-    learningsData = [...learningsData, created];
-    detailData = { ...created, evidence: [] };
-    return created;
-  }),
+  createLearning: vi.fn(
+    async ({ title, lesson }: { title: string; lesson: string }) => {
+      const created = {
+        ...baseLearning,
+        id: "learn-2",
+        title,
+        lesson,
+        reframe: lesson,
+        evidence_counts: { followed: 0, drifted: 0, noticed: 0 },
+        created_at: "2026-07-02T00:00:00",
+        updated_at: "2026-07-02T00:00:00",
+      };
+      learningsData = [...learningsData, created];
+      detailData = { ...created, evidence: [] };
+      return created;
+    },
+  ),
   updateLearning: vi.fn(
     async (
       id: string,
@@ -157,7 +166,9 @@ vi.mock("../../api/learnings", () => ({
         },
       };
       learningsData = learningsData.map((learning) =>
-        learning.id === learningId ? { ...learning, evidence_counts: detailData.evidence_counts } : learning,
+        learning.id === learningId
+          ? { ...learning, evidence_counts: detailData.evidence_counts }
+          : learning,
       );
       return created;
     },
@@ -206,7 +217,9 @@ test("selecting learning shows detail evidence", async () => {
 test("manual create uses the in-app form and adds the learning", async () => {
   renderPage();
 
-  fireEvent.click(await screen.findByRole("button", { name: "+ New learning" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "+ New learning" }),
+  );
   fireEvent.change(screen.getByLabelText("Title"), {
     target: { value: "Make the first draft smaller" },
   });
@@ -221,7 +234,9 @@ test("manual create uses the in-app form and adds the learning", async () => {
       lesson: "A short draft keeps momentum alive.",
     }),
   );
-  expect(await screen.findAllByText("Make the first draft smaller")).toHaveLength(2);
+  expect(
+    await screen.findAllByText("Make the first draft smaller"),
+  ).toHaveLength(2);
 });
 
 test("create failure shows an inline error", async () => {
@@ -229,7 +244,9 @@ test("create failure shows an inline error", async () => {
 
   renderPage();
 
-  fireEvent.click(await screen.findByRole("button", { name: "+ New learning" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "+ New learning" }),
+  );
   fireEvent.change(screen.getByLabelText("Title"), {
     target: { value: "Failing learning" },
   });
@@ -238,7 +255,9 @@ test("create failure shows an inline error", async () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Save learning" }));
 
-  expect(await screen.findByText("Could not save learning.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Could not save learning."),
+  ).toBeInTheDocument();
 });
 
 test("archiving the selected learning falls back to the empty state", async () => {
@@ -271,7 +290,9 @@ test("editing the selected learning saves changes in place", async () => {
       tags: ["focus"],
     }),
   );
-  expect(await screen.findAllByText("Start smaller and sooner")).toHaveLength(2);
+  expect(await screen.findAllByText("Start smaller and sooner")).toHaveLength(
+    2,
+  );
 });
 
 test("edit failure shows an inline error", async () => {
@@ -286,7 +307,9 @@ test("edit failure shows an inline error", async () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-  expect(await screen.findByText("Could not save changes.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Could not save changes."),
+  ).toBeInTheDocument();
 });
 
 test("each evidence column can add new evidence", async () => {
@@ -352,16 +375,24 @@ test("switching selected learnings resets evidence draft state", async () => {
   renderPage();
 
   fireEvent.click(await screen.findByText("Don't put a high bar to start"));
-  fireEvent.click(screen.getByRole("button", { name: "Add followed evidence" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Add followed evidence" }),
+  );
   fireEvent.change(screen.getByLabelText("Summary"), {
     target: { value: "Draft that should not leak." },
   });
 
   fireEvent.click(screen.getByText("Keep errands after deep work"));
-  await screen.findByText("Protect the first work block before context switching.");
+  await screen.findByText(
+    "Protect the first work block before context switching.",
+  );
 
-  expect(screen.queryByDisplayValue("Draft that should not leak.")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Save evidence" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByDisplayValue("Draft that should not leak."),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Save evidence" }),
+  ).not.toBeInTheDocument();
 });
 
 test("detail loading failures show an error and retry path", async () => {

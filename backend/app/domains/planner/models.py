@@ -54,8 +54,8 @@ class TimeBlock(Base):
         String(20), nullable=False, default="personal", server_default="personal"
     )
     source: Mapped[str] = mapped_column(String(50), nullable=False)
-    starts_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    ends_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="planned")
     effort_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -63,9 +63,9 @@ class TimeBlock(Base):
         ForeignKey("goals.id", ondelete="SET NULL"), nullable=True, index=True
     )
     goal: Mapped[Goal | None] = relationship("Goal", lazy="selectin")  # noqa: F821
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     tasks: Mapped[list[Task]] = relationship("Task", secondary=time_block_tasks, lazy="selectin")
@@ -91,9 +91,9 @@ class SessionFeedback(Base):
     missed_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     learning_id: Mapped[str | None] = mapped_column(ForeignKey("learnings.id"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     time_block: Mapped[TimeBlock] = relationship(back_populates="feedback")

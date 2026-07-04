@@ -95,7 +95,10 @@ export function Goals() {
         {expandedGoalId !== goal.id && (
           <button
             onClick={async () => {
-              await updateGoalStatus(goal.id, goal.status === "active" ? "inactive" : "active");
+              await updateGoalStatus(
+                goal.id,
+                goal.status === "active" ? "inactive" : "active",
+              );
               refresh();
             }}
             className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-[9px] text-text-dim hover:text-text-primary transition-opacity px-2 py-1 rounded border border-border-default bg-bg-card"
@@ -132,7 +135,11 @@ export function Goals() {
 
       {creating && (
         <div className="mb-6">
-          <CreateGoalForm goals={goals} onSubmit={handleCreate} onCancel={() => setCreating(false)} />
+          <CreateGoalForm
+            goals={goals}
+            onSubmit={handleCreate}
+            onCancel={() => setCreating(false)}
+          />
         </div>
       )}
 

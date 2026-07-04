@@ -8,4 +8,3 @@ describe("buildMonthGrid", () => {
     expect(grid[0]).toBeNull();
   });
 });
-

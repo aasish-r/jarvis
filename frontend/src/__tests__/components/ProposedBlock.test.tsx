@@ -15,7 +15,9 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
-function makeBlock(overrides: Partial<ProposedBlockType> = {}): ProposedBlockType {
+function makeBlock(
+  overrides: Partial<ProposedBlockType> = {},
+): ProposedBlockType {
   return {
     starts_at: "14:45",
     ends_at: "15:00",
@@ -42,9 +44,11 @@ describe("ProposedBlock", () => {
       />,
     );
 
-    expect(screen.getByRole("gridcell", { name: /14:45 - 15:00/ })).toHaveStyle({
-      height: "24px",
-    });
+    expect(screen.getByRole("gridcell", { name: /14:45 - 15:00/ })).toHaveStyle(
+      {
+        height: "24px",
+      },
+    );
     expect(screen.getByText("Work")).toBeInTheDocument();
   });
 });

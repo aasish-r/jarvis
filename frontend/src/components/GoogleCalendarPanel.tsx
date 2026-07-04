@@ -44,7 +44,9 @@ export function GoogleCalendarPanel() {
   const connection = useGCalConnection();
   const calendars = useGCalCalendars();
 
-  const [pendingSelections, setPendingSelections] = useState<Set<string>>(new Set());
+  const [pendingSelections, setPendingSelections] = useState<Set<string>>(
+    new Set(),
+  );
   const [redirecting, setRedirecting] = useState(false);
   const [toast, setToast] = useState<PanelToast | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,7 +54,9 @@ export function GoogleCalendarPanel() {
   // Tracked via a state-based previous-value sentinel — React's recommended
   // alternative to a useEffect+setState pair for "adjust state when prop changes"
   // (https://react.dev/learn/you-might-not-need-an-effect).
-  const [lastSyncedData, setLastSyncedData] = useState<typeof calendars.data | null>(null);
+  const [lastSyncedData, setLastSyncedData] = useState<
+    typeof calendars.data | null
+  >(null);
   if (calendars.data && calendars.data !== lastSyncedData) {
     setLastSyncedData(calendars.data);
     setPendingSelections(
@@ -103,7 +107,10 @@ export function GoogleCalendarPanel() {
       queryClient.invalidateQueries({ queryKey: ["gcal"] });
     },
     onError: () => {
-      showToast({ kind: "error", text: "Couldn't disconnect. Please try again." });
+      showToast({
+        kind: "error",
+        text: "Couldn't disconnect. Please try again.",
+      });
     },
   });
 
@@ -123,7 +130,10 @@ export function GoogleCalendarPanel() {
       window.location.href = url;
     } catch {
       setRedirecting(false);
-      showToast({ kind: "error", text: "Couldn't start Google sign-in. Please try again." });
+      showToast({
+        kind: "error",
+        text: "Couldn't start Google sign-in. Please try again.",
+      });
     }
   };
 
@@ -132,7 +142,10 @@ export function GoogleCalendarPanel() {
       const url = await getConnectAuthUrl();
       window.location.href = url;
     } catch {
-      showToast({ kind: "error", text: "Couldn't start Google sign-in. Please try again." });
+      showToast({
+        kind: "error",
+        text: "Couldn't start Google sign-in. Please try again.",
+      });
     }
   };
 
@@ -212,8 +225,9 @@ function DisconnectedState({ onConnect, redirecting }: DisconnectedStateProps) {
         Google Calendar
       </h2>
       <p className="text-xs text-text-secondary mb-4">
-        Connect your Google account so Jarvis can read your meetings and schedule
-        around them. Read-only access — Jarvis never writes to your calendar.
+        Connect your Google account so Jarvis can read your meetings and
+        schedule around them. Read-only access — Jarvis never writes to your
+        calendar.
       </p>
       <button
         type="button"
@@ -249,7 +263,9 @@ function ConnectedState(props: ConnectedStateProps) {
       </h2>
       <ConnectedHeader email={props.email} connectedAt={props.connectedAt} />
 
-      <h3 className="text-xs font-medium text-text-primary mb-2">Your calendars</h3>
+      <h3 className="text-xs font-medium text-text-primary mb-2">
+        Your calendars
+      </h3>
       <CalendarList
         calendars={props.calendars}
         loading={props.calendarsLoading}
@@ -302,7 +318,9 @@ function ReauthState(props: ReauthStateProps) {
       </h2>
       <ConnectedHeader email={props.email} connectedAt={props.connectedAt} />
 
-      <h3 className="text-xs font-medium text-text-primary mb-2">Your calendars</h3>
+      <h3 className="text-xs font-medium text-text-primary mb-2">
+        Your calendars
+      </h3>
       <div className="opacity-60 pointer-events-none">
         <CalendarList
           calendars={props.calendars}
@@ -344,7 +362,10 @@ function ConnectedHeader({ email, connectedAt }: ConnectedHeaderProps) {
     <p className="text-xs text-text-secondary mb-4">
       <span className="text-text-muted">Connected as </span>
       <span className="text-text-primary font-medium">{email ?? "—"}</span>
-      <span className="text-text-muted"> · Connected {formatRelative(connectedAt)}</span>
+      <span className="text-text-muted">
+        {" "}
+        · Connected {formatRelative(connectedAt)}
+      </span>
     </p>
   );
 }

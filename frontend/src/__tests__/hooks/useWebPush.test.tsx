@@ -29,7 +29,10 @@ beforeEach(() => {
   subscribeMock.mockResolvedValue({
     endpoint: "https://fcm/p/abc",
     keys: { p256dh: "p", auth: "a" },
-    toJSON: () => ({ endpoint: "https://fcm/p/abc", keys: { p256dh: "p", auth: "a" } }),
+    toJSON: () => ({
+      endpoint: "https://fcm/p/abc",
+      keys: { p256dh: "p", auth: "a" },
+    }),
   });
   requestPermission.mockResolvedValue("granted");
 
@@ -39,14 +42,20 @@ beforeEach(() => {
   });
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
-    value: { ready: Promise.resolve({ pushManager: { subscribe: subscribeMock } }) },
+    value: {
+      ready: Promise.resolve({ pushManager: { subscribe: subscribeMock } }),
+    },
   });
 });
 
 describe("useWebPush", () => {
   it("enrolls after the user grants permission", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(() => useWebPush(), { wrapper: wrap(queryClient) });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { result } = renderHook(() => useWebPush(), {
+      wrapper: wrap(queryClient),
+    });
 
     await act(async () => {
       await result.current.enable();
@@ -59,8 +68,12 @@ describe("useWebPush", () => {
 
   it("does not subscribe when permission is denied", async () => {
     requestPermission.mockResolvedValueOnce("denied");
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(() => useWebPush(), { wrapper: wrap(queryClient) });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { result } = renderHook(() => useWebPush(), {
+      wrapper: wrap(queryClient),
+    });
 
     await act(async () => {
       await result.current.enable();

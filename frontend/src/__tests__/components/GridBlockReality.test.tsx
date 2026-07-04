@@ -53,7 +53,9 @@ function makeReality(overrides: Partial<RealityBlock> = {}): RealityBlock {
   };
 }
 
-function makeBlock(overrides: Partial<PlannerTimeBlock> = {}): PlannerTimeBlock {
+function makeBlock(
+  overrides: Partial<PlannerTimeBlock> = {},
+): PlannerTimeBlock {
   return {
     id: "b1",
     title: "Deep work",
@@ -93,9 +95,9 @@ describe("GridBlock reality overlay", () => {
       />,
     );
 
-    expect(container.querySelectorAll("[data-testid='reality-tick']")).toHaveLength(
-      2,
-    );
+    expect(
+      container.querySelectorAll("[data-testid='reality-tick']"),
+    ).toHaveLength(2);
   });
 
   it("renders stripes for big opens only", () => {

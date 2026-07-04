@@ -13,7 +13,9 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${startsAt.slice(11, 16)} - ${endsAt.slice(11, 16)}`;
 }
 
-function missedReasonLabel(reason: SessionMissedReason | null | undefined): string {
+function missedReasonLabel(
+  reason: SessionMissedReason | null | undefined,
+): string {
   if (!reason) return "Missed";
   return {
     tired: "Tired",
@@ -33,7 +35,8 @@ export function SessionResolutionPage() {
   const selectedDate =
     requestedDate && isDate(requestedDate) ? requestedDate : todayLocalIso();
   const { dayPlan, loading, error } = useDayPlan(selectedDate);
-  const block = dayPlan?.scheduled_blocks.find((item) => item.id === blockId) ?? null;
+  const block =
+    dayPlan?.scheduled_blocks.find((item) => item.id === blockId) ?? null;
 
   if (loading) {
     return (
@@ -49,8 +52,13 @@ export function SessionResolutionPage() {
         <h1 className="font-serif text-[24px] font-normal text-text-primary">
           Session check-in
         </h1>
-        <p className="mt-2 text-sm text-text-muted">Could not load the session.</p>
-        <Link to="/planner" className="mt-4 inline-block text-xs text-accent-gold hover:underline">
+        <p className="mt-2 text-sm text-text-muted">
+          Could not load the session.
+        </p>
+        <Link
+          to="/planner"
+          className="mt-4 inline-block text-xs text-accent-gold hover:underline"
+        >
           Back to planner
         </Link>
       </div>
@@ -66,7 +74,10 @@ export function SessionResolutionPage() {
         <p className="mt-2 text-sm text-text-muted">
           No session was found for this deep-link date.
         </p>
-        <Link to={`/planner?date=${selectedDate}`} className="mt-4 inline-block text-xs text-accent-gold hover:underline">
+        <Link
+          to={`/planner?date=${selectedDate}`}
+          className="mt-4 inline-block text-xs text-accent-gold hover:underline"
+        >
           Back to planner
         </Link>
       </div>
@@ -84,7 +95,10 @@ export function SessionResolutionPage() {
             {block.title}
           </h1>
           <p className="mt-2 text-sm text-text-muted">
-            {saved.missed_reason ? missedReasonLabel(saved.missed_reason) : "Done"} recorded.
+            {saved.missed_reason
+              ? missedReasonLabel(saved.missed_reason)
+              : "Done"}{" "}
+            recorded.
           </p>
           <Link
             to={`/planner?date=${selectedDate}`}
@@ -108,7 +122,9 @@ export function SessionResolutionPage() {
         </h1>
         <p className="mt-2 text-sm text-text-muted">
           {formatTimeRange(block.starts_at, block.ends_at)} · {block.block_type}
-          {block.effort_category ? ` · ${block.effort_category.replaceAll("_", " ")}` : ""}
+          {block.effort_category
+            ? ` · ${block.effort_category.replaceAll("_", " ")}`
+            : ""}
         </p>
       </div>
 

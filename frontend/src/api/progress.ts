@@ -18,4 +18,3 @@ export async function getTransformationCalendar(params: {
   );
   return res.data;
 }
-

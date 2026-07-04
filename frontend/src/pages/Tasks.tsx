@@ -23,7 +23,10 @@ function getMonday(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), diff);
 }
 
-function matchesLifeArea(task: { life_area?: LifeArea }, area: LifeArea | null) {
+function matchesLifeArea(
+  task: { life_area?: LifeArea },
+  area: LifeArea | null,
+) {
   return area === null || (task.life_area ?? "personal") === area;
 }
 

@@ -41,7 +41,9 @@ export function BulkApproveBar({
 
       {/* Left: text */}
       <span className="text-[12px] text-text-primary">
-        <strong>{pendingCount} block{pendingCount !== 1 ? "s" : ""}</strong>{" "}
+        <strong>
+          {pendingCount} block{pendingCount !== 1 ? "s" : ""}
+        </strong>{" "}
         proposed by Jarvis
       </span>
 

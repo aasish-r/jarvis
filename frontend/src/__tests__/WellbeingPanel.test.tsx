@@ -71,9 +71,7 @@ describe("WellbeingPanel", () => {
   it("shows native Android setup copy with legacy Automate fallback", async () => {
     renderPanel();
 
-    expect(
-      screen.getByText(/native Jarvis app/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/native Jarvis app/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Usage Access before syncing/i),
     ).toBeInTheDocument();
@@ -86,15 +84,16 @@ describe("WellbeingPanel", () => {
       "/static/mobile/android-wellbeing-app/README.md",
     );
 
-    fireEvent.click(screen.getAllByRole("button", { name: /Generate pairing code/i })[1]);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /Generate pairing code/i })[1],
+    );
 
     await waitFor(() => {
       expect(screen.getByText(/Legacy Automate flow/i)).toBeInTheDocument();
     });
-    expect(screen.getByRole("link", { name: /jarvis-android-wellbeing.flo/i })).toHaveAttribute(
-      "href",
-      "/static/mobile/jarvis-android-wellbeing.flo",
-    );
+    expect(
+      screen.getByRole("link", { name: /jarvis-android-wellbeing.flo/i }),
+    ).toHaveAttribute("href", "/static/mobile/jarvis-android-wellbeing.flo");
   });
 
   it("generates and displays a pairing code", async () => {
@@ -139,7 +138,9 @@ describe("WellbeingPanel", () => {
     fireEvent.click(eraseButton);
 
     // Confirmation modal should appear
-    expect(await screen.findByText(/Are you absolutely sure/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Are you absolutely sure/i),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /^Erase$/ }));
 

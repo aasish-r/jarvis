@@ -57,7 +57,9 @@ export function ManualSlotPopover({
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedTasks = tasks.filter((task) => selectedTaskIds.includes(task.id));
+  const selectedTasks = tasks.filter((task) =>
+    selectedTaskIds.includes(task.id),
+  );
   const effortCategory =
     selectedTasks.find((task) => task.effort_category)?.effort_category ?? null;
   const selectedLifeAreas = useMemo(
@@ -85,7 +87,8 @@ export function ManualSlotPopover({
     }
     return null;
   }, [selectedTasks]);
-  const isGoalReadOnly = selectedTaskIds.length > 0 && autoDerivedGoalId !== null;
+  const isGoalReadOnly =
+    selectedTaskIds.length > 0 && autoDerivedGoalId !== null;
   const effectiveGoalId = isGoalReadOnly ? autoDerivedGoalId : selectedGoalId;
 
   const handleSubmit = (event: FormEvent) => {
@@ -100,17 +103,17 @@ export function ManualSlotPopover({
       return;
     }
 
-      onCreate({
-        title: normalizedTitle,
-        block_type: blockType,
-        source: "manual",
-        starts_at: buildDateTime(selectedDate, startTime),
-        ends_at: buildDateTime(selectedDate, endTime),
-        life_area: resolvedLifeArea,
-        task_ids: selectedTaskIds,
-        goal_id: effectiveGoalId,
-        effort_category: effortCategory as SlotCreateRequest["effort_category"],
-      });
+    onCreate({
+      title: normalizedTitle,
+      block_type: blockType,
+      source: "manual",
+      starts_at: buildDateTime(selectedDate, startTime),
+      ends_at: buildDateTime(selectedDate, endTime),
+      life_area: resolvedLifeArea,
+      task_ids: selectedTaskIds,
+      goal_id: effectiveGoalId,
+      effort_category: effortCategory as SlotCreateRequest["effort_category"],
+    });
     onClose();
   };
 
@@ -176,7 +179,9 @@ export function ManualSlotPopover({
       </div>
 
       <div className="mb-2">
-        <p className="mb-1 text-[10px] font-medium text-text-muted">Life area</p>
+        <p className="mb-1 text-[10px] font-medium text-text-muted">
+          Life area
+        </p>
         <div className="grid grid-cols-2 gap-1">
           {LIFE_AREAS.map((area) => (
             <button

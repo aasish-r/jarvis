@@ -4,18 +4,23 @@ interface Props {
   targetMinutes: number;
 }
 
-export function TimeBudgetBar({ category, currentMinutes, targetMinutes }: Props) {
+export function TimeBudgetBar({
+  category,
+  currentMinutes,
+  targetMinutes,
+}: Props) {
   const currentHours = Math.floor(currentMinutes / 60);
   const currentMins = Math.round(currentMinutes % 60);
   const targetHours = Math.floor(targetMinutes / 60);
 
   const currentLabel =
-    currentMins > 0
-      ? `${currentHours}h ${currentMins}m`
-      : `${currentHours}h`;
+    currentMins > 0 ? `${currentHours}h ${currentMins}m` : `${currentHours}h`;
   const targetLabel = `${targetHours}h`;
 
-  const percent = targetMinutes > 0 ? Math.min(100, (currentMinutes / targetMinutes) * 100) : 0;
+  const percent =
+    targetMinutes > 0
+      ? Math.min(100, (currentMinutes / targetMinutes) * 100)
+      : 0;
   const isOver = currentMinutes > targetMinutes;
 
   return (

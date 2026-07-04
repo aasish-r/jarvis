@@ -40,7 +40,11 @@ function makeGoal(overrides: Partial<Goal>): Goal {
 describe("Goals page", () => {
   it("renders parent goals before their children with the child indented beneath", async () => {
     vi.mocked(listGoals).mockResolvedValue([
-      makeGoal({ id: "g-child", name: "Child goal", parent_goal_id: "g-parent" }),
+      makeGoal({
+        id: "g-child",
+        name: "Child goal",
+        parent_goal_id: "g-parent",
+      }),
       makeGoal({ id: "g-parent", name: "Parent goal" }),
       makeGoal({
         id: "g-inactive",

@@ -38,7 +38,12 @@ function dayOfMonth(dateStr: string): number {
   return new Date(dateStr + "T12:00:00").getDate();
 }
 
-export function DateStrip({ entryDates, selectedDate, onSelect, allNavigable = false }: Props) {
+export function DateStrip({
+  entryDates,
+  selectedDate,
+  onSelect,
+  allNavigable = false,
+}: Props) {
   const today = todayDate();
   const [weekCenter, setWeekCenter] = useState(selectedDate);
   const visibleWeekCenter = getWeekDates(weekCenter).includes(selectedDate)

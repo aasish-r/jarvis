@@ -12,11 +12,7 @@ interface Props {
   onCancel: () => void;
 }
 
-export function CreateGoalForm({
-  goals = [],
-  onSubmit,
-  onCancel,
-}: Props) {
+export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
   const [name, setName] = useState("");
   const [why, setWhy] = useState("");
   const [lifeArea, setLifeArea] = useState<LifeArea>("personal");
@@ -30,7 +26,7 @@ export function CreateGoalForm({
   const resolvedLifeArea =
     lifeAreaTouched || !selectedParent
       ? lifeArea
-      : selectedParent.life_area ?? "personal";
+      : (selectedParent.life_area ?? "personal");
 
   function submit() {
     if (!name.trim()) return;

@@ -259,19 +259,35 @@ describe("Planner", () => {
   it("filters scheduled blocks, proposed blocks, and the task rail by life area", () => {
     renderPlanner();
 
-    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-scheduled", "2");
-    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-visible-proposed", "2");
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-scheduled",
+      "2",
+    );
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-visible-proposed",
+      "2",
+    );
     expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
-    expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Personal task");
+    expect(screen.getByTestId("task-rail")).toHaveTextContent(
+      "rail:Personal task",
+    );
     expect(screen.getByText("Work task")).toBeInTheDocument();
     expect(screen.getByText("Personal task")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Work" }));
 
-    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-scheduled", "1");
-    expect(screen.getByTestId("time-grid")).toHaveAttribute("data-visible-proposed", "1");
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-scheduled",
+      "1",
+    );
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-visible-proposed",
+      "1",
+    );
     expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
-    expect(screen.getByTestId("task-rail")).not.toHaveTextContent("rail:Personal task");
+    expect(screen.getByTestId("task-rail")).not.toHaveTextContent(
+      "rail:Personal task",
+    );
     expect(screen.getByText("Work task")).toBeInTheDocument();
     expect(screen.queryByText("Personal task")).not.toBeInTheDocument();
   });

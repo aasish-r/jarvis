@@ -38,10 +38,7 @@ export function Guidelines() {
   useEffect(() => {
     if (!kindPicker) return;
     function close(e: MouseEvent) {
-      if (
-        pickerRef.current &&
-        !pickerRef.current.contains(e.target as Node)
-      ) {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
         setKindPicker(false);
       }
     }
@@ -50,15 +47,11 @@ export function Guidelines() {
   }, [kindPicker]);
 
   const total = guidelines.length;
-  const budgetCount = guidelines.filter(
-    (g) => g.kind === "time_budget",
-  ).length;
+  const budgetCount = guidelines.filter((g) => g.kind === "time_budget").length;
   const ruleCount = guidelines.filter((g) => g.kind === "rule").length;
 
   const filtered =
-    filter === "all"
-      ? guidelines
-      : guidelines.filter((g) => g.kind === filter);
+    filter === "all" ? guidelines : guidelines.filter((g) => g.kind === filter);
 
   function openCreateModal(kind: GuidelineKind) {
     setKindPicker(false);
@@ -102,8 +95,7 @@ export function Guidelines() {
     }
   }
 
-  const filterPillBase =
-    "px-3 py-1 rounded-full text-[12px] transition-colors";
+  const filterPillBase = "px-3 py-1 rounded-full text-[12px] transition-colors";
   const filterPillActive = `${filterPillBase} bg-bg-card shadow-sm text-text-primary font-medium`;
   const filterPillIdle = `${filterPillBase} text-text-muted hover:text-text-primary`;
 
@@ -147,8 +139,8 @@ export function Guidelines() {
         </div>
       </div>
       <p className="text-sm text-text-muted mb-6">
-        Tell Jarvis your time budgets and scheduling rules. Soft = warning.
-        Hard = blocker.
+        Tell Jarvis your time budgets and scheduling rules. Soft = warning. Hard
+        = blocker.
       </p>
 
       {/* Filter pills (only when at least one guideline) */}
@@ -183,9 +175,7 @@ export function Guidelines() {
         </div>
       )}
 
-      {loading && (
-        <p className="text-sm italic text-text-dim">Loading…</p>
-      )}
+      {loading && <p className="text-sm italic text-text-dim">Loading…</p>}
 
       {!loading && isError && (
         <div className="bg-bg-card border border-border-default rounded-md p-4">

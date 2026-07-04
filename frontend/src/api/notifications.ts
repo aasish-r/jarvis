@@ -16,12 +16,17 @@ export interface EnrollChannelBody {
 export async function enrollChannel(
   body: EnrollChannelBody,
 ): Promise<NotificationChannel> {
-  const response = await api.post<NotificationChannel>("/notifications/enroll", body);
+  const response = await api.post<NotificationChannel>(
+    "/notifications/enroll",
+    body,
+  );
   return response.data;
 }
 
 export async function listChannels(): Promise<NotificationChannel[]> {
-  const response = await api.get<NotificationChannel[]>("/notifications/channels");
+  const response = await api.get<NotificationChannel[]>(
+    "/notifications/channels",
+  );
   return response.data;
 }
 

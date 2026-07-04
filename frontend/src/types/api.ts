@@ -854,7 +854,10 @@ export type EffortCategory =
   | "social"
   | "exercise";
 
-export type RuleType = "no_meetings_before" | "no_meetings_after" | "protect_block";
+export type RuleType =
+  | "no_meetings_before"
+  | "no_meetings_after"
+  | "protect_block";
 
 export interface TimeBudgetParams {
   kind: "time_budget";
@@ -971,8 +974,8 @@ export interface SessionFeedbackOut {
 }
 
 export interface SessionFeedbackCreate {
-  focus_rating: number;
-  work_rating: number;
+  focus_rating?: number | null;
+  work_rating?: number | null;
   missed_reason?: SessionMissedReason | null;
   note?: string | null;
 }

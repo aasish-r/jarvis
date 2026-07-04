@@ -69,7 +69,12 @@ export function ReasoningRail({
             <StrategyCard summary={proposal.plan_summary} />
             <ReasoningTimeline
               blocks={proposal.blocks}
-              blockStatuses={(blockStatuses as Record<number, "pending" | "accepted" | "rejected">) ?? {}}
+              blockStatuses={
+                (blockStatuses as Record<
+                  number,
+                  "pending" | "accepted" | "rejected"
+                >) ?? {}
+              }
               unscheduledTasks={unscheduledTasks}
               visibleProposedBlockIndices={visibleProposedBlockIndices}
               onHoverBlock={onHoverBlock ?? (() => {})}

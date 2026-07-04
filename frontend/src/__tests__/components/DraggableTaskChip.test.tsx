@@ -41,7 +41,10 @@ describe("DraggableTaskChip", () => {
     const task = makeTask({ title: "Move me", life_area: "work" });
     render(
       <DndContext>
-        <SortableContext items={["chip-1"]} strategy={verticalListSortingStrategy}>
+        <SortableContext
+          items={["chip-1"]}
+          strategy={verticalListSortingStrategy}
+        >
           <DraggableTaskChip
             task={task}
             dragId="chip-1"

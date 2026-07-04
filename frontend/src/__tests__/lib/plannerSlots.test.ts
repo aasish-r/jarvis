@@ -9,7 +9,9 @@ import {
 } from "../../lib/plannerSlots";
 import type { PlannerTaskSummary } from "../../types/api";
 
-function makeTask(overrides: Partial<PlannerTaskSummary> = {}): PlannerTaskSummary {
+function makeTask(
+  overrides: Partial<PlannerTaskSummary> = {},
+): PlannerTaskSummary {
   return {
     id: "task-1",
     title: "Write launch notes",
@@ -49,6 +51,8 @@ describe("plannerSlots helpers", () => {
         makeTask({ title: "File taxes", effort_category: "admin" }),
       ),
     ).toBe("Admin Block");
-    expect(deriveTaskSlotTitle(makeTask({ title: "File taxes" }))).toBe("File taxes");
+    expect(deriveTaskSlotTitle(makeTask({ title: "File taxes" }))).toBe(
+      "File taxes",
+    );
   });
 });

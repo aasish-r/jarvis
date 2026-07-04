@@ -32,7 +32,9 @@ export function MentalFocusDashboard({ date }: { date: string }) {
   const [newKeywords, setNewKeywords] = useState("");
 
   if (isLoading) {
-    return <p className="text-sm text-text-muted">Loading focus dashboard...</p>;
+    return (
+      <p className="text-sm text-text-muted">Loading focus dashboard...</p>
+    );
   }
 
   if (!data) {
@@ -41,7 +43,12 @@ export function MentalFocusDashboard({ date }: { date: string }) {
 
   const stats = [
     ["Focus time", minutesLabel(data.stats.actual_focus_minutes)],
-    ["Quality", data.stats.quality_score != null ? data.stats.quality_score.toFixed(1) : "-"],
+    [
+      "Quality",
+      data.stats.quality_score != null
+        ? data.stats.quality_score.toFixed(1)
+        : "-",
+    ],
     ["Distractions", String(data.stats.distraction_opens)],
     ["Slipped", minutesLabel(data.stats.slipped_minutes)],
   ];
@@ -54,28 +61,41 @@ export function MentalFocusDashboard({ date }: { date: string }) {
             key={label}
             className="rounded-2xl border border-border-subtle bg-bg-card p-4 shadow-[0_1px_0_rgba(0,0,0,0.04)]"
           >
-            <div className="text-xs uppercase tracking-[0.18em] text-text-muted">{label}</div>
-            <div className="mt-2 font-serif text-2xl text-text-primary">{value}</div>
+            <div className="text-xs uppercase tracking-[0.18em] text-text-muted">
+              {label}
+            </div>
+            <div className="mt-2 font-serif text-2xl text-text-primary">
+              {value}
+            </div>
           </div>
         ))}
       </div>
 
       <section className="rounded-2xl border border-border-subtle bg-bg-card p-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-serif text-lg text-text-primary">Focus Blocks vs Distractions</h2>
+          <h2 className="font-serif text-lg text-text-primary">
+            Focus Blocks vs Distractions
+          </h2>
         </div>
         <div className="mt-3 space-y-3">
           {data.blocks.length === 0 ? (
-            <p className="text-sm text-text-muted">No planned focus blocks today.</p>
+            <p className="text-sm text-text-muted">
+              No planned focus blocks today.
+            </p>
           ) : (
             data.blocks.map((block) => (
-              <div key={block.id} className="border-t border-border-subtle pt-3 first:border-t-0 first:pt-0">
+              <div
+                key={block.id}
+                className="border-t border-border-subtle pt-3 first:border-t-0 first:pt-0"
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="text-sm text-text-muted">
                       {block.start_time} - {block.end_time}
                     </div>
-                    <div className="font-medium text-text-primary">{block.title}</div>
+                    <div className="font-medium text-text-primary">
+                      {block.title}
+                    </div>
                   </div>
                   <div className="text-sm text-accent-gold">
                     {minutesLabel(block.focused_minutes)} focused
@@ -93,18 +113,28 @@ export function MentalFocusDashboard({ date }: { date: string }) {
       </section>
 
       <section className="rounded-2xl border border-border-subtle bg-bg-card p-4">
-        <h2 className="font-serif text-lg text-text-primary">Where time slipped</h2>
+        <h2 className="font-serif text-lg text-text-primary">
+          Where time slipped
+        </h2>
         <div className="mt-3 space-y-2">
           {data.top_distractions.length === 0 ? (
-            <p className="text-sm text-text-muted">No passive distraction data yet.</p>
+            <p className="text-sm text-text-muted">
+              No passive distraction data yet.
+            </p>
           ) : (
             data.top_distractions.map((item) => (
-              <div key={item.label} className="grid grid-cols-[1fr_auto] gap-3 text-sm">
+              <div
+                key={item.label}
+                className="grid grid-cols-[1fr_auto] gap-3 text-sm"
+              >
                 <div className="text-text-primary">{item.label}</div>
                 <div className="text-text-muted">
-                  {item.opens} opens · {minutesLabel(item.active_minutes)} active
+                  {item.opens} opens · {minutesLabel(item.active_minutes)}{" "}
+                  active
                 </div>
-                <div className="col-span-2 text-xs text-text-muted">{item.context}</div>
+                <div className="col-span-2 text-xs text-text-muted">
+                  {item.context}
+                </div>
               </div>
             ))
           )}
@@ -113,7 +143,9 @@ export function MentalFocusDashboard({ date }: { date: string }) {
 
       <section className="rounded-2xl border border-border-subtle bg-bg-card p-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-serif text-lg text-text-primary">Improve focus</h2>
+          <h2 className="font-serif text-lg text-text-primary">
+            Improve focus
+          </h2>
           <button
             className="text-sm text-accent-gold"
             onClick={() => setEditing((value) => !value)}
@@ -131,13 +163,19 @@ export function MentalFocusDashboard({ date }: { date: string }) {
               <input
                 checked={habit.done}
                 onChange={(event) =>
-                  toggleHabit.mutate({ id: habit.id, done: event.currentTarget.checked })
+                  toggleHabit.mutate({
+                    id: habit.id,
+                    done: event.currentTarget.checked,
+                  })
                 }
                 type="checkbox"
               />
               <span>{habit.title}</span>
               {habit.source === "journal" && (
-                <span className="text-xs text-text-muted" title={habit.evidence ?? undefined}>
+                <span
+                  className="text-xs text-text-muted"
+                  title={habit.evidence ?? undefined}
+                >
                   from journal
                 </span>
               )}
@@ -184,13 +222,19 @@ export function MentalFocusDashboard({ date }: { date: string }) {
 
             <div className="space-y-2">
               {data.habits.map((habit) => (
-                <div key={habit.id} className="flex items-center justify-between gap-3 text-sm">
+                <div
+                  key={habit.id}
+                  className="flex items-center justify-between gap-3 text-sm"
+                >
                   <span className="text-text-primary">{habit.title}</span>
                   <div className="flex gap-2">
                     <button
                       className="text-text-muted"
                       onClick={() =>
-                        patchHabit.mutate({ id: habit.id, body: { active: false } })
+                        patchHabit.mutate({
+                          id: habit.id,
+                          body: { active: false },
+                        })
                       }
                       type="button"
                     >

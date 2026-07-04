@@ -182,7 +182,9 @@ describe("BellCard", () => {
     expect(
       screen.getByText("A 30 minute start is still useful momentum."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Starting small beats skipping.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Starting small beats skipping."),
+    ).toBeInTheDocument();
   });
 
   it("renders learning evidence suggestion details", () => {
@@ -212,7 +214,9 @@ describe("BellCard", () => {
       />,
     );
     expect(screen.getByText("drifted")).toBeInTheDocument();
-    expect(screen.getByText("Don't put a high bar to start")).toBeInTheDocument();
+    expect(
+      screen.getByText("Don't put a high bar to start"),
+    ).toBeInTheDocument();
     expect(
       screen.getAllByText("Skipped because there was no full hour."),
     ).toHaveLength(2);

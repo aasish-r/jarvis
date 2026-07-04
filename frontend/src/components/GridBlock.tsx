@@ -64,9 +64,7 @@ function getBlockId(
   return (block as GCalEvent).id as string;
 }
 
-function isPlannerBlock(
-  type: "task" | "gcal",
-): type is "task" {
+function isPlannerBlock(type: "task" | "gcal"): type is "task" {
   return type === "task";
 }
 
@@ -180,8 +178,11 @@ export function GridBlock({
   const blockTypeLabel = isPlannerBlock(type)
     ? formatBlockType(block as PlannerTimeBlock)
     : null;
-  const plannerBlock = isPlannerBlock(type) ? (block as PlannerTimeBlock) : null;
-  const lifeArea = plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
+  const plannerBlock = isPlannerBlock(type)
+    ? (block as PlannerTimeBlock)
+    : null;
+  const lifeArea =
+    plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
   const status = plannerBlock?.status ?? "planned";
   const statusLabel =
     status === "done" ? "Done" : status === "missed" ? "Missed" : null;
@@ -331,7 +332,8 @@ export function GridBlock({
 
       <div className="p-1.5 h-full flex flex-col justify-center relative overflow-hidden">
         {plannerBlock &&
-        (plannerBlock.block_type === "focus" || plannerBlock.block_type === "task") ? (
+        (plannerBlock.block_type === "focus" ||
+          plannerBlock.block_type === "task") ? (
           <RealityOverlay block={plannerBlock} />
         ) : null}
         <div className="flex min-w-0 items-center gap-1.5">
@@ -370,23 +372,26 @@ export function GridBlock({
           </div>
         )}
         {/* Task chips — task blocks only */}
-        {isTask && plannerBlock && plannerBlock.tasks.length > 0 && heightPx >= 80 && (
-          <div className="relative z-10 mt-0.5 flex min-w-0 flex-wrap items-center gap-0.5">
-            {plannerBlock.tasks.slice(0, 2).map((task) => (
-              <span
-                key={task.id}
-                className="inline-flex max-w-[100px] items-center truncate rounded bg-bg-chip px-1 py-0.5 text-[9px] text-text-primary"
-              >
-                {task.title}
-              </span>
-            ))}
-            {plannerBlock.tasks.length > 2 && (
-              <span className="text-[9px] text-text-dim">
-                +{plannerBlock.tasks.length - 2}
-              </span>
-            )}
-          </div>
-        )}
+        {isTask &&
+          plannerBlock &&
+          plannerBlock.tasks.length > 0 &&
+          heightPx >= 80 && (
+            <div className="relative z-10 mt-0.5 flex min-w-0 flex-wrap items-center gap-0.5">
+              {plannerBlock.tasks.slice(0, 2).map((task) => (
+                <span
+                  key={task.id}
+                  className="inline-flex max-w-[100px] items-center truncate rounded bg-bg-chip px-1 py-0.5 text-[9px] text-text-primary"
+                >
+                  {task.title}
+                </span>
+              ))}
+              {plannerBlock.tasks.length > 2 && (
+                <span className="text-[9px] text-text-dim">
+                  +{plannerBlock.tasks.length - 2}
+                </span>
+              )}
+            </div>
+          )}
         <span className="relative z-10 mt-0.5 text-[10px] text-text-dim">
           {formatTimeRange(startsAt, endsAt)}
         </span>
@@ -439,7 +444,7 @@ export function GridBlock({
       )}
 
       {/* Slot duration editor popover — rendered via portal to escape overflow-hidden */}
-              {isTask &&
+      {isTask &&
         showEditor &&
         editorRect &&
         createPortal(

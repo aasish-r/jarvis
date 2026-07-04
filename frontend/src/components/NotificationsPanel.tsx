@@ -27,7 +27,9 @@ export function NotificationsPanel() {
 
   return (
     <section className="rounded-lg border border-border-default bg-bg-card p-4">
-      <h2 className="mb-3 font-serif text-lg text-text-primary">Notifications</h2>
+      <h2 className="mb-3 font-serif text-lg text-text-primary">
+        Notifications
+      </h2>
       <button
         type="button"
         onClick={() => {
@@ -41,7 +43,10 @@ export function NotificationsPanel() {
       {channels.length > 0 ? (
         <ul className="mt-3 space-y-1 text-sm text-text-secondary">
           {channels.map((channel) => (
-            <li key={channel.id} className="flex items-center justify-between gap-3">
+            <li
+              key={channel.id}
+              className="flex items-center justify-between gap-3"
+            >
               <span>{channel.platform || channel.kind}</span>
               <button
                 type="button"

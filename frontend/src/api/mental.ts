@@ -17,15 +17,22 @@ export async function getMentalFocusDashboard(
   return res.data;
 }
 
-export async function completeFocusHabit(id: string, date: string): Promise<void> {
-  await api.put(`/mental/focus-habits/${id}/completion`, null, { params: { date } });
+export async function completeFocusHabit(
+  id: string,
+  date: string,
+): Promise<void> {
+  await api.put(`/mental/focus-habits/${id}/completion`, null, {
+    params: { date },
+  });
 }
 
 export async function deleteFocusHabitCompletion(
   id: string,
   date: string,
 ): Promise<void> {
-  await api.delete(`/mental/focus-habits/${id}/completion`, { params: { date } });
+  await api.delete(`/mental/focus-habits/${id}/completion`, {
+    params: { date },
+  });
 }
 
 export async function createFocusHabit(body: {

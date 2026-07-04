@@ -63,11 +63,6 @@ def _active_goal(goals: list[Goal], goal_id: str | None) -> Goal | None:
     by_id = {goal.id: goal for goal in goals}
     if goal_id is not None:
         selected = by_id.get(goal_id)
-        if selected is None:
-            return None
-        # If a child goal was requested, walk up to its parent.
-        if selected.parent_goal_id is not None:
-            selected = by_id.get(selected.parent_goal_id)
         if selected is None or selected.status != "active":
             return None
         return selected

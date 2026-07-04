@@ -11,7 +11,10 @@ export function buildMonthGrid(monthIso: string): Array<string | null> {
       const day = String(index + 1).padStart(2, "0");
       return `${base}-${day}`;
     }),
-    ...Array.from({ length: Math.max(0, 42 - blanks - monthLength) }, () => null),
+    ...Array.from(
+      { length: Math.max(0, 42 - blanks - monthLength) },
+      () => null,
+    ),
   ].slice(0, 42);
 }
 
@@ -26,4 +29,3 @@ export function monthWindow(monthIso: string): { start: string; end: string } {
 export function isFutureDate(date: string, today: string): boolean {
   return date > today;
 }
-

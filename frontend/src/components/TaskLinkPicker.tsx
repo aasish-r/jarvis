@@ -88,7 +88,9 @@ export function TaskLinkPicker({
 
       <div className="mt-1 max-h-32 overflow-y-auto rounded border border-border-subtle bg-bg-page">
         {candidates.length === 0 ? (
-          <p className="px-2 py-1.5 text-[11px] text-text-dim">No tasks match</p>
+          <p className="px-2 py-1.5 text-[11px] text-text-dim">
+            No tasks match
+          </p>
         ) : (
           candidates.map((task) => {
             const linkedElsewhere = otherLinkedIds?.has(task.id) ?? false;

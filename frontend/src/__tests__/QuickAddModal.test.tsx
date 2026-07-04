@@ -1,9 +1,4 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Goal, ParsedTask, Task } from "../types/api";
@@ -74,14 +69,18 @@ function renderModal() {
 describe("QuickAddModal goal-link pill", () => {
   beforeEach(() => {
     vi.mocked(parseTask).mockReset();
-    vi.mocked(createTask).mockReset().mockResolvedValue({} as Task);
-    vi.mocked(useGoals).mockReset().mockReturnValue({
-      data: [
-        makeGoal({ id: "g1", name: "Marathon" }),
-        makeGoal({ id: "g2", name: "Read 24 books" }),
-      ],
-      isLoading: false,
-    } as unknown as ReturnType<typeof useGoals>);
+    vi.mocked(createTask)
+      .mockReset()
+      .mockResolvedValue({} as Task);
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [
+          makeGoal({ id: "g1", name: "Marathon" }),
+          makeGoal({ id: "g2", name: "Read 24 books" }),
+        ],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
   });
 
   it("renders the goal pill with placeholder 'goal' before parsing", async () => {
@@ -127,14 +126,10 @@ describe("QuickAddModal goal-link pill", () => {
       target: { value: "Run" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Parse" }));
-    await waitFor(() =>
-      expect(screen.getByText("Run")).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText("Run")).toBeInTheDocument());
     fireEvent.click(screen.getByLabelText(/select goal/i));
     fireEvent.click(screen.getByText("Marathon"));
-    fireEvent.click(
-      screen.getByRole("button", { name: /Add to Backlog/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
     await waitFor(() => expect(createTask).toHaveBeenCalled());
     expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
       goal_id: "g1",
@@ -157,9 +152,7 @@ describe("QuickAddModal goal-link pill", () => {
 
   it("defaults life area from the selected goal before any override", async () => {
     vi.mocked(useGoals).mockReturnValue({
-      data: [
-        makeGoal({ id: "g1", name: "Work goal", life_area: "work" }),
-      ],
+      data: [makeGoal({ id: "g1", name: "Work goal", life_area: "work" })],
       isLoading: false,
     } as unknown as ReturnType<typeof useGoals>);
     vi.mocked(parseTask).mockResolvedValue(
@@ -199,9 +192,7 @@ describe("QuickAddModal goal-link pill", () => {
     fireEvent.click(screen.getByText("Personal"));
     fireEvent.click(screen.getByLabelText(/select goal/i));
     fireEvent.click(screen.getByText("Personal goal"));
-    fireEvent.click(
-      screen.getByRole("button", { name: /Add to Backlog/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
     await waitFor(() => expect(createTask).toHaveBeenCalled());
     expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
       goal_id: "g2",

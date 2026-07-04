@@ -115,9 +115,7 @@ describe("ClickToEditField", () => {
           onCancel={() => undefined}
           onCommit={() => undefined}
           renderDisplay={(v) => <span>{v}</span>}
-          renderEdit={() => (
-            <input ref={inputRef} data-testid="edit-input" />
-          )}
+          renderEdit={() => <input ref={inputRef} data-testid="edit-input" />}
         />
       );
     }

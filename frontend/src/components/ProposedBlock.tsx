@@ -21,12 +21,17 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${startsAt.slice(0, 5)} - ${endsAt.slice(0, 5)}`;
 }
 
-function getBlockTitle(block: ProposedBlockType, taskMap?: Record<string, string>): string {
+function getBlockTitle(
+  block: ProposedBlockType,
+  taskMap?: Record<string, string>,
+): string {
   if (taskMap) {
     return resolveBlockTitle(block, taskMap);
   }
   // Defensive fallback when taskMap is not provided: show block_type titlecased
-  return block.block_type.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return block.block_type
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function ProposedBlock({
@@ -89,7 +94,10 @@ export function ProposedBlock({
   };
 
   // Don't render rejected blocks after animation
-  if (animState === "rejected" || (status === "rejected" && animState === "idle")) {
+  if (
+    animState === "rejected" ||
+    (status === "rejected" && animState === "idle")
+  ) {
     return null;
   }
 
@@ -172,7 +180,10 @@ export function ProposedBlock({
       onKeyDown={(e) => {
         if (e.key === "Enter" && status === "pending") {
           handleAccept();
-        } else if ((e.key === "Delete" || e.key === "Backspace") && status === "pending") {
+        } else if (
+          (e.key === "Delete" || e.key === "Backspace") &&
+          status === "pending"
+        ) {
           handleReject();
         }
       }}
@@ -182,14 +193,18 @@ export function ProposedBlock({
       {isAccepted ? (
         <div
           className="absolute top-1 right-1 text-[11px] font-medium tracking-wider bg-[#22c55e] text-white rounded-sm px-1 leading-tight"
-          style={{ boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))" }}
+          style={{
+            boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
+          }}
         >
           &#10003;
         </div>
       ) : (
         <div
           className="absolute top-1 right-1 text-[11px] font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
-          style={{ boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))" }}
+          style={{
+            boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
+          }}
         >
           AI
         </div>
@@ -208,9 +223,7 @@ export function ProposedBlock({
             <LifeAreaChip lifeArea={lifeArea} />
           </div>
         </div>
-        <span className="text-[10px] text-text-dim mt-0.5">
-          {timeRange}
-        </span>
+        <span className="text-[10px] text-text-dim mt-0.5">{timeRange}</span>
       </div>
 
       {/* Accept/Reject controls — only for pending blocks */}

@@ -16,7 +16,10 @@ const ERROR_REASON_COPY: Record<string, string> = {
 
 const ERROR_FALLBACK = "Couldn't connect to Google. Please try again.";
 
-function resolveToast(gcal: string | null, reason: string | null): ToastState | null {
+function resolveToast(
+  gcal: string | null,
+  reason: string | null,
+): ToastState | null {
   if (gcal === "connected") {
     return { kind: "success", text: "Connected to Google Calendar." };
   }

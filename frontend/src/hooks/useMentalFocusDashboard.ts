@@ -23,14 +23,17 @@ export function useMentalFocusDashboard(date: string) {
 
 function useInvalidateMentalFocus(date: string) {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: mentalFocusDashboardKey(date) });
+  return () =>
+    qc.invalidateQueries({ queryKey: mentalFocusDashboardKey(date) });
 }
 
 export function useToggleMentalFocusHabit(date: string) {
   const invalidate = useInvalidateMentalFocus(date);
   return useMutation({
     mutationFn: ({ id, done }: { id: string; done: boolean }) =>
-      done ? completeFocusHabit(id, date) : deleteFocusHabitCompletion(id, date),
+      done
+        ? completeFocusHabit(id, date)
+        : deleteFocusHabitCompletion(id, date),
     onSuccess: () => {
       void invalidate();
     },
@@ -40,8 +43,11 @@ export function useToggleMentalFocusHabit(date: string) {
 export function useCreateMentalFocusHabit(date: string) {
   const invalidate = useInvalidateMentalFocus(date);
   return useMutation({
-    mutationFn: (body: { title: string; match_keywords?: string[]; active?: boolean }) =>
-      createFocusHabit(body),
+    mutationFn: (body: {
+      title: string;
+      match_keywords?: string[];
+      active?: boolean;
+    }) => createFocusHabit(body),
     onSuccess: () => {
       void invalidate();
     },

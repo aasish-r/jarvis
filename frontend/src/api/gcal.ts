@@ -39,7 +39,9 @@ export async function listCalendars(): Promise<GCalCalendar[]> {
   return res.data;
 }
 
-export async function saveCalendarSelection(calendarIds: string[]): Promise<void> {
+export async function saveCalendarSelection(
+  calendarIds: string[],
+): Promise<void> {
   await api.put("/gcal/calendars/selection", { calendar_ids: calendarIds });
 }
 

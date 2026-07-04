@@ -345,11 +345,7 @@ describe("MealIngredientEditForm — portion row", () => {
   function openEditor(m: NutritionLogWithIngredients) {
     render(
       withQueryClient(
-        <DayMealsList
-          meals={[m]}
-          today={m.date}
-          selectedDate={m.date}
-        />,
+        <DayMealsList meals={[m]} today={m.date} selectedDate={m.date} />,
       ),
     );
     const rowButton = screen.getByRole("button", {
@@ -387,7 +383,10 @@ describe("MealIngredientEditForm — portion row", () => {
       meal_name: "salad",
       prepared_total_g: 506,
       consumed_g: 506,
-      ingredients: [paneerIng({ kcal: 240 }), paneerIng({ name: "corn", kcal: 240 })],
+      ingredients: [
+        paneerIng({ kcal: 240 }),
+        paneerIng({ name: "corn", kcal: 240 }),
+      ],
     });
     openEditor(m);
     expect(
@@ -503,7 +502,9 @@ describe("MealIngredientEditForm — portion row", () => {
     });
     openEditor(m);
     // Change ONLY the time field — do NOT touch the split-portion affordance
-    const timeInput = screen.getByLabelText("Consumed at time") as HTMLInputElement;
+    const timeInput = screen.getByLabelText(
+      "Consumed at time",
+    ) as HTMLInputElement;
     fireEvent.change(timeInput, { target: { value: "13:30" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
     await waitFor(() => expect(patchMealMock).toHaveBeenCalledTimes(1));

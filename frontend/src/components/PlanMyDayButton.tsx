@@ -36,7 +36,9 @@ export function PlanMyDayButton({ onClick, isGenerating, hasProposal }: Props) {
         onClick={onClick}
         className="w-full py-2.5 px-4 rounded-md border border-accent-gold-pale text-accent-gold bg-transparent text-[13px] font-medium hover:bg-[rgba(200,155,99,0.08)] transition-colors"
         style={{
-          transition: prefersReducedMotion ? "none" : "background-color 200ms ease",
+          transition: prefersReducedMotion
+            ? "none"
+            : "background-color 200ms ease",
         }}
       >
         &#8635; Replan

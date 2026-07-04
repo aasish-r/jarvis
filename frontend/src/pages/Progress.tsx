@@ -26,35 +26,61 @@ export function Progress() {
     () => goals.filter((goal) => isActiveGoal(goal)),
     [goals],
   );
-  const [userGoalId, setUserGoalId] = useState<string | null>(null);
+  const [selectedParentId, setSelectedParentId] = useState<string | null>(null);
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [visibleMonth, setVisibleMonth] = useState<string | null>(null);
 
-  // Derive effective goal: prefer user selection, auto-pick first active goal.
-  const selectedGoalId = useMemo(() => {
-    if (userGoalId != null) return userGoalId;
-    if (activeGoals.length > 0) return activeGoals[0].id;
+  const parentGoals = useMemo(() => {
+    return activeGoals.filter((g) => !g.parent_goal_id);
+  }, [activeGoals]);
+
+  const effectiveParentId = useMemo(() => {
+    if (selectedParentId !== null) return selectedParentId;
+    const parentWithChildren = parentGoals.find((parent) =>
+      activeGoals.some((child) => child.parent_goal_id === parent.id)
+    );
+    if (parentWithChildren) return parentWithChildren.id;
+    if (parentGoals.length > 0) return parentGoals[0].id;
     return null;
-  }, [userGoalId, activeGoals]);
+  }, [selectedParentId, parentGoals, activeGoals]);
+
+  const currentChildren = useMemo(() => {
+    if (!effectiveParentId) return [];
+    return activeGoals.filter((g) => g.parent_goal_id === effectiveParentId);
+  }, [activeGoals, effectiveParentId]);
+
+  const effectiveGoalId = useMemo(() => {
+    if (selectedChildId && selectedChildId !== "all") {
+      return selectedChildId;
+    }
+    return effectiveParentId;
+  }, [effectiveParentId, selectedChildId]);
 
   // Derive the month to display: prefer user's navigated month,
-  // then the first active goal's creation month, then current month.
+  // then the effective goal's creation month, then current month.
   const effectiveMonth = useMemo(() => {
     if (visibleMonth != null) return visibleMonth;
-    if (activeGoals.length > 0) return activeGoals[0].created_at.slice(0, 7);
+    const targetGoal = activeGoals.find((g) => g.id === effectiveGoalId);
+    if (targetGoal) return targetGoal.created_at.slice(0, 7);
     return currentMonthIso();
-  }, [visibleMonth, activeGoals]);
+  }, [visibleMonth, activeGoals, effectiveGoalId]);
 
   const calendarQ = useQuery({
-    queryKey: ["progress", "transformation-calendar", selectedGoalId, effectiveMonth],
+    queryKey: [
+      "progress",
+      "transformation-calendar",
+      effectiveGoalId,
+      effectiveMonth,
+    ],
     queryFn: () => {
       const { start, end } = monthWindow(effectiveMonth);
       return getTransformationCalendar({
-        goalId: selectedGoalId,
+        goalId: effectiveGoalId,
         start,
         end,
       });
     },
-    enabled: selectedGoalId !== null,
+    enabled: effectiveGoalId !== null,
     staleTime: 30_000,
   });
 
@@ -112,28 +138,58 @@ export function Progress() {
         <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
           Progress
         </h1>
-        <label className="flex items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-text-dim">
-          Goal
-          <select
-            value={selectedGoalId ?? ""}
-            onChange={(event) => {
-              const nextId = event.target.value || null;
-              setUserGoalId(nextId);
-              setVisibleMonth(null);
-              const nextGoal = activeGoals.find((goal) => goal.id === nextId);
-              if (nextGoal) {
-                setVisibleMonth(nextGoal.created_at.slice(0, 7));
-              }
-            }}
-            className="rounded-full border border-border-default bg-bg-card px-3 py-1 text-xs text-text-secondary"
-          >
-            {activeGoals.map((goal) => (
-              <option key={goal.id} value={goal.id}>
-                {goal.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-text-dim">
+            Goal
+            <select
+              value={effectiveParentId ?? ""}
+              onChange={(event) => {
+                const nextParentId = event.target.value || null;
+                setSelectedParentId(nextParentId);
+                setSelectedChildId("all");
+                setVisibleMonth(null);
+                const parentGoal = activeGoals.find((goal) => goal.id === nextParentId);
+                if (parentGoal) {
+                  setVisibleMonth(parentGoal.created_at.slice(0, 7));
+                }
+              }}
+              className="rounded-full border border-border-default bg-bg-card px-3 py-1 text-xs text-text-secondary"
+            >
+              {parentGoals.map((goal) => (
+                <option key={goal.id} value={goal.id}>
+                  {goal.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {currentChildren.length > 0 && (
+            <label className="flex items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-text-dim">
+              Sub-Goal
+              <select
+                value={selectedChildId ?? "all"}
+                onChange={(event) => {
+                  const nextChildId = event.target.value || "all";
+                  setSelectedChildId(nextChildId);
+                  setVisibleMonth(null);
+                  const targetGoalId = nextChildId === "all" ? effectiveParentId : nextChildId;
+                  const targetGoal = activeGoals.find((goal) => goal.id === targetGoalId);
+                  if (targetGoal) {
+                    setVisibleMonth(targetGoal.created_at.slice(0, 7));
+                  }
+                }}
+                className="rounded-full border border-border-default bg-bg-card px-3 py-1 text-xs text-text-secondary"
+              >
+                <option value="all">All Children</option>
+                {currentChildren.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    {goal.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
       </div>
 
       <ProgressTransformationCalendar

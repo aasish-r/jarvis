@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -50,7 +56,7 @@ vi.mock("../../api/mental", () => ({
       distraction_opens: 24,
       slipped_minutes: 52,
     },
-  blocks: [
+    blocks: [
       {
         id: "block-1",
         start_time: "09:00",
@@ -62,16 +68,16 @@ vi.mock("../../api/mental", () => ({
         opens: 7,
         top_distraction: "x.com",
       },
-  ],
-  top_distractions: [
+    ],
+    top_distractions: [
       {
         label: "x.com",
         opens: 18,
         active_minutes: 37,
         context: "mostly during 09:00 block",
       },
-  ],
-  habits: [
+    ],
+    habits: [
       {
         id: "habit-1",
         title: "Phone away",
@@ -79,7 +85,7 @@ vi.mock("../../api/mental", () => ({
         source: "manual",
         evidence: null,
       },
-  ],
+    ],
   })),
   completeFocusHabit: vi.fn(async () => undefined),
   deleteFocusHabitCompletion: vi.fn(async () => undefined),
@@ -172,7 +178,9 @@ describe("Fitness page", () => {
 
   it("renders the Mental focus dashboard when ?tab=mental", async () => {
     render(wrap("/fitness?tab=mental"));
-    expect(await screen.findByText(/Your mornings are sharper/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Your mornings are sharper/i),
+    ).toBeInTheDocument();
     expect(screen.getByText("Trend")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Today" }));
     expect(screen.getByText(/Deep work: Planner polish/i)).toBeInTheDocument();
@@ -238,9 +246,7 @@ describe("Fitness page", () => {
     // Parenthetical proves prepared_total_g + consumed_g made it through. Source
     // value is "250g of 501.5g"; JS Math.round(501.5) === 502, so the rendered
     // text is "(250g of 502g)". Assert on the rendered (rounded) form.
-    expect(
-      await screen.findByText(/250g of 502g/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/250g of 502g/)).toBeInTheDocument();
 
     // The ingredient row is visible — proves ingredients[] is no longer empty.
     // (Match by exact text "paneer" within the ingredient list span; the meal
@@ -295,10 +301,14 @@ describe("Fitness page", () => {
       },
     );
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /capture/i })).not.toBeDisabled(),
+      expect(
+        screen.getByRole("button", { name: /capture/i }),
+      ).not.toBeDisabled(),
     );
     await act(async () => {
-      fireEvent.submit(screen.getByRole("button", { name: /capture/i }).closest("form")!);
+      fireEvent.submit(
+        screen.getByRole("button", { name: /capture/i }).closest("form")!,
+      );
     });
 
     await waitFor(() => expect(postCapture).toHaveBeenCalledTimes(1));

@@ -56,7 +56,9 @@ describe("GoalCard", () => {
     );
 
     expect(screen.getByText("Personal")).toBeInTheDocument();
-    expect(screen.getByText(/sub-goal of promotion readiness/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/sub-goal of promotion readiness/i),
+    ).toBeInTheDocument();
     expect(screen.getByText("Work")).toBeInTheDocument();
   });
 

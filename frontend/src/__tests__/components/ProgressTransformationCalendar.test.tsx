@@ -47,8 +47,8 @@ describe("ProgressTransformationCalendar", () => {
   it("renders day tiles, blank future dates, and a popover for evidence", async () => {
     render(<ProgressTransformationCalendar response={fixture} />);
     expect(screen.getByText("Progress")).toBeInTheDocument();
-    expect(screen.getByLabelText(/July 2026/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^July 2, 2026$/i }));
+    expect(screen.getByRole("heading", { level: 1, name: "July 2026" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^(July 2, 2026|2 July 2026)$/i }));
     expect(
       await screen.findByRole("button", { name: /Close day details/i }),
     ).toBeInTheDocument();
