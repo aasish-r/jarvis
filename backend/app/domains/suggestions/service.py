@@ -359,12 +359,12 @@ def _materialize_sleep(db: AsyncSession, user_id: str, suggestion: Suggestion) -
 
 
 def _materialize_mental(db: AsyncSession, user_id: str, suggestion: Suggestion) -> MentalFitnessLog:
-    parsed = suggestion.parsed_data
+    parsed = suggestion.parsed_data or {}
     record = MentalFitnessLog(
         user_id=user_id,
         source_id=suggestion.input_source_id,
         date=date.today(),
-        session_type=parsed.get("session_type", "mood"),
+        session_type=parsed.get("session_type") or "mood",
         duration_minutes=parsed.get("duration_minutes"),
         mood_score=parsed.get("mood_score"),
         energy_level=parsed.get("energy_level"),

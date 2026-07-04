@@ -17,7 +17,7 @@ def _mock_llm_response(content: str) -> AsyncMock:
 async def auth_and_user(client):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "test@example.com", "password": "secret123", "name": "Test"},
+        json={"email": "test@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
 
@@ -120,11 +120,11 @@ async def test_update_body_text(client, seed_suggestions):
 async def test_suggestions_user_scoped(client, db):
     r1 = await client.post(
         "/api/auth/register",
-        json={"email": "u1@example.com", "password": "secret", "name": "U1"},
+        json={"email": "u1@example.com", "password": "secret", "name": "U1"},  # pragma: allowlist secret
     )
     r2 = await client.post(
         "/api/auth/register",
-        json={"email": "u2@example.com", "password": "secret", "name": "U2"},
+        json={"email": "u2@example.com", "password": "secret", "name": "U2"},  # pragma: allowlist secret
     )
     h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
     h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
@@ -220,7 +220,7 @@ async def test_approve_task_with_scheduled_date_creates_scheduled_task(client, d
     as a scheduled task (not confirmed/unscheduled)."""
     res = await client.post(
         "/api/auth/register",
-        json={"email": "sched@example.com", "password": "secret123", "name": "Test"},
+        json={"email": "sched@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
     )
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     user_id = res.json()["user"]["id"]
@@ -259,7 +259,7 @@ async def test_approve_task_without_scheduled_date_stays_confirmed(client, db):
     (unscheduled backlog)."""
     res = await client.post(
         "/api/auth/register",
-        json={"email": "noschd@example.com", "password": "secret123", "name": "Test"},
+        json={"email": "noschd@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
     )
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     user_id = res.json()["user"]["id"]
@@ -324,7 +324,7 @@ async def test_approve_orphan_goal_progress_does_not_500(client, db, auth_and_us
 async def test_approve_goal_progress_creates_progress_record(client, db):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "gp@example.com", "password": "secret123", "name": "Test"},
+        json={"email": "gp@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
     )
     headers = {"Authorization": f"Bearer {res.json()['token']}"}
     user_id = res.json()["user"]["id"]
@@ -365,7 +365,7 @@ async def test_list_by_input_source_returns_all_statuses(client, db):
     # Register user
     res = await client.post(
         "/api/auth/register",
-        json={"email": "lbis1@example.com", "password": "secret123", "name": "Test"},
+        json={"email": "lbis1@example.com", "password": "secret123", "name": "Test"},  # pragma: allowlist secret
     )
     user_id = res.json()["user"]["id"]
 
@@ -429,13 +429,13 @@ async def test_list_by_input_source_user_scoped(client, db):
     # Register two users
     res1 = await client.post(
         "/api/auth/register",
-        json={"email": "lbis2a@example.com", "password": "secret123", "name": "User1"},
+        json={"email": "lbis2a@example.com", "password": "secret123", "name": "User1"},  # pragma: allowlist secret
     )
     user1_id = res1.json()["user"]["id"]
 
     res2 = await client.post(
         "/api/auth/register",
-        json={"email": "lbis2b@example.com", "password": "secret123", "name": "User2"},
+        json={"email": "lbis2b@example.com", "password": "secret123", "name": "User2"},  # pragma: allowlist secret
     )
     user2_id = res2.json()["user"]["id"]
 
@@ -469,7 +469,7 @@ async def test_list_by_input_source_user_scoped(client, db):
 async def fitness_auth_headers(client):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "fits@e.com", "password": "p", "name": "FS"},
+        json={"email": "fits@e.com", "password": "p", "name": "FS"},  # pragma: allowlist secret
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
@@ -638,3 +638,61 @@ async def test_approve_workout_falls_back_to_met_when_no_user_kcal(
     # Without weight set, calories_burned will be None (no_weight reason).
     # Key assertion: calorie_source is NOT 'user_declared' — i.e., we took the MET branch.
     assert log.calorie_source != "user_declared"
+
+
+# ── Mood / Mental approval ──────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_approve_mood_creates_mental_record(client, db, auth_and_user):
+    from sqlalchemy import select
+
+    from app.domains.mental.models import MentalFitnessLog
+
+    headers, user_id = auth_and_user
+    sug = Suggestion(
+        user_id=user_id,
+        type="mood",
+        body_text="Feeling great today",
+        parsed_data={"mood_score": 8, "energy_level": 7},
+        status="pending",
+    )
+    db.add(sug)
+    await db.flush()
+
+    r = await client.post(f"/api/suggestions/{sug.id}/approve", headers=headers)
+    assert r.status_code == 200, r.text
+
+    log = (
+        await db.execute(select(MentalFitnessLog).where(MentalFitnessLog.user_id == user_id))
+    ).scalar_one()
+    assert log.session_type == "mood"
+    assert log.mood_score == 8
+    assert log.status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_approve_mood_null_session_type_falls_back(client, db, auth_and_user):
+    """LLM may return session_type: null explicitly — must not hit NOT NULL constraint."""
+    from sqlalchemy import select
+
+    from app.domains.mental.models import MentalFitnessLog
+
+    headers, user_id = auth_and_user
+    sug = Suggestion(
+        user_id=user_id,
+        type="mood",
+        body_text="Proud of progress",
+        parsed_data={"session_type": None, "mood_score": 5, "emotional_notes": "Good day"},
+        status="pending",
+    )
+    db.add(sug)
+    await db.flush()
+
+    r = await client.post(f"/api/suggestions/{sug.id}/approve", headers=headers)
+    assert r.status_code == 200, r.text
+
+    log = (
+        await db.execute(select(MentalFitnessLog).where(MentalFitnessLog.user_id == user_id))
+    ).scalar_one()
+    assert log.session_type == "mood"  # fallback applied
