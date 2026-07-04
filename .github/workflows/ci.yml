@@ -42,6 +42,16 @@ jobs:
               - 'deploy/**'
               - 'Caddyfile'
 
+      - name: Save deploy flag
+        run: echo "${{ steps.filter.outputs.deploy }}" > deploy-flag.txt
+
+      - name: Upload deploy flag artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-flag
+          path: deploy-flag.txt
+
+
   backend:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
