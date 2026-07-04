@@ -44,27 +44,6 @@ logger = logging.getLogger(__name__)
 TOP_DISTRACTIONS_LIMIT = 5
 TOP_TITLES_PER_DOMAIN = 3
 
-_ANDROID_APP_LABELS = {
-    "com.instagram.android": "Instagram",
-    "com.twitter.android": "X",
-    "com.reddit.frontpage": "Reddit",
-    "com.zhiliaoapp.musically": "TikTok",
-    "com.facebook.katana": "Facebook",
-    "org.telegram.messenger": "Telegram",
-    "com.snapchat.android": "Snapchat",
-    "com.whatsapp": "WhatsApp",
-    "com.google.android.youtube": "YouTube",
-    "com.netflix.mediaclient": "Netflix",
-    "com.spotify.music": "Spotify",
-    "com.google.android.apps.magazines": "Google News",
-    "flipboard.app": "Flipboard",
-    "com.linkedin.android": "LinkedIn",
-    "com.slack": "Slack",
-}
-
-_YOUTUBE_WEB = "youtube.com"
-_YOUTUBE_ANDROID = "com.google.android.youtube"
-
 
 def _range_bounds(start: date, end: date) -> tuple[datetime, datetime]:
     return (
@@ -115,19 +94,9 @@ def _sessions_for_events(events: list[WellbeingEvent]) -> list[list[WellbeingEve
 
 
 def _canonical_source_label_for_event(event: WellbeingEvent) -> str:
-    if event.domain:
-        if event.domain.lower() == _YOUTUBE_WEB:
-            return "YouTube"
-        return event.domain.lower()
-    if event.app_package:
-        package = event.app_package.lower()
-        if package == _YOUTUBE_ANDROID:
-            return "YouTube"
-        if package in _ANDROID_APP_LABELS:
-            return _ANDROID_APP_LABELS[package]
-        friendly = package.rsplit(".", 1)[-1].replace("_", " ").strip()
-        return friendly.title() if friendly else "Unknown app"
-    return "Unknown app"
+    from app.domains.mental.service import _source_label as _mental_source_label
+
+    return _mental_source_label({"domain": event.domain, "app_package": event.app_package})
 
 
 def _segment_overlaps_focus(
@@ -302,8 +271,10 @@ async def planner_day_wellbeing(
             "opens": total_opens,
         },
         "segments": segments,
-        "top_distractions": summary_payload["top_distractions"] or top_distractions,
-        "focus_block_compliance": await _focus_block_compliance(db, user_id, focus_blocks),
+        "top_distractions": (summary_payload["top_distractions"] or top_distractions)[
+            :TOP_DISTRACTIONS_LIMIT
+        ],
+        "focus_block_compliance": summary_payload["focus_block_compliance"],
     }
 
 
