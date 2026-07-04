@@ -108,7 +108,7 @@ export function Progress() {
 
   if (activeGoals.length === 0) {
     return (
-      <div className="max-w-[760px] mx-auto">
+      <div className="max-w-[1100px] mx-auto">
         <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-6">
           Progress
         </h1>
@@ -121,7 +121,7 @@ export function Progress() {
 
   if (calendarQ.isLoading || !calendarQ.data) {
     return (
-      <div className="max-w-[760px] mx-auto">
+      <div className="max-w-[1100px] mx-auto">
         <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-6">
           Progress
         </h1>
@@ -133,7 +133,7 @@ export function Progress() {
   const response = calendarQ.data as TransformationCalendarResponse;
 
   return (
-    <div className="max-w-[760px] mx-auto">
+    <div className="max-w-[1100px] mx-auto">
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
           Progress
