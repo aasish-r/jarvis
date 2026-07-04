@@ -6,6 +6,7 @@
 
 ## Rules
 - Always run linters before committing: `cd backend && uv run ruff check . && uv run ruff format .` and `cd frontend && npm run lint`. Fix any errors before proceeding with the commit.
+- Always use the `/production-debug` skill when investigating or debugging production issues. Do not attempt to guess the root cause from local code alone — pull production logs and inspect live data first.
 
 ## Learned Workspace Facts
 - Daily planner slots should support manual creation from the grid, including focus, personal, break, and task slots with optional linked tasks.
