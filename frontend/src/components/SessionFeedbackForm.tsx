@@ -67,10 +67,14 @@ export function SessionFeedbackForm({
 }: Props) {
   const lockedOutcome =
     blockStatus === "done" || blockStatus === "missed" ? blockStatus : null;
-  const [outcome, setOutcome] = useState<"done" | "missed" | null>(lockedOutcome);
+  const [outcome, setOutcome] = useState<"done" | "missed" | null>(
+    lockedOutcome,
+  );
   const [focus, setFocus] = useState<number | null>(null);
   const [work, setWork] = useState<number | null>(null);
-  const [missedReason, setMissedReason] = useState<SessionMissedReason | null>(null);
+  const [missedReason, setMissedReason] = useState<SessionMissedReason | null>(
+    null,
+  );
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +151,11 @@ export function SessionFeedbackForm({
         {outcome === "done" ? (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <RatingRow label="Focus quality" value={focus} onChange={setFocus} />
+              <RatingRow
+                label="Focus quality"
+                value={focus}
+                onChange={setFocus}
+              />
               <RatingRow label="Work done" value={work} onChange={setWork} />
             </div>
             <textarea
@@ -160,7 +168,9 @@ export function SessionFeedbackForm({
         ) : outcome === "missed" ? (
           <>
             <div>
-              <span className="text-xs text-text-muted">Why was it missed?</span>
+              <span className="text-xs text-text-muted">
+                Why was it missed?
+              </span>
               <div className="mt-2 flex flex-wrap gap-2">
                 {MISSED_REASONS.map((reason) => (
                   <button
@@ -189,11 +199,15 @@ export function SessionFeedbackForm({
             />
           </>
         ) : (
-          <p className="text-sm text-text-muted">Choose Done or Missed to continue.</p>
+          <p className="text-sm text-text-muted">
+            Choose Done or Missed to continue.
+          </p>
         )}
       </div>
 
-      {error && <span className="mt-3 block text-xs text-accent-red">{error}</span>}
+      {error && (
+        <span className="mt-3 block text-xs text-accent-red">{error}</span>
+      )}
       <div className="mt-4 flex justify-end gap-2">
         {onClose && (
           <button

@@ -251,7 +251,9 @@ describe("TaskBoard", () => {
       ...emptyBoard,
       scheduled: [upcomingP3Earlier, upcomingP1Later, overdueLowPrio],
     });
-    const rows = screen.getAllByText(/OVERDUE_P5|UPCOMING_P[13]_(EARLIER|LATER)/);
+    const rows = screen.getAllByText(
+      /OVERDUE_P5|UPCOMING_P[13]_(EARLIER|LATER)/,
+    );
     expect(rows.map((r) => r.textContent)).toEqual([
       "OVERDUE_P5",
       "UPCOMING_P1_LATER",

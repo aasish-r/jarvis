@@ -115,13 +115,7 @@ export function GuidelineModal(props: Props) {
   return <GuidelineModalInner {...props} />;
 }
 
-function GuidelineModalInner({
-  mode,
-  kind,
-  initial,
-  onClose,
-  onSave,
-}: Props) {
+function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
   // Modal is always freshly mounted when open, so initial state is correct
   // without an effect-based reset (avoids react-hooks/set-state-in-effect).
   const d = defaultsForKind(kind, initial);
@@ -416,9 +410,7 @@ function GuidelineModalInner({
                       type="button"
                       aria-pressed={ruleType === rt.value}
                       onClick={() => setRuleType(rt.value)}
-                      className={
-                        ruleType === rt.value ? pillActive : pillIdle
-                      }
+                      className={ruleType === rt.value ? pillActive : pillIdle}
                     >
                       {rt.label}
                     </button>
@@ -564,10 +556,7 @@ function GuidelineModalInner({
             </span>
             <DowChipPicker mask={dowMask} onChange={setDowMask} size="lg" />
             {errors.dow && (
-              <p
-                id="gm-dow-error"
-                className="text-[12px] text-accent-red mt-1"
-              >
+              <p id="gm-dow-error" className="text-[12px] text-accent-red mt-1">
                 {errors.dow}
               </p>
             )}

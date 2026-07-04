@@ -49,7 +49,11 @@ function daysDiff(dateA: string, dateB: string): number {
   return Math.floor((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-export function TaskRail({ unscheduledTasks, guidelines, selectedDate }: Props) {
+export function TaskRail({
+  unscheduledTasks,
+  guidelines,
+  selectedDate,
+}: Props) {
   const timeBudgetGuideline = useMemo(() => {
     return guidelines.find(
       (g) => g.kind === "time_budget" && g.dow_applies_today && g.time_budget,
@@ -118,7 +122,8 @@ export function TaskRail({ unscheduledTasks, guidelines, selectedDate }: Props) 
 
       {/* Accessible task count for screen readers (announces when tasks return to rail) */}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {unscheduledTasks.length} unscheduled task{unscheduledTasks.length !== 1 ? "s" : ""}
+        {unscheduledTasks.length} unscheduled task
+        {unscheduledTasks.length !== 1 ? "s" : ""}
       </span>
 
       {/* Urgency sections */}

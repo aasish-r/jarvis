@@ -74,4 +74,3 @@ export function ProgressDayPopover({ day, fronts, onClose }: Props) {
     </div>
   );
 }
-

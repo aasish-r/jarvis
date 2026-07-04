@@ -5,7 +5,9 @@ interface GCalReauthBannerProps {
   variant?: "default" | "inline";
 }
 
-export function GCalReauthBanner({ variant = "default" }: GCalReauthBannerProps) {
+export function GCalReauthBanner({
+  variant = "default",
+}: GCalReauthBannerProps) {
   const connection = useGCalConnection();
 
   if (connection.data?.status !== "reauth_required") {

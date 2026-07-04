@@ -61,9 +61,7 @@ describe("TimeGrid manual slot creation", () => {
       target: { value: "Morning focus" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Work" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: /Write launch notes/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Write launch notes/ }));
     fireEvent.click(screen.getByRole("button", { name: "Create slot" }));
 
     expect(onCreateSlot).toHaveBeenCalledWith({

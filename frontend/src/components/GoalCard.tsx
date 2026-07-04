@@ -47,12 +47,7 @@ function getDescendantIds(
   return ids;
 }
 
-function GoalEditForm({
-  goal,
-  allGoals,
-  onCollapse,
-  onSave,
-}: EditFormProps) {
+function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
   const [name, setName] = useState(goal.name);
   const [description, setDescription] = useState(goal.description ?? "");
   const [why, setWhy] = useState(goal.why);
@@ -76,9 +71,7 @@ function GoalEditForm({
     const descendantIds = getDescendantIds(goal.id, childrenByParentId);
     return allGoals.filter(
       (g) =>
-        g.status === "active" &&
-        g.id !== goal.id &&
-        !descendantIds.has(g.id),
+        g.status === "active" && g.id !== goal.id && !descendantIds.has(g.id),
     );
   }, [allGoals, goal.id]);
 

@@ -20,12 +20,13 @@ export function ReasoningTimeline({
   onHoverBlock,
   highlightedBlockIndex,
 }: Props) {
-  const taskMap = useMemo(() => buildTaskMap(unscheduledTasks), [unscheduledTasks]);
+  const taskMap = useMemo(
+    () => buildTaskMap(unscheduledTasks),
+    [unscheduledTasks],
+  );
   const visibleBlockIndexSet = useMemo(
     () =>
-      visibleProposedBlockIndices
-        ? new Set(visibleProposedBlockIndices)
-        : null,
+      visibleProposedBlockIndices ? new Set(visibleProposedBlockIndices) : null,
     [visibleProposedBlockIndices],
   );
 

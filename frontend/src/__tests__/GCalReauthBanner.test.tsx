@@ -65,9 +65,13 @@ describe("GCalReauthBanner", () => {
     expect(alert).toHaveAttribute("aria-live", "polite");
     expect(screen.getByText("Reconnect Google Calendar")).toBeInTheDocument();
     expect(
-      screen.getByText("Your authorization expired. Jarvis isn't reading your meetings."),
+      screen.getByText(
+        "Your authorization expired. Jarvis isn't reading your meetings.",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reconnect" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Reconnect" }),
+    ).toBeInTheDocument();
   });
 
   it("Reconnect button click fetches auth URL then navigates", async () => {
@@ -76,7 +80,9 @@ describe("GCalReauthBanner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
     await waitFor(() => {
       expect(getConnectAuthUrl).toHaveBeenCalled();
-      expect(window.location.href).toBe("https://accounts.google.com/o/oauth2/auth?stub=1");
+      expect(window.location.href).toBe(
+        "https://accounts.google.com/o/oauth2/auth?stub=1",
+      );
     });
   });
 

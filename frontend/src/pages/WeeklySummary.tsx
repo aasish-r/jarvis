@@ -123,17 +123,19 @@ export function WeeklySummary() {
                     Top distractions
                   </p>
                   <ul className="space-y-1">
-                    {summary.wellbeing_week.top_distractions.slice(0, 3).map((d) => (
-                      <li
-                        key={d.domain}
-                        className="flex justify-between text-sm text-text-secondary"
-                      >
-                        <span>{d.domain}</span>
-                        <span className="tabular-nums text-text-muted">
-                          {formatMinutes(d.active_seconds)}
-                        </span>
-                      </li>
-                    ))}
+                    {summary.wellbeing_week.top_distractions
+                      .slice(0, 3)
+                      .map((d) => (
+                        <li
+                          key={d.domain}
+                          className="flex justify-between text-sm text-text-secondary"
+                        >
+                          <span>{d.domain}</span>
+                          <span className="tabular-nums text-text-muted">
+                            {formatMinutes(d.active_seconds)}
+                          </span>
+                        </li>
+                      ))}
                   </ul>
                 </>
               )}

@@ -42,7 +42,8 @@ describe("Progress page", () => {
 
     renderProgress();
 
-    expect(await screen.findByText(/Create a goal to start tracking your progress/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Create a goal to start tracking your progress/i),
+    ).toBeInTheDocument();
   });
 });
-

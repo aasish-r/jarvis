@@ -26,10 +26,7 @@ export function TimelineItem({
     }
   }, [isHighlighted]);
 
-  const dotColor =
-    status === "accepted"
-      ? "bg-[#22c55e]"
-      : "bg-accent-gold";
+  const dotColor = status === "accepted" ? "bg-[#22c55e]" : "bg-accent-gold";
 
   const isRejected = status === "rejected";
 

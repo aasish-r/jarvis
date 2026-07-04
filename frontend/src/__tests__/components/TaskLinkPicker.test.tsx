@@ -27,11 +27,7 @@ const TASKS: PlannerTaskSummary[] = [
 describe("TaskLinkPicker", () => {
   it("filters dropdown by case-insensitive title substring", () => {
     render(
-      <TaskLinkPicker
-        tasks={TASKS}
-        selectedIds={[]}
-        onChange={vi.fn()}
-      />,
+      <TaskLinkPicker tasks={TASKS} selectedIds={[]} onChange={vi.fn()} />,
     );
 
     fireEvent.change(screen.getByPlaceholderText("Search tasks…"), {
@@ -46,11 +42,7 @@ describe("TaskLinkPicker", () => {
 
   it("shows top tasks (by priority) when search is empty", () => {
     render(
-      <TaskLinkPicker
-        tasks={TASKS}
-        selectedIds={[]}
-        onChange={vi.fn()}
-      />,
+      <TaskLinkPicker tasks={TASKS} selectedIds={[]} onChange={vi.fn()} />,
     );
 
     expect(screen.getByText("Refresh prod backups")).toBeInTheDocument();
@@ -59,11 +51,7 @@ describe("TaskLinkPicker", () => {
 
   it("shows 'No tasks match' when search yields nothing", () => {
     render(
-      <TaskLinkPicker
-        tasks={TASKS}
-        selectedIds={[]}
-        onChange={vi.fn()}
-      />,
+      <TaskLinkPicker tasks={TASKS} selectedIds={[]} onChange={vi.fn()} />,
     );
 
     fireEvent.change(screen.getByPlaceholderText("Search tasks…"), {
@@ -98,11 +86,7 @@ describe("TaskLinkPicker", () => {
     const handleChange = vi.fn();
 
     render(
-      <TaskLinkPicker
-        tasks={TASKS}
-        selectedIds={[]}
-        onChange={handleChange}
-      />,
+      <TaskLinkPicker tasks={TASKS} selectedIds={[]} onChange={handleChange} />,
     );
 
     fireEvent.click(
@@ -114,11 +98,7 @@ describe("TaskLinkPicker", () => {
 
   it("hides already-selected tasks from the dropdown", () => {
     render(
-      <TaskLinkPicker
-        tasks={TASKS}
-        selectedIds={["t1"]}
-        onChange={vi.fn()}
-      />,
+      <TaskLinkPicker tasks={TASKS} selectedIds={["t1"]} onChange={vi.fn()} />,
     );
 
     expect(screen.queryAllByText("Refactor migration script")).toHaveLength(1);

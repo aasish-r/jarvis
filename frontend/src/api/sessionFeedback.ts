@@ -9,7 +9,9 @@ import api from "./client";
 export async function markSessionDone(
   blockId: string,
 ): Promise<PlannerTimeBlock> {
-  const res = await api.post<PlannerTimeBlock>(`/planner/sessions/${blockId}/done`);
+  const res = await api.post<PlannerTimeBlock>(
+    `/planner/sessions/${blockId}/done`,
+  );
   return res.data;
 }
 

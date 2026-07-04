@@ -30,14 +30,21 @@ export function WellbeingPanel() {
   const [code, setCode] = useState<string | null>(null);
   const [codeExpiresAt, setCodeExpiresAt] = useState<string | null>(null);
   const [androidCode, setAndroidCode] = useState<string | null>(null);
-  const [androidCodeExpiresAt, setAndroidCodeExpiresAt] = useState<string | null>(null);
+  const [androidCodeExpiresAt, setAndroidCodeExpiresAt] = useState<
+    string | null
+  >(null);
   const [newDomain, setNewDomain] = useState("");
   const [newCategory, setNewCategory] = useState("social");
   const [newKind, setNewKind] = useState<"web" | "android">("web");
   const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
-  const [wipeResult, setWipeResult] = useState<WellbeingWipeResponse["deleted"] | null>(null);
+  const [wipeResult, setWipeResult] = useState<
+    WellbeingWipeResponse["deleted"] | null
+  >(null);
 
-  const devicesQ = useQuery({ queryKey: ["wellbeing", "devices"], queryFn: listDevices });
+  const devicesQ = useQuery({
+    queryKey: ["wellbeing", "devices"],
+    queryFn: listDevices,
+  });
   const domainsQ = useQuery({
     queryKey: ["wellbeing", "domains"],
     queryFn: () => listDomains(),
@@ -61,17 +68,20 @@ export function WellbeingPanel() {
 
   const revokeMut = useMutation({
     mutationFn: revokeDevice,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["wellbeing", "devices"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["wellbeing", "devices"] }),
   });
 
   const upsertMut = useMutation({
     mutationFn: upsertDomain,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["wellbeing", "domains"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["wellbeing", "domains"] }),
   });
 
   const deleteMut = useMutation({
     mutationFn: deleteDomain,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["wellbeing", "domains"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["wellbeing", "domains"] }),
   });
 
   const wipeMut = useMutation({
@@ -115,22 +125,28 @@ export function WellbeingPanel() {
 
   return (
     <section className="border border-border-subtle rounded-lg p-5 mt-6">
-      <h2 className="font-sans text-sm font-medium text-text-primary mb-2">Digital Wellbeing</h2>
+      <h2 className="font-sans text-sm font-medium text-text-primary mb-2">
+        Digital Wellbeing
+      </h2>
       <p className="text-xs text-text-secondary mb-4">
-        Track attention-risk sites and apps across browser and phone. Pairing codes are one-time and
-        expire in 10 minutes.
+        Track attention-risk sites and apps across browser and phone. Pairing
+        codes are one-time and expire in 10 minutes.
       </p>
 
       {/* Browser Extension Section */}
       <div className="mb-6 border border-border-subtle rounded-md p-4">
-        <h3 className="text-xs font-medium text-text-primary mb-2">Browser Extension</h3>
+        <h3 className="text-xs font-medium text-text-primary mb-2">
+          Browser Extension
+        </h3>
         <p className="text-[11px] text-text-secondary mb-3">
           Connect a Chrome extension to track time on attention-risk sites.
         </p>
         {code ? (
           <div className="bg-bg-chip rounded-md px-3 py-2.5 flex items-center justify-between">
             <div>
-              <div className="font-mono text-base text-text-primary tracking-wider">{code}</div>
+              <div className="font-mono text-base text-text-primary tracking-wider">
+                {code}
+              </div>
               {codeExpiresAt && (
                 <div className="text-[11px] text-text-muted mt-0.5">
                   Expires {new Date(codeExpiresAt).toLocaleTimeString()}
@@ -160,13 +176,18 @@ export function WellbeingPanel() {
 
       {/* Android Phone Section */}
       <div className="mb-6 border border-border-subtle rounded-md p-4">
-        <h3 className="text-xs font-medium text-text-primary mb-2">Android Phone</h3>
+        <h3 className="text-xs font-medium text-text-primary mb-2">
+          Android Phone
+        </h3>
         <p className="text-[11px] text-text-secondary mb-3">
-          Connect your Android phone with the native Jarvis app to track time spent in apps.
-          Grant Usage Access before syncing. Legacy Automate setup stays available below.
+          Connect your Android phone with the native Jarvis app to track time
+          spent in apps. Grant Usage Access before syncing. Legacy Automate
+          setup stays available below.
         </p>
         <div className="bg-bg-chip rounded-md px-3 py-2 flex flex-wrap items-center gap-2 mb-3">
-          <span className="text-[11px] text-text-secondary">Native app setup:</span>
+          <span className="text-[11px] text-text-secondary">
+            Native app setup:
+          </span>
           <a
             href="/static/mobile/android-wellbeing-app/README.md"
             className="text-[11px] text-text-primary underline hover:text-text-secondary"
@@ -183,7 +204,8 @@ export function WellbeingPanel() {
                 </div>
                 {androidCodeExpiresAt && (
                   <div className="text-[11px] text-text-muted mt-0.5">
-                    Expires {new Date(androidCodeExpiresAt).toLocaleTimeString()}
+                    Expires{" "}
+                    {new Date(androidCodeExpiresAt).toLocaleTimeString()}
                   </div>
                 )}
               </div>
@@ -198,7 +220,9 @@ export function WellbeingPanel() {
               </button>
             </div>
             <div className="bg-bg-chip rounded-md px-3 py-2 flex items-center gap-2">
-              <span className="text-[11px] text-text-secondary">Legacy Automate flow:</span>
+              <span className="text-[11px] text-text-secondary">
+                Legacy Automate flow:
+              </span>
               <a
                 href="/static/mobile/jarvis-android-wellbeing.flo"
                 download
@@ -214,7 +238,9 @@ export function WellbeingPanel() {
             disabled={androidLinkMut.isPending}
             className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover"
           >
-            {androidLinkMut.isPending ? "Generating..." : "Generate pairing code"}
+            {androidLinkMut.isPending
+              ? "Generating..."
+              : "Generate pairing code"}
           </button>
         )}
       </div>
@@ -256,7 +282,9 @@ export function WellbeingPanel() {
 
       {/* Tracked Items — grouped by kind */}
       <div>
-        <h3 className="text-xs font-medium text-text-primary mb-2">Tracked items</h3>
+        <h3 className="text-xs font-medium text-text-primary mb-2">
+          Tracked items
+        </h3>
         {domainsQ.isLoading ? (
           <div className="text-xs text-text-muted">Loading...</div>
         ) : (
@@ -267,14 +295,18 @@ export function WellbeingPanel() {
                 Web domains ({webDomains.length})
               </h4>
               {webDomains.length === 0 ? (
-                <p className="text-[11px] text-text-muted">No web domains tracked.</p>
+                <p className="text-[11px] text-text-muted">
+                  No web domains tracked.
+                </p>
               ) : (
                 <ul className="space-y-1">
                   {webDomains.map((d) => (
                     <DomainRow
                       key={d.domain}
                       domain={d}
-                      onToggle={(updated: UpsertDomainPayload) => upsertMut.mutate(updated)}
+                      onToggle={(updated: UpsertDomainPayload) =>
+                        upsertMut.mutate(updated)
+                      }
                       onDelete={() => deleteMut.mutate(d.domain!)}
                       disabled={upsertMut.isPending || deleteMut.isPending}
                     />
@@ -289,14 +321,18 @@ export function WellbeingPanel() {
                 Android apps ({androidApps.length})
               </h4>
               {androidApps.length === 0 ? (
-                <p className="text-[11px] text-text-muted">No Android apps tracked.</p>
+                <p className="text-[11px] text-text-muted">
+                  No Android apps tracked.
+                </p>
               ) : (
                 <ul className="space-y-1">
                   {androidApps.map((d) => (
                     <DomainRow
                       key={d.app_package}
                       domain={d}
-                      onToggle={(updated: UpsertDomainPayload) => upsertMut.mutate(updated)}
+                      onToggle={(updated: UpsertDomainPayload) =>
+                        upsertMut.mutate(updated)
+                      }
                       onDelete={() => deleteMut.mutate(d.app_package!)}
                       disabled={upsertMut.isPending || deleteMut.isPending}
                     />
@@ -321,7 +357,11 @@ export function WellbeingPanel() {
             type="text"
             value={newDomain}
             onChange={(e) => setNewDomain(e.target.value)}
-            placeholder={newKind === "android" ? "com.instagram.android" : "e.g. example.com"}
+            placeholder={
+              newKind === "android"
+                ? "com.instagram.android"
+                : "e.g. example.com"
+            }
             className="flex-1 border border-border-default rounded-md px-2.5 py-1.5 text-xs bg-bg-card text-text-primary"
           />
           <select
@@ -345,8 +385,8 @@ export function WellbeingPanel() {
         </div>
         {newKind === "android" && (
           <p className="text-[11px] text-text-muted mt-1.5">
-            Enter the Android package name (e.g. com.instagram.android). Title capture is not
-            available for Android apps.
+            Enter the Android package name (e.g. com.instagram.android). Title
+            capture is not available for Android apps.
           </p>
         )}
       </div>
@@ -354,20 +394,24 @@ export function WellbeingPanel() {
       <hr className="my-6 border-border-subtle" />
 
       <div>
-        <h3 className="text-xs font-medium text-text-primary mb-1">Erase all data</h3>
+        <h3 className="text-xs font-medium text-text-primary mb-1">
+          Erase all data
+        </h3>
         <p className="text-[11px] text-text-secondary mb-3">
-          Permanently deletes events, rollups, devices, link tokens, and tracked-domain settings for
-          your account. This cannot be undone.
+          Permanently deletes events, rollups, devices, link tokens, and
+          tracked-domain settings for your account. This cannot be undone.
         </p>
         {wipeResult && (
           <p className="text-[11px] text-text-muted mb-3">
             Deleted: {wipeResult.events} events, {wipeResult.rollups} rollups,{" "}
-            {wipeResult.tracked_domains} domains, {wipeResult.link_tokens} link tokens,{" "}
-            {wipeResult.devices} devices.
+            {wipeResult.tracked_domains} domains, {wipeResult.link_tokens} link
+            tokens, {wipeResult.devices} devices.
           </p>
         )}
         {wipeMut.isError && (
-          <p className="text-[11px] text-red-700 mb-3">Failed to erase data. Please try again.</p>
+          <p className="text-[11px] text-red-700 mb-3">
+            Failed to erase data. Please try again.
+          </p>
         )}
         <button
           onClick={() => {
@@ -397,8 +441,9 @@ export function WellbeingPanel() {
               Are you absolutely sure?
             </h3>
             <p className="text-xs text-text-secondary mb-4">
-              This will permanently delete all wellbeing events, rollups, devices, link tokens, and
-              tracked-domain settings for your account. This cannot be undone.
+              This will permanently delete all wellbeing events, rollups,
+              devices, link tokens, and tracked-domain settings for your
+              account. This cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -446,7 +491,9 @@ function DomainRow({ domain, onToggle, onDelete, disabled }: DomainRowProps) {
       <span className="text-[11px] font-medium text-text-muted bg-bg-chip px-1.5 py-0.5 rounded">
         {isAndroid ? "Android" : "Web"}
       </span>
-      <span className="text-xs text-text-primary flex-1 font-mono">{identifier}</span>
+      <span className="text-xs text-text-primary flex-1 font-mono">
+        {identifier}
+      </span>
       <select
         value={domain.category}
         onChange={(e) => onToggle({ ...domain, category: e.target.value })}
@@ -464,7 +511,9 @@ function DomainRow({ domain, onToggle, onDelete, disabled }: DomainRowProps) {
           <input
             type="checkbox"
             checked={domain.capture_titles}
-            onChange={(e) => onToggle({ ...domain, capture_titles: e.target.checked })}
+            onChange={(e) =>
+              onToggle({ ...domain, capture_titles: e.target.checked })
+            }
             disabled={disabled}
           />
           titles

@@ -11,9 +11,11 @@ export function PlanErrorCard({
   onRetry,
   onDismiss,
 }: Props) {
-  const bodyText = violations.length > 0
-    ? `Couldn't create a valid schedule -- ${violations[0].detail}. You can schedule manually or try again.`
-    : message || "Something went wrong generating your plan. Try again in a moment.";
+  const bodyText =
+    violations.length > 0
+      ? `Couldn't create a valid schedule -- ${violations[0].detail}. You can schedule manually or try again.`
+      : message ||
+        "Something went wrong generating your plan. Try again in a moment.";
 
   return (
     <div

@@ -26,13 +26,14 @@ interface SlotEditorProps {
   onClose: () => void;
 }
 
-const BLOCK_TYPES: { value: PlannerTimeBlock["block_type"]; label: string }[] = [
-  { value: "task", label: "Task" },
-  { value: "focus", label: "Focus" },
-  { value: "personal", label: "Personal" },
-  { value: "break", label: "Break" },
-  { value: "meeting", label: "Meeting" },
-];
+const BLOCK_TYPES: { value: PlannerTimeBlock["block_type"]; label: string }[] =
+  [
+    { value: "task", label: "Task" },
+    { value: "focus", label: "Focus" },
+    { value: "personal", label: "Personal" },
+    { value: "break", label: "Break" },
+    { value: "meeting", label: "Meeting" },
+  ];
 
 const LIFE_AREAS: LifeArea[] = ["work", "personal"];
 
@@ -70,8 +71,8 @@ export function SlotEditor({
     block.life_area ?? "personal",
   );
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
-  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>(
-    () => block.tasks.map((task) => task.id),
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>(() =>
+    block.tasks.map((task) => task.id),
   );
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(
     () => block.goal?.id ?? null,
@@ -126,7 +127,8 @@ export function SlotEditor({
     }
     return null;
   }, [selectedTaskIds, tasksById]);
-  const isGoalReadOnly = selectedTaskIds.length > 0 && autoDerivedGoalId !== null;
+  const isGoalReadOnly =
+    selectedTaskIds.length > 0 && autoDerivedGoalId !== null;
   const effectiveGoalId = isGoalReadOnly ? autoDerivedGoalId : selectedGoalId;
 
   // Click-outside handler
@@ -200,7 +202,9 @@ export function SlotEditor({
       <form onSubmit={handleSubmit}>
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-medium text-text-primary">Edit slot</p>
+            <p className="text-[11px] font-medium text-text-primary">
+              Edit slot
+            </p>
             <p className="text-[10px] text-text-dim">
               {formatTime(block.starts_at)} - {formatTime(block.ends_at)}
             </p>
@@ -267,7 +271,7 @@ export function SlotEditor({
                   setLifeArea(area);
                   setLifeAreaTouched(true);
                 }}
-              className={`rounded border px-2 py-1 text-[10px] transition-colors ${
+                className={`rounded border px-2 py-1 text-[10px] transition-colors ${
                   resolvedLifeArea === area
                     ? "border-accent-gold bg-accent-gold text-white"
                     : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"

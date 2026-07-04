@@ -339,10 +339,7 @@ function MealIngredientEditForm({
             fat_g: scaleNullable(ing.fat_g),
             fiber_g: scaleNullable(ing.fiber_g),
           }));
-    const legacy = list.reduce(
-      (s, ing) => s + (ing.grams_equivalent ?? 0),
-      0,
-    );
+    const legacy = list.reduce((s, ing) => s + (ing.grams_equivalent ?? 0), 0);
     return { recipeViewIngredients: list, legacyPreparedG: legacy };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meal.id]);

@@ -98,8 +98,7 @@ export function ResizeHandle({
     [blockId, startsAt, endsAt, edge, onResize, rowHeight],
   );
 
-  const positionStyle =
-    edge === "bottom" ? { bottom: 0 } : { top: 0 };
+  const positionStyle = edge === "bottom" ? { bottom: 0 } : { top: 0 };
 
   return (
     <div
@@ -115,9 +114,7 @@ export function ResizeHandle({
       onPointerDown={handlePointerDown}
       role="separator"
       aria-label={
-        edge === "top"
-          ? "Resize block start time"
-          : "Resize block end time"
+        edge === "top" ? "Resize block start time" : "Resize block end time"
       }
       aria-orientation="horizontal"
     />

@@ -7,8 +7,6 @@ export async function getLatest(): Promise<WeeklySummary> {
 }
 
 export async function getByWeek(weekStart: string): Promise<WeeklySummary> {
-  const res = await api.get<WeeklySummary>(
-    `/weekly-summary?week=${weekStart}`,
-  );
+  const res = await api.get<WeeklySummary>(`/weekly-summary?week=${weekStart}`);
   return res.data;
 }

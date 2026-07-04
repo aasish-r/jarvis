@@ -21,12 +21,7 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-export function BoardCard({
-  task,
-  column,
-  onOpen,
-  completing = false,
-}: Props) {
+export function BoardCard({ task, column, onOpen, completing = false }: Props) {
   const {
     attributes,
     listeners,

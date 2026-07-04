@@ -283,7 +283,8 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const lifeArea = localTask.life_area ?? "personal";
   const goalLifeArea =
     localTask.goal_id != null
-      ? (goalList.find((g) => g.id === localTask.goal_id)?.life_area ?? "personal")
+      ? (goalList.find((g) => g.id === localTask.goal_id)?.life_area ??
+        "personal")
       : "personal";
 
   return (
@@ -466,10 +467,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                     }}
                     onBlur={(e) => {
                       const n = parseInt(e.target.value, 10);
-                      void commitField(
-                        "estimated_minutes",
-                        n > 0 ? n : null,
-                      );
+                      void commitField("estimated_minutes", n > 0 ? n : null);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") commit();

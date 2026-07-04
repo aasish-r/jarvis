@@ -44,7 +44,9 @@ function makeBlock(status: PlannerTimeBlock["status"]): PlannerTimeBlock {
 
 describe("GridBlock status cue", () => {
   it("renders a checkmark for done", () => {
-    render(<GridBlock block={makeBlock("done")} type="task" gridStartHour={8} />);
+    render(
+      <GridBlock block={makeBlock("done")} type="task" gridStartHour={8} />,
+    );
 
     expect(screen.getByLabelText(/done/i)).toBeInTheDocument();
   });

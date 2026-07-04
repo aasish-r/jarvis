@@ -70,7 +70,9 @@ export function TimeGrid({
   const selectionStartRef = useRef<string | null>(null);
   const selectionMovedRef = useRef(false);
   const draftRef = useRef<DraftSelection | null>(null);
-  const [draftSelection, setDraftSelection] = useState<DraftSelection | null>(null);
+  const [draftSelection, setDraftSelection] = useState<DraftSelection | null>(
+    null,
+  );
   const [activeCreateDraft, setActiveCreateDraft] =
     useState<DraftSelection | null>(null);
   const { tasks: openTasks } = useOpenTasks();
@@ -94,9 +96,7 @@ export function TimeGrid({
   const isToday = selectedDate === todayStr();
   const visibleProposedBlockIndexSet = useMemo(
     () =>
-      visibleProposedBlockIndices
-        ? new Set(visibleProposedBlockIndices)
-        : null,
+      visibleProposedBlockIndices ? new Set(visibleProposedBlockIndices) : null,
     [visibleProposedBlockIndices],
   );
 
@@ -202,9 +202,13 @@ export function TimeGrid({
               <TimeSlot
                 time={time}
                 isHour={isHour}
-                onSelectionStart={onCreateSlot ? handleSelectionStart : undefined}
+                onSelectionStart={
+                  onCreateSlot ? handleSelectionStart : undefined
+                }
                 onSelectionMove={onCreateSlot ? handleSelectionMove : undefined}
-                onSelectionEnter={onCreateSlot ? handleSelectionEnter : undefined}
+                onSelectionEnter={
+                  onCreateSlot ? handleSelectionEnter : undefined
+                }
                 onSelectionEnd={onCreateSlot ? handleSelectionEnd : undefined}
                 isSelecting={isTimeSelected(time)}
               >

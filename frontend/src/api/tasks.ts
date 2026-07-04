@@ -79,10 +79,7 @@ export async function getTaskEvents(id: string): Promise<TaskEvent[]> {
   return res.data;
 }
 
-export async function updateTask(
-  id: string,
-  patch: TaskUpdate,
-): Promise<Task> {
+export async function updateTask(id: string, patch: TaskUpdate): Promise<Task> {
   const res = await api.patch<Task>(`/tasks/${id}`, patch);
   return res.data;
 }

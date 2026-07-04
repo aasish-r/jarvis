@@ -7,7 +7,7 @@ output (consumed by Plan 02's compute_day, Phase 10 UI, Phase 11 LLM, Phase 12 T
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 LifeArea = Literal["work", "personal"]
 MissedReason = Literal[
@@ -81,6 +81,15 @@ class TimeBlockOut(BaseModel):
     reality: "RealityBlock | None" = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("starts_at", "ends_at", mode="after")
+    @classmethod
+    def ensure_utc(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            from datetime import UTC
+
+            return v.replace(tzinfo=UTC)
+        return v.astimezone(UTC)
 
 
 class SessionFeedbackOut(BaseModel):

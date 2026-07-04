@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
 import type { PlannerTimeBlock } from "../../types/api";
 
-function makeBlock(overrides: Partial<PlannerTimeBlock> = {}): PlannerTimeBlock {
+function makeBlock(
+  overrides: Partial<PlannerTimeBlock> = {},
+): PlannerTimeBlock {
   return {
     id: "slot-1",
     title: "Morning focus",
@@ -101,7 +103,9 @@ describe("SlotEditor", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(screen.getByText("Name this slot before saving.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Name this slot before saving."),
+    ).toBeInTheDocument();
     expect(onUpdate).not.toHaveBeenCalled();
   });
 

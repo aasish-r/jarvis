@@ -41,7 +41,9 @@ export function AppShell({ userName, onLogout }: Props) {
   const { onDragEnd: plannerOnDragEnd } = usePlannerPageStore();
   const location = useLocation();
   const isPlannerRoute = location.pathname.startsWith("/planner");
-  const pageId = isPlannerRoute ? "planner" : PATH_TO_PAGE[location.pathname] ?? "today";
+  const pageId = isPlannerRoute
+    ? "planner"
+    : (PATH_TO_PAGE[location.pathname] ?? "today");
   const pageMeta = PAGE_META[pageId] ?? PAGE_META.today;
   const { settings, update } = useSettings();
   const railCollapsed = settings?.rail_collapsed_by_page[pageId] ?? false;

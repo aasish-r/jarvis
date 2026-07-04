@@ -12,7 +12,9 @@ import { useGCalConnection } from "../hooks/useGCalConnection";
 
 function makeWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    return (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
   };
 }
 
@@ -29,8 +31,12 @@ describe("useGCalConnection", () => {
       last_pinged_at: "2026-05-22T11:00:00Z",
     };
     vi.mocked(getConnection).mockResolvedValue(data);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(() => useGCalConnection(), { wrapper: makeWrapper(qc) });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { result } = renderHook(() => useGCalConnection(), {
+      wrapper: makeWrapper(qc),
+    });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(data);
@@ -43,11 +49,15 @@ describe("useGCalConnection", () => {
       connected_at: null,
       last_pinged_at: null,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     renderHook(() => useGCalConnection(), { wrapper: makeWrapper(qc) });
 
     await waitFor(() => {
-      const cache = qc.getQueryCache().find({ queryKey: ["gcal", "connection"] });
+      const cache = qc
+        .getQueryCache()
+        .find({ queryKey: ["gcal", "connection"] });
       expect(cache).toBeDefined();
     });
     const cache = qc.getQueryCache().find({ queryKey: ["gcal", "connection"] });
@@ -67,8 +77,12 @@ describe("useGCalConnection", () => {
       connected_at: "2026-05-22T10:00:00Z",
       last_pinged_at: null,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(() => useGCalConnection(), { wrapper: makeWrapper(qc) });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { result } = renderHook(() => useGCalConnection(), {
+      wrapper: makeWrapper(qc),
+    });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.status).toBe("reauth_required");

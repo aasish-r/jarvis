@@ -19,10 +19,13 @@ vi.mock("../../hooks/useDayPlan", () => ({
 vi.mock("../../api/sessionFeedback", () => ({
   markSessionDone: (...args: unknown[]) => mocks.markSessionDone(...args),
   markSessionMissed: (...args: unknown[]) => mocks.markSessionMissed(...args),
-  createSessionFeedback: (...args: unknown[]) => mocks.createSessionFeedback(...args),
+  createSessionFeedback: (...args: unknown[]) =>
+    mocks.createSessionFeedback(...args),
 }));
 
-function renderPage(initialEntry = "/planner/sessions/block-1?date=2026-07-03") {
+function renderPage(
+  initialEntry = "/planner/sessions/block-1?date=2026-07-03",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -31,7 +34,10 @@ function renderPage(initialEntry = "/planner/sessions/block-1?date=2026-07-03") 
     <MemoryRouter initialEntries={[initialEntry]}>
       <QueryClientProvider client={queryClient}>
         <Routes>
-          <Route path="/planner/sessions/:blockId" element={<SessionResolutionPage />} />
+          <Route
+            path="/planner/sessions/:blockId"
+            element={<SessionResolutionPage />}
+          />
         </Routes>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -92,7 +98,9 @@ describe("SessionResolutionPage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
 
-    await waitFor(() => expect(mocks.markSessionMissed).toHaveBeenCalledWith("block-1"));
+    await waitFor(() =>
+      expect(mocks.markSessionMissed).toHaveBeenCalledWith("block-1"),
+    );
     expect(mocks.createSessionFeedback).toHaveBeenCalledWith("block-1", {
       missed_reason: "interrupted",
       note: "Phone call",

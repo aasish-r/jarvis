@@ -40,7 +40,8 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
   const [effortCategory, setEffortCategory] = useState<string | null>(null);
   const [dueDate, setDueDate] = useState("");
   const [goalId, setGoalId] = useState<string | null>(null);
-  const [lifeArea, setLifeArea] = useState<(typeof LIFE_AREAS)[number]>("personal");
+  const [lifeArea, setLifeArea] =
+    useState<(typeof LIFE_AREAS)[number]>("personal");
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: goalList = [] } = useGoals();
@@ -49,11 +50,14 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
     [goalList],
   );
   const goalLifeAreaById = useMemo(
-    () => new Map(goalList.map((goal) => [goal.id, goal.life_area ?? "personal"])),
+    () =>
+      new Map(goalList.map((goal) => [goal.id, goal.life_area ?? "personal"])),
     [goalList],
   );
 
-  function defaultLifeAreaForGoal(goalId: string | null): (typeof LIFE_AREAS)[number] {
+  function defaultLifeAreaForGoal(
+    goalId: string | null,
+  ): (typeof LIFE_AREAS)[number] {
     if (!goalId) return "personal";
     return goalLifeAreaById.get(goalId) ?? "personal";
   }

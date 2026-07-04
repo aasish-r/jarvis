@@ -22,10 +22,9 @@ describe("WellbeingToday", () => {
     });
 
     expect(screen.getByText(/No browsing tracked today/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Set up tracking/i })).toHaveAttribute(
-      "href",
-      "/settings",
-    );
+    expect(
+      screen.getByRole("link", { name: /Set up tracking/i }),
+    ).toHaveAttribute("href", "/settings");
   });
 
   it("renders total minutes, sparkline, and top domains when has_data is true", () => {
@@ -37,7 +36,11 @@ describe("WellbeingToday", () => {
       opens: 12,
       top_domains: [
         { domain: "reddit.com", category: "social", active_seconds: 2400 },
-        { domain: "youtube.com", category: "entertainment", active_seconds: 1500 },
+        {
+          domain: "youtube.com",
+          category: "entertainment",
+          active_seconds: 1500,
+        },
         { domain: "nytimes.com", category: "news", active_seconds: 900 },
       ],
       by_hour: byHour,
@@ -49,6 +52,8 @@ describe("WellbeingToday", () => {
     expect(screen.getByText("reddit.com")).toBeInTheDocument();
     expect(screen.getByText("youtube.com")).toBeInTheDocument();
     expect(screen.getByText("nytimes.com")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Browsing activity by hour/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: /Browsing activity by hour/i }),
+    ).toBeInTheDocument();
   });
 });

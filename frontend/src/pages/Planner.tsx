@@ -41,15 +41,13 @@ function matchesLifeAreaFilter(
 }
 
 export function Planner() {
-  const [selectedDate, setSelectedDate] = useState(
-    () => new Date().toISOString().slice(0, 10),
+  const [selectedDate, setSelectedDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
   );
-  const [lifeAreaFilter, setLifeAreaFilter] =
-    useState<LifeAreaFilter>("all");
+  const [lifeAreaFilter, setLifeAreaFilter] = useState<LifeAreaFilter>("all");
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
-  const { createSlot, updateSlot, deleteSlot } =
-    usePlannerSlots(selectedDate);
+  const { createSlot, updateSlot, deleteSlot } = usePlannerSlots(selectedDate);
   const { settings, update: updateSettings } = useSettings();
   const { user } = useAuth();
   const { data: goals = [] } = useGoals();
@@ -91,14 +89,18 @@ export function Planner() {
     if (!proposal || lifeAreaFilter === "all") return undefined;
     const visible: number[] = [];
     proposal.blocks.forEach((block, index) => {
-      if (matchesLifeAreaFilter(block.life_area ?? "personal", lifeAreaFilter)) {
+      if (
+        matchesLifeAreaFilter(block.life_area ?? "personal", lifeAreaFilter)
+      ) {
         visible.push(index);
       }
     });
     return visible;
   }, [proposal, lifeAreaFilter]);
 
-  const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<number | null>(null);
+  const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<
+    number | null
+  >(null);
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
   const [feedbackTarget, setFeedbackTarget] = useState<number | null>(null);
 
@@ -108,14 +110,21 @@ export function Planner() {
     aiPlanDismissed || isGenerating
       ? null
       : generateError
-        ? { error: true, violations: [], attempts: 0, message: generateError.message }
+        ? {
+            error: true,
+            violations: [],
+            attempts: 0,
+            message: generateError.message,
+          }
         : generateResult?.error
           ? generateResult
           : null;
 
   // Calculate resolved count for bulk bar
   const resolvedCount = proposal
-    ? Object.values(blockStatuses).filter((s) => s === "accepted" || s === "rejected").length
+    ? Object.values(blockStatuses).filter(
+        (s) => s === "accepted" || s === "rejected",
+      ).length
     : 0;
   const hasPendingBlocks = proposal
     ? Object.values(blockStatuses).some((s) => s === "pending") ||
@@ -155,7 +164,8 @@ export function Planner() {
           ends_at,
           life_area: task.life_area,
           task_ids: [task.id],
-          effort_category: task.effort_category as SlotCreateRequest["effort_category"],
+          effort_category:
+            task.effort_category as SlotCreateRequest["effort_category"],
         });
         return;
       }
@@ -179,7 +189,7 @@ export function Planner() {
           : block.ends_at.slice(0, 5);
         const [osH, osM] = origStartTime.split(":").map(Number);
         const [oeH, oeM] = origEndTime.split(":").map(Number);
-        const durationMin = (oeH * 60 + oeM) - (osH * 60 + osM);
+        const durationMin = oeH * 60 + oeM - (osH * 60 + osM);
 
         const [nsH, nsM] = newStartsAt.split(":").map(Number);
         const totalMin = nsH * 60 + nsM + durationMin;

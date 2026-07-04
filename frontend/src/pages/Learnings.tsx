@@ -49,7 +49,9 @@ export function Learnings() {
     return (
       <div className="max-w-[880px] mx-auto">
         <h1 className="font-serif text-[22px] text-text-primary">Learnings</h1>
-        <p className="text-sm text-text-muted mt-2">Could not load learnings.</p>
+        <p className="text-sm text-text-muted mt-2">
+          Could not load learnings.
+        </p>
         <button
           onClick={() => refetch()}
           className="text-xs text-accent-gold hover:underline mt-2"
@@ -92,7 +94,8 @@ export function Learnings() {
             No learnings yet
           </h2>
           <p className="text-sm text-text-muted mb-5">
-            Save lessons from journal entries so Jarvis can reinforce them later.
+            Save lessons from journal entries so Jarvis can reinforce them
+            later.
           </p>
           <button
             onClick={() => setCreateOpen(true)}
@@ -119,7 +122,9 @@ export function Learnings() {
               <p className="text-sm italic text-text-dim">Loading...</p>
             ) : selectedId && detailError ? (
               <div className="rounded-md border border-border-default bg-bg-card p-4">
-                <p className="text-sm text-text-muted">Could not load the selected learning.</p>
+                <p className="text-sm text-text-muted">
+                  Could not load the selected learning.
+                </p>
                 <button
                   onClick={() => refetchDetail()}
                   className="mt-2 text-xs text-accent-gold hover:underline"
@@ -131,7 +136,9 @@ export function Learnings() {
               <LearningDetailPanel
                 key={selected.id}
                 learning={selected}
-                onAddEvidence={(payload) => addEvidence({ learningId: selected.id, payload })}
+                onAddEvidence={(payload) =>
+                  addEvidence({ learningId: selected.id, payload })
+                }
                 onUpdate={(patch) => update({ id: selected.id, patch })}
                 onArchive={async () => {
                   await archive(selected.id);
@@ -267,9 +274,12 @@ function LearningCard({
       }`}
     >
       <div className="flex items-start justify-between gap-3">
-        <h2 className="text-sm font-medium text-text-primary">{learning.title}</h2>
+        <h2 className="text-sm font-medium text-text-primary">
+          {learning.title}
+        </h2>
         <span className="text-[11px] text-text-dim">
-          {Object.values(learning.evidence_counts).reduce((a, b) => a + b, 0)} entries
+          {Object.values(learning.evidence_counts).reduce((a, b) => a + b, 0)}{" "}
+          entries
         </span>
       </div>
       <p className="text-xs text-text-muted mt-2 line-clamp-2">
@@ -349,7 +359,9 @@ function LearningDetailPanel({
           <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">
             Selected learning
           </p>
-          <h2 className="font-serif text-[20px] text-text-primary">{learning.title}</h2>
+          <h2 className="font-serif text-[20px] text-text-primary">
+            {learning.title}
+          </h2>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -382,14 +394,20 @@ function LearningDetailPanel({
       {error ? <p className="mt-3 text-xs text-accent-red">{error}</p> : null}
 
       {editOpen ? (
-        <form onSubmit={handleSave} className="mt-4 rounded-md border border-border-subtle bg-bg-edit p-4">
+        <form
+          onSubmit={handleSave}
+          className="mt-4 rounded-md border border-border-subtle bg-bg-edit p-4"
+        >
           <div className="grid gap-3 md:grid-cols-2">
             <label className="block text-[10px] font-medium text-text-muted">
               Title
               <input
                 value={draft.title}
                 onChange={(event) =>
-                  setDraft((current) => ({ ...current, title: event.target.value }))
+                  setDraft((current) => ({
+                    ...current,
+                    title: event.target.value,
+                  }))
                 }
                 className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold"
               />
@@ -399,7 +417,10 @@ function LearningDetailPanel({
               <input
                 value={draft.tags}
                 onChange={(event) =>
-                  setDraft((current) => ({ ...current, tags: event.target.value }))
+                  setDraft((current) => ({
+                    ...current,
+                    tags: event.target.value,
+                  }))
                 }
                 placeholder="focus, planning"
                 className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold"
@@ -412,7 +433,10 @@ function LearningDetailPanel({
             <textarea
               value={draft.lesson}
               onChange={(event) =>
-                setDraft((current) => ({ ...current, lesson: event.target.value }))
+                setDraft((current) => ({
+                  ...current,
+                  lesson: event.target.value,
+                }))
               }
               rows={3}
               className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold resize-none"
@@ -439,7 +463,10 @@ function LearningDetailPanel({
               <textarea
                 value={draft.reframe}
                 onChange={(event) =>
-                  setDraft((current) => ({ ...current, reframe: event.target.value }))
+                  setDraft((current) => ({
+                    ...current,
+                    reframe: event.target.value,
+                  }))
                 }
                 rows={2}
                 className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold resize-none"
@@ -503,9 +530,12 @@ function LearningDetailPanel({
       </div>
 
       <div className="mt-5 border-t border-border-subtle pt-4">
-        <h3 className="text-xs font-medium text-text-primary">Where this can help next</h3>
+        <h3 className="text-xs font-medium text-text-primary">
+          Where this can help next
+        </h3>
         <p className="text-xs text-text-muted mt-2">
-          Planner and journal extraction can use this as context when the same pattern appears.
+          Planner and journal extraction can use this as context when the same
+          pattern appears.
         </p>
       </div>
     </div>
@@ -523,7 +553,9 @@ function learningToDraft(learning: LearningDetail) {
   };
 }
 
-function draftToPatch(draft: ReturnType<typeof learningToDraft>): LearningPatch {
+function draftToPatch(
+  draft: ReturnType<typeof learningToDraft>,
+): LearningPatch {
   const tags = draft.tags
     .split(",")
     .map((tag) => tag.trim())
@@ -589,7 +621,9 @@ function EvidenceColumn({
   return (
     <div className="border border-border-subtle rounded-md p-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-xs font-medium text-text-primary capitalize">{polarity}</h3>
+        <h3 className="text-xs font-medium text-text-primary capitalize">
+          {polarity}
+        </h3>
         <button
           type="button"
           onClick={() => setFormOpen((open) => !open)}
@@ -601,7 +635,10 @@ function EvidenceColumn({
       </div>
 
       {formOpen ? (
-        <form onSubmit={handleSubmit} className="mt-3 space-y-2 rounded-md bg-bg-edit p-3">
+        <form
+          onSubmit={handleSubmit}
+          className="mt-3 space-y-2 rounded-md bg-bg-edit p-3"
+        >
           <label className="block text-[10px] font-medium text-text-muted">
             Occurred on
             <input
@@ -626,7 +663,9 @@ function EvidenceColumn({
               className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold resize-none"
             />
           </label>
-          {error ? <p className="text-[11px] text-accent-red">{error}</p> : null}
+          {error ? (
+            <p className="text-[11px] text-accent-red">{error}</p>
+          ) : null}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -673,7 +712,9 @@ function Section({ label, value }: { label: string; value: string | null }) {
 
   return (
     <div className="mt-4">
-      <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim">{label}</p>
+      <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim">
+        {label}
+      </p>
       <p className="text-sm text-text-secondary mt-1">{value}</p>
     </div>
   );

@@ -20,12 +20,17 @@ export async function getLearning(id: string): Promise<LearningDetail> {
   return res.data;
 }
 
-export async function createLearning(payload: LearningCreate): Promise<Learning> {
+export async function createLearning(
+  payload: LearningCreate,
+): Promise<Learning> {
   const res = await api.post<Learning>("/learnings", payload);
   return res.data;
 }
 
-export async function updateLearning(id: string, patch: LearningPatch): Promise<Learning> {
+export async function updateLearning(
+  id: string,
+  patch: LearningPatch,
+): Promise<Learning> {
   const res = await api.patch<Learning>(`/learnings/${id}`, patch);
   return res.data;
 }

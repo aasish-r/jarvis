@@ -99,20 +99,24 @@ function renderModal(task: Task) {
 describe("TaskDetailModal click-to-edit", () => {
   beforeEach(() => {
     vi.mocked(updateTask).mockReset();
-    vi.mocked(getTaskEvents).mockReset().mockResolvedValue([] as TaskEvent[]);
+    vi.mocked(getTaskEvents)
+      .mockReset()
+      .mockResolvedValue([] as TaskEvent[]);
     vi.mocked(completeTask).mockReset();
     vi.mocked(startTask).mockReset();
     vi.mocked(scheduleTask).mockReset();
     vi.mocked(deferTask).mockReset();
     vi.mocked(skipTask).mockReset();
     vi.mocked(deleteTask).mockReset();
-    vi.mocked(useGoals).mockReset().mockReturnValue({
-      data: [
-        makeGoal({ id: "g1", name: "Marathon", life_area: "work" }),
-        makeGoal({ id: "g2", name: "Home", life_area: "personal" }),
-      ],
-      isLoading: false,
-    } as unknown as ReturnType<typeof useGoals>);
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [
+          makeGoal({ id: "g1", name: "Marathon", life_area: "work" }),
+          makeGoal({ id: "g2", name: "Home", life_area: "personal" }),
+        ],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
     vi.mocked(updateTask).mockResolvedValue(makeTask());
   });
 

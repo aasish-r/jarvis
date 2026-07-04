@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import { ProgressDayPopover } from "./ProgressDayPopover";
-import { buildMonthGrid, isFutureDate, monthWindow } from "../lib/progressCalendar";
+import {
+  buildMonthGrid,
+  isFutureDate,
+  monthWindow,
+} from "../lib/progressCalendar";
 import type {
   ProgressFront,
   TransformationCalendarResponse,
@@ -65,7 +69,8 @@ export function ProgressTransformationCalendar({
   onMonthChange,
 }: Props) {
   const defaultMonth =
-    response.goal?.start_date?.slice(0, 7) ?? new Date().toISOString().slice(0, 7);
+    response.goal?.start_date?.slice(0, 7) ??
+    new Date().toISOString().slice(0, 7);
   const visibleMonth = monthIso ?? defaultMonth;
   const grid = useMemo(() => buildMonthGrid(visibleMonth), [visibleMonth]);
   const daysByDate = useMemo(
@@ -78,7 +83,9 @@ export function ProgressTransformationCalendar({
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  const selectedDay = selectedDate ? daysByDate.get(selectedDate) ?? null : null;
+  const selectedDay = selectedDate
+    ? (daysByDate.get(selectedDate) ?? null)
+    : null;
   const today = new Date().toISOString().slice(0, 10);
   const { start, end } = monthWindow(visibleMonth);
   const monthDays = grid.filter(Boolean).length;
@@ -122,7 +129,9 @@ export function ProgressTransformationCalendar({
         <span>•</span>
         <span>{response.summary.recovery_days} recovery days</span>
         <span>•</span>
-        <span>{response.summary.protected_focus_minutes} protected minutes</span>
+        <span>
+          {response.summary.protected_focus_minutes} protected minutes
+        </span>
       </div>
 
       <div className="grid grid-cols-7 gap-2 rounded-2xl border border-border-subtle bg-bg-card/60 p-3">
@@ -140,9 +149,9 @@ export function ProgressTransformationCalendar({
           const day = daysByDate.get(date);
           const future = isFutureDate(date, today);
           const fronts: ProgressFront[] = day
-            ? day.front_ids
+            ? (day.front_ids
                 .map((frontId) => frontsById.get(frontId))
-                .filter(Boolean) as ProgressFront[]
+                .filter(Boolean) as ProgressFront[])
             : [];
 
           return (
@@ -194,10 +203,18 @@ export function ProgressTransformationCalendar({
 
               {day && (
                 <div className="mt-3 flex gap-1">
-                  <span className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.goal_evidence)}`} />
-                  <span className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.plan_integrity)}`} />
-                  <span className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.focus_depth)}`} />
-                  <span className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.recovery)}`} />
+                  <span
+                    className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.goal_evidence)}`}
+                  />
+                  <span
+                    className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.plan_integrity)}`}
+                  />
+                  <span
+                    className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.focus_depth)}`}
+                  />
+                  <span
+                    className={`h-1.5 flex-1 rounded-full ${qualityBarClass(day.quality.recovery)}`}
+                  />
                 </div>
               )}
 

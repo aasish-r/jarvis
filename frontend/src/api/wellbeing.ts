@@ -93,7 +93,10 @@ export interface UpsertDomainPayload {
 export async function upsertDomain(
   payload: UpsertDomainPayload,
 ): Promise<WellbeingTrackedDomain> {
-  const res = await api.post<WellbeingTrackedDomain>("/wellbeing/domains", payload);
+  const res = await api.post<WellbeingTrackedDomain>(
+    "/wellbeing/domains",
+    payload,
+  );
   return res.data;
 }
 

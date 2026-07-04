@@ -23,7 +23,10 @@ export function useWebPush() {
   const [status, setStatus] = useState<WebPushStatus>("idle");
 
   async function enable(): Promise<void> {
-    if (!("serviceWorker" in navigator) || typeof Notification === "undefined") {
+    if (
+      !("serviceWorker" in navigator) ||
+      typeof Notification === "undefined"
+    ) {
       setStatus("error");
       return;
     }
@@ -46,7 +49,9 @@ export function useWebPush() {
       await enrollChannel({
         kind: "web_push",
         token: JSON.stringify(subscription.toJSON()),
-        platform: navigator.userAgent.includes("Mac") ? "chrome-mac" : navigator.platform,
+        platform: navigator.userAgent.includes("Mac")
+          ? "chrome-mac"
+          : navigator.platform,
       });
       setStatus("granted");
     } catch {

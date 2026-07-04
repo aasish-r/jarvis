@@ -577,3 +577,6 @@ async def test_create_slot_with_goal_derives_life_area(client, auth_and_user):
     )
     assert res.status_code == 200
     assert res.json()["life_area"] == "work"
+
+
+

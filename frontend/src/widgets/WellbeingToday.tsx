@@ -100,7 +100,9 @@ export function WellbeingToday({ data }: Props) {
               title={`${d.category} · ${formatMinutes(d.active_seconds)}`}
             >
               <span className="font-medium">{d.domain}</span>
-              <span className="opacity-70">{formatMinutes(d.active_seconds)}</span>
+              <span className="opacity-70">
+                {formatMinutes(d.active_seconds)}
+              </span>
             </span>
           ))}
         </div>

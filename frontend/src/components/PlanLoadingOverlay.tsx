@@ -21,7 +21,9 @@ export function PlanLoadingOverlay({ visible }: Props) {
     >
       <div
         className="bg-bg-card rounded-lg p-6 max-w-[280px] flex flex-col items-center gap-3"
-        style={{ boxShadow: "var(--shadow-lg, 0 8px 24px rgba(45, 42, 38, 0.12))" }}
+        style={{
+          boxShadow: "var(--shadow-lg, 0 8px 24px rgba(45, 42, 38, 0.12))",
+        }}
         role="alert"
       >
         {/* 32px spinner */}

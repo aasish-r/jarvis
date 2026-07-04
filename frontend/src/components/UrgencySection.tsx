@@ -41,7 +41,9 @@ export function UrgencySection({
         >
           &#9656;
         </span>
-        <span className={`text-[9px] uppercase tracking-wider font-semibold ${labelColor}`}>
+        <span
+          className={`text-[9px] uppercase tracking-wider font-semibold ${labelColor}`}
+        >
           {label}
         </span>
         <span className="text-[9px] text-text-dim ml-auto">{timeLabel}</span>
