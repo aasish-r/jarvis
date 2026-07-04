@@ -1,4 +1,10 @@
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useMemo,
+  useState,
+  useLayoutEffect,
+  useRef,
+  type FormEvent,
+} from "react";
 import {
   buildDateTime,
   compareTimes,
@@ -56,6 +62,43 @@ export function ManualSlotPopover({
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const ref = useRef<HTMLFormElement>(null);
+  const [positionStyle, setPositionStyle] = useState<React.CSSProperties>({
+    top: 0,
+    left: 60,
+    width: 280,
+  });
+
+  useLayoutEffect(() => {
+    if (ref.current) {
+      const rect = ref.current.getBoundingClientRect();
+      const parentRect = ref.current.parentElement?.getBoundingClientRect();
+
+      // If the bottom of the popover goes beyond the viewport height minus 16px margin
+      if (rect.bottom > window.innerHeight - 16) {
+        setPositionStyle({
+          bottom: 0,
+          left: 60,
+          width: 280,
+          maxHeight: parentRect
+            ? `${parentRect.bottom - 16}px`
+            : "calc(100vh - 32px)",
+          overflowY: "auto",
+        });
+      } else {
+        setPositionStyle({
+          top: 0,
+          left: 60,
+          width: 280,
+          maxHeight: parentRect
+            ? `${window.innerHeight - parentRect.top - 16}px`
+            : "calc(100vh - 32px)",
+          overflowY: "auto",
+        });
+      }
+    }
+  }, []);
 
   const selectedTasks = tasks.filter((task) =>
     selectedTaskIds.includes(task.id),
@@ -119,11 +162,12 @@ export function ManualSlotPopover({
 
   return (
     <form
+      ref={ref}
       onSubmit={handleSubmit}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       className="absolute z-40 rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
-      style={{ top: 0, left: 60, width: 280 }}
+      style={positionStyle}
       aria-label={`Create slot at ${initialStartTime}`}
     >
       <div className="mb-2 flex items-center justify-between">
