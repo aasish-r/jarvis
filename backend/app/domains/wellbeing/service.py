@@ -465,7 +465,10 @@ async def summary(
     focus_blocks: list[tuple[datetime, datetime]] | None = None,
 ) -> dict:
     """The extraction-ready boundary. Returns the summary dict per the spec."""
-    start_dt, end_dt = _range_bounds(start, end)
+    if start == end:
+        start_dt, end_dt = await day_bounds(db, user_id, start)
+    else:
+        start_dt, end_dt = _range_bounds(start, end)
 
     rollups_result = await db.execute(
         select(WellbeingDailyRollup).where(

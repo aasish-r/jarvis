@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -401,3 +402,23 @@ async def test_planner_day_wellbeing_future_day_returns_empty_totals(db, sample_
     assert payload["segments"] == []
     assert payload["top_distractions"] == []
     assert payload["focus_block_compliance"] == []
+
+
+@pytest.mark.asyncio
+async def test_planner_day_wellbeing_uses_local_day_bounds(db, sample_user):
+    device = await _seed_device(db, sample_user.id)
+    start = datetime(2026, 7, 4, 0, 10, tzinfo=ZoneInfo("Asia/Kolkata"))
+    await _seed_event(db, sample_user.id, device.id, occurred_at=start, domain="x.com")
+    await _seed_event(
+        db,
+        sample_user.id,
+        device.id,
+        occurred_at=start + timedelta(minutes=6),
+        domain="x.com",
+        event_type="tab_blurred",
+    )
+
+    payload = await planner_day_wellbeing(db, sample_user.id, datetime(2026, 7, 4).date())
+
+    assert payload["totals"]["opens"] == 1
+    assert payload["segments"][0]["label"] == "x.com"
