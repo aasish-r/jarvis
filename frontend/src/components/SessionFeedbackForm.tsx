@@ -1,14 +1,30 @@
 import { useState } from "react";
-import { createSessionFeedback } from "../api/sessionFeedback";
-import type { SessionFeedbackOut } from "../types/api";
+import {
+  createSessionFeedback,
+  markSessionDone,
+  markSessionMissed,
+} from "../api/sessionFeedback";
+import type {
+  SessionFeedbackOut,
+  SessionMissedReason,
+  TimeBlockOut,
+} from "../types/api";
 
 interface Props {
   blockId: string;
+  blockStatus?: TimeBlockOut["status"];
   onSaved?: (feedback: SessionFeedbackOut) => void;
   onClose?: () => void;
 }
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
+const MISSED_REASONS: Array<{ value: SessionMissedReason; label: string }> = [
+  { value: "tired", label: "Tired" },
+  { value: "interrupted", label: "Interrupted" },
+  { value: "avoiding", label: "Avoiding" },
+  { value: "unclear_what_to_do", label: "Unclear what to do" },
+  { value: "chose_something_else", label: "Chose something else" },
+];
 
 function RatingRow({
   label,
@@ -29,10 +45,10 @@ function RatingRow({
             type="button"
             aria-label={`${label} ${rating}`}
             onClick={() => onChange(rating)}
-            className={`h-7 w-7 rounded text-xs ${
+            className={`h-7 w-7 rounded text-xs transition-colors ${
               value === rating
                 ? "bg-accent-gold text-bg-card"
-                : "bg-bg-chip text-text-muted"
+                : "bg-bg-chip text-text-muted hover:text-text-primary"
             }`}
           >
             {rating}
@@ -43,25 +59,53 @@ function RatingRow({
   );
 }
 
-export function SessionFeedbackForm({ blockId, onSaved, onClose }: Props) {
+export function SessionFeedbackForm({
+  blockId,
+  blockStatus = "planned",
+  onSaved,
+  onClose,
+}: Props) {
+  const lockedOutcome =
+    blockStatus === "done" || blockStatus === "missed" ? blockStatus : null;
+  const [outcome, setOutcome] = useState<"done" | "missed" | null>(lockedOutcome);
   const [focus, setFocus] = useState<number | null>(null);
   const [work, setWork] = useState<number | null>(null);
+  const [missedReason, setMissedReason] = useState<SessionMissedReason | null>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canSubmit = focus !== null && work !== null && !saving;
+  const canSubmit =
+    !saving &&
+    outcome !== null &&
+    (outcome === "done"
+      ? focus !== null && work !== null
+      : missedReason !== null);
 
   async function handleSubmit() {
-    if (!canSubmit) return;
+    if (!canSubmit || outcome === null) return;
     setSaving(true);
     setError(null);
     try {
-      const feedback = await createSessionFeedback(blockId, {
-        focus_rating: focus,
-        work_rating: work,
-        note: note.trim() || null,
-      });
+      if (outcome === "done" && blockStatus === "planned") {
+        await markSessionDone(blockId);
+      }
+      if (outcome === "missed" && blockStatus === "planned") {
+        await markSessionMissed(blockId);
+      }
+      const feedback = await createSessionFeedback(
+        blockId,
+        outcome === "done"
+          ? {
+              focus_rating: focus!,
+              work_rating: work!,
+              note: note.trim() || null,
+            }
+          : {
+              missed_reason: missedReason!,
+              note: note.trim() || null,
+            },
+      );
       onSaved?.(feedback);
     } catch {
       setError("Could not save feedback. Try again.");
@@ -71,22 +115,91 @@ export function SessionFeedbackForm({ blockId, onSaved, onClose }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-3 p-3">
-      <RatingRow label="Focus quality" value={focus} onChange={setFocus} />
-      <RatingRow label="Work done" value={work} onChange={setWork} />
-      <textarea
-        className="min-h-[60px] rounded border border-bg-chip bg-bg-card p-2 text-sm"
-        placeholder="What could have gone better? (optional)"
-        value={note}
-        onChange={(event) => setNote(event.target.value)}
-      />
-      {error && <span className="text-xs text-accent-red">{error}</span>}
-      <div className="flex justify-end gap-2">
+    <div className="rounded-2xl border border-border-default bg-bg-card p-4 md:p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[9px] uppercase tracking-[0.14em] text-text-dim">
+          Outcome
+        </span>
+        <div className="flex gap-2">
+          {(["done", "missed"] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              disabled={lockedOutcome !== null && lockedOutcome !== choice}
+              onClick={() => {
+                if (lockedOutcome !== null && lockedOutcome !== choice) return;
+                setOutcome(choice);
+                setError(null);
+              }}
+              className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                outcome === choice
+                  ? "border-accent-gold bg-accent-gold-pale text-text-primary"
+                  : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
+              } ${lockedOutcome !== null && lockedOutcome !== choice ? "opacity-50" : ""}`}
+            >
+              {choice === "done" ? "Done" : "Missed"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4 space-y-4">
+        {outcome === "done" ? (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <RatingRow label="Focus quality" value={focus} onChange={setFocus} />
+              <RatingRow label="Work done" value={work} onChange={setWork} />
+            </div>
+            <textarea
+              className="min-h-[92px] w-full rounded-lg border border-border-default bg-bg-page p-3 text-sm text-text-primary outline-none focus:border-accent-gold"
+              placeholder="Optional note: what helped or blocked you?"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </>
+        ) : outcome === "missed" ? (
+          <>
+            <div>
+              <span className="text-xs text-text-muted">Why was it missed?</span>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {MISSED_REASONS.map((reason) => (
+                  <button
+                    key={reason.value}
+                    type="button"
+                    onClick={() => {
+                      setMissedReason(reason.value);
+                      setError(null);
+                    }}
+                    className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                      missedReason === reason.value
+                        ? "border-accent-gold bg-accent-gold-pale text-text-primary"
+                        : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
+                    }`}
+                  >
+                    {reason.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              className="min-h-[92px] w-full rounded-lg border border-border-default bg-bg-page p-3 text-sm text-text-primary outline-none focus:border-accent-gold"
+              placeholder="What happened, and what should change next time?"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </>
+        ) : (
+          <p className="text-sm text-text-muted">Choose Done or Missed to continue.</p>
+        )}
+      </div>
+
+      {error && <span className="mt-3 block text-xs text-accent-red">{error}</span>}
+      <div className="mt-4 flex justify-end gap-2">
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="rounded px-3 py-1 text-sm text-text-muted"
+            className="rounded-md border border-border-default px-3 py-1.5 text-sm text-text-muted hover:text-text-primary"
           >
             Cancel
           </button>
@@ -95,7 +208,7 @@ export function SessionFeedbackForm({ blockId, onSaved, onClose }: Props) {
           type="button"
           disabled={!canSubmit}
           onClick={handleSubmit}
-          className="rounded bg-accent-gold px-3 py-1 text-sm text-bg-card disabled:opacity-40"
+          className="rounded-md bg-bg-button-primary px-3 py-1.5 text-sm text-text-oncard-dark disabled:opacity-40"
         >
           Save
         </button>

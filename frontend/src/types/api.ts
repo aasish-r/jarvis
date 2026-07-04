@@ -469,8 +469,9 @@ export interface FocusCoachTodaySession {
   end: string;
   status: string | null;
   feedback: {
-    focus_rating: number;
-    work_rating: number;
+    focus_rating: number | null;
+    work_rating: number | null;
+    missed_reason?: SessionMissedReason | null;
     note: string | null;
   } | null;
 }
@@ -931,6 +932,13 @@ export interface TimeBlockOut {
   feedback?: SessionFeedbackOut | null;
 }
 
+export type SessionMissedReason =
+  | "tired"
+  | "interrupted"
+  | "avoiding"
+  | "unclear_what_to_do"
+  | "chose_something_else";
+
 export type PlannerTimeBlock = TimeBlockOut;
 
 export interface RealityOpen {
@@ -957,6 +965,7 @@ export interface SessionFeedbackOut {
   time_block_id: string;
   focus_rating: number;
   work_rating: number;
+  missed_reason: SessionMissedReason | null;
   note: string | null;
   learning_id: string | null;
 }
@@ -964,12 +973,14 @@ export interface SessionFeedbackOut {
 export interface SessionFeedbackCreate {
   focus_rating: number;
   work_rating: number;
+  missed_reason?: SessionMissedReason | null;
   note?: string | null;
 }
 
 export interface SessionFeedbackUpdate {
   focus_rating?: number;
   work_rating?: number;
+  missed_reason?: SessionMissedReason | null;
   note?: string | null;
 }
 

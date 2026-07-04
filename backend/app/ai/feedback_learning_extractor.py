@@ -8,7 +8,16 @@ from app.ai.prompts import feedback_learning_prompt
 logger = logging.getLogger(__name__)
 
 
-def derive_polarity(focus_rating: int, work_rating: int) -> str:
+def derive_polarity(
+    focus_rating: int | None,
+    work_rating: int | None,
+    missed_reason: str | None = None,
+) -> str:
+    if focus_rating is None or work_rating is None:
+        if missed_reason in {"tired", "interrupted", "avoiding"}:
+            return "drifted"
+        return "noticed"
+
     avg = (focus_rating + work_rating) / 2
     if avg >= 4:
         return "followed"

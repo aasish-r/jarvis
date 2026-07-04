@@ -52,4 +52,25 @@ describe("AppShell", () => {
     expect(screen.getByText("Learnings page")).toBeInTheDocument();
     expect(screen.queryByTestId("rail")).not.toBeInTheDocument();
   });
+
+  it("hides the companion rail on nested planner routes", () => {
+    render(
+      <MemoryRouter initialEntries={["/planner/sessions/block-1"]}>
+        <Routes>
+          <Route
+            path="/"
+            element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+          >
+            <Route
+              path="planner/sessions/:blockId"
+              element={<div>Resolution page</div>}
+            />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Resolution page")).toBeInTheDocument();
+    expect(screen.queryByTestId("rail")).not.toBeInTheDocument();
+  });
 });

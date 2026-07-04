@@ -75,9 +75,25 @@ async def test_create_feedback_persists_ratings(db, sample_user):
     assert feedback.focus_rating == 4
     assert feedback.work_rating == 5
     assert feedback.time_block_id == block.id
+    assert feedback.missed_reason is None
     fetched = await get_session_feedback(db, sample_user.id, block.id)
     assert fetched is not None
     assert fetched.id == feedback.id
+
+
+@pytest.mark.asyncio
+async def test_create_missed_feedback_persists_reason(db, sample_user):
+    block = await _block(db, sample_user, status="missed")
+    feedback = await create_session_feedback(
+        db,
+        sample_user.id,
+        block,
+        missed_reason="avoiding",
+        note="could not start",
+    )
+    assert feedback.missed_reason == "avoiding"
+    assert feedback.focus_rating is None
+    assert feedback.work_rating is None
 
 
 @pytest.mark.asyncio
@@ -112,17 +128,22 @@ async def test_create_feedback_rejects_break_block(db, sample_user):
 async def test_update_feedback_changes_note(db, sample_user):
     block = await _block(db, sample_user, status="missed")
     feedback = await create_session_feedback(
-        db, sample_user.id, block, focus_rating=3, work_rating=2, note="old"
+        db,
+        sample_user.id,
+        block,
+        missed_reason="interrupted",
+        note="old",
     )
     updated = await update_session_feedback(
         db,
+        block,
         feedback,
         focus_rating=None,
         work_rating=None,
         note="new",
     )
     assert updated.note == "new"
-    assert updated.focus_rating == 3
+    assert updated.focus_rating is None
 
 
 @pytest.mark.asyncio
@@ -199,8 +220,7 @@ async def test_extract_no_learning_when_draft_is_none(db, sample_user):
         db,
         sample_user.id,
         block,
-        focus_rating=2,
-        work_rating=2,
+        missed_reason="tired",
         note="nothing generalisable here",
     )
 
