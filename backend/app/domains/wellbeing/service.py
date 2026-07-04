@@ -44,6 +44,27 @@ logger = logging.getLogger(__name__)
 TOP_DISTRACTIONS_LIMIT = 5
 TOP_TITLES_PER_DOMAIN = 3
 
+_ANDROID_APP_LABELS = {
+    "com.instagram.android": "Instagram",
+    "com.twitter.android": "X",
+    "com.reddit.frontpage": "Reddit",
+    "com.zhiliaoapp.musically": "TikTok",
+    "com.facebook.katana": "Facebook",
+    "org.telegram.messenger": "Telegram",
+    "com.snapchat.android": "Snapchat",
+    "com.whatsapp": "WhatsApp",
+    "com.google.android.youtube": "YouTube",
+    "com.netflix.mediaclient": "Netflix",
+    "com.spotify.music": "Spotify",
+    "com.google.android.apps.magazines": "Google News",
+    "flipboard.app": "Flipboard",
+    "com.linkedin.android": "LinkedIn",
+    "com.slack": "Slack",
+}
+
+_YOUTUBE_WEB = "youtube.com"
+_YOUTUBE_ANDROID = "com.google.android.youtube"
+
 
 def _range_bounds(start: date, end: date) -> tuple[datetime, datetime]:
     return (
@@ -72,6 +93,41 @@ def _group_session_events(
     for grouped_events in grouped.values():
         grouped_events.sort(key=lambda event: _ensure_utc(event.occurred_at))
     return grouped
+
+
+def _sessions_for_events(events: list[WellbeingEvent]) -> list[list[WellbeingEvent]]:
+    sessions: list[list[WellbeingEvent]] = []
+    current: list[WellbeingEvent] = []
+    for event in events:
+        if event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}:
+            if current:
+                sessions.append(current)
+            current = [event]
+            continue
+        if current:
+            current.append(event)
+            if event.event_type in TERMINATOR_EVENTS or event.event_type == ANDROID_BLUR_EVENT:
+                sessions.append(current)
+                current = []
+    if current:
+        sessions.append(current)
+    return sessions
+
+
+def _canonical_source_label_for_event(event: WellbeingEvent) -> str:
+    if event.domain:
+        if event.domain.lower() == _YOUTUBE_WEB:
+            return "YouTube"
+        return event.domain.lower()
+    if event.app_package:
+        package = event.app_package.lower()
+        if package == _YOUTUBE_ANDROID:
+            return "YouTube"
+        if package in _ANDROID_APP_LABELS:
+            return _ANDROID_APP_LABELS[package]
+        friendly = package.rsplit(".", 1)[-1].replace("_", " ").strip()
+        return friendly.title() if friendly else "Unknown app"
+    return "Unknown app"
 
 
 def _segment_overlaps_focus(
@@ -191,16 +247,6 @@ async def planner_day_wellbeing(
     for (_, source_label), events_for_source in _group_session_events(events).items():
         first_event = events_for_source[0]
         platform = "android" if first_event.app_package else "web"
-        if platform == "android":
-            active_seconds = _compute_android_active_seconds(events_for_source, end_dt)
-        else:
-            active_seconds = _compute_active_seconds(events_for_source, end_dt)
-        total_active_seconds += active_seconds
-        total_opens += sum(
-            1
-            for event in events_for_source
-            if event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
-        )
         category = category_by_source.get((platform, source_label))
         if category is None:
             category = (
@@ -208,15 +254,28 @@ async def planner_day_wellbeing(
                 if platform == "android"
                 else categorize(source_label)
             )
-        segment = _events_to_segment(
-            events_for_source,
-            day_end=end_dt,
-            category=category,
-            focus_blocks=focus_blocks,
-            active_seconds=active_seconds,
-        )
-        if segment is not None:
-            segments.append(segment)
+        source_active_seconds = 0
+        source_opens = 0
+        for session in _sessions_for_events(events_for_source):
+            if platform == "android":
+                active_seconds = _compute_android_active_seconds(session, end_dt)
+            else:
+                active_seconds = _compute_active_seconds(session, end_dt)
+            source_active_seconds += active_seconds
+            source_opens += sum(
+                1 for event in session if event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
+            )
+            segment = _events_to_segment(
+                session,
+                day_end=end_dt,
+                category=category,
+                focus_blocks=focus_blocks,
+                active_seconds=active_seconds,
+            )
+            if segment is not None:
+                segments.append(segment)
+        total_active_seconds += source_active_seconds
+        total_opens += source_opens
         distraction_key = (platform, source_label)
         if distraction_key not in top_distractions_by_source:
             top_distractions_by_source[distraction_key] = {
@@ -403,9 +462,16 @@ async def _focus_block_compliance(
         opens_during = sum(
             1 for e in events if e.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
         )
-        top_domain = (
-            max(seconds_by_domain.items(), key=lambda kv: kv[1])[0] if seconds_by_domain else None
-        )
+        top_domain = None
+        if seconds_by_domain:
+            top_label = max(seconds_by_domain.items(), key=lambda kv: kv[1])[0]
+            top_event = next(
+                (ev for ev in events if _source_label_for_event(ev) == top_label),
+                None,
+            )
+            top_domain = (
+                _canonical_source_label_for_event(top_event) if top_event is not None else top_label
+            )
         out.append(
             {
                 "block_start": bs,
