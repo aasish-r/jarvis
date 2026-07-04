@@ -842,7 +842,7 @@ export interface BoardTasks {
 
 // ---- Guidelines API types (Phase 7 — D-01..D-09) ----
 
-export type GuidelineKind = "time_budget" | "rule";
+export type GuidelineKind = "time_budget" | "rule" | "generic";
 
 export type GuidelineStatus = "active" | "archived";
 
@@ -873,7 +873,12 @@ export interface RuleParams {
   end_time?: string | null;
 }
 
-export type GuidelineParams = TimeBudgetParams | RuleParams;
+export interface GenericParams {
+  kind: "generic";
+  text: string;
+}
+
+export type GuidelineParams = TimeBudgetParams | RuleParams | GenericParams;
 
 export interface Guideline {
   id: string;
@@ -1010,13 +1015,18 @@ export interface RuleViolation {
   reason: string;
 }
 
+export interface GenericProgress {
+  text: string;
+}
+
 export interface GuidelineProgress {
   guideline_id: string;
-  kind: "time_budget" | "rule";
+  kind: "time_budget" | "rule" | "generic";
   is_hard: boolean;
   dow_applies_today: boolean;
   time_budget: TimeBudgetProgress | null;
   rule: RuleProgress | null;
+  generic: GenericProgress | null;
   rule_violations: RuleViolation[];
 }
 

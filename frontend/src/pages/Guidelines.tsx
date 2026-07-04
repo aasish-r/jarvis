@@ -9,7 +9,7 @@ import type {
   GuidelinePatch,
 } from "../types/api";
 
-type FilterValue = "all" | "time_budget" | "rule";
+type FilterValue = "all" | "time_budget" | "rule" | "generic";
 
 const ARCHIVE_PROMPT =
   "Archive this guideline? It will stop affecting plans. You can restore it later from the archived list.";
@@ -49,6 +49,7 @@ export function Guidelines() {
   const total = guidelines.length;
   const budgetCount = guidelines.filter((g) => g.kind === "time_budget").length;
   const ruleCount = guidelines.filter((g) => g.kind === "rule").length;
+  const genericCount = guidelines.filter((g) => g.kind === "generic").length;
 
   const filtered =
     filter === "all" ? guidelines : guidelines.filter((g) => g.kind === filter);
@@ -134,6 +135,14 @@ export function Guidelines() {
               >
                 Rule
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => openCreateModal("generic")}
+                className="block w-full text-left px-3 py-1.5 text-xs text-text-muted hover:bg-bg-chip"
+              >
+                Custom guideline
+              </button>
             </div>
           )}
         </div>
@@ -171,6 +180,14 @@ export function Guidelines() {
             className={filter === "rule" ? filterPillActive : filterPillIdle}
           >
             Rules · {ruleCount}
+          </button>
+          <button
+            type="button"
+            aria-pressed={filter === "generic"}
+            onClick={() => setFilter("generic")}
+            className={filter === "generic" ? filterPillActive : filterPillIdle}
+          >
+            Custom · {genericCount}
           </button>
         </div>
       )}
@@ -228,15 +245,15 @@ export function Guidelines() {
       {/* Filtered-empty per-section state */}
       {!loading && !isError && total > 0 && filtered.length === 0 && (
         <p className="text-sm text-text-muted">
-          No {filter === "time_budget" ? "budgets" : "rules"} yet.{" "}
+          No {filter === "time_budget" ? "budgets" : filter === "rule" ? "rules" : "custom guidelines"} yet.{" "}
           <button
             type="button"
             onClick={() =>
-              openCreateModal(filter === "time_budget" ? "time_budget" : "rule")
+              openCreateModal(filter === "time_budget" ? "time_budget" : filter === "rule" ? "rule" : "generic")
             }
             className="text-accent-gold hover:underline"
           >
-            + Add a {filter === "time_budget" ? "budget" : "rule"}
+            + Add a {filter === "time_budget" ? "budget" : filter === "rule" ? "rule" : "custom guideline"}
           </button>
         </p>
       )}
