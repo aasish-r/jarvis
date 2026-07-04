@@ -390,6 +390,7 @@ async def test_planner_day_wellbeing_canonicalizes_android_youtube_label(db, sam
         focus_blocks=focus_window,
     )
 
+    assert payload["segments"][0]["label"] == "YouTube"
     assert payload["focus_block_compliance"][0]["top_domain"] == "YouTube"
 
 
