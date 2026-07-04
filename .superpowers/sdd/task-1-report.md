@@ -28,7 +28,8 @@ Concerns:
 
 Fix update:
 - Split planner-day segments per distraction session instead of per source-day aggregate.
-- Canonicalized focus-compliance labels so Android YouTube reports `YouTube` instead of `com.google.android.youtube`.
+- Canonicalized focus-compliance labels by reusing the mental source-label helper, so Android YouTube reports `YouTube` instead of `com.google.android.youtube`.
+- Kept `planner_day_wellbeing()` on the summary payload for focus-compliance output so the planner wrapper stays thin.
 - Added regressions for repeated same-source sessions and Android YouTube labeling.
 
 Fix tests run:
