@@ -233,10 +233,10 @@ class DayPlanner:
                     system_prompt=DAY_PLAN_SYSTEM,
                     temperature=0.3,
                 )
+                result = _apply_life_area_fallback(result, task_life_areas)
             except Exception:
                 logger.exception("Day plan LLM call failed attempt=%d user=%s", attempts, user_id)
                 continue
-            result = _apply_life_area_fallback(result, task_life_areas)
 
             # Validate the proposal
             validation = validate_proposed_plan(
