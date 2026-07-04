@@ -25,3 +25,13 @@ Files changed:
 
 Concerns:
 - None.
+
+Fix update:
+- Split planner-day segments per distraction session instead of per source-day aggregate.
+- Canonicalized focus-compliance labels so Android YouTube reports `YouTube` instead of `com.google.android.youtube`.
+- Added regressions for repeated same-source sessions and Android YouTube labeling.
+
+Fix tests run:
+- `cd backend && uv run ruff check .`
+- `cd backend && uv run ruff format .`
+- `cd backend && venv/bin/pytest tests/domains/test_reality_overlay.py -q`
