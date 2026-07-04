@@ -8,6 +8,7 @@ import type {
   RuleParams,
   RuleType,
   TimeBudgetParams,
+  GenericParams,
 } from "../types/api";
 import { DowChipPicker } from "./DowChipPicker";
 
@@ -57,6 +58,7 @@ interface Props {
 
 function modalTitle(mode: "create" | "edit", kind: GuidelineKind): string {
   if (mode === "edit") return "Edit guideline";
+  if (kind === "generic") return "New custom guideline";
   return kind === "time_budget" ? "New time budget" : "New rule";
 }
 
@@ -72,6 +74,7 @@ function defaultsForKind(
   end_time: string;
   dow_mask: string;
   is_hard: boolean;
+  text: string;
 } {
   const initParams = initial?.params;
   if (kind === "time_budget" && initParams?.kind === "time_budget") {
@@ -84,6 +87,7 @@ function defaultsForKind(
       end_time: "",
       dow_mask: initial?.dow_mask ?? "MTWTFSS",
       is_hard: initial?.is_hard ?? false,
+      text: "",
     };
   }
   if (kind === "rule" && initParams?.kind === "rule") {
@@ -96,6 +100,20 @@ function defaultsForKind(
       end_time: initParams.end_time ?? "",
       dow_mask: initial?.dow_mask ?? "MTWTFSS",
       is_hard: initial?.is_hard ?? false,
+      text: "",
+    };
+  }
+  if (kind === "generic" && initParams?.kind === "generic") {
+    return {
+      category: "deep_work",
+      target_minutes: 240,
+      period: "daily",
+      ruleType: "no_meetings_before",
+      start_time: "",
+      end_time: "",
+      dow_mask: initial?.dow_mask ?? "MTWTFSS",
+      is_hard: initial?.is_hard ?? false,
+      text: initParams.text,
     };
   }
   return {
@@ -107,6 +125,7 @@ function defaultsForKind(
     end_time: "",
     dow_mask: "MTWTFSS",
     is_hard: false,
+    text: "",
   };
 }
 
@@ -127,6 +146,7 @@ function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
   const [endTime, setEndTime] = useState(d.end_time);
   const [dowMask, setDowMask] = useState(d.dow_mask);
   const [isHard, setIsHard] = useState(d.is_hard);
+  const [text, setText] = useState(d.text);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -142,7 +162,7 @@ function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
     const errs: Record<string, string> = {};
     if (kind === "time_budget") {
       if (!(targetMinutes > 0)) errs.target = "Set a target greater than 0.";
-    } else {
+    } else if (kind === "rule") {
       if (ruleType === "no_meetings_before") {
         if (!endTime.trim()) errs.time = "Set a time for this rule.";
       } else if (ruleType === "no_meetings_after") {
@@ -154,6 +174,10 @@ function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
         } else if (endTime <= startTime) {
           errs.time = "End time must be after start time.";
         }
+      }
+    } else if (kind === "generic") {
+      if (!text.trim()) {
+        errs.text = "Guideline text cannot be empty.";
       }
     }
     if (!dowMask.split("").some((c) => c !== "-")) {
@@ -175,6 +199,18 @@ function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
         params,
         is_hard: isHard,
         dow_mask: dowMask,
+      };
+    }
+    if (kind === "generic") {
+      const params: GenericParams = {
+        kind: "generic",
+        text,
+      };
+      return {
+        kind,
+        params,
+        is_hard: isHard,
+        dow_mask: dowMask || "MTWTFSS",
       };
     }
     let params: RuleParams;
@@ -306,6 +342,18 @@ function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
           >
             ⛔ Rule
           </button>
+          <button
+            type="button"
+            disabled={kind !== "generic"}
+            className={
+              kind === "generic"
+                ? pillActive
+                : `${pillIdle} opacity-50 cursor-not-allowed`
+            }
+            aria-pressed={kind === "generic"}
+          >
+            📝 Custom
+          </button>
         </div>
 
         <div className="space-y-5">
@@ -396,7 +444,7 @@ function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
                 )}
               </div>
             </>
-          ) : (
+          ) : kind === "rule" ? (
             <>
               {/* Rule type tabs — sketch forms.md §kind-tabs cluster */}
               <div>
@@ -546,6 +594,37 @@ function GuidelineModalInner({ mode, kind, initial, onClose, onSave }: Props) {
                   )}
                 </div>
               )}
+            </>
+          ) : (
+            <>
+              {/* Generic text input/textarea */}
+              <div>
+                <label
+                  htmlFor="gm-generic-text"
+                  className="block text-[12px] text-text-secondary mb-1"
+                >
+                  Guideline description
+                </label>
+                <textarea
+                  id="gm-generic-text"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder="e.g. No social media before 6pm, or Keep lunch block under 45 minutes"
+                  aria-describedby={
+                    errors.text ? "gm-text-error" : undefined
+                  }
+                  rows={3}
+                  className="border border-border-default rounded px-3 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus w-full resize-y"
+                />
+                {errors.text && (
+                  <p
+                    id="gm-text-error"
+                    className="text-[12px] text-accent-red mt-1"
+                  >
+                    {errors.text}
+                  </p>
+                )}
+              </div>
             </>
           )}
 

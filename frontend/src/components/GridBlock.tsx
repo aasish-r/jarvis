@@ -206,6 +206,7 @@ export function GridBlock({
   const [showEditor, setShowEditor] = useState(false);
   const [editorRect, setEditorRect] = useState<{
     top: number;
+    bottom: number;
     left: number;
     width: number;
   } | null>(null);
