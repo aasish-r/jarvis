@@ -88,8 +88,7 @@ export function SlotEditor({
 
   const [positionStyle, setPositionStyle] = useState<React.CSSProperties>(
     () => {
-      const isLegacy = anchorRect.bottom === undefined;
-      const initialTop = isLegacy ? anchorRect.top : anchorRect.bottom + 4;
+      const initialTop = anchorRect.bottom === undefined ? anchorRect.top : anchorRect.bottom + 4;
       return {
         top: initialTop,
         left: anchorRect.left,

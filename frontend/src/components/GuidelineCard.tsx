@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Guideline, RuleParams, TimeBudgetParams } from "../types/api";
+import type { Guideline, RuleParams, TimeBudgetParams, GenericParams } from "../types/api";
 import { DowChipPicker } from "./DowChipPicker";
 
 const CATEGORY_LABEL: Record<TimeBudgetParams["category"], string> = {
@@ -76,13 +76,18 @@ export function GuidelineCard({
   }, [menuOpen]);
 
   const isTimeBudget = guideline.kind === "time_budget";
+  const isRule = guideline.kind === "rule";
   const title = isTimeBudget
     ? timeBudgetTitle(guideline.params as TimeBudgetParams)
-    : ruleTitle(guideline.params as RuleParams);
+    : isRule
+      ? ruleTitle(guideline.params as RuleParams)
+      : (guideline.params as GenericParams).text;
 
   const summary = isTimeBudget
     ? `${(guideline.params as TimeBudgetParams).period === "daily" ? "Daily" : "Weekly"} budget · applies ${dowLabel(guideline.dow_mask)}`
-    : `Scheduling rule · applies ${dowLabel(guideline.dow_mask)}`;
+    : isRule
+      ? `Scheduling rule · applies ${dowLabel(guideline.dow_mask)}`
+      : `Custom guideline · applies ${dowLabel(guideline.dow_mask)}`;
 
   const cardBase =
     "bg-bg-card border border-border-default rounded-md p-4 cursor-pointer hover:border-accent-gold-soft transition-colors";
@@ -99,7 +104,7 @@ export function GuidelineCard({
     ? "Soften to warning — AI plans that violate it will surface a warning, not a block."
     : "Make this a hard rule — AI plans that violate it will be rejected.";
 
-  const kindTag = isTimeBudget ? "BUDGET" : "RULE";
+  const kindTag = isTimeBudget ? "BUDGET" : isRule ? "RULE" : "CUSTOM";
 
   return (
     <div role="article" className={cardCls} onClick={onEdit}>
