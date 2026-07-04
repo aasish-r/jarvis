@@ -172,7 +172,7 @@ def _events_to_segment(
     return {
         "start": start_dt,
         "end": end_dt,
-        "label": _source_label_for_event(events[0]) or "unknown",
+        "label": _canonical_source_label_for_event(events[0]),
         "opens": opens,
         "active_minutes": round(active_seconds / 60),
         "category": category,
@@ -189,14 +189,6 @@ async def planner_day_wellbeing(
 ) -> dict:
     start_dt, end_dt = await day_bounds(db, user_id, day)
     focus_blocks = focus_blocks or []
-    summary_payload = await summary(db, user_id, day, day, focus_blocks=focus_blocks)
-
-    category_by_source: dict[tuple[str | None, str], str] = {}
-    for row in summary_payload["by_domain"]:
-        label = row.get("domain") or row.get("app_package")
-        if not label:
-            continue
-        category_by_source[(row.get("platform"), label.lower())] = row["category"]
 
     result = await db.execute(
         select(WellbeingEvent)
@@ -216,13 +208,11 @@ async def planner_day_wellbeing(
     for (_, source_label), events_for_source in _group_session_events(events).items():
         first_event = events_for_source[0]
         platform = "android" if first_event.app_package else "web"
-        category = category_by_source.get((platform, source_label))
-        if category is None:
-            category = (
-                classify(app_package=source_label)
-                if platform == "android"
-                else categorize(source_label)
-            )
+        category = (
+            classify(app_package=source_label)
+            if platform == "android"
+            else categorize(source_label)
+        )
         source_active_seconds = 0
         source_opens = 0
         for session in _sessions_for_events(events_for_source):
@@ -264,6 +254,7 @@ async def planner_day_wellbeing(
         key=lambda item: item["active_seconds"],
         reverse=True,
     )
+    focus_block_compliance = await _focus_block_compliance(db, user_id, focus_blocks)
 
     return {
         "totals": {
@@ -271,10 +262,8 @@ async def planner_day_wellbeing(
             "opens": total_opens,
         },
         "segments": segments,
-        "top_distractions": (summary_payload["top_distractions"] or top_distractions)[
-            :TOP_DISTRACTIONS_LIMIT
-        ],
-        "focus_block_compliance": summary_payload["focus_block_compliance"],
+        "top_distractions": top_distractions[:TOP_DISTRACTIONS_LIMIT],
+        "focus_block_compliance": focus_block_compliance,
     }
 
 
@@ -465,10 +454,7 @@ async def summary(
     focus_blocks: list[tuple[datetime, datetime]] | None = None,
 ) -> dict:
     """The extraction-ready boundary. Returns the summary dict per the spec."""
-    if start == end:
-        start_dt, end_dt = await day_bounds(db, user_id, start)
-    else:
-        start_dt, end_dt = _range_bounds(start, end)
+    start_dt, end_dt = _range_bounds(start, end)
 
     rollups_result = await db.execute(
         select(WellbeingDailyRollup).where(
