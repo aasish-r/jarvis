@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { ProgressTransformationCalendar } from "../../components/ProgressTransformationCalendar";
 import type { TransformationCalendarResponse } from "../../types/api";
@@ -45,7 +46,12 @@ const fixture: TransformationCalendarResponse = {
 
 describe("ProgressTransformationCalendar", () => {
   it("renders day tiles, blank future dates, and a popover for evidence", async () => {
-    render(<ProgressTransformationCalendar response={fixture} />);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ProgressTransformationCalendar response={fixture} />
+      </QueryClientProvider>,
+    );
     expect(screen.getByText("Progress")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { level: 1, name: "July 2026" }),
