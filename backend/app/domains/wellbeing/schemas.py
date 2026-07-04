@@ -196,3 +196,25 @@ class SummaryResponse(BaseModel):
     by_hour: list[SummaryByHour]
     top_distractions: list[TopDistraction]
     focus_block_compliance: list[FocusBlockCompliance] = []
+
+
+class PlannerDayTotals(BaseModel):
+    lost_minutes: int
+    opens: int
+
+
+class PlannerDaySegment(BaseModel):
+    start: datetime
+    end: datetime
+    label: str
+    opens: int
+    active_minutes: int
+    category: str
+    overlaps_planned_focus: bool
+
+
+class PlannerDayWellbeing(BaseModel):
+    totals: PlannerDayTotals
+    segments: list[PlannerDaySegment]
+    top_distractions: list[TopDistraction]
+    focus_block_compliance: list[FocusBlockCompliance] = []
