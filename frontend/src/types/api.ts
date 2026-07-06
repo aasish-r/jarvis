@@ -840,68 +840,35 @@ export interface BoardTasks {
   skipped: Task[];
 }
 
-// ---- Guidelines API types (Phase 7 — D-01..D-09) ----
-
-export type GuidelineKind = "time_budget" | "rule" | "generic";
+// ---- Guidelines API types ----
 
 export type GuidelineStatus = "active" | "archived";
-
-export type EffortCategory =
-  | "deep_work"
-  | "errand"
-  | "admin"
-  | "creative"
-  | "social"
-  | "exercise";
-
-export type RuleType =
-  | "no_meetings_before"
-  | "no_meetings_after"
-  | "protect_block";
-
-export interface TimeBudgetParams {
-  kind: "time_budget";
-  category: EffortCategory;
-  target_minutes: number;
-  period: "daily" | "weekly";
-}
-
-export interface RuleParams {
-  kind: "rule";
-  type: RuleType;
-  start_time?: string | null;
-  end_time?: string | null;
-}
-
-export interface GenericParams {
-  kind: "generic";
-  text: string;
-}
-
-export type GuidelineParams = TimeBudgetParams | RuleParams | GenericParams;
 
 export interface Guideline {
   id: string;
   user_id: string;
-  kind: GuidelineKind;
+  kind: string;
+  text: string;
   is_hard: boolean;
   dow_mask: string;
   status: GuidelineStatus;
-  params: GuidelineParams;
+  params: { text: string } | Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
 
 export interface GuidelineCreate {
-  kind: GuidelineKind;
-  params: GuidelineParams;
+  text?: string;
+  kind?: string;
+  params?: Record<string, unknown>;
   is_hard?: boolean;
   dow_mask?: string;
 }
 
 export interface GuidelinePatch {
-  kind?: GuidelineKind;
-  params?: GuidelineParams;
+  text?: string;
+  kind?: string;
+  params?: Record<string, unknown>;
   is_hard?: boolean;
   dow_mask?: string;
   status?: GuidelineStatus;

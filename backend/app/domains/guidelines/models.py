@@ -13,7 +13,7 @@ class Guideline(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
-    # 'time_budget' | 'rule' (no CHECK — D-02 keeps future kinds like 'frequency_budget' additive)
+    # Existing rows may still carry old kinds, but the UI now writes generic text guidelines.
     kind: Mapped[str] = mapped_column(String(50), nullable=False)
     is_hard: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     dow_mask: Mapped[str] = mapped_column(String(7), nullable=False, default="MTWTFSS")
@@ -23,3 +23,7 @@ class Guideline(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )
+
+    @property
+    def text(self) -> str:
+        return str((self.params or {}).get("text", ""))
