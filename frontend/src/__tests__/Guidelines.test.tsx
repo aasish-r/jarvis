@@ -16,7 +16,7 @@ vi.mock("../hooks/useGuidelines", () => ({
         is_hard: true,
         dow_mask: "MTWTFSS",
         status: "active",
-        params: { text: "Sleep by 12:00 AM" },
+        params: { kind: "generic", text: "Sleep by 12:00 AM" },
         created_at: "2026-05-22T00:00:00Z",
         updated_at: "2026-05-22T00:00:00Z",
       },
@@ -92,7 +92,7 @@ describe("GuidelineCard", () => {
       is_hard: true,
       dow_mask: "MTWTFSS",
       status: "active",
-      params: { text: "Sleep by 12:00 AM" },
+      params: { kind: "generic", text: "Sleep by 12:00 AM" },
       created_at: "2026-05-22T00:00:00Z",
       updated_at: "2026-05-22T00:00:00Z",
     } as const;

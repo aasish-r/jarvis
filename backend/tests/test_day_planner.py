@@ -4,9 +4,6 @@ Tests cover all four hard constraints from D-06:
   (a) GCal overlap rejection
   (b) Block mutual overlap rejection (except parallel tasks)
   (c) Day boundary violations
-  (d) Hard guideline violations
-
-Plus: soft guideline warnings do NOT reject the plan.
 """
 
 from datetime import UTC, date, datetime, timedelta, timezone
@@ -19,7 +16,7 @@ from app.ai.day_planner import DayPlanner, _get_recent_feedback
 from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
 from app.domains.audit.models import AiAuditLog
-from app.domains.planner.schemas import DayPlan, GuidelineProgressOut, RuleProgress
+from app.domains.planner.schemas import DayPlan
 from app.domains.planner.validator import validate_proposed_plan
 
 
@@ -51,22 +48,6 @@ def _make_block(
     )
 
 
-def _make_guideline(
-    guideline_id: str = "g1",
-    is_hard: bool = True,
-    rule_type: str = "no_meetings_before",
-    start_time: str | None = None,
-    end_time: str | None = None,
-) -> GuidelineProgressOut:
-    return GuidelineProgressOut(
-        guideline_id=guideline_id,
-        kind="rule",
-        is_hard=is_hard,
-        dow_applies_today=True,
-        rule=RuleProgress(type=rule_type, start_time=start_time, end_time=end_time),
-    )
-
-
 class TestValidatorValidPlan:
     def test_valid_plan_passes(self):
         """Non-overlapping blocks within day bounds, no guideline violations."""
@@ -80,7 +61,6 @@ class TestValidatorValidPlan:
         result = validate_proposed_plan(
             proposed=plan,
             gcal_events=[],
-            guidelines=[],
             day_start_time="08:00",
             day_end_time="22:00",
         )
@@ -99,7 +79,6 @@ class TestValidatorGcalOverlap:
         result = validate_proposed_plan(
             proposed=plan,
             gcal_events=gcal_events,
-            guidelines=[],
             day_start_time="08:00",
             day_end_time="22:00",
         )
@@ -117,7 +96,6 @@ class TestValidatorGcalOverlap:
         result = validate_proposed_plan(
             proposed=plan,
             gcal_events=gcal_events,
-            guidelines=[],
             day_start_time="08:00",
             day_end_time="22:00",
         )
@@ -136,7 +114,6 @@ class TestValidatorBlockOverlap:
         result = validate_proposed_plan(
             proposed=plan,
             gcal_events=[],
-            guidelines=[],
             day_start_time="08:00",
             day_end_time="22:00",
         )
@@ -155,7 +132,6 @@ class TestValidatorBlockOverlap:
         result = validate_proposed_plan(
             proposed=plan,
             gcal_events=[],
-            guidelines=[],
             day_start_time="08:00",
             day_end_time="22:00",
         )
@@ -170,7 +146,6 @@ class TestValidatorDayBoundary:
         result = validate_proposed_plan(
             proposed=plan,
             gcal_events=[],
-            guidelines=[],
             day_start_time="08:00",
             day_end_time="22:00",
         )
@@ -183,82 +158,11 @@ class TestValidatorDayBoundary:
         result = validate_proposed_plan(
             proposed=plan,
             gcal_events=[],
-            guidelines=[],
             day_start_time="08:00",
             day_end_time="22:00",
         )
         assert result.is_valid is False
         assert any(v.constraint == "day_boundary" for v in result.hard_violations)
-
-
-class TestValidatorGuidelines:
-    def test_hard_guideline_violation(self):
-        """Block at 08:00 with a hard 'no_meetings_before 09:00' guideline -> rejected."""
-        plan = _make_plan(blocks=[_make_block("08:00", "09:00")])
-        guidelines = [
-            _make_guideline(is_hard=True, rule_type="no_meetings_before", end_time="09:00")
-        ]
-        result = validate_proposed_plan(
-            proposed=plan,
-            gcal_events=[],
-            guidelines=guidelines,
-            day_start_time="08:00",
-            day_end_time="22:00",
-        )
-        assert result.is_valid is False
-        assert len(result.hard_violations) == 1
-        assert result.hard_violations[0].constraint == "hard_guideline"
-
-    def test_soft_guideline_warning_only(self):
-        """Same scenario but guideline is_hard=False -> valid with soft_warnings."""
-        plan = _make_plan(blocks=[_make_block("08:00", "09:00")])
-        guidelines = [
-            _make_guideline(is_hard=False, rule_type="no_meetings_before", end_time="09:00")
-        ]
-        result = validate_proposed_plan(
-            proposed=plan,
-            gcal_events=[],
-            guidelines=guidelines,
-            day_start_time="08:00",
-            day_end_time="22:00",
-        )
-        assert result.is_valid is True
-        assert len(result.soft_warnings) == 1
-        assert result.soft_warnings[0].guideline_id == "g1"
-
-    def test_no_meetings_after_violation(self):
-        """Block at 21:00 with a hard 'no_meetings_after 20:00' guideline -> rejected."""
-        plan = _make_plan(blocks=[_make_block("21:00", "22:00")])
-        guidelines = [
-            _make_guideline(is_hard=True, rule_type="no_meetings_after", start_time="20:00")
-        ]
-        result = validate_proposed_plan(
-            proposed=plan,
-            gcal_events=[],
-            guidelines=guidelines,
-            day_start_time="08:00",
-            day_end_time="22:00",
-        )
-        assert result.is_valid is False
-        assert result.hard_violations[0].constraint == "hard_guideline"
-
-    def test_protect_block_violation(self):
-        """Block overlapping a protected window with hard guideline -> rejected."""
-        plan = _make_plan(blocks=[_make_block("12:00", "13:00")])
-        guidelines = [
-            _make_guideline(
-                is_hard=True, rule_type="protect_block", start_time="11:30", end_time="12:30"
-            )
-        ]
-        result = validate_proposed_plan(
-            proposed=plan,
-            gcal_events=[],
-            guidelines=guidelines,
-            day_start_time="08:00",
-            day_end_time="22:00",
-        )
-        assert result.is_valid is False
-        assert result.hard_violations[0].constraint == "hard_guideline"
 
 
 class TestDayPlannerLifeAreaFallback:
@@ -378,6 +282,12 @@ async def test_day_planner_prompt_includes_only_day_relevant_active_learnings(
             )
         ],
         guidelines=[],
+        digital_wellbeing={
+            "totals": {"lost_minutes": 0, "opens": 0},
+            "segments": [],
+            "top_distractions": [],
+            "focus_block_compliance": [],
+        },
     )
     result = await planner.generate(db, sample_user.id, day_plan)
 
@@ -452,6 +362,12 @@ async def test_day_planner_prompt_uses_sleep_context_for_learning_relevance(
             )
         ],
         guidelines=[],
+        digital_wellbeing={
+            "totals": {"lost_minutes": 0, "opens": 0},
+            "segments": [],
+            "top_distractions": [],
+            "focus_block_compliance": [],
+        },
     )
 
     result = await planner.generate(db, sample_user.id, day_plan)

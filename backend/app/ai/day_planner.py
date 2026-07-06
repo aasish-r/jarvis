@@ -242,7 +242,6 @@ class DayPlanner:
             validation = validate_proposed_plan(
                 proposed=result,
                 gcal_events=day_plan.gcal_events,
-                guidelines=day_plan.guidelines,
                 day_start_time=day_start,
                 day_end_time=day_end,
             )
@@ -429,32 +428,10 @@ def _format_tasks(tasks: list[TaskSummaryOut]) -> str:
 
 
 def _format_guidelines(guidelines: list[GuidelineProgressOut]) -> str:
-    """Format guidelines with progress and pace data (D-11)."""
+    """Format active generic guidelines for the planner prompt."""
     lines: list[str] = []
     for g in guidelines:
-        if g.kind == "time_budget" and g.time_budget:
-            tb = g.time_budget
-            pace_info = ""
-            if tb.period == "weekly" and tb.days_remaining is not None:
-                pace_info = (
-                    f" | weekly pace: {tb.current_minutes:.0f}min / "
-                    f"{tb.target_minutes}min target, "
-                    f"{tb.days_remaining} days remaining"
-                )
-            lines.append(
-                f"- [{'HARD' if g.is_hard else 'soft'}] Time budget: "
-                f"{tb.category} — {tb.current_minutes:.0f}/{tb.target_minutes}min "
-                f"({tb.period}){pace_info}"
-            )
-        elif g.kind == "rule" and g.rule:
-            rule_desc = g.rule.type
-            if g.rule.start_time:
-                rule_desc += f" start={g.rule.start_time}"
-            if g.rule.end_time:
-                rule_desc += f" end={g.rule.end_time}"
-            active = "active today" if g.dow_applies_today else "not today"
-            lines.append(f"- [{'HARD' if g.is_hard else 'soft'}] Rule: {rule_desc} ({active})")
-        elif g.kind == "generic" and g.generic:
+        if g.kind == "generic":
             lines.append(f"- [{'HARD' if g.is_hard else 'soft'}] {g.generic.text}")
     return "\n".join(lines) if lines else "No active guidelines."
 

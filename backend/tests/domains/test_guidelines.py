@@ -51,6 +51,21 @@ async def test_create_guideline_requires_text(client, auth_and_user):
     assert res.status_code == 422
 
 
+async def test_create_guideline_rejects_legacy_kind_params_payload(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/guidelines",
+        headers=headers,
+        json={
+            "kind": "generic",
+            "params": {"kind": "generic", "text": "Legacy payload"},
+            "is_hard": False,
+            "dow_mask": "MTWTFSS",
+        },
+    )
+    assert res.status_code == 422
+
+
 async def test_patch_guideline_text_and_hardness(client, auth_and_user):
     headers, _ = auth_and_user
     created = await client.post(
@@ -76,6 +91,30 @@ async def test_patch_guideline_text_and_hardness(client, auth_and_user):
     body = patched.json()
     assert body["text"] == "Drink 2.5L of water daily"
     assert body["is_hard"] is True
+
+
+async def test_patch_guideline_rejects_legacy_kind_params_payload(client, auth_and_user):
+    headers, _ = auth_and_user
+    created = await client.post(
+        "/api/guidelines",
+        headers=headers,
+        json={
+            "text": "Keep lunch protected",
+            "dow_mask": "MTWTFSS",
+        },
+    )
+    assert created.status_code == 200, created.text
+    g_id = created.json()["id"]
+
+    patched = await client.patch(
+        f"/api/guidelines/{g_id}",
+        headers=headers,
+        json={
+            "kind": "generic",
+            "params": {"kind": "generic", "text": "Legacy patch"},
+        },
+    )
+    assert patched.status_code == 422
 
 
 async def test_invalid_dow_mask_rejected(client, auth_and_user):

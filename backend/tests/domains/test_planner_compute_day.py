@@ -1,8 +1,7 @@
 """Tests for compute_day boundary function and GET /api/planner/day endpoint.
 
 Covers: DayPlan shape, scheduled blocks, unscheduled tasks, gcal passthrough,
-time_budget (daily + weekly), rule violations, dow_mask filtering, and cancelled
-block exclusion.
+generic guideline dow_mask filtering, and cancelled block exclusion.
 """
 
 import pytest
@@ -222,212 +221,35 @@ async def test_compute_day_gcal_passthrough(client, auth_and_user, monkeypatch):
     assert body["gcal_events"][1]["id"] == "gcal-2"
 
 
-# ---- Test 7: Time budget daily ----
-
-
-async def test_compute_day_time_budget_daily(client, auth_and_user, mock_gcal_empty):
-    """Daily time_budget guideline: current_minutes computed from slot durations."""
-    headers, _ = auth_and_user
-
-    # Create a guideline: 240 min deep_work daily
-    await client.post(
-        "/api/guidelines",
-        headers=headers,
-        json={
-            "kind": "time_budget",
-            "params": {
-                "kind": "time_budget",
-                "category": "deep_work",
-                "target_minutes": 240,
-                "period": "daily",
-            },
-            "dow_mask": "MTWTFSS",
-        },
-    )
-
-    # Create a 2-hour deep_work slot on May 26 (Monday)
-    await client.post(
-        "/api/planner/slots",
-        headers=headers,
-        json={
-            "block_type": "focus",
-            "starts_at": "2026-05-25T03:30:00",  # 09:00 IST = 03:30 UTC
-            "ends_at": "2026-05-25T05:30:00",  # 11:00 IST = 05:30 UTC
-            "effort_category": "deep_work",
-        },
-    )
-
-    res = await client.get("/api/planner/day?date=2026-05-25", headers=headers)
-    assert res.status_code == 200, res.text
-    body = res.json()
-    guidelines = body["guidelines"]
-    assert len(guidelines) == 1
-    g = guidelines[0]
-    assert g["kind"] == "time_budget"
-    assert g["dow_applies_today"] is True
-    assert g["time_budget"]["category"] == "deep_work"
-    assert g["time_budget"]["target_minutes"] == 240
-    assert g["time_budget"]["current_minutes"] == 120.0
-
-
-# ---- Test 8: Time budget weekly ----
-
-
-async def test_compute_day_time_budget_weekly(client, auth_and_user, mock_gcal_empty):
-    """Weekly time_budget: sum across whole week with days_elapsed/remaining."""
-    headers, _ = auth_and_user
-
-    # Create a weekly guideline: 600 min exercise per week
-    await client.post(
-        "/api/guidelines",
-        headers=headers,
-        json={
-            "kind": "time_budget",
-            "params": {
-                "kind": "time_budget",
-                "category": "exercise",
-                "target_minutes": 600,
-                "period": "weekly",
-            },
-            "dow_mask": "MTWTFSS",
-        },
-    )
-
-    # Create slots on Monday and Wednesday of the same week
-    # Monday May 25 (03:30-04:30 UTC = 1h)
-    await client.post(
-        "/api/planner/slots",
-        headers=headers,
-        json={
-            "block_type": "personal",
-            "starts_at": "2026-05-25T03:30:00",
-            "ends_at": "2026-05-25T04:30:00",
-            "effort_category": "exercise",
-        },
-    )
-    # Wednesday May 27 (03:30-05:30 UTC = 2h)
-    await client.post(
-        "/api/planner/slots",
-        headers=headers,
-        json={
-            "block_type": "personal",
-            "starts_at": "2026-05-27T03:30:00",
-            "ends_at": "2026-05-27T05:30:00",
-            "effort_category": "exercise",
-        },
-    )
-
-    # Query for Wednesday May 27 (day 3 of week, days_elapsed=3)
-    res = await client.get("/api/planner/day?date=2026-05-27", headers=headers)
-    assert res.status_code == 200, res.text
-    body = res.json()
-    guidelines = body["guidelines"]
-    assert len(guidelines) == 1
-    g = guidelines[0]
-    assert g["kind"] == "time_budget"
-    assert g["time_budget"]["period"] == "weekly"
-    # Both Monday (60 min) and Wednesday (120 min) should count
-    assert g["time_budget"]["current_minutes"] == 180.0
-    assert g["time_budget"]["week_start"] == "2026-05-25"
-    assert g["time_budget"]["days_elapsed"] == 3
-    assert g["time_budget"]["days_remaining"] == 4
-
-
-# ---- Test 9: Rule violation ----
-
-
-async def test_compute_day_rule_violation(client, auth_and_user, mock_gcal_empty):
-    """Rule guideline: time_block starting after end_time triggers violation."""
-    headers, _ = auth_and_user
-
-    # Create a "no_meetings_after 14:00" rule
-    await client.post(
-        "/api/guidelines",
-        headers=headers,
-        json={
-            "kind": "rule",
-            "params": {
-                "kind": "rule",
-                "type": "no_meetings_after",
-                "start_time": "14:00",
-            },
-            "dow_mask": "MTWTFSS",
-        },
-    )
-
-    # Create a task block starting at 15:00 IST (09:30 UTC)
-    await client.post(
-        "/api/planner/slots",
-        headers=headers,
-        json={
-            "block_type": "task",
-            "starts_at": "2026-05-25T09:30:00",  # 15:00 IST
-            "ends_at": "2026-05-25T10:30:00",  # 16:00 IST
-            "effort_category": "deep_work",
-        },
-    )
-
-    res = await client.get("/api/planner/day?date=2026-05-25", headers=headers)
-    assert res.status_code == 200, res.text
-    body = res.json()
-    guidelines = body["guidelines"]
-    assert len(guidelines) == 1
-    g = guidelines[0]
-    assert g["kind"] == "rule"
-    assert g["rule"]["type"] == "no_meetings_after"
-    assert len(g["rule_violations"]) == 1
-    violation = g["rule_violations"][0]
-    assert violation["time_block_id"] is not None
-    assert "15:00" in violation["reason"]
-
-
-# ---- Test 10: dow_mask inactive ----
+# ---- Test 7: dow_mask inactive ----
 
 
 async def test_compute_day_dow_mask_inactive(client, auth_and_user, mock_gcal_empty):
-    """Guideline with dow_mask making today inactive -> dow_applies_today=False."""
+    """Generic guideline with inactive dow_mask stays visible but inactive."""
     headers, _ = auth_and_user
 
-    # May 25, 2026 is a Monday (weekday_index=0)
-    # Set dow_mask to have Monday as inactive: "-TWTFSS"
     await client.post(
         "/api/guidelines",
         headers=headers,
         json={
-            "kind": "time_budget",
-            "params": {
-                "kind": "time_budget",
-                "category": "deep_work",
-                "target_minutes": 240,
-                "period": "daily",
-            },
+            "text": "No work after dinner",
             "dow_mask": "-TWTFSS",
         },
     )
 
-    # Create a deep_work slot to verify it doesn't count when day is inactive
-    await client.post(
-        "/api/planner/slots",
-        headers=headers,
-        json={
-            "block_type": "focus",
-            "starts_at": "2026-05-25T03:30:00",
-            "ends_at": "2026-05-25T05:30:00",
-            "effort_category": "deep_work",
-        },
-    )
-
     res = await client.get("/api/planner/day?date=2026-05-25", headers=headers)
     assert res.status_code == 200, res.text
     body = res.json()
     guidelines = body["guidelines"]
     assert len(guidelines) == 1
     g = guidelines[0]
+    assert g["kind"] == "generic"
     assert g["dow_applies_today"] is False
-    assert g["time_budget"]["current_minutes"] == 0.0
+    assert g["generic"]["text"] == "No work after dinner"
+    assert g["rule_violations"] == []
 
 
-# ---- Test 11: Cancelled blocks excluded ----
+# ---- Test 8: Cancelled blocks excluded ----
 
 
 async def test_compute_day_cancelled_blocks_excluded(client, auth_and_user, mock_gcal_empty):
@@ -456,7 +278,7 @@ async def test_compute_day_cancelled_blocks_excluded(client, auth_and_user, mock
     assert body["scheduled_blocks"] == []
 
 
-# ---- Test 12: Invalid date returns 400 ----
+# ---- Test 9: Invalid date returns 400 ----
 
 
 async def test_compute_day_invalid_date_returns_400(client, auth_and_user):
@@ -467,7 +289,7 @@ async def test_compute_day_invalid_date_returns_400(client, auth_and_user):
     assert "Invalid date" in res.json()["detail"]
 
 
-# ---- Test 13: No date param uses today ----
+# ---- Test 10: No date param uses today ----
 
 
 async def test_compute_day_no_date_uses_today(client, auth_and_user, mock_gcal_empty):

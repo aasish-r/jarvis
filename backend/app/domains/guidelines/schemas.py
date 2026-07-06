@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _DOW_CANONICAL = "MTWTFSS"
 
@@ -23,35 +23,25 @@ def _validate_dow_mask(value: str) -> str:
 class GuidelineCreate(BaseModel):
     """Create payload for text-first guidelines."""
 
-    text: str | None = Field(default=None, min_length=3)
-    kind: Literal["time_budget", "rule", "generic"] | None = None
-    params: dict | None = None
+    text: str = Field(min_length=3)
     is_hard: bool = False
     dow_mask: str = "MTWTFSS"
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("dow_mask")
     @classmethod
     def _check_dow_mask(cls, v: str) -> str:
         return _validate_dow_mask(v)
 
-    @model_validator(mode="after")
-    def _check_payload_shape(self) -> "GuidelineCreate":
-        if self.text is None and (self.kind is None or self.params is None):
-            raise ValueError("Guideline text is required")
-        if self.text is not None and (self.kind is not None or self.params is not None):
-            raise ValueError("Use either text-only or legacy kind/params payloads, not both")
-        return self
-
 
 class GuidelineUpdate(BaseModel):
     """Partial PATCH payload — every field optional; uses model_dump(exclude_unset=True)."""
 
     text: str | None = Field(default=None, min_length=3)
-    kind: Literal["time_budget", "rule", "generic"] | None = None
-    params: dict | None = None
     is_hard: bool | None = None
     dow_mask: str | None = None
     status: Literal["active", "archived"] | None = None
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("dow_mask")
     @classmethod
