@@ -7,18 +7,26 @@ interface Props {
 
 export function GuidelinesProgress({ guidelines }: Props) {
   const activeGuidelines = guidelines.filter((g) => g.dow_applies_today);
+  const hasAnyGuidelines = guidelines.length > 0;
+
+  const actionLabel = hasAnyGuidelines
+    ? "Add another guideline"
+    : "Set up guidelines";
+  const statusText = hasAnyGuidelines
+    ? activeGuidelines.length > 0
+      ? null
+      : "You have guidelines, but none apply today."
+    : "No guidelines set. Add a few so Jarvis has something to steer by.";
 
   if (activeGuidelines.length === 0) {
     return (
       <div className="text-center py-2">
-        <p className="text-[11px] text-text-dim italic mb-1">
-          No guidelines set. Add a few so Jarvis has something to steer by.
-        </p>
+        <p className="text-[11px] text-text-dim italic mb-1">{statusText}</p>
         <Link
           to="/guidelines"
           className="text-[11px] text-accent-gold hover:underline"
         >
-          Set up guidelines
+          {actionLabel}
         </Link>
       </div>
     );
@@ -56,6 +64,14 @@ export function GuidelinesProgress({ guidelines }: Props) {
           </div>
         );
       })}
+      <div className="text-center pt-1">
+        <Link
+          to="/guidelines"
+          className="text-[11px] text-accent-gold hover:underline"
+        >
+          {actionLabel}
+        </Link>
+      </div>
     </div>
   );
 }
