@@ -1032,12 +1032,47 @@ export interface GuidelineProgress {
 
 export type GCalEvent = Record<string, unknown>;
 
+export interface PlannerDigitalWellbeingTotals {
+  lost_minutes: number;
+  opens: number;
+}
+
+export interface PlannerDigitalWellbeingSegment {
+  start: string;
+  end: string;
+  label: string;
+  opens: number;
+  active_minutes: number;
+  category: string;
+  overlaps_planned_focus: boolean;
+}
+
+export interface PlannerDigitalWellbeing {
+  totals: PlannerDigitalWellbeingTotals;
+  segments: PlannerDigitalWellbeingSegment[];
+  top_distractions: Array<{
+    domain: string | null;
+    platform: string | null;
+    app_package: string | null;
+    active_seconds: number;
+    top_titles: string[];
+  }>;
+  focus_block_compliance: Array<{
+    block_start: string;
+    block_end: string;
+    distraction_seconds: number;
+    opens_during_block: number;
+    top_domain: string | null;
+  }>;
+}
+
 export interface DayPlan {
   date: string;
   scheduled_blocks: PlannerTimeBlock[];
   gcal_events: GCalEvent[];
   unscheduled_tasks: PlannerTaskSummary[];
   guidelines: GuidelineProgress[];
+  digital_wellbeing: PlannerDigitalWellbeing;
 }
 
 export interface SlotCreateRequest {

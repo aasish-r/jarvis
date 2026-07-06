@@ -1,8 +1,10 @@
 import type {
   GuidelineProgress,
+  PlannerDigitalWellbeing,
   PlannerTaskSummary,
   ProposedDayPlan,
 } from "../types/api";
+import { DigitalWellbeingRailCard } from "./DigitalWellbeingRailCard";
 import { GuidelinesProgress } from "./GuidelinesProgress";
 import { GuidelinesProjection } from "./GuidelinesProjection";
 import { PlanMyDayButton } from "./PlanMyDayButton";
@@ -12,6 +14,7 @@ import { StrategyCard } from "./StrategyCard";
 
 interface Props {
   guidelines: GuidelineProgress[];
+  digitalWellbeing?: PlannerDigitalWellbeing;
   /** When true, renders content without the outer aside wrapper (for embedding in a parent container) */
   asFragment?: boolean;
   /** AI proposal data (null when no proposal active) */
@@ -36,6 +39,7 @@ interface Props {
 
 export function ReasoningRail({
   guidelines,
+  digitalWellbeing,
   asFragment,
   proposal,
   blockStatuses,
@@ -64,6 +68,9 @@ export function ReasoningRail({
 
       {/* Middle section: scrollable reasoning content */}
       <div className="flex-1 overflow-y-auto px-4 py-4">
+        {digitalWellbeing && (
+          <DigitalWellbeingRailCard digitalWellbeing={digitalWellbeing} />
+        )}
         {hasActiveProposal ? (
           <>
             <StrategyCard summary={proposal.plan_summary} />
