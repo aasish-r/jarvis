@@ -2,11 +2,10 @@
 
 Pure function module — no DB calls. Receives pre-fetched data from compute_day
 and checks hard constraints: GCal overlaps, block mutual overlaps (except
-parallel tasks), day boundary violations, and hard guideline violations.
+parallel tasks), and day boundary violations.
 
 Public API:
-    validate_proposed_plan(proposed, gcal_events, guidelines,
-        day_start_time, day_end_time) -> ValidationResult
+    validate_proposed_plan(proposed, gcal_events, day_start_time, day_end_time) -> ValidationResult
 """
 
 from __future__ import annotations
@@ -14,12 +13,11 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from app.ai.schemas import ProposedDayPlan
-from app.domains.planner.schemas import GuidelineProgressOut
 
 
 class HardViolation(BaseModel):
     block_index: int
-    constraint: str  # "gcal_overlap" | "block_overlap" | "day_boundary" | "hard_guideline"
+    constraint: str  # "gcal_overlap" | "block_overlap" | "day_boundary"
     detail: str
 
 
@@ -104,7 +102,6 @@ def _extract_time_minutes(value: object) -> int | None:
 def validate_proposed_plan(
     proposed: ProposedDayPlan,
     gcal_events: list[dict],
-    guidelines: list[GuidelineProgressOut],
     day_start_time: str,
     day_end_time: str,
 ) -> ValidationResult:
@@ -114,10 +111,6 @@ def validate_proposed_plan(
       (a) No overlap with GCal events
       (b) No overlap between proposed blocks (unless parallel tasks)
       (c) Blocks fit within day boundaries
-      (d) Hard guideline violations
-
-    Soft violations (warnings only):
-      - Non-hard guideline violations
     """
     hard_violations: list[HardViolation] = []
     soft_warnings: list[SoftWarning] = []
@@ -196,86 +189,8 @@ def validate_proposed_plan(
                         )
                     )
 
-    # (d) Hard guideline checks + soft warnings
-    for guideline in guidelines:
-        if guideline.kind != "rule" or not guideline.dow_applies_today:
-            continue
-        if guideline.rule is None:
-            continue
-
-        rule_type = guideline.rule.type
-
-        for i, block in enumerate(proposed.blocks):
-            block_start, block_end = block_ranges[i]
-            violation_detail = _check_guideline_rule(
-                rule_type,
-                guideline.rule.start_time,
-                guideline.rule.end_time,
-                block_start,
-                block_end,
-                block,
-            )
-            if violation_detail:
-                if guideline.is_hard:
-                    hard_violations.append(
-                        HardViolation(
-                            block_index=i,
-                            constraint="hard_guideline",
-                            detail=violation_detail,
-                        )
-                    )
-                else:
-                    soft_warnings.append(
-                        SoftWarning(
-                            block_index=i,
-                            guideline_id=guideline.guideline_id,
-                            detail=violation_detail,
-                        )
-                    )
-
     return ValidationResult(
         is_valid=len(hard_violations) == 0,
         hard_violations=hard_violations,
         soft_warnings=soft_warnings,
     )
-
-
-def _check_guideline_rule(
-    rule_type: str,
-    start_time: str | None,
-    end_time: str | None,
-    block_start: int,
-    block_end: int,
-    block: object,
-) -> str | None:
-    """Check if a proposed block violates a guideline rule.
-
-    Returns violation detail string or None if no violation.
-    """
-    if rule_type == "no_meetings_before":
-        boundary_str = end_time or start_time
-        if not boundary_str:
-            return None
-        boundary_min = _time_to_minutes(boundary_str)
-        if block_start < boundary_min:
-            start_str = f"{block_start // 60:02d}:{block_start % 60:02d}"
-            return f"Block starts at {start_str} which is before {boundary_str}"
-
-    elif rule_type == "no_meetings_after":
-        boundary_str = start_time or end_time
-        if not boundary_str:
-            return None
-        boundary_min = _time_to_minutes(boundary_str)
-        if block_start >= boundary_min:
-            start_str = f"{block_start // 60:02d}:{block_start % 60:02d}"
-            return f"Block starts at {start_str} which is at/after {boundary_str}"
-
-    elif rule_type == "protect_block":
-        if not start_time or not end_time:
-            return None
-        protect_start = _time_to_minutes(start_time)
-        protect_end = _time_to_minutes(end_time)
-        if _ranges_overlap(block_start, block_end, protect_start, protect_end):
-            return f"Block overlaps protected window {start_time}-{end_time}"
-
-    return None

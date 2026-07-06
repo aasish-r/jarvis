@@ -39,11 +39,7 @@ async def test_create_generic_guideline_api(client, auth_and_user):
         "/api/guidelines",
         headers=headers,
         json={
-            "kind": "generic",
-            "params": {
-                "kind": "generic",
-                "text": "Do not schedule deep work after 6 PM",
-            },
+            "text": "Do not schedule deep work after 6 PM",
             "is_hard": True,
             "dow_mask": "MTWTF--",
         },
@@ -243,6 +239,12 @@ async def test_day_planner_generic_guideline_validation():
                 generic=GenericProgress(text="No work after 6 PM"),
             )
         ],
+        digital_wellbeing={
+            "totals": {"lost_minutes": 0, "opens": 0},
+            "segments": [],
+            "top_distractions": [],
+            "focus_block_compliance": [],
+        },
     )
 
     with (
@@ -274,8 +276,7 @@ async def test_compute_day_evaluates_generic_guidelines(db, sample_user):
         db,
         sample_user.id,
         {
-            "kind": "generic",
-            "params": {"kind": "generic", "text": "Sleep before midnight"},
+            "text": "Sleep before midnight",
             "is_hard": False,
             "dow_mask": "MTWTFSS",
         },

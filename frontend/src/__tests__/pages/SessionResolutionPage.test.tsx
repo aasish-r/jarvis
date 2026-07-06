@@ -66,6 +66,12 @@ describe("SessionResolutionPage", () => {
       gcal_events: [],
       unscheduled_tasks: [],
       guidelines: [],
+      digital_wellbeing: {
+        totals: { lost_minutes: 0, opens: 0 },
+        segments: [],
+        top_distractions: [],
+        focus_block_compliance: [],
+      },
     };
 
     mocks.useDayPlan.mockReturnValue({

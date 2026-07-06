@@ -6,7 +6,6 @@ import type {
 } from "../types/api";
 import { DigitalWellbeingRailCard } from "./DigitalWellbeingRailCard";
 import { GuidelinesProgress } from "./GuidelinesProgress";
-import { GuidelinesProjection } from "./GuidelinesProjection";
 import { PlanMyDayButton } from "./PlanMyDayButton";
 import { ReasoningTimeline } from "./ReasoningTimeline";
 import { SkippedTasksSection } from "./SkippedTasksSection";
@@ -107,19 +106,10 @@ export function ReasoningRail({
 
       {/* Bottom section: Guidelines progress pinned at bottom */}
       <div className="mt-auto px-4 py-3 border-t border-border-subtle">
-        {hasActiveProposal ? (
-          <GuidelinesProjection
-            guidelines={guidelines}
-            proposedBlocks={proposal.blocks}
-          />
-        ) : (
-          <>
-            <div className="text-[9px] uppercase tracking-wider text-text-dim mb-2">
-              Guidelines
-            </div>
-            <GuidelinesProgress guidelines={guidelines} />
-          </>
-        )}
+        <div className="text-[9px] uppercase tracking-wider text-text-dim mb-2">
+          Guidelines
+        </div>
+        <GuidelinesProgress guidelines={guidelines} />
       </div>
     </>
   );

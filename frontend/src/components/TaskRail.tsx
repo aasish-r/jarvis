@@ -6,7 +6,6 @@ import {
 } from "@dnd-kit/sortable";
 import type { GuidelineProgress, PlannerTaskSummary, Task } from "../types/api";
 import { DraggableTaskChip } from "./DraggableTaskChip";
-import { TimeBudgetBar } from "./TimeBudgetBar";
 import { UrgencySection } from "./UrgencySection";
 
 interface Props {
@@ -54,11 +53,7 @@ export function TaskRail({
   guidelines,
   selectedDate,
 }: Props) {
-  const timeBudgetGuideline = useMemo(() => {
-    return guidelines.find(
-      (g) => g.kind === "time_budget" && g.dow_applies_today && g.time_budget,
-    );
-  }, [guidelines]);
+  void guidelines;
 
   const { overdue, today, upcoming } = useMemo(() => {
     const o: PlannerTaskSummary[] = [];
@@ -111,15 +106,6 @@ export function TaskRail({
 
   return (
     <div className="w-[240px] shrink-0 border-r border-border-subtle bg-bg-rail flex flex-col h-full">
-      {/* Time budget bar */}
-      {timeBudgetGuideline?.time_budget && (
-        <TimeBudgetBar
-          category={timeBudgetGuideline.time_budget.category}
-          currentMinutes={timeBudgetGuideline.time_budget.current_minutes}
-          targetMinutes={timeBudgetGuideline.time_budget.target_minutes}
-        />
-      )}
-
       {/* Accessible task count for screen readers (announces when tasks return to rail) */}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {unscheduledTasks.length} unscheduled task

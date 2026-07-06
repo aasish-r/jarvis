@@ -48,6 +48,12 @@ describe("usePlannerSlots", () => {
       gcal_events: [],
       unscheduled_tasks: [],
       guidelines: [],
+      digital_wellbeing: {
+        totals: { lost_minutes: 0, opens: 0 },
+        segments: [],
+        top_distractions: [],
+        focus_block_compliance: [],
+      },
     });
 
     const { result } = renderHook(() => usePlannerSlots("2026-05-28"), {

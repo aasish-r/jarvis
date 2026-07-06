@@ -69,16 +69,6 @@ async def update_guideline_route(
         logger.info("Guideline not found id=%s user=%s", guideline_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
     data = req.model_dump(exclude_unset=True, exclude_none=True)
-    # Guard the second corruption path the schema validator can't see: a PATCH
-    # that supplies only `params` (no `kind`) where params.kind disagrees with
-    # the existing row's kind. The schema validator only sees fields on the
-    # request, not the row in the DB, so we re-validate against the persisted
-    # kind here. (See CR-02.)
-    if "params" in data and "kind" not in data and data["params"]["kind"] != guideline.kind:
-        raise HTTPException(
-            status_code=422,
-            detail="params.kind does not match existing kind; supply both to change kind",
-        )
     updated = await update_guideline(db, guideline, data)
     return GuidelineResponse.model_validate(updated)
 

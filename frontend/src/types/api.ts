@@ -852,23 +852,19 @@ export interface Guideline {
   is_hard: boolean;
   dow_mask: string;
   status: GuidelineStatus;
-  params: { text: string } | Record<string, unknown>;
+  params: { kind: "generic"; text: string };
   created_at: string;
   updated_at: string;
 }
 
 export interface GuidelineCreate {
-  text?: string;
-  kind?: string;
-  params?: Record<string, unknown>;
+  text: string;
   is_hard?: boolean;
   dow_mask?: string;
 }
 
 export interface GuidelinePatch {
   text?: string;
-  kind?: string;
-  params?: Record<string, unknown>;
   is_hard?: boolean;
   dow_mask?: string;
   status?: GuidelineStatus;
@@ -959,22 +955,6 @@ export interface SessionFeedbackUpdate {
   note?: string | null;
 }
 
-export interface TimeBudgetProgress {
-  category: string;
-  target_minutes: number;
-  period: "daily" | "weekly";
-  current_minutes: number;
-  week_start: string | null;
-  days_elapsed: number | null;
-  days_remaining: number | null;
-}
-
-export interface RuleProgress {
-  type: "no_meetings_before" | "no_meetings_after" | "protect_block";
-  start_time: string | null;
-  end_time: string | null;
-}
-
 export interface RuleViolation {
   gcal_event_id: string | null;
   time_block_id: string | null;
@@ -988,12 +968,10 @@ export interface GenericProgress {
 
 export interface GuidelineProgress {
   guideline_id: string;
-  kind: "time_budget" | "rule" | "generic";
+  kind: "generic";
   is_hard: boolean;
   dow_applies_today: boolean;
-  time_budget: TimeBudgetProgress | null;
-  rule: RuleProgress | null;
-  generic: GenericProgress | null;
+  generic: GenericProgress;
   rule_violations: RuleViolation[];
 }
 

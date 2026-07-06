@@ -210,6 +210,12 @@ beforeEach(() => {
         },
       ],
       guidelines: [],
+      digital_wellbeing: {
+        totals: { lost_minutes: 0, opens: 0 },
+        segments: [],
+        top_distractions: [],
+        focus_block_compliance: [],
+      },
     },
     loading: false,
     error: null,

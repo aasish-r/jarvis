@@ -153,22 +153,6 @@ class SessionFeedbackUpdate(BaseModel):
 # --- Guideline progress schemas (consumed by compute_day in Plan 02) ---
 
 
-class TimeBudgetProgress(BaseModel):
-    category: str
-    target_minutes: int
-    period: Literal["daily", "weekly"]
-    current_minutes: float
-    week_start: date | None = None
-    days_elapsed: int | None = None
-    days_remaining: int | None = None
-
-
-class RuleProgress(BaseModel):
-    type: Literal["no_meetings_before", "no_meetings_after", "protect_block"]
-    start_time: str | None = None
-    end_time: str | None = None
-
-
 class GenericProgress(BaseModel):
     text: str
 
@@ -182,12 +166,10 @@ class RuleViolation(BaseModel):
 
 class GuidelineProgressOut(BaseModel):
     guideline_id: str
-    kind: Literal["time_budget", "rule", "generic"]
+    kind: Literal["generic"]
     is_hard: bool
     dow_applies_today: bool
-    time_budget: TimeBudgetProgress | None = None
-    rule: RuleProgress | None = None
-    generic: GenericProgress | None = None
+    generic: GenericProgress
     rule_violations: list[RuleViolation] = Field(default_factory=list)
 
 
