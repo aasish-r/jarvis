@@ -194,12 +194,35 @@ class GuidelineProgressOut(BaseModel):
 # --- DayPlan boundary output (D-01, D-02) ---
 
 
+class DigitalWellbeingTotalsOut(BaseModel):
+    lost_minutes: int
+    opens: int
+
+
+class DigitalWellbeingSegmentOut(BaseModel):
+    start: datetime
+    end: datetime
+    label: str
+    opens: int
+    active_minutes: int
+    category: str
+    overlaps_planned_focus: bool
+
+
+class DigitalWellbeingOut(BaseModel):
+    totals: DigitalWellbeingTotalsOut
+    segments: list[DigitalWellbeingSegmentOut]
+    top_distractions: list[dict]
+    focus_block_compliance: list[dict]
+
+
 class DayPlan(BaseModel):
     date: date
     scheduled_blocks: list[TimeBlockOut]
     gcal_events: list[dict]
     unscheduled_tasks: list[TaskSummaryOut]
     guidelines: list[GuidelineProgressOut]
+    digital_wellbeing: DigitalWellbeingOut
 
 
 TimeBlockOut.model_rebuild()
