@@ -36,6 +36,7 @@ from app.domains.planner.schemas import (
 )
 from app.domains.planner.service import list_slots_for_day
 from app.domains.tasks.models import Task
+from app.domains.wellbeing.service import planner_day_wellbeing
 
 logger = logging.getLogger(__name__)
 
@@ -71,16 +72,25 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     unscheduled_out = await _load_unscheduled_tasks(db, user_id, today=d)
 
     # 5. Evaluate guidelines (D-18 through D-24)
-    tz = await _user_tz(db, user_id)
+    tz = await _user_tz(db, user_id, d)
     guidelines_out = await _evaluate_guidelines(db, user_id, d, day_blocks, gcal_events, tz)
 
-    # 6. Assemble and return
+    # 6. Compute day-wide digital wellbeing
+    focus_windows = [
+        (block.starts_at, block.ends_at)
+        for block in day_blocks
+        if block.block_type in {"focus", "task"}
+    ]
+    dw_payload = await planner_day_wellbeing(db, user_id, d, focus_blocks=focus_windows)
+
+    # 7. Assemble and return
     return DayPlan(
         date=d,
         scheduled_blocks=blocks_out,
         gcal_events=gcal_events,
         unscheduled_tasks=unscheduled_out,
         guidelines=guidelines_out,
+        digital_wellbeing=dw_payload,
     )
 
 
