@@ -323,6 +323,7 @@ export function Planner() {
             <TimeGrid
               scheduledBlocks={filteredScheduledBlocks}
               gcalEvents={dayPlan?.gcal_events ?? []}
+              digitalWellbeing={dayPlan?.digital_wellbeing}
               selectedDate={selectedDate}
               goals={goals}
               onCreateSlot={createSlot}
@@ -349,6 +350,7 @@ export function Planner() {
         {/* Right: Reasoning Rail with Plan My Day button + proposal reasoning */}
         <ReasoningRail
           guidelines={dayPlan.guidelines}
+          digitalWellbeing={dayPlan.digital_wellbeing}
           proposal={proposal}
           blockStatuses={blockStatuses}
           unscheduledTasks={dayPlan.unscheduled_tasks}
