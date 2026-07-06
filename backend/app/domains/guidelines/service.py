@@ -29,7 +29,8 @@ async def get_guideline(db: AsyncSession, user_id: str, guideline_id: str) -> Gu
 
 
 async def create_guideline(db: AsyncSession, user_id: str, data: dict) -> Guideline:
-    guideline = Guideline(user_id=user_id, **data)
+    payload = _normalize_create_payload(data)
+    guideline = Guideline(user_id=user_id, **payload)
     db.add(guideline)
     await db.flush()
     await db.refresh(guideline)
@@ -50,7 +51,17 @@ async def update_guideline(db: AsyncSession, guideline: Guideline, data: dict) -
     # polluting audit history. (WR-04)
     if not data:
         return guideline
-    for key, value in data.items():
+    payload = dict(data)
+    has_text_only = (
+        payload.get("text") is not None
+        and payload.get("kind") is None
+        and payload.get("params") is None
+    )
+    if has_text_only:
+        text = str(payload.pop("text")).strip()
+        payload["kind"] = "generic"
+        payload["params"] = {"kind": "generic", "text": text}
+    for key, value in payload.items():
         if key not in _UPDATABLE_FIELDS:
             continue
         setattr(guideline, key, value)
@@ -67,3 +78,30 @@ async def archive_guideline(db: AsyncSession, guideline: Guideline) -> Guideline
     await db.refresh(guideline)
     logger.info("Guideline archived id=%s user=%s", guideline.id, guideline.user_id)
     return guideline
+
+
+def _normalize_create_payload(data: dict) -> dict:
+    """Map the text-first create payload onto the stored generic guideline shape."""
+    has_text_only = (
+        data.get("text") is not None and data.get("kind") is None and data.get("params") is None
+    )
+    if has_text_only:
+        text = str(data["text"]).strip()
+        return {
+            "kind": "generic",
+            "params": {"kind": "generic", "text": text},
+            **{k: v for k, v in data.items() if k != "text"},
+        }
+    has_legacy_and_text = (
+        data.get("text") is not None
+        and data.get("kind") is not None
+        and data.get("params") is not None
+    )
+    if has_legacy_and_text:
+        return {
+            **data,
+            "params": data["params"]
+            if isinstance(data["params"], dict) and "text" in data["params"]
+            else {"kind": data["kind"], **data["params"], "text": str(data["text"]).strip()},
+        }
+    return data

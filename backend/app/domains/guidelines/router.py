@@ -40,9 +40,7 @@ async def create_guideline_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # model_dump() materializes the discriminated-union BaseModel inside ``params``
-    # into a plain dict so the JSON column accepts it.
-    guideline = await create_guideline(db, current_user.id, req.model_dump())
+    guideline = await create_guideline(db, current_user.id, req.model_dump(exclude_none=True))
     return GuidelineResponse.model_validate(guideline)
 
 
@@ -70,7 +68,7 @@ async def update_guideline_route(
     if not guideline:
         logger.info("Guideline not found id=%s user=%s", guideline_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
-    data = req.model_dump(exclude_unset=True)
+    data = req.model_dump(exclude_unset=True, exclude_none=True)
     # Guard the second corruption path the schema validator can't see: a PATCH
     # that supplies only `params` (no `kind`) where params.kind disagrees with
     # the existing row's kind. The schema validator only sees fields on the
