@@ -419,6 +419,7 @@ export interface MentalFocusDashboard {
   blocks: MentalFocusBlock[];
   top_distractions: MentalFocusDistraction[];
   habits: MentalFocusHabitState[];
+  today: FocusCoachToday;
 }
 
 export interface FocusSuggestion {

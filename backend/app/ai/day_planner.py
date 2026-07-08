@@ -487,14 +487,12 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
     """Query ai_audit_logs for recent day_plan_feedback (D-12)."""
     from app.domains.audit.models import AiAuditLog
 
-    # Audit rows are stored as naive UTC datetimes, so compare with the same shape.
-    cutoff = (datetime.now(UTC) - timedelta(days=days)).replace(tzinfo=None)
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     result = await db.execute(
         select(AiAuditLog)
         .where(
             AiAuditLog.user_id == user_id,
             AiAuditLog.action_type == "day_plan_feedback",
-            AiAuditLog.created_at >= cutoff,
         )
         .order_by(AiAuditLog.created_at.desc())
         .limit(10)
@@ -511,6 +509,8 @@ async def _get_recent_feedback(db: AsyncSession, user_id: str, days: int = 7) ->
                 created_at = created_at.replace(tzinfo=UTC)
             else:
                 created_at = created_at.astimezone(UTC)
+            if created_at.date() < cutoff.date():
+                continue
         entry = {
             "created_at": created_at.isoformat().replace("+00:00", "Z") if created_at else "",
             "action": log.output_data.get("action", "unknown") if log.output_data else "unknown",
