@@ -4,6 +4,7 @@ import { DayMealsList } from "../components/DayMealsList";
 import { DayWorkoutsList } from "../components/DayWorkoutsList";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
 import { FitnessHeader } from "../components/FitnessHeader";
+import { FocusCoachDashboard } from "../components/FocusCoachDashboard";
 import { FitnessStatRow } from "../components/FitnessStatRow";
 import { DeficitChart } from "../components/DeficitChart";
 import { DietChart } from "../components/DietChart";
@@ -33,6 +34,7 @@ function isValidIsoDate(value: string): boolean {
 export function Fitness() {
   const today = todayIso();
   const [params, setParams] = useSearchParams();
+  const selectedTab = params.get("tab") === "mental" ? "mental" : "physical";
 
   const rawDateParam = params.get("date");
   // Defensive: clamp invalid or future dates back to today.
@@ -47,6 +49,16 @@ export function Fitness() {
       nextParams.delete("date");
     } else {
       nextParams.set("date", next);
+    }
+    setParams(nextParams, { replace: false });
+  }
+
+  function setSelectedTab(next: "physical" | "mental") {
+    const nextParams = new URLSearchParams(params);
+    if (next === "physical") {
+      nextParams.delete("tab");
+    } else {
+      nextParams.set("tab", next);
     }
     setParams(nextParams, { replace: false });
   }
@@ -72,78 +84,84 @@ export function Fitness() {
 
   return (
     <div className="px-6 py-8 max-w-3xl">
-      <FitnessHeader />
+      <FitnessHeader tab={selectedTab} onTabChange={setSelectedTab} />
       {showProfileBanner && <ProfileSetupBanner />}
 
-      <FitnessCaptureBox
-        isLoading={capture.isPending}
-        onSubmit={async (text) => {
-          const res = await capture.mutateAsync({
-            text,
-            source_type: "fitness_page",
-            date: selectedDate,
-          });
-          // Only meal suggestions render inline; workout / weight / fitness_milestone
-          // are reviewed in the bell, where their type-specific cards already exist.
-          const meals = res.suggestions.filter((s) => s.type === "meal");
-          setPending((prev) => [...meals, ...prev]);
-        }}
-      />
+      {selectedTab === "mental" ? (
+        <FocusCoachDashboard />
+      ) : (
+        <>
+          <FitnessCaptureBox
+            isLoading={capture.isPending}
+            onSubmit={async (text) => {
+              const res = await capture.mutateAsync({
+                text,
+                source_type: "fitness_page",
+                date: selectedDate,
+              });
+              // Only meal suggestions render inline; workout / weight / fitness_milestone
+              // are reviewed in the bell, where their type-specific cards already exist.
+              const meals = res.suggestions.filter((s) => s.type === "meal");
+              setPending((prev) => [...meals, ...prev]);
+            }}
+          />
 
-      {pending.map((s) => (
-        <PendingMealCard
-          key={s.id}
-          suggestion={s}
-          onApprove={(id, kcal) => {
-            approve.mutate({ suggestionId: id, optimisticKcalDelta: kcal });
-            setPending((prev) => prev.filter((x) => x.id !== id));
-          }}
-          onDismiss={async (id) => {
-            await api.post(`/suggestions/${id}/dismiss`);
-            setPending((prev) => prev.filter((x) => x.id !== id));
-          }}
-          onEdit={(id, parsed_data) =>
-            update.mutate({
-              suggestionId: id,
-              parsed_data: parsed_data as unknown as Record<string, unknown>,
-            })
-          }
-        />
-      ))}
+          {pending.map((s) => (
+            <PendingMealCard
+              key={s.id}
+              suggestion={s}
+              onApprove={(id, kcal) => {
+                approve.mutate({ suggestionId: id, optimisticKcalDelta: kcal });
+                setPending((prev) => prev.filter((x) => x.id !== id));
+              }}
+              onDismiss={async (id) => {
+                await api.post(`/suggestions/${id}/dismiss`);
+                setPending((prev) => prev.filter((x) => x.id !== id));
+              }}
+              onEdit={(id, parsed_data) =>
+                update.mutate({
+                  suggestionId: id,
+                  parsed_data: parsed_data as unknown as Record<string, unknown>,
+                })
+              }
+            />
+          ))}
 
-      {dashboard && <FitnessStatRow dashboard={dashboard} />}
-      {dashboard && (
-        <DayWorkoutsList
-          workouts={dashboard.workouts}
-          heading={
-            selectedDate === today
-              ? "Today's workouts"
-              : `Workouts · ${new Date(
-                  selectedDate + "T12:00:00",
-                ).toLocaleDateString("en-US", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}`
-          }
-        />
-      )}
-      <WeightChart />
-      <DietChart />
-      <DeficitChart />
-      <WorkoutHeatmap />
-      <DayMealsList
-        selectedDate={selectedDate}
-        today={today}
-        headerControl={
-          <MealDatePicker
+          {dashboard && <FitnessStatRow dashboard={dashboard} />}
+          {dashboard && (
+            <DayWorkoutsList
+              workouts={dashboard.workouts}
+              heading={
+                selectedDate === today
+                  ? "Today's workouts"
+                  : `Workouts · ${new Date(
+                      selectedDate + "T12:00:00",
+                    ).toLocaleDateString("en-US", {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                    })}`
+              }
+            />
+          )}
+          <WeightChart />
+          <DietChart />
+          <DeficitChart />
+          <WorkoutHeatmap />
+          <DayMealsList
             selectedDate={selectedDate}
             today={today}
-            onSelect={setSelectedDate}
+            headerControl={
+              <MealDatePicker
+                selectedDate={selectedDate}
+                today={today}
+                onSelect={setSelectedDate}
+              />
+            }
+            meals={mealsLoading ? [] : meals}
           />
-        }
-        meals={mealsLoading ? [] : meals}
-      />
+        </>
+      )}
     </div>
   );
 }

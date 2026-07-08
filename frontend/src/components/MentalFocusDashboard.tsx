@@ -21,13 +21,20 @@ function parseKeywords(value: string): string[] {
     .filter(Boolean);
 }
 
-export function MentalFocusDashboard({ date }: { date: string }) {
+export function MentalFocusDashboard({
+  date,
+  showTodayDrillIn = true,
+}: {
+  date: string;
+  showTodayDrillIn?: boolean;
+}) {
   const { data, isLoading } = useMentalFocusDashboard(date);
   const toggleHabit = useToggleMentalFocusHabit(date);
   const createHabit = useCreateMentalFocusHabit(date);
   const patchHabit = usePatchMentalFocusHabit(date);
   const deleteHabit = useDeleteMentalFocusHabit(date);
   const [editing, setEditing] = useState(false);
+  const [showToday, setShowToday] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newKeywords, setNewKeywords] = useState("");
 
@@ -263,6 +270,74 @@ export function MentalFocusDashboard({ date }: { date: string }) {
           </div>
         )}
       </section>
+
+      {showTodayDrillIn ? (
+        <section className="rounded-2xl border border-border-subtle bg-bg-card p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-serif text-lg text-text-primary">
+              Today drill-in
+            </h2>
+            <button
+              type="button"
+              className="text-sm text-accent-gold"
+              onClick={() => setShowToday((value) => !value)}
+            >
+              Today
+            </button>
+          </div>
+          {showToday ? (
+            <div className="mt-3 space-y-3">
+              {data.today.sessions.length === 0 ? (
+                <p className="text-sm text-text-muted">No sessions yet.</p>
+              ) : (
+                data.today.sessions.map((session) => (
+                  <article
+                    key={session.block_id}
+                    className="rounded-xl border border-border-subtle p-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="font-medium text-text-primary">
+                          {session.title}
+                        </div>
+                        <div className="text-sm text-text-muted">
+                          {session.start} - {session.end}
+                        </div>
+                      </div>
+                      <span className="text-xs uppercase tracking-wide text-text-muted">
+                        {session.status ?? "planned"}
+                      </span>
+                    </div>
+                    {session.feedback ? (
+                      <div className="mt-2 text-sm text-text-muted">
+                        {session.feedback.focus_rating !== null &&
+                        session.feedback.work_rating !== null ? (
+                          <>
+                            Focus {session.feedback.focus_rating}/5 · Work{" "}
+                            {session.feedback.work_rating}/5
+                          </>
+                        ) : session.feedback.missed_reason ? (
+                          <>
+                            Missed:{" "}
+                            {session.feedback.missed_reason.replaceAll("_", " ")}
+                          </>
+                        ) : (
+                          "Feedback saved."
+                        )}
+                        {session.feedback.note ? (
+                          <p className="mt-1 text-text-primary">
+                            {session.feedback.note}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </article>
+                ))
+              )}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   );
 }

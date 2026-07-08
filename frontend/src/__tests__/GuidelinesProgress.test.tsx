@@ -18,7 +18,9 @@ describe("GuidelinesProgress", () => {
     renderProgress([
       {
         guideline_id: "g-1",
+        kind: "generic",
         dow_applies_today: true,
+        is_hard: false,
         generic: { text: "Sleep by midnight" },
         rule_violations: [],
       },
@@ -33,7 +35,9 @@ describe("GuidelinesProgress", () => {
     renderProgress([
       {
         guideline_id: "g-1",
+        kind: "generic",
         dow_applies_today: false,
+        is_hard: false,
         generic: { text: "No social media before lunch" },
         rule_violations: [],
       },
