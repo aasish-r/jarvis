@@ -41,8 +41,14 @@ export function MentalFocusDashboard({ date }: { date: string }) {
     return <p className="text-sm text-text-muted">No mental focus data yet.</p>;
   }
 
-  const stats = [
-    ["Focus time", minutesLabel(data.stats.actual_focus_minutes)],
+  const stats: [string, string, string?][] = [
+    [
+      "Focus time",
+      minutesLabel(data.stats.actual_focus_minutes),
+      data.stats.planned_focus_minutes > 0
+        ? `${minutesLabel(data.stats.actual_focus_minutes)} / ${minutesLabel(data.stats.planned_focus_minutes)}`
+        : undefined,
+    ],
     [
       "Quality",
       data.stats.quality_score != null
@@ -56,7 +62,7 @@ export function MentalFocusDashboard({ date }: { date: string }) {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {stats.map(([label, value]) => (
+        {stats.map(([label, value, secondary]) => (
           <div
             key={label}
             className="rounded-2xl border border-border-subtle bg-bg-card p-4 shadow-[0_1px_0_rgba(0,0,0,0.04)]"
@@ -67,6 +73,9 @@ export function MentalFocusDashboard({ date }: { date: string }) {
             <div className="mt-2 font-serif text-2xl text-text-primary">
               {value}
             </div>
+            {secondary && (
+              <div className="mt-1 text-xs text-text-muted">{secondary}</div>
+            )}
           </div>
         ))}
       </div>

@@ -302,19 +302,20 @@ async def build_transformation_calendar(
 
         stats = focus.get("stats", {})
         planned_focus_minutes = int(stats.get("planned_focus_minutes", 0) or 0)
+        actual_focus_minutes = int(stats.get("actual_focus_minutes", 0) or 0)
         slipped_minutes = int(stats.get("slipped_minutes", 0) or 0)
         top_distractions = focus.get("top_distractions", [])
         top_distraction = top_distractions[0]["label"] if top_distractions else None
-        clean_focus_blocks = planned_focus_minutes > 0 and slipped_minutes <= 5
-        distraction_leakage_low = planned_focus_minutes > 0 and slipped_minutes <= max(
-            5, planned_focus_minutes // 4
+        clean_focus_blocks = actual_focus_minutes > 0 and slipped_minutes <= 5
+        distraction_leakage_low = actual_focus_minutes > 0 and slipped_minutes <= max(
+            5, actual_focus_minutes // 4
         )
 
         goal_evidence = bool(
             day_progress or day_tasks or front_ids_for_day or planned_focus_minutes
         )
         plan_integrity = bool(linked_completed_tasks or clean_focus_blocks)
-        focus_depth = bool(planned_focus_minutes > 0 and distraction_leakage_low)
+        focus_depth = bool(actual_focus_minutes > 0 and distraction_leakage_low)
         proof_today = goal_evidence or plan_integrity or focus_depth
         recovery = bool(
             proof_today
@@ -343,7 +344,7 @@ async def build_transformation_calendar(
                 )
             )
         if focus_depth:
-            protected_focus_minutes += planned_focus_minutes
+            protected_focus_minutes += actual_focus_minutes
 
         if goal_evidence and focus_depth and plan_integrity:
             day_type = "deep"
