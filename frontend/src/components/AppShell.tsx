@@ -29,6 +29,7 @@ const PATH_TO_PAGE: Record<string, PageId> = {
   "/tasks": "tasks",
   "/planner": "planner",
   "/settings": "settings",
+  "/mental-health": "mental_health",
 };
 
 interface Props {

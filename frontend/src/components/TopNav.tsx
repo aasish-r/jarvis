@@ -28,8 +28,9 @@ const VERBS = [
       { label: "Goals", path: "/goals" },
       { label: "Progress", path: "/progress" },
       { label: "Fitness", path: "/fitness" },
+      { label: "Mental Health", path: "/mental-health" },
     ],
-    matchPaths: ["/goals", "/progress", "/fitness"],
+    matchPaths: ["/goals", "/progress", "/fitness", "/mental-health"],
   },
   {
     label: "Plan",
