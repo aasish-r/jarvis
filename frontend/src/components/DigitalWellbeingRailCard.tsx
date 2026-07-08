@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { PlannerDigitalWellbeing } from "../types/api";
 
 function minutesLabel(minutes: number): string {
@@ -11,6 +12,21 @@ export function DigitalWellbeingRailCard({
 }: {
   digitalWellbeing: PlannerDigitalWellbeing;
 }) {
+  const focusDistractedMinutes = useMemo(
+    () =>
+      Math.round(
+        digitalWellbeing.focus_block_compliance.reduce(
+          (sum, b) => sum + b.distraction_seconds,
+          0,
+        ) / 60,
+      ),
+    [digitalWellbeing.focus_block_compliance],
+  );
+
+  const hasFocusDistractions =
+    digitalWellbeing.focus_block_compliance.length > 0 &&
+    focusDistractedMinutes > 0;
+
   const isEmpty =
     digitalWellbeing.totals.lost_minutes === 0 &&
     digitalWellbeing.totals.opens === 0 &&
@@ -30,10 +46,29 @@ export function DigitalWellbeingRailCard({
         </p>
       ) : (
         <>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="font-serif text-2xl text-text-primary">
-              {minutesLabel(digitalWellbeing.totals.lost_minutes)}
-            </span>
+          {hasFocusDistractions && (
+            <div className="mt-3 flex items-baseline justify-between">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-text-muted">
+                  In focus slots
+                </div>
+                <span className="font-serif text-2xl text-error-primary">
+                  {minutesLabel(focusDistractedMinutes)}
+                </span>
+              </div>
+            </div>
+          )}
+          <div
+            className={`mt-3 flex items-baseline justify-between ${hasFocusDistractions ? "border-t border-border-subtle pt-3" : ""}`}
+          >
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-text-muted">
+                Total distracted time
+              </div>
+              <span className="font-serif text-2xl text-text-primary">
+                {minutesLabel(digitalWellbeing.totals.lost_minutes)}
+              </span>
+            </div>
             <span className="text-[11px] text-text-muted">
               {digitalWellbeing.totals.opens} opens
             </span>
