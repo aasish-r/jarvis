@@ -112,4 +112,9 @@ export const PAGE_META: Record<PageId, PageMeta> = {
     supportedWidgets: [],
     defaultRailWidgets: [],
   },
+  mental_health: {
+    id: "mental_health",
+    supportedWidgets: ["wellbeing_today", "open_goals", "jarvis_memory"],
+    defaultRailWidgets: ["wellbeing_today", "open_goals"],
+  },
 };

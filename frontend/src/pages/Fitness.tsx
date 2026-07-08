@@ -1,10 +1,9 @@
-import { FocusCoachDashboard } from "../components/FocusCoachDashboard";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DayMealsList } from "../components/DayMealsList";
 import { DayWorkoutsList } from "../components/DayWorkoutsList";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
-import { FitnessHeader, type FitnessTab } from "../components/FitnessHeader";
+import { FitnessHeader } from "../components/FitnessHeader";
 import { FitnessStatRow } from "../components/FitnessStatRow";
 import { DeficitChart } from "../components/DeficitChart";
 import { DietChart } from "../components/DietChart";
@@ -34,7 +33,6 @@ function isValidIsoDate(value: string): boolean {
 export function Fitness() {
   const today = todayIso();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as FitnessTab) ?? "physical";
 
   const rawDateParam = params.get("date");
   // Defensive: clamp invalid or future dates back to today.
@@ -53,12 +51,6 @@ export function Fitness() {
     setParams(nextParams, { replace: false });
   }
 
-  function onTabChange(next: FitnessTab) {
-    const nextParams = new URLSearchParams(params);
-    nextParams.set("tab", next);
-    setParams(nextParams);
-  }
-
   const { data: dashboard } = useFitnessDashboard(selectedDate);
 
   // Meal list query follows the selected physical day. Returns full
@@ -72,15 +64,6 @@ export function Fitness() {
   const update = useUpdateSuggestion();
   const [pending, setPending] = useState<Suggestion[]>([]);
 
-  if (tab === "mental") {
-    return (
-      <div className="px-6 py-8 max-w-3xl">
-        <FitnessHeader tab="mental" onTabChange={onTabChange} />
-        <FocusCoachDashboard />
-      </div>
-    );
-  }
-
   const showProfileBanner = profile && !profile.is_complete;
   // Pass the full NutritionLogWithIngredients[] from /api/fitness/meals straight
   // through. No reshaping — DayMealsList expects this shape directly. While the
@@ -89,7 +72,7 @@ export function Fitness() {
 
   return (
     <div className="px-6 py-8 max-w-3xl">
-      <FitnessHeader tab="physical" onTabChange={onTabChange} />
+      <FitnessHeader />
       {showProfileBanner && <ProfileSetupBanner />}
 
       <FitnessCaptureBox

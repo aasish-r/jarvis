@@ -6,6 +6,7 @@ import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
 import { Fitness } from "./pages/Fitness";
 import { Goals } from "./pages/Goals";
+import { MentalHealth } from "./pages/MentalHealth";
 import { Guidelines } from "./pages/Guidelines";
 import { Journal } from "./pages/Journal";
 import { Learnings } from "./pages/Learnings";
@@ -63,6 +64,7 @@ function App() {
               element={<SessionResolutionPage />}
             />
             <Route path="/fitness" element={<Fitness />} />
+            <Route path="/mental-health" element={<MentalHealth />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
         </Routes>
