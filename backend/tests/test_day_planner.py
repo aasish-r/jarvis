@@ -380,6 +380,7 @@ async def test_day_planner_prompt_uses_sleep_context_for_learning_relevance(
 
 @pytest.mark.asyncio
 async def test_recent_feedback_serializes_utc_timestamps(db, sample_user):
+    created_at = datetime.now(UTC) - timedelta(days=1)
     db.add(
         AiAuditLog(
             user_id=sample_user.id,
@@ -390,7 +391,7 @@ async def test_recent_feedback_serializes_utc_timestamps(db, sample_user):
             user_decision=None,
             user_edits=None,
             model_used="test",
-            created_at=datetime(2026, 7, 1, 6, 30, tzinfo=UTC),
+            created_at=created_at,
         )
     )
     await db.flush()
@@ -398,13 +399,14 @@ async def test_recent_feedback_serializes_utc_timestamps(db, sample_user):
     feedback = await _get_recent_feedback(db, sample_user.id)
 
     assert feedback is not None
-    assert '"created_at": "2026-07-01T06:30:00Z"' in feedback
+    assert f'"created_at": "{created_at.isoformat().replace("+00:00", "Z")}"' in feedback
 
 
 @pytest.mark.asyncio
 async def test_recent_feedback_normalizes_non_utc_offsets():
+    created_at_utc = datetime.now(UTC) - timedelta(days=1)
     log = SimpleNamespace(
-        created_at=datetime(2026, 7, 1, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))),
+        created_at=created_at_utc.astimezone(timezone(timedelta(hours=5, minutes=30))),
         output_data={"action": "accepted", "reason": "Good fit"},
     )
     db = AsyncMock()
@@ -413,4 +415,4 @@ async def test_recent_feedback_normalizes_non_utc_offsets():
     feedback = await _get_recent_feedback(db, "user-1")
 
     assert feedback is not None
-    assert '"created_at": "2026-07-01T06:30:00Z"' in feedback
+    assert f'"created_at": "{created_at_utc.isoformat().replace("+00:00", "Z")}"' in feedback
