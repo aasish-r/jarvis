@@ -1,5 +1,6 @@
 import type { DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
 import { PlanErrorCard } from "../components/PlanErrorCard";
@@ -15,6 +16,7 @@ import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
+import { todayLocalIso } from "../lib/dates";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { plannerPageStore } from "../stores/plannerPageStore";
 import type {
@@ -33,6 +35,10 @@ const LIFE_AREA_FILTERS: Array<{ value: LifeAreaFilter; label: string }> = [
   { value: "personal", label: "Personal" },
 ];
 
+function isValidIsoDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
 function matchesLifeAreaFilter(
   lifeArea: LifeArea | undefined,
   filter: LifeAreaFilter,
@@ -41,10 +47,25 @@ function matchesLifeAreaFilter(
 }
 
 export function Planner() {
-  const [selectedDate, setSelectedDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const today = todayLocalIso();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawDateParam = searchParams.get("date");
+  const selectedDate =
+    rawDateParam && isValidIsoDate(rawDateParam) ? rawDateParam : today;
   const [lifeAreaFilter, setLifeAreaFilter] = useState<LifeAreaFilter>("all");
+
+  const setSelectedDate = useCallback(
+    (next: string) => {
+      const nextParams = new URLSearchParams(searchParams);
+      if (next === today) {
+        nextParams.delete("date");
+      } else {
+        nextParams.set("date", next);
+      }
+      setSearchParams(nextParams, { replace: false });
+    },
+    [searchParams, setSearchParams, today],
+  );
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
   const { createSlot, updateSlot, deleteSlot } = usePlannerSlots(selectedDate);
