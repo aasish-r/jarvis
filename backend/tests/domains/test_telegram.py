@@ -175,6 +175,31 @@ async def test_complete_linking_valid_token(db):
     assert result.telegram_chat_id == "777888"
 
 
+async def test_complete_linking_replaces_existing_chat_link(db):
+    old_user = await _create_user(db, email="link-old@test.com")
+    new_user = await _create_user(db, email="link-new@test.com")
+
+    old_settings_result = await db.execute(
+        select(UserSettings).where(UserSettings.user_id == old_user.id)
+    )
+    old_settings = old_settings_result.scalar_one()
+    old_settings.telegram_chat_id = "777888"
+    await db.flush()
+
+    token = await generate_link_token(db, new_user.id)
+    result = await complete_linking(db, token, chat_id="777888")
+
+    assert result is not None
+    assert result.user_id == new_user.id
+    assert result.telegram_chat_id == "777888"
+
+    refreshed_old_result = await db.execute(
+        select(UserSettings).where(UserSettings.user_id == old_user.id)
+    )
+    refreshed_old = refreshed_old_result.scalar_one()
+    assert refreshed_old.telegram_chat_id is None
+
+
 async def test_complete_linking_expired_token(db):
     user = await _create_user(db, email="link3@test.com")
     token_obj = TelegramLinkToken(
