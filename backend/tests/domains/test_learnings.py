@@ -331,6 +331,35 @@ async def test_approve_learning_suggestion_creates_learning(client, auth_headers
     assert listed.json()[0]["title"] == "Don't put a high bar to start"
 
 
+async def test_approve_learning_suggestion_coerces_blank_tags(client, auth_headers, db):
+    from app.domains.suggestions.models import Suggestion
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    user_id = user_res.json()["id"]
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="learning",
+        body_text="Thinking is what I'm avoiding, not work itself",
+        parsed_data={
+            "title": "Thinking is what I'm avoiding, not work itself",
+            "lesson": "Thinking is the workout.",
+            "trigger_pattern": "Avoiding the friction of thinking",
+            "reframe": "The friction is growth.",
+            "jarvis_reminder": "Thinking is the workout.",
+            "tags": "",
+        },
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    approved = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=auth_headers)
+    assert approved.status_code == 200, approved.text
+
+    listed = await client.get("/api/learnings", headers=auth_headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()[0]["tags"] == []
+
+
 async def test_approve_invalid_learning_suggestion_rejected(client, auth_headers, db):
     from app.domains.suggestions.models import Suggestion
 

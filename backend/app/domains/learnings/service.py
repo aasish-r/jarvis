@@ -91,7 +91,14 @@ async def create_learning(db: AsyncSession, user_id: str, data: dict) -> Learnin
 
 
 async def materialize_learning_suggestion(db: AsyncSession, user_id: str, data: dict) -> Learning:
-    validated = LearningCreate.model_validate(data)
+    payload = dict(data)
+    tags = payload.get("tags")
+    if tags is None:
+        payload.pop("tags", None)
+    elif isinstance(tags, str):
+        stripped = tags.strip()
+        payload["tags"] = [stripped] if stripped else []
+    validated = LearningCreate.model_validate(payload)
     return await create_learning(db, user_id, validated.model_dump())
 
 
