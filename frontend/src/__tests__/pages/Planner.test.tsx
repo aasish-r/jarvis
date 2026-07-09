@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
+import { todayLocalIso } from "../../lib/dates";
 import { plannerPageStore } from "../../stores/plannerPageStore";
 import type { AiPlanResponse, DayPlan } from "../../types/api";
 
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   approveAll: vi.fn(),
   rejectAll: vi.fn(),
   updateSettings: vi.fn(),
+  dayPlanDate: "",
   dayPlan: null as unknown as {
     dayPlan: DayPlan | null;
     loading: boolean;
@@ -102,7 +104,10 @@ vi.mock("../../components/PlannerSetupCard", () => ({
 }));
 
 vi.mock("../../hooks/useDayPlan", () => ({
-  useDayPlan: () => mocks.dayPlan,
+  useDayPlan: (date: string) => {
+    mocks.dayPlanDate = date;
+    return mocks.dayPlan;
+  },
 }));
 
 vi.mock("../../hooks/usePlannerSlots", () => ({
@@ -128,13 +133,13 @@ vi.mock("../../hooks/useAuth", () => ({
   useAuth: () => ({ user: { id: "user-1" } }),
 }));
 
-function renderPlanner() {
+function renderPlanner(route = "/planner") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[route]}>
       <QueryClientProvider client={queryClient}>
         <Planner />
       </QueryClientProvider>
@@ -152,6 +157,7 @@ beforeEach(() => {
   mocks.approveAll.mockReset();
   mocks.rejectAll.mockReset();
   mocks.updateSettings.mockReset();
+  mocks.dayPlanDate = "";
 
   mocks.dayPlan = {
     dayPlan: {
@@ -262,6 +268,12 @@ beforeEach(() => {
 });
 
 describe("Planner", () => {
+  it("hydrates the selected day from the URL", () => {
+    renderPlanner("/planner?date=2026-05-28");
+
+    expect(mocks.dayPlanDate).toBe("2026-05-28");
+  });
+
   it("filters scheduled blocks, proposed blocks, and the task rail by life area", () => {
     renderPlanner();
 
@@ -300,7 +312,7 @@ describe("Planner", () => {
 
   it("includes the task life area when dragging a backlog task into the grid", async () => {
     renderPlanner();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayLocalIso();
 
     await waitFor(() =>
       expect(plannerPageStore.getSnapshot().onDragEnd).not.toBeNull(),

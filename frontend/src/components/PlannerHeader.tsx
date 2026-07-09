@@ -1,3 +1,4 @@
+import { todayLocalIso } from "../lib/dates";
 import { DateStrip } from "./DateStrip";
 
 interface Props {
@@ -6,7 +7,7 @@ interface Props {
 }
 
 function todayDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 export function PlannerHeader({ selectedDate, onSelectDate }: Props) {

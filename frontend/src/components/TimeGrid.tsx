@@ -8,6 +8,7 @@ import type {
   SlotCreateRequest,
   SlotUpdateRequest,
 } from "../types/api";
+import { todayLocalIso } from "../lib/dates";
 import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
 import { timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
@@ -38,7 +39,7 @@ interface Props {
 }
 
 function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalIso();
 }
 
 function getNowPixel(): number {

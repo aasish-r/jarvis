@@ -6,6 +6,11 @@ const DOT_THRESHOLD_PX = 4;
 const SHORT_TICK_HEIGHT_PX = 8;
 const SHORT_DOT_SIZE_PX = 6;
 
+function isoToLocalClock(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 export function PlannerDistractionOverlay({
   segments,
 }: {
@@ -19,8 +24,11 @@ export function PlannerDistractionOverlay({
       className="pointer-events-none absolute inset-0 z-0"
     >
       {segments.map((segment, index) => {
-        const top = timeToPixel(segment.start);
-        const rawHeight = Math.max(timeToPixel(segment.end) - top, 0);
+        const top = timeToPixel(isoToLocalClock(segment.start));
+        const rawHeight = Math.max(
+          timeToPixel(isoToLocalClock(segment.end)) - top,
+          0,
+        );
 
         if (segment.active_minutes < SHORT_SESSION_MINUTES) {
           if (rawHeight < DOT_THRESHOLD_PX) {
