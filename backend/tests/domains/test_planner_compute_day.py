@@ -94,6 +94,36 @@ async def test_compute_day_scheduled_blocks(client, auth_and_user, mock_gcal_emp
     assert "tasks" in block
 
 
+async def test_compute_day_includes_late_local_slot_on_same_day(
+    client, auth_and_user, mock_gcal_empty
+):
+    """A late IST planner slot should stay on the same local day after refresh."""
+    headers, _ = auth_and_user
+
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "title": "Late local slot",
+            "block_type": "focus",
+            "starts_at": "2026-07-09T19:00:00",
+            "ends_at": "2026-07-09T20:00:00",
+            "source": "manual",
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+
+    day_res = await client.get("/api/planner/day?date=2026-07-09", headers=headers)
+    assert day_res.status_code == 200, day_res.text
+    blocks = day_res.json()["scheduled_blocks"]
+    assert any(block["title"] == "Late local slot" for block in blocks)
+
+    next_day_res = await client.get("/api/planner/day?date=2026-07-10", headers=headers)
+    assert next_day_res.status_code == 200, next_day_res.text
+    next_day_blocks = next_day_res.json()["scheduled_blocks"]
+    assert all(block["title"] != "Late local slot" for block in next_day_blocks)
+
+
 # ---- Test 3: Unscheduled tasks appear sorted by priority ----
 
 
