@@ -3,7 +3,7 @@ import secrets
 import string
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.settings.models import UserSettings
@@ -53,6 +53,12 @@ async def complete_linking(db: AsyncSession, token: str, chat_id: str) -> UserSe
         await db.delete(link_token)
         await db.flush()
         return None
+
+    await db.execute(
+        update(UserSettings)
+        .where(UserSettings.telegram_chat_id == chat_id, UserSettings.user_id != link_token.user_id)
+        .values(telegram_chat_id=None)
+    )
 
     settings_result = await db.execute(
         select(UserSettings).where(UserSettings.user_id == link_token.user_id)
