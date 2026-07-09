@@ -29,6 +29,23 @@ async def handle_reply(
     actions: list[dict] = []
     text_clean = (text or "").strip()
 
+    async def _comment_reply(body: str) -> list[dict]:
+        result = await apply_task_action(
+            db,
+            user_id,
+            action="comment",
+            target_task_id=task.id,
+            confidence=1.0,
+            auto_applied=True,
+            payload={
+                "body": body,
+                "source": "telegram_reply",
+                "attachment_ids": [],
+                "source_message_id": source_message_id,
+            },
+        )
+        return [result]
+
     # 1. Photos → always a comment with caption (or no body if no caption)
     if photo_attachment_ids:
         result = await apply_task_action(
@@ -69,31 +86,26 @@ async def handle_reply(
     # 3. Fallback: classify-only LLM
     if not text_clean or llm is None:
         # Empty reply or no LLM available → treat as a comment
-        result = await apply_task_action(
-            db,
-            user_id,
-            action="comment",
-            target_task_id=task.id,
-            confidence=1.0,
-            auto_applied=True,
-            payload={
-                "body": text_clean or "(empty reply)",
-                "source": "telegram_reply",
-                "attachment_ids": [],
-                "source_message_id": source_message_id,
-            },
-        )
-        actions.append(result)
-        return actions
+        return await _comment_reply(text_clean or "(empty reply)")
 
     from app.ai.reply_classifier_llm import classify_reply_with_llm
 
-    classified = await classify_reply_with_llm(
-        llm,
-        task_title=task.title,
-        task_status=task.status,
-        text=text_clean,
-    )
+    try:
+        classified = await classify_reply_with_llm(
+            llm,
+            task_title=task.title,
+            task_status=task.status,
+            text=text_clean,
+        )
+    except Exception:
+        logger.warning(
+            "Reply classifier failed user=%s task=%s — falling back to comment",
+            user_id,
+            task.id,
+            exc_info=True,
+        )
+        return await _comment_reply(text_clean)
+
     for a in classified:
         payload = a.model_dump(exclude={"action"}, exclude_none=True)
         if a.action == "comment":
