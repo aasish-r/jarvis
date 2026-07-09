@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock
+
 import pytest
 
 
@@ -54,3 +56,37 @@ async def test_reply_with_photo_only_creates_comment(db, sample_user, fake_gcs):
     assert [act["action"] for act in actions] == ["comment"]
     await db.refresh(a)
     assert a.comment_id is not None
+
+
+@pytest.mark.asyncio
+async def test_reply_classifier_failure_falls_back_to_comment(
+    db, sample_user, fake_gcs, monkeypatch
+):
+    from app.ai import reply_classifier_llm
+    from app.domains.tasks.models import Task
+    from app.domains.telegram.inbound_reply import handle_reply
+
+    t = Task(user_id=sample_user.id, title="Talk about doors", status="confirmed")
+    db.add(t)
+    await db.flush()
+
+    monkeypatch.setattr(
+        reply_classifier_llm,
+        "classify_reply_with_llm",
+        AsyncMock(side_effect=ValueError("bad parse")),
+    )
+
+    llm = object()
+    actions = await handle_reply(
+        db,
+        user_id=sample_user.id,
+        task=t,
+        text="schedule tomorrow",
+        photo_attachment_ids=[],
+        source_message_id="42",
+        llm=llm,
+    )
+
+    assert [a["action"] for a in actions] == ["comment"]
+    await db.refresh(t)
+    assert t.status == "confirmed"
