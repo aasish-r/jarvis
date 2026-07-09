@@ -41,7 +41,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     """Compute the full day plan for a user on a given date."""
     start_utc, end_utc = await day_bounds(db, user_id, d)
 
-    day_blocks = await list_slots_for_day(db, user_id, start_utc, end_utc)
+    day_blocks = await list_slots_for_day(db, user_id, d)
     reality_map = await get_reality_overlay(db, user_id, d)
     blocks_out = []
     for block in day_blocks:

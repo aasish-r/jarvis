@@ -284,10 +284,9 @@ async def list_focus_habit_completion_state(
 
 
 async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict:
-    start_dt, end_dt = _day_bounds(day)
     slots = [
         slot
-        for slot in await list_slots_for_day(db, user_id, start_dt, end_dt)
+        for slot in await list_slots_for_day(db, user_id, day)
         if slot.block_type in {"focus", "task"}
     ]
     focus_windows = [(slot.starts_at, slot.ends_at) for slot in slots]

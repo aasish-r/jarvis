@@ -3,7 +3,7 @@
 import logging
 import uuid
 from datetime import date as date_type
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -185,17 +185,17 @@ async def get_slot(db: AsyncSession, user_id: str, slot_id: str) -> TimeBlock | 
     return result.scalar_one_or_none()
 
 
-async def list_slots_for_day(
-    db: AsyncSession, user_id: str, start_utc: datetime, end_utc: datetime
-) -> list[TimeBlock]:
-    """Return visible day slots whose starts_at falls within [start_utc, end_utc)."""
+async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> list[TimeBlock]:
+    """Return visible day slots whose starts_at falls within the user's local day."""
+    start_local = datetime.combine(day, time.min)
+    end_local = start_local + timedelta(days=1)
     result = await db.execute(
         select(TimeBlock)
         .options(selectinload(TimeBlock.feedback))
         .where(
             TimeBlock.user_id == user_id,
-            TimeBlock.starts_at >= start_utc,
-            TimeBlock.starts_at < end_utc,
+            TimeBlock.starts_at >= start_local,
+            TimeBlock.starts_at < end_local,
             TimeBlock.status.in_(["planned", "done", "missed"]),
         )
         .order_by(TimeBlock.starts_at)
