@@ -15,7 +15,7 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         "Determine which life domains are mentioned in this journal entry. "
         "Return JSON with boolean fields: has_tasks, has_fitness, has_nutrition, "
         "has_sleep, has_mental, has_events, has_goal_progress, has_task_action, "
-        "has_journal_reflection. "
+        "has_journal_reflection, has_physical_health_issues, has_mental_health_issues. "
         "Only set true if the entry explicitly mentions or clearly implies "
         "activity in that domain.\n\n"
         "Classification guidance:\n"
@@ -40,7 +40,10 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         '(e.g. "burned out today", "scrolled too much", "felt scattered", '
         '"had a great deep-work session", "wasted the afternoon"). Reflection '
         "language indicates the user wants context grounded in how today actually "
-        "went, not just facts to log."
+        "went, not just facts to log.\n"
+        "- has_physical_health_issues / has_mental_health_issues: TRUE only for an explicit "
+        "physical or mental health issue observation. Do not set these for workouts, nutrition, "
+        "focus sessions, generic transient adjectives, images, or a diagnosis."
     )
     user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user
@@ -141,7 +144,8 @@ def extraction_prompt(
 
     item_types = (
         '"task", "task_action", "workout", "weight", "meal", "meal_skip", '
-        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone"'
+        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone", '
+        '"physical_health_issue", "mental_health_issue"'
     )
     learning_guidance = ""
     if journal_reflection:
@@ -265,6 +269,12 @@ def extraction_prompt(
         "  - event: {event_type, category, data}\n"
         "  - goal_progress: {sentiment (1-5, where 1=frustrated 3=neutral 5=elated), "
         "note (what the user said about their progress)}\n"
+        "  - physical_health_issue / mental_health_issue: {domain ('physical' or 'mental'), "
+        "issue_name, category, start_date (YYYY-MM-DD or null), end_date (YYYY-MM-DD or null), "
+        "time_of_day (HH:MM or null), duration_text, severity, body_area, impact, accompanying, "
+        "user_context, things_tried, reported_response, note, source_excerpt}. Preserve a short "
+        "verbatim source_excerpt; leave every unstated field null. Never diagnose, infer a cause, "
+        "recommend treatment, or interpret images.\n"
         f"{learning_guidance}"
         "- goal_id: if the item clearly relates to a user goal, include the "
         "goal id. Otherwise omit. For tasks, also include goal_id inside parsed_data "
