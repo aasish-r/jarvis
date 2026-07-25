@@ -28,4 +28,22 @@ describe("TopNav", () => {
       "/learnings",
     );
   });
+
+  it("labels the physical health destination in the track menu", () => {
+    render(
+      <MemoryRouter>
+        <TopNav
+          userName="Test User"
+          onLogout={vi.fn()}
+          bellSlot={<div />}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Track" }));
+
+    expect(
+      screen.getByRole("link", { name: "Physical Health" }),
+    ).toHaveAttribute("href", "/fitness");
+  });
 });
