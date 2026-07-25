@@ -193,6 +193,7 @@ class VisitBrief(Base):
     include_period_overlap: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     include_interventions: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     include_excerpts: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    excerpt_occurrence_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     image_attachment_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     help_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     content_text: Mapped[str] = mapped_column(Text, nullable=False, default="")

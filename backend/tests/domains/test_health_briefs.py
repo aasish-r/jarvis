@@ -42,7 +42,7 @@ async def test_create_brief_uses_only_selected_records_and_optional_sections(db,
 
     selected = await seed_issue(db, sample_user.id)
     ignored = await seed_issue(db, sample_user.id, name="Nausea")
-    await seed_occurrence(
+    selected_excerpt = await seed_occurrence(
         db,
         sample_user.id,
         selected.id,
@@ -54,6 +54,14 @@ async def test_create_brief_uses_only_selected_records_and_optional_sections(db,
         reported_response="helped",
         source_type="journal",
         source_excerpt="Selected excerpt",
+    )
+    await seed_occurrence(
+        db,
+        sample_user.id,
+        selected.id,
+        start_date=date(2026, 7, 22),
+        source_type="journal",
+        source_excerpt="Unselected excerpt",
     )
     await seed_occurrence(
         db, sample_user.id, ignored.id, severity=8, source_excerpt="Must not appear"
@@ -70,6 +78,8 @@ async def test_create_brief_uses_only_selected_records_and_optional_sections(db,
             date_from=date(2026, 7, 1),
             date_to=date(2026, 7, 31),
             issue_ids=[selected.id],
+            include_excerpts=True,
+            excerpt_occurrence_ids=[selected_excerpt.id],
             help_note="Please help identify patterns.",
         ),
     )
@@ -80,14 +90,15 @@ async def test_create_brief_uses_only_selected_records_and_optional_sections(db,
     assert "Please help identify patterns." in brief.content_text
     assert "2026-07-01 to 2026-07-31" in brief.content_text
     assert "First reported: 2026-07-20" in brief.content_text
-    assert "Latest reported: 2026-07-21" in brief.content_text
-    assert "Reported on 2 unique day(s)" in brief.content_text
-    assert "Observed run: 2026-07-20 to 2026-07-21 (2 days)" in brief.content_text
+    assert "Latest reported: 2026-07-22" in brief.content_text
+    assert "Reported on 3 unique day(s)" in brief.content_text
+    assert "Observed run: 2026-07-20 to 2026-07-22 (3 days)" in brief.content_text
     assert "Recorded severity/intensity: 3–3" in brief.content_text
     assert "light sensitivity" in brief.content_text
     assert "Nausea" not in brief.content_text
     assert "Must not appear" not in brief.content_text
-    assert "Selected excerpt" not in brief.content_text
+    assert "Selected excerpt" in brief.content_text
+    assert "Unselected excerpt" not in brief.content_text
     assert "Things tried" not in brief.content_text
     assert "Period overlap" not in brief.content_text
     assert "Missing data:" in brief.content_text
@@ -138,6 +149,17 @@ async def test_create_brief_rejects_mixed_domain_and_foreign_issue_or_image(db, 
                 **base,
                 issue_ids=[physical.id],
                 image_attachment_ids=[foreign_attachment.id],
+            ),
+        )
+    with pytest.raises(LookupError):
+        await create_brief(
+            db,
+            sample_user.id,
+            VisitBriefCreate(
+                **base,
+                issue_ids=[physical.id],
+                include_excerpts=True,
+                excerpt_occurrence_ids=[foreign_occurrence.id],
             ),
         )
 

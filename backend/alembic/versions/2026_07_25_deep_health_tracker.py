@@ -148,6 +148,7 @@ def upgrade() -> None:
         sa.Column("include_period_overlap", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("include_interventions", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("include_excerpts", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("excerpt_occurrence_ids", sa.JSON(), nullable=False, server_default="[]"),
         sa.Column("image_attachment_ids", sa.JSON(), nullable=False, server_default="[]"),
         sa.Column("help_note", sa.Text()),
         sa.Column("content_text", sa.Text(), nullable=False, server_default=""),
