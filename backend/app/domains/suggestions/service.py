@@ -89,6 +89,8 @@ async def update_suggestion(db: AsyncSession, suggestion: Suggestion, data: dict
 
 
 async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body: str) -> Suggestion:
+    if suggestion.type in {"physical_health_issue", "mental_health_issue"}:
+        raise ValueError("Health suggestions require structured confirmation")
     logger.info("Reparse suggestion id=%s user=%s", suggestion.id, suggestion.user_id)
     llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
     engine = ExtractionEngine(llm)

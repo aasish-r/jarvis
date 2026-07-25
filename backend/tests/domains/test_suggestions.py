@@ -121,6 +121,37 @@ async def test_update_body_text(client, seed_suggestions):
     assert res.json()["body_text"] == "Call amma at 8pm instead"
 
 
+async def test_update_health_suggestion_rejects_free_text_reparse(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="physical_health_issue",
+        body_text="My legs were swollen",
+        parsed_data={"domain": "physical", "issue_name": "Swollen legs"},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    reparse = json.dumps(
+        {
+            "type": "task",
+            "body_text": "Create a task instead",
+            "parsed_data": {"title": "Create a task instead"},
+            "goal_id": None,
+        }
+    )
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(reparse)):
+        response = await client.patch(
+            f"/api/suggestions/{suggestion.id}",
+            headers=headers,
+            json={"body_text": "Create a task instead"},
+        )
+
+    assert response.status_code == 422
+    assert suggestion.type == "physical_health_issue"
+
+
 async def test_suggestions_user_scoped(client, db):
     r1 = await client.post(
         "/api/auth/register",

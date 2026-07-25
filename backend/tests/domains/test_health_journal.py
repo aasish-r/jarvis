@@ -41,6 +41,7 @@ async def test_journal_health_suggestions_are_confirmed_once_and_preserved(clien
                         "domain": "physical",
                         "issue_name": "Swollen legs",
                         "category": "Other",
+                        "start_date": "2026-07-20",
                         "source_excerpt": "my legs were swollen after trekking",
                     },
                 },
@@ -91,6 +92,7 @@ async def test_journal_health_suggestions_are_confirmed_once_and_preserved(clien
     assert occurrence["source_journal_id"] == journal.json()["input_source_id"]
     assert occurrence["source_suggestion_id"] == suggestion["id"]
     assert occurrence["source_excerpt"] == "my legs were swollen after trekking"
+    assert occurrence["start_date"] == "2026-07-20"
 
     repeated = await client.post(
         f"/api/health/suggestions/{suggestion['id']}/confirm",

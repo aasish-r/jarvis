@@ -46,7 +46,9 @@ async def confirm_health_suggestion(
         raise ValueError("Health suggestion must come from a journal entry")
 
     values = request.model_dump(exclude={"source_excerpt"}, exclude_none=True)
-    values["start_date"] = request.start_date or source.date
+    values["start_date"] = (
+        request.start_date or (suggestion.parsed_data or {}).get("start_date") or source.date
+    )
     payload = HealthOccurrenceCreate(**values)
     _, occurrence = await create_occurrence(
         db,
