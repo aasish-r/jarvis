@@ -2,6 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
@@ -12,9 +13,19 @@ engine = create_async_engine(settings.database_url, echo=False)
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
-def run_post_commit_callbacks(session: AsyncSession) -> None:
+def _run_post_commit_callbacks(session) -> None:
     for callback in session.info.pop("post_commit_callbacks", []):
         callback()
+
+
+@event.listens_for(AsyncSession.sync_session_class, "after_commit")
+def _after_commit(session) -> None:
+    _run_post_commit_callbacks(session)
+
+
+@event.listens_for(AsyncSession.sync_session_class, "after_rollback")
+def _after_rollback(session) -> None:
+    session.info.pop("post_commit_callbacks", None)
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:
@@ -24,11 +35,9 @@ async def get_db() -> AsyncIterator[AsyncSession]:
         try:
             yield session
             await session.commit()
-            run_post_commit_callbacks(session)
             logger.debug("DB session committed")
         except Exception:
             await session.rollback()
-            session.info.pop("post_commit_callbacks", None)
             logger.warning("DB session rolled back")
             raise
 
@@ -39,8 +48,6 @@ async def get_async_session():
         try:
             yield session
             await session.commit()
-            run_post_commit_callbacks(session)
         except Exception:
             await session.rollback()
-            session.info.pop("post_commit_callbacks", None)
             raise

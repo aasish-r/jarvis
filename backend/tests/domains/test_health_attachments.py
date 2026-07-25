@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import date
 
 import pytest
@@ -146,8 +147,30 @@ async def test_delete_occurrence_attachments_keeps_storage_on_rollback(db, sampl
 
 
 @pytest.mark.asyncio
+async def test_dependency_context_discards_cleanup_after_explicit_rollback(
+    db, sample_user, fake_gcs, monkeypatch
+):
+    from app.core import db as db_module
+    from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
+
+    @asynccontextmanager
+    async def session_context():
+        yield db
+
+    monkeypatch.setattr(db_module, "async_session", lambda: session_context())
+    async for session in db_module.get_db():
+        occurrence = await _occurrence(session, sample_user.id)
+        attachment = await _uploaded_attachment(session, sample_user.id)
+        await claim_attachments(session, sample_user.id, occurrence.id, [attachment.id])
+        object_key = attachment.gcs_object
+        await delete_occurrence_attachments(session, sample_user.id, occurrence.id)
+        await session.rollback()
+
+    assert object_key not in fake_gcs.deleted
+
+
+@pytest.mark.asyncio
 async def test_delete_occurrence_attachments_deletes_storage_and_rows(db, sample_user, fake_gcs):
-    from app.core.db import run_post_commit_callbacks
     from app.domains.comments.models import CommentAttachment
     from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
     from app.domains.health.models import HealthOccurrenceAttachment
@@ -158,7 +181,6 @@ async def test_delete_occurrence_attachments_deletes_storage_and_rows(db, sample
 
     await delete_occurrence_attachments(db, sample_user.id, occurrence.id)
     await db.commit()
-    run_post_commit_callbacks(db)
 
     assert attachment.gcs_object in fake_gcs.deleted
     assert (await db.execute(select(HealthOccurrenceAttachment))).scalars().all() == []
@@ -169,7 +191,6 @@ async def test_delete_occurrence_attachments_deletes_storage_and_rows(db, sample
 async def test_delete_occurrence_attachments_cleans_rows_when_storage_fails(
     db, sample_user, fake_gcs, monkeypatch, caplog
 ):
-    from app.core.db import run_post_commit_callbacks
     from app.domains.comments import storage
     from app.domains.comments.models import CommentAttachment
     from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
@@ -184,7 +205,6 @@ async def test_delete_occurrence_attachments_cleans_rows_when_storage_fails(
 
     await delete_occurrence_attachments(db, sample_user.id, occurrence.id)
     await db.commit()
-    run_post_commit_callbacks(db)
 
     assert "GCS delete failed" in caplog.text
     assert (await db.execute(select(HealthOccurrenceAttachment))).scalars().all() == []
