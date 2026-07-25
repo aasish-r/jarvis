@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, fireEvent } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { BellCard } from "../components/BellCard";
 import type { Suggestion } from "../types/api";
@@ -24,6 +26,10 @@ function makeSuggestion(overrides: Partial<Suggestion> = {}): Suggestion {
     created_at: "2026-05-09T12:00:00Z",
     ...overrides,
   };
+}
+
+function healthWrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>{children}</QueryClientProvider>;
 }
 
 describe("BellCard", () => {
@@ -59,6 +65,26 @@ describe("BellCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /approve/i }));
     expect(onApprove).toHaveBeenCalledTimes(1);
     expect(onToggleExpand).not.toHaveBeenCalled();
+  });
+
+  it("uses the health review card instead of the generic approval flow", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion({
+          type: "physical_health_issue",
+          body_text: "My legs were swollen after trekking.",
+          parsed_data: { domain: "physical", issue_name: "Swollen legs", category: "Other" },
+        })}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onApprove={vi.fn()}
+        onDismiss={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    { wrapper: healthWrapper });
+
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
   });
 
   it("does not call onApprove when Enter is pressed inside a descendant button", () => {
