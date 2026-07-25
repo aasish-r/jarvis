@@ -1,18 +1,20 @@
 export interface FitnessHeaderProps {
-  tab: "physical" | "mental";
-  onTabChange: (tab: "physical" | "mental") => void;
+  tab: "fitness" | "issues" | "period";
+  onTabChange: (tab: "fitness" | "issues" | "period") => void;
+  showPeriod?: boolean;
 }
 
-export function FitnessHeader({ tab, onTabChange }: FitnessHeaderProps) {
+export function FitnessHeader({ tab, onTabChange, showPeriod = false }: FitnessHeaderProps) {
   return (
     <header className="mb-6 border-b border-border-subtle pb-3">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="font-serif text-2xl text-text-primary">Fitness</h1>
+        <h1 className="font-serif text-2xl text-text-primary">Physical Health</h1>
         <div className="inline-flex rounded-full border border-border-subtle bg-bg-card p-1 text-sm">
           {([
-            ["physical", "Physical"],
-            ["mental", "Mental"],
-          ] as const).map(([key, label]) => (
+            ["fitness", "Fitness"],
+            ["issues", "Issues"],
+            ...(showPeriod ? [["period", "Period"]] : []),
+          ] as ["fitness" | "issues" | "period", string][]).map(([key, label]) => (
             <button
               key={key}
               aria-pressed={tab === key}

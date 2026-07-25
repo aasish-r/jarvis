@@ -153,6 +153,7 @@ vi.mock("../../api/profile", () => ({
 }));
 
 import { getDashboard, getMeals, postCapture } from "../../api/fitness";
+import { getProfile } from "../../api/profile";
 import { Fitness } from "../../pages/Fitness";
 
 function wrap(initial = "/fitness") {
@@ -167,23 +168,37 @@ function wrap(initial = "/fitness") {
 }
 
 describe("Fitness page", () => {
-  it("renders the Physical tab by default with stat row + capture box", async () => {
+  it("renders the Fitness tab by default with stat row + capture box", async () => {
     render(wrap());
-    expect(await screen.findByText("Fitness")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Physical Health" })).toBeInTheDocument();
     expect(
       screen.getByPlaceholderText(/log a meal, weight, workout/i),
     ).toBeInTheDocument();
     expect(await screen.findByText(/72.4 kg/)).toBeInTheDocument();
   });
 
-  it("renders the Mental focus dashboard when ?tab=mental", async () => {
-    render(wrap("/fitness?tab=mental"));
-    expect(
-      await screen.findByText(/Your mornings are sharper/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Trend")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Today" }));
-    expect(screen.getByText(/Deep work: Planner polish/i)).toBeInTheDocument();
+  it("shows Period only for female profiles and falls back to Fitness otherwise", async () => {
+    vi.mocked(getProfile).mockResolvedValueOnce({
+      user_id: "u1", sex_at_birth: "female", birth_year: 1990, height_cm: 178,
+      primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
+    });
+    const { unmount } = render(wrap("/fitness?tab=period"));
+    expect(await screen.findByRole("button", { name: /^period$/i })).toBeInTheDocument();
+    unmount();
+
+    render(wrap("/fitness?tab=period"));
+    expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^period$/i })).not.toBeInTheDocument();
+  });
+
+  it.each(["male", "other", null] as const)("hides Period for %s profiles", async (sex_at_birth) => {
+    vi.mocked(getProfile).mockResolvedValueOnce({
+      user_id: "u1", sex_at_birth, birth_year: 1990, height_cm: 178,
+      primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
+    });
+    render(wrap("/fitness?tab=period"));
+    expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^period$/i })).not.toBeInTheDocument();
   });
 
   it("opens the editor on a portioned meal with the parenthetical and recipe-view ingredients", async () => {

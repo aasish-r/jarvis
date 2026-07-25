@@ -46,10 +46,7 @@ export function DateStrip({
 }: Props) {
   const today = todayDate();
   const [weekCenter, setWeekCenter] = useState(selectedDate);
-  const visibleWeekCenter = getWeekDates(weekCenter).includes(selectedDate)
-    ? weekCenter
-    : selectedDate;
-  const weekDates = getWeekDates(visibleWeekCenter);
+  const weekDates = getWeekDates(weekCenter);
 
   function handleClick(date: string) {
     const hasEntry = entryDates.has(date);
@@ -113,7 +110,7 @@ export function DateStrip({
   return (
     <div className="flex items-center gap-3 mb-4">
       <button
-        onClick={() => setWeekCenter(shiftWeek(visibleWeekCenter, -1))}
+        onClick={() => setWeekCenter(shiftWeek(weekCenter, -1))}
         className="hidden md:block text-text-dim hover:text-text-primary text-base"
         aria-label="Previous week"
       >
@@ -143,7 +140,7 @@ export function DateStrip({
       </div>
 
       <button
-        onClick={() => setWeekCenter(shiftWeek(visibleWeekCenter, 1))}
+        onClick={() => setWeekCenter(shiftWeek(weekCenter, 1))}
         className="hidden md:block text-text-dim hover:text-text-primary text-base"
         aria-label="Next week"
       >
