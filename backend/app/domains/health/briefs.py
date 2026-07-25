@@ -69,6 +69,29 @@ async def _validate_images(
         raise LookupError("Image attachment not found")
 
 
+async def _validate_excerpts(
+    db: AsyncSession, user_id: str, issue_ids: list[str], occurrence_ids: list[str]
+) -> None:
+    if not occurrence_ids:
+        return
+    rows = (
+        (
+            await db.execute(
+                select(HealthOccurrence.id).where(
+                    HealthOccurrence.id.in_(occurrence_ids),
+                    HealthOccurrence.user_id == user_id,
+                    HealthOccurrence.issue_id.in_(issue_ids),
+                    HealthOccurrence.source_excerpt.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(rows) != len(set(occurrence_ids)):
+        raise LookupError("Excerpt occurrence not found")
+
+
 def _dates(occurrences: list[HealthOccurrence], date_from: date, date_to: date) -> set[date]:
     return {
         day
@@ -151,7 +174,11 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
                 "overlapped with recorded bleeding"
             )
         if brief.include_excerpts:
-            excerpts = [item for item in items if item.source_excerpt]
+            excerpts = [
+                item
+                for item in items
+                if item.id in brief.excerpt_occurrence_ids and item.source_excerpt
+            ]
             if excerpts:
                 lines.append("Selected journal excerpts:")
                 lines.extend(f"- {item.start_date}: {item.source_excerpt}" for item in excerpts)
@@ -168,6 +195,7 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
 async def create_brief(db: AsyncSession, user_id: str, data: VisitBriefCreate) -> VisitBrief:
     issues = await _issues(db, user_id, data.domain, data.issue_ids)
     selected_ids = await _selected_issue_ids(db, user_id, issues)
+    await _validate_excerpts(db, user_id, selected_ids, data.excerpt_occurrence_ids)
     await _validate_images(db, user_id, selected_ids, data.image_attachment_ids)
     brief = VisitBrief(user_id=user_id, **data.model_dump())
     db.add(brief)
@@ -214,6 +242,8 @@ async def update_brief(
         raise ValueError("At least one issue_id is required")
     issues = await _issues(db, user_id, brief.domain, issue_ids)
     selected_ids = await _selected_issue_ids(db, user_id, issues)
+    excerpt_ids = values.get("excerpt_occurrence_ids", brief.excerpt_occurrence_ids)
+    await _validate_excerpts(db, user_id, selected_ids, excerpt_ids)
     image_ids = values.get("image_attachment_ids", brief.image_attachment_ids)
     await _validate_images(db, user_id, selected_ids, image_ids)
     for key, value in values.items():

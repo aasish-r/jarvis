@@ -226,6 +226,7 @@ class VisitBriefFields(BaseModel):
     include_period_overlap: bool = False
     include_interventions: bool = False
     include_excerpts: bool = False
+    excerpt_occurrence_ids: list[str] = Field(default_factory=list)
     image_attachment_ids: list[str] = Field(default_factory=list)
     help_note: str | None = None
 
@@ -258,6 +259,7 @@ class VisitBriefUpdate(BaseModel):
     include_period_overlap: bool | None = None
     include_interventions: bool | None = None
     include_excerpts: bool | None = None
+    excerpt_occurrence_ids: list[str] | None = None
     image_attachment_ids: list[str] | None = None
     help_note: str | None = None
     content_text: str | None = None
