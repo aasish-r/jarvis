@@ -7,7 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
+from app.domains.health.attachments import (
+    claim_attachments,
+    delete_occurrence_attachments,
+    update_attachment_metadata,
+)
 from app.domains.health.constants import CATEGORIES_BY_DOMAIN, HEALTH_DOMAINS, normalize_issue_name
 from app.domains.health.models import HealthIssue, HealthOccurrence, HealthOccurrenceAttachment
 from app.domains.health.occurrences import (
@@ -17,6 +21,8 @@ from app.domains.health.occurrences import (
     summarize_issue,
 )
 from app.domains.health.schemas import (
+    HealthAttachmentPatch,
+    HealthAttachmentResponse,
     HealthIssueDetail,
     HealthIssuePatch,
     HealthIssueResponse,
@@ -53,6 +59,28 @@ async def occurrence_response(
 
 def not_found(detail: str = "Not found"):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
+@router.patch(
+    "/occurrence-attachments/{attachment_link_id}", response_model=HealthAttachmentResponse
+)
+async def patch_attachment_route(
+    attachment_link_id: str,
+    payload: HealthAttachmentPatch,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        attachment = await update_attachment_metadata(
+            db,
+            current_user.id,
+            attachment_link_id,
+            caption=payload.caption,
+            body_area_note=payload.body_area_note,
+        )
+    except LookupError:
+        not_found("Attachment not found")
+    return HealthAttachmentResponse.model_validate(attachment)
 
 
 @router.post("/occurrences", status_code=status.HTTP_201_CREATED)

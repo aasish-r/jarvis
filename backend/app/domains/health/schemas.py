@@ -92,6 +92,11 @@ class HealthAttachmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class HealthAttachmentPatch(BaseModel):
+    caption: str | None = None
+    body_area_note: str | None = None
+
+
 class HealthOccurrenceResponse(BaseModel):
     id: str
     issue_id: str
