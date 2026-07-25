@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.comments import storage
 from app.domains.comments.models import CommentAttachment, TaskComment
+from app.domains.health.models import HealthOccurrenceAttachment
 from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ async def create_comment(
                 CommentAttachment.id.in_(attachment_ids),
                 CommentAttachment.user_id == user_id,
                 CommentAttachment.comment_id.is_(None),
+                ~CommentAttachment.id.in_(select(HealthOccurrenceAttachment.attachment_id)),
             )
         )
         rows = list(result.scalars().all())

@@ -104,6 +104,51 @@ async def test_create_telegram_attachment_uses_explicit_id(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_create_comment_cannot_claim_health_owned_attachment(db, sample_user, sample_task):
+    from datetime import date
+
+    from app.domains.comments.service import create_comment, create_telegram_attachment
+    from app.domains.health.attachments import claim_attachments
+    from app.domains.health.models import HealthIssue, HealthOccurrence
+
+    issue = HealthIssue(
+        user_id=sample_user.id,
+        domain="physical",
+        display_name="Headache",
+        normalized_name="headache",
+        primary_category="Neurological",
+    )
+    db.add(issue)
+    await db.flush()
+    occurrence = HealthOccurrence(
+        user_id=sample_user.id,
+        issue_id=issue.id,
+        start_date=date(2026, 7, 25),
+        source_type="direct",
+    )
+    db.add(occurrence)
+    await db.flush()
+    attachment = await create_telegram_attachment(
+        db,
+        sample_user.id,
+        gcs_object=f"users/{sample_user.id}/comments/image.jpg",
+        mime_type="image/jpeg",
+        size_bytes=100,
+    )
+    await claim_attachments(db, sample_user.id, occurrence.id, [attachment.id])
+
+    with pytest.raises(LookupError):
+        await create_comment(
+            db,
+            sample_user.id,
+            sample_task.id,
+            body=None,
+            source="web",
+            attachment_ids=[attachment.id],
+        )
+
+
+@pytest.mark.asyncio
 async def test_delete_comment_cascades_and_queues_gcs_deletes(
     db, sample_user, sample_task, fake_gcs
 ):
