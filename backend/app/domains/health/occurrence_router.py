@@ -7,8 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
 from app.domains.health.constants import CATEGORIES_BY_DOMAIN, HEALTH_DOMAINS, normalize_issue_name
-from app.domains.health.models import HealthIssue, HealthOccurrence
+from app.domains.health.models import HealthIssue, HealthOccurrence, HealthOccurrenceAttachment
 from app.domains.health.occurrences import (
     create_occurrence,
     find_exact_issue,
@@ -28,13 +29,26 @@ from app.domains.health.schemas import (
 router = APIRouter(prefix="/api/health", tags=["health"])
 
 
-def occurrence_response(occurrence: HealthOccurrence) -> HealthOccurrenceResponse:
+async def occurrence_response(
+    db: AsyncSession, occurrence: HealthOccurrence
+) -> HealthOccurrenceResponse:
     values = {
         field: getattr(occurrence, field)
         for field in HealthOccurrenceResponse.model_fields
         if field != "attachments"
     }
-    return HealthOccurrenceResponse.model_validate({**values, "attachments": []})
+    attachments = (
+        (
+            await db.execute(
+                select(HealthOccurrenceAttachment).where(
+                    HealthOccurrenceAttachment.occurrence_id == occurrence.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return HealthOccurrenceResponse.model_validate({**values, "attachments": attachments})
 
 
 def not_found(detail: str = "Not found"):
@@ -48,14 +62,19 @@ async def create_occurrence_route(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        issue, occurrence = await create_occurrence(db, current_user.id, payload)
+        async with db.begin_nested():
+            issue, occurrence = await create_occurrence(db, current_user.id, payload)
+            await claim_attachments(db, current_user.id, occurrence.id, payload.attachment_ids)
     except LookupError:
-        not_found("Issue not found")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Issue or attachment not found",
+        ) from None
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return {
         "issue": HealthIssueResponse.model_validate(issue),
-        "occurrence": occurrence_response(occurrence),
+        "occurrence": await occurrence_response(db, occurrence),
     }
 
 
@@ -85,7 +104,7 @@ async def patch_occurrence_route(
         setattr(occurrence, key, value)
     await db.flush()
     await db.refresh(occurrence)
-    return occurrence_response(occurrence)
+    return await occurrence_response(db, occurrence)
 
 
 @router.delete("/occurrences/{occurrence_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -102,6 +121,7 @@ async def delete_occurrence_route(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Cannot write through a merged issue"
         )
+    await delete_occurrence_attachments(db, current_user.id, occurrence.id)
     await db.delete(occurrence)
     await db.flush()
 
@@ -215,5 +235,5 @@ async def get_issue_route(
         .all()
     )
     return HealthIssueDetail.model_validate(summary).model_copy(
-        update={"occurrences": [occurrence_response(item) for item in occurrences]}
+        update={"occurrences": [await occurrence_response(db, item) for item in occurrences]}
     )
