@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { Suggestion } from "../types/api";
 import { InlineEdit } from "./InlineEdit";
 import { CaloriesChip } from "./CaloriesChip";
+import { HealthSuggestionCard } from "./HealthSuggestionCard";
 
 interface Props {
   suggestion: Suggestion;
@@ -20,6 +21,13 @@ export function BellCard({
   onDismiss,
   onEdit,
 }: Props) {
+  if (
+    suggestion.type === "physical_health_issue" ||
+    suggestion.type === "mental_health_issue"
+  ) {
+    return <HealthSuggestionCard suggestion={suggestion} onDismiss={onDismiss} />;
+  }
+
   const isHighPriority =
     typeof suggestion.parsed_data["priority"] === "number" &&
     (suggestion.parsed_data["priority"] as number) >= 4;

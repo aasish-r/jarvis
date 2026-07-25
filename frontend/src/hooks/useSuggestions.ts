@@ -6,6 +6,23 @@ import {
   getCount,
   listPending,
 } from "../api/suggestions";
+import { confirmHealthSuggestion } from "../api/health";
+import type { HealthSuggestion } from "../types/health";
+
+export function useConfirmHealthSuggestion() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: HealthSuggestion }) =>
+      confirmHealthSuggestion(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["suggestions"] });
+      queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
+      queryClient.invalidateQueries({ queryKey: ["health"] });
+    },
+  });
+  return (id: string, payload: HealthSuggestion) =>
+    mutation.mutateAsync({ id, payload });
+}
 
 export function useSuggestions() {
   const queryClient = useQueryClient();
