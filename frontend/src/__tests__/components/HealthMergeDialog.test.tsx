@@ -1,5 +1,42 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-vi.mock("../../api/health", () => ({ listMergeCandidates: vi.fn().mockResolvedValue([]), mergeHealthIssue: vi.fn(), reverseHealthIssueMerge: vi.fn() }));
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { listMergeCandidatesMock, mergeHealthIssueMock, reverseHealthIssueMergeMock } = vi.hoisted(() => ({ listMergeCandidatesMock: vi.fn(), mergeHealthIssueMock: vi.fn(), reverseHealthIssueMergeMock: vi.fn() }));
+vi.mock("../../api/health", () => ({
+  listMergeCandidates: listMergeCandidatesMock,
+  mergeHealthIssue: mergeHealthIssueMock,
+  reverseHealthIssueMerge: reverseHealthIssueMergeMock,
+}));
 import { HealthMergeDialog } from "../../components/HealthMergeDialog";
-describe("HealthMergeDialog", () => { it("explains preservation", () => { render(<HealthMergeDialog issue={{ id: "1", domain: "mental", display_name: "Stress", normalized_name: "stress", primary_category: "Mood and emotions", merged_into_id: null, created_at: "", updated_at: "", first_reported_date: null, latest_reported_date: null, reported_day_count: 0, observed_runs: [], period_overlap: null }} onClose={() => {}} onChanged={() => {}} />); expect(screen.getByText(/occurrences remain preserved/)).toBeVisible(); }); });
+
+const issue = { id: "source", domain: "mental" as const, display_name: "Stress", normalized_name: "stress", primary_category: "Mood and emotions", merged_into_id: null, created_at: "", updated_at: "", first_reported_date: "2026-01-01", latest_reported_date: "2026-01-04", reported_day_count: 3, observed_runs: [], period_overlap: null };
+
+describe("HealthMergeDialog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listMergeCandidatesMock.mockResolvedValue([
+      { ...issue, id: "mental", display_name: "Anxiety", primary_category: "Anxiety and stress", first_reported_date: "2026-01-02", latest_reported_date: "2026-01-05", reported_day_count: 4, recent_excerpts: ["Could not settle"] },
+      { ...issue, id: "physical", domain: "physical", display_name: "Pain", primary_category: "Pain", recent_excerpts: ["Should never render"] },
+    ]);
+    mergeHealthIssueMock.mockResolvedValue({ id: "merge-1" });
+    reverseHealthIssueMergeMock.mockResolvedValue({});
+  });
+
+  it("shows only same-domain candidates and merges then reverses with a fixed category selector", async () => {
+    render(<HealthMergeDialog issue={issue} onClose={() => {}} onChanged={() => {}} />);
+
+    expect(await screen.findByText(/Anxiety.*Anxiety and stress.*first 2026-01-02.*latest 2026-01-05.*4 reported days/)).toBeVisible();
+    expect(screen.getByText("Could not settle")).toBeVisible();
+    expect(screen.queryByText("Should never render")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("Mood and emotions");
+
+    fireEvent.click(screen.getByRole("radio", { name: /Anxiety/ }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "Anxiety and stress" } });
+    fireEvent.click(screen.getByRole("button", { name: "Merge issues" }));
+    expect(mergeHealthIssueMock).toHaveBeenCalledWith("source", expect.objectContaining({ destination_issue_id: "mental", primary_category: "Anxiety and stress" }));
+    expect(screen.getByText(/All occurrences remain preserved/)).toBeVisible();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reverse merge" }));
+    await waitFor(() => expect(reverseHealthIssueMergeMock).toHaveBeenCalledWith("merge-1"));
+  });
+});
