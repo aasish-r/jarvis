@@ -41,10 +41,10 @@ describe("HealthIssueCard", () => {
     expect(patchHealthAttachmentMock).toHaveBeenCalledWith("link", { caption: "Left ankle", body_area_note: "ankle" });
   });
 
-  it("keeps reversal reachable after the parent refreshes on merge", async () => {
+  it("defers mapped-list removal until the merge dialog closes", async () => {
     function Parent() {
-      const [refreshes, setRefreshes] = useState(0);
-      return <><span>Refreshes: {refreshes}</span><HealthIssueCard issue={issue} onChanged={() => setRefreshes((count) => count + 1)} /></>;
+      const [issues, setIssues] = useState([issue]);
+      return <>{issues.map((item) => <HealthIssueCard key={item.id} issue={item} onChanged={() => setIssues([])} />)}</>;
     }
     render(<Parent />);
 
@@ -52,9 +52,10 @@ describe("HealthIssueCard", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Tension/ }));
     fireEvent.click(screen.getByRole("button", { name: "Merge issues" }));
 
-    await waitFor(() => expect(screen.getByText("Refreshes: 1")).toBeVisible());
     expect(await screen.findByRole("button", { name: "Reverse merge" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Reverse merge" }));
     expect(reverseHealthIssueMergeMock).toHaveBeenCalledWith("merge-1");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Merge or reverse" })).not.toBeInTheDocument());
   });
 });
