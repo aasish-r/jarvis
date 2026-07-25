@@ -9,7 +9,12 @@ from app.core.db import get_db
 from app.core.models import User
 from app.domains.health.constants import CATEGORIES_BY_DOMAIN, HEALTH_DOMAINS, normalize_issue_name
 from app.domains.health.models import HealthIssue, HealthOccurrence
-from app.domains.health.occurrences import create_occurrence, find_exact_issue, summarize_issue
+from app.domains.health.occurrences import (
+    create_occurrence,
+    find_exact_issue,
+    merged_issue_ids,
+    summarize_issue,
+)
 from app.domains.health.schemas import (
     HealthIssueDetail,
     HealthIssuePatch,
@@ -64,6 +69,11 @@ async def patch_occurrence_route(
     occurrence = await db.get(HealthOccurrence, occurrence_id)
     if occurrence is None or occurrence.user_id != current_user.id:
         not_found("Occurrence not found")
+    issue = await db.get(HealthIssue, occurrence.issue_id)
+    if issue.merged_into_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Cannot write through a merged issue"
+        )
     values = payload.model_dump(exclude_unset=True)
     start_date = values.get("start_date", occurrence.start_date)
     end_date = values.get("end_date", occurrence.end_date)
@@ -87,6 +97,11 @@ async def delete_occurrence_route(
     occurrence = await db.get(HealthOccurrence, occurrence_id)
     if occurrence is None or occurrence.user_id != current_user.id:
         not_found("Occurrence not found")
+    issue = await db.get(HealthIssue, occurrence.issue_id)
+    if issue.merged_into_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Cannot write through a merged issue"
+        )
     await db.delete(occurrence)
     await db.flush()
 
@@ -130,7 +145,12 @@ async def match_issues_route(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid health domain"
         )
-    issue = await find_exact_issue(db, current_user.id, domain, name)
+    try:
+        issue = await find_exact_issue(db, current_user.id, domain, name)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     return [HealthIssueResponse.model_validate(issue)] if issue else []
 
 
@@ -181,12 +201,13 @@ async def get_issue_route(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
     summary = await summarize_issue(db, current_user.id, issue, date_from, date_to)
+    issue_ids = await merged_issue_ids(db, current_user.id, issue.id)
     occurrences = (
         (
             await db.execute(
                 select(HealthOccurrence).where(
                     HealthOccurrence.user_id == current_user.id,
-                    HealthOccurrence.issue_id == issue.id,
+                    HealthOccurrence.issue_id.in_(issue_ids),
                 )
             )
         )

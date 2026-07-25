@@ -137,6 +137,15 @@ async def create_occurrence(
     return issue, occurrence
 
 
+async def merged_issue_ids(db: AsyncSession, user_id: str, issue_id: str) -> list[str]:
+    sources = await db.execute(
+        select(HealthIssue.id).where(
+            HealthIssue.user_id == user_id, HealthIssue.merged_into_id == issue_id
+        )
+    )
+    return [issue_id, *sources.scalars().all()]
+
+
 async def summarize_issue(
     db: AsyncSession,
     user_id: str,
@@ -144,13 +153,7 @@ async def summarize_issue(
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> HealthIssueSummary:
-    issue_ids = [issue.id]
-    sources = await db.execute(
-        select(HealthIssue.id).where(
-            HealthIssue.user_id == user_id, HealthIssue.merged_into_id == issue.id
-        )
-    )
-    issue_ids.extend(sources.scalars().all())
+    issue_ids = await merged_issue_ids(db, user_id, issue.id)
     occurrences = (
         (
             await db.execute(
