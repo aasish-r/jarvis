@@ -1,0 +1,22 @@
+import api from "./client";
+import type { BleedDay, BleedDayUpsert, HealthDomain, HealthIssue, HealthIssueDetail, HealthIssueSummary, HealthMerge, HealthMergeCandidate, HealthMergeRequest, HealthOccurrence, HealthOccurrenceCreate, HealthOccurrencePatch, HealthSuggestion, VisitBrief, VisitBriefCreate, VisitBriefPatch } from "../types/health";
+
+export async function listHealthIssues(domain: HealthDomain, params: { date_from?: string; date_to?: string; category?: string } = {}) { return (await api.get<HealthIssueSummary[]>("/health/issues", { params: { domain, ...params } })).data; }
+export async function getHealthIssue(id: string, params: { date_from?: string; date_to?: string } = {}) { return (await api.get<HealthIssueDetail>(`/health/issues/${id}`, { params })).data; }
+export async function findExactHealthIssue(domain: HealthDomain, name: string) { return (await api.get<HealthIssue[]>("/health/issues/match", { params: { domain, name } })).data; }
+export async function createHealthOccurrence(payload: HealthOccurrenceCreate) { return (await api.post<{ issue: HealthIssue; occurrence: HealthOccurrence }>("/health/occurrences", payload)).data; }
+export async function patchHealthOccurrence(id: string, patch: HealthOccurrencePatch) { return (await api.patch<HealthOccurrence>(`/health/occurrences/${id}`, patch)).data; }
+export async function deleteHealthOccurrence(id: string) { await api.delete(`/health/occurrences/${id}`); }
+export async function patchHealthIssue(id: string, patch: Partial<Pick<HealthIssue, "display_name" | "primary_category">>) { return (await api.patch<HealthIssue>(`/health/issues/${id}`, patch)).data; }
+export async function listMergeCandidates(id: string, params: { date_from?: string; date_to?: string } = {}) { return (await api.get<HealthMergeCandidate[]>(`/health/issues/${id}/merge-candidates`, { params })).data; }
+export async function mergeHealthIssue(id: string, payload: HealthMergeRequest) { return (await api.post<HealthMerge>(`/health/issues/${id}/merge`, payload)).data; }
+export async function reverseHealthIssueMerge(id: string) { return (await api.post<HealthMerge>(`/health/merges/${id}/reverse`)).data; }
+export async function getBleedDays(date_from: string, date_to: string) { return (await api.get<BleedDay[]>("/health/period", { params: { date_from, date_to } })).data; }
+export async function putBleedDay(date: string, payload: BleedDayUpsert) { return (await api.put<BleedDay>(`/health/period/${date}`, payload)).data; }
+export async function deleteBleedDay(date: string) { await api.delete(`/health/period/${date}`); }
+export async function createVisitBrief(payload: VisitBriefCreate) { return (await api.post<VisitBrief>("/health/briefs", payload)).data; }
+export async function listVisitBriefs(domain: HealthDomain) { return (await api.get<VisitBrief[]>("/health/briefs", { params: { domain } })).data; }
+export async function getVisitBrief(id: string) { return (await api.get<VisitBrief>(`/health/briefs/${id}`)).data; }
+export async function updateVisitBrief(id: string, patch: VisitBriefPatch) { return (await api.patch<VisitBrief>(`/health/briefs/${id}`, patch)).data; }
+export async function regenerateVisitBrief(id: string) { return (await api.post<VisitBrief>(`/health/briefs/${id}/regenerate`)).data; }
+export async function confirmHealthSuggestion(id: string, payload: HealthSuggestion) { return (await api.post<{ occurrence: HealthOccurrence }>(`/health/suggestions/${id}/confirm`, payload)).data; }
