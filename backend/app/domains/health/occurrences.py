@@ -104,6 +104,8 @@ async def create_occurrence(
     elif payload.issue_name:
         issue = await find_exact_issue(db, user_id, payload.domain, payload.issue_name)
         if issue is None:
+            if payload.category is None:
+                raise ValueError("Category is required when creating a new issue")
             issue = HealthIssue(
                 user_id=user_id,
                 domain=payload.domain,
