@@ -16,7 +16,7 @@ import { HealthSuggestionCard } from "../../components/HealthSuggestionCard";
 const suggestion: Suggestion = {
   id: "health-s1",
   type: "physical_health_issue",
-  body_text: "My legs were swollen after trekking.",
+  body_text: "I also wrote a note about my weekend.",
   parsed_data: {
     domain: "physical",
     issue_name: "Swollen legs",
@@ -25,7 +25,7 @@ const suggestion: Suggestion = {
     duration_text: "two days",
     severity: 6,
     user_context: "after trekking",
-    source_excerpt: "legs were swollen after trekking",
+    source_excerpt: "My legs were swollen after trekking.",
   },
   goal_id: null,
   goal_name: null,
@@ -47,7 +47,8 @@ describe("HealthSuggestionCard", () => {
   it("shows the journal evidence and only extracted health details", () => {
     render(<HealthSuggestionCard suggestion={suggestion} onDismiss={vi.fn()} />, { wrapper });
 
-    expect(screen.getByText(suggestion.body_text)).toBeVisible();
+    expect(screen.getByText("My legs were swollen after trekking.")).toBeVisible();
+    expect(screen.queryByText(suggestion.body_text)).not.toBeInTheDocument();
     expect(screen.getByText("Swollen legs")).toBeVisible();
     expect(screen.getByText("Other")).toBeVisible();
     expect(screen.getByText("2026-07-20")).toBeVisible();
@@ -68,6 +69,16 @@ describe("HealthSuggestionCard", () => {
     expect(screen.getByText("Date not stated")).toBeVisible();
     expect(screen.getByText("Duration not stated")).toBeVisible();
     expect(screen.getByText("Context not stated")).toBeVisible();
+  });
+
+  it("derives the domain from the suggestion type and preserves missing category", async () => {
+    render(<HealthSuggestionCard suggestion={{ ...suggestion, type: "mental_health_issue", parsed_data: { issue_name: "Anxiety" } }} onDismiss={vi.fn()} />, { wrapper });
+
+    expect(screen.getByText("Category not stated")).toBeVisible();
+    expect(screen.queryByText("Other")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith("health-s1", expect.objectContaining({ domain: "mental", category: undefined })));
   });
 
   it("confirms the edited structured payload and keeps edits after a failed request", async () => {
