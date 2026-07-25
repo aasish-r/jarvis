@@ -78,7 +78,10 @@ describe("HealthSuggestionCard", () => {
     expect(screen.queryByText("Other")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
-    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith("health-s1", expect.objectContaining({ domain: "mental", category: undefined })));
+    await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    const payload = confirmMock.mock.calls[0][1];
+    expect(payload).toMatchObject({ domain: "mental", category: undefined });
+    expect(payload).not.toHaveProperty("source_excerpt");
   });
 
   it("confirms the edited structured payload and keeps edits after a failed request", async () => {

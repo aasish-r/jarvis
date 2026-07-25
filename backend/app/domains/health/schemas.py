@@ -14,7 +14,7 @@ class HealthOccurrenceFields(BaseModel):
     domain: str
     issue_id: str | None = None
     issue_name: str | None = None
-    category: str = "Other"
+    category: str | None = None
     start_date: date
     end_date: date | None = None
     time_of_day: time | None = None
@@ -48,12 +48,14 @@ class HealthOccurrenceFields(BaseModel):
     def validate_health_fields(self) -> "HealthOccurrenceFields":
         if self.end_date is not None and self.end_date < self.start_date:
             raise ValueError("end_date must not be before start_date")
-        if self.category not in CATEGORIES_BY_DOMAIN[self.domain]:
+        if self.category is not None and self.category not in CATEGORIES_BY_DOMAIN[self.domain]:
             raise ValueError("Category does not belong to the selected domain")
         return self
 
 
 class HealthOccurrenceCreate(HealthOccurrenceFields):
+    category: str | None = "Other"
+
     @model_validator(mode="after")
     def require_issue_reference(self) -> "HealthOccurrenceCreate":
         if self.issue_id is None and self.issue_name is None:
@@ -219,7 +221,7 @@ class PeriodOverlap(BaseModel):
 
 class HealthSuggestionConfirmRequest(HealthOccurrenceCreate):
     start_date: date | None = None
-    source_excerpt: str | None = None
+    category: str | None = None
 
 
 class VisitBriefFields(BaseModel):

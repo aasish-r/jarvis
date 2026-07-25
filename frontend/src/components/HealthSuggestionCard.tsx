@@ -58,7 +58,9 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
   async function submit() {
     setError(undefined);
     try {
-      await confirm(suggestion.id, { ...values, issue_id: issueId, issue_name: issueId ? undefined : values.issue_name });
+      const payload = { ...values, issue_id: issueId, issue_name: issueId ? undefined : values.issue_name };
+      delete payload.source_excerpt;
+      await confirm(suggestion.id, payload);
     } catch {
       setError("Couldn’t confirm suggestion");
     }

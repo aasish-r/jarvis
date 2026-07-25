@@ -45,7 +45,8 @@ async def confirm_health_suggestion(
     if source is None:
         raise ValueError("Health suggestion must come from a journal entry")
 
-    values = request.model_dump(exclude={"source_excerpt"}, exclude_none=True)
+    values = request.model_dump(exclude_none=True)
+    values["category"] = request.category
     values["start_date"] = (
         request.start_date or (suggestion.parsed_data or {}).get("start_date") or source.date
     )
@@ -57,8 +58,7 @@ async def confirm_health_suggestion(
         source_type="journal",
         source_journal_id=source.id,
         source_suggestion_id=suggestion.id,
-        source_excerpt=(suggestion.parsed_data or {}).get("source_excerpt")
-        or request.source_excerpt,
+        source_excerpt=(suggestion.parsed_data or {}).get("source_excerpt"),
     )
     if suggestion.status == "pending":
         suggestion.status = "approved"

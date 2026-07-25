@@ -3,7 +3,11 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from app.domains.health.schemas import HealthOccurrenceCreate, VisitBriefCreate
+from app.domains.health.schemas import (
+    HealthOccurrenceCreate,
+    HealthSuggestionConfirmRequest,
+    VisitBriefCreate,
+)
 
 
 def test_health_occurrence_rejects_invalid_range():
@@ -37,6 +41,15 @@ def test_health_occurrence_accepts_blank_optional_fields():
     assert payload.severity is None
     assert payload.duration_text is None
     assert payload.attachment_ids == []
+
+
+def test_journal_confirmation_preserves_missing_category_while_direct_logs_default_it():
+    direct = HealthOccurrenceCreate(
+        domain="mental", issue_name="Anxiety", start_date=date(2026, 7, 25)
+    )
+    journal = HealthSuggestionConfirmRequest(domain="mental", issue_name="Anxiety")
+    assert direct.category == "Other"
+    assert journal.category is None
 
 
 def test_health_occurrence_requires_issue_id_or_name():
