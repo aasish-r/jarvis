@@ -213,6 +213,7 @@ class PeriodOverlap(BaseModel):
 
 
 class HealthSuggestionConfirmRequest(HealthOccurrenceCreate):
+    start_date: date | None = None
     source_excerpt: str | None = None
 
 
