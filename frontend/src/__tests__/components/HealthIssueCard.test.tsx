@@ -1,10 +1,14 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getHealthIssueMock, patchHealthAttachmentMock } = vi.hoisted(() => ({ getHealthIssueMock: vi.fn(), patchHealthAttachmentMock: vi.fn() }));
+const { getHealthIssueMock, patchHealthAttachmentMock, listMergeCandidatesMock, mergeHealthIssueMock, reverseHealthIssueMergeMock } = vi.hoisted(() => ({ getHealthIssueMock: vi.fn(), patchHealthAttachmentMock: vi.fn(), listMergeCandidatesMock: vi.fn(), mergeHealthIssueMock: vi.fn(), reverseHealthIssueMergeMock: vi.fn() }));
 vi.mock("../../api/health", () => ({
   getHealthIssue: getHealthIssueMock,
   patchHealthAttachment: patchHealthAttachmentMock,
+  listMergeCandidates: listMergeCandidatesMock,
+  mergeHealthIssue: mergeHealthIssueMock,
+  reverseHealthIssueMerge: reverseHealthIssueMergeMock,
 }));
 vi.mock("../../api/comments", () => ({ viewUrl: vi.fn().mockResolvedValue({ url: "https://image" }) }));
 import { HealthIssueCard } from "../../components/HealthIssueCard";
@@ -16,6 +20,9 @@ describe("HealthIssueCard", () => {
     vi.clearAllMocks();
     getHealthIssueMock.mockResolvedValue({ ...issue, occurrences: [{ id: "occurrence", issue_id: "1", start_date: "2026-01-01", end_date: null, time_of_day: null, duration_text: null, severity: null, body_area: null, impact: null, accompanying: null, user_context: null, things_tried: null, reported_response: null, note: null, source_type: "direct", source_journal_id: null, source_suggestion_id: null, source_excerpt: "Journal excerpt", attachments: [{ id: "link", attachment_id: "attachment", caption: null, body_area_note: null, created_at: "" }], created_at: "", updated_at: "" }] });
     patchHealthAttachmentMock.mockResolvedValue({});
+    listMergeCandidatesMock.mockResolvedValue([{ ...issue, id: "destination", display_name: "Tension", recent_excerpts: [] }]);
+    mergeHealthIssueMock.mockResolvedValue({ id: "merge-1" });
+    reverseHealthIssueMergeMock.mockResolvedValue({});
   });
 
   it("expands factual history and saves editable attachment metadata", async () => {
@@ -32,5 +39,22 @@ describe("HealthIssueCard", () => {
     fireEvent.change(screen.getByLabelText("Attachment body area"), { target: { value: "ankle" } });
     fireEvent.click(screen.getByRole("button", { name: "Save attachment details" }));
     expect(patchHealthAttachmentMock).toHaveBeenCalledWith("link", { caption: "Left ankle", body_area_note: "ankle" });
+  });
+
+  it("keeps reversal reachable after the parent refreshes on merge", async () => {
+    function Parent() {
+      const [refreshes, setRefreshes] = useState(0);
+      return <><span>Refreshes: {refreshes}</span><HealthIssueCard issue={issue} onChanged={() => setRefreshes((count) => count + 1)} /></>;
+    }
+    render(<Parent />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Merge or reverse" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Tension/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Merge issues" }));
+
+    await waitFor(() => expect(screen.getByText("Refreshes: 1")).toBeVisible());
+    expect(await screen.findByRole("button", { name: "Reverse merge" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Reverse merge" }));
+    expect(reverseHealthIssueMergeMock).toHaveBeenCalledWith("merge-1");
   });
 });
