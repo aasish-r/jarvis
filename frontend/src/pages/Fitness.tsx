@@ -4,7 +4,7 @@ import { DayMealsList } from "../components/DayMealsList";
 import { DayWorkoutsList } from "../components/DayWorkoutsList";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
 import { FitnessHeader } from "../components/FitnessHeader";
-import { FocusCoachDashboard } from "../components/FocusCoachDashboard";
+import { HealthIssuesTab } from "../components/HealthIssuesTab";
 import { FitnessStatRow } from "../components/FitnessStatRow";
 import { DeficitChart } from "../components/DeficitChart";
 import { DietChart } from "../components/DietChart";
@@ -12,6 +12,7 @@ import { MealDatePicker } from "../components/MealDatePicker";
 import { PendingMealCard } from "../components/PendingMealCard";
 import { ProfileSetupBanner } from "../components/ProfileSetupBanner";
 import { WeightChart } from "../components/WeightChart";
+import { PeriodTab } from "../components/PeriodTab";
 import { WorkoutHeatmap } from "../components/WorkoutHeatmap";
 import { useApproveSuggestion } from "../hooks/useApproveSuggestion";
 import { useCapture } from "../hooks/useCapture";
@@ -34,7 +35,10 @@ function isValidIsoDate(value: string): boolean {
 export function Fitness() {
   const today = todayIso();
   const [params, setParams] = useSearchParams();
-  const selectedTab = params.get("tab") === "mental" ? "mental" : "physical";
+  const { profile } = useProfile();
+  const showPeriod = profile?.sex_at_birth === "female";
+  const requestedTab = params.get("tab");
+  const selectedTab = requestedTab === "issues" || (requestedTab === "period" && showPeriod) ? requestedTab : "fitness";
 
   const rawDateParam = params.get("date");
   // Defensive: clamp invalid or future dates back to today.
@@ -53,9 +57,9 @@ export function Fitness() {
     setParams(nextParams, { replace: false });
   }
 
-  function setSelectedTab(next: "physical" | "mental") {
+  function setSelectedTab(next: "fitness" | "issues" | "period") {
     const nextParams = new URLSearchParams(params);
-    if (next === "physical") {
+    if (next === "fitness") {
       nextParams.delete("tab");
     } else {
       nextParams.set("tab", next);
@@ -70,7 +74,6 @@ export function Fitness() {
   const { data: mealDayMeals, isLoading: mealsLoading } =
     useMealsByDate(selectedDate);
 
-  const { profile } = useProfile();
   const capture = useCapture();
   const approve = useApproveSuggestion(selectedDate);
   const update = useUpdateSuggestion();
@@ -84,12 +87,10 @@ export function Fitness() {
 
   return (
     <div className="px-6 py-8 max-w-3xl">
-      <FitnessHeader tab={selectedTab} onTabChange={setSelectedTab} />
+      <FitnessHeader tab={selectedTab} onTabChange={setSelectedTab} showPeriod={showPeriod} />
       {showProfileBanner && <ProfileSetupBanner />}
 
-      {selectedTab === "mental" ? (
-        <FocusCoachDashboard />
-      ) : (
+      {selectedTab === "issues" ? <HealthIssuesTab domain="physical" /> : selectedTab === "period" ? <PeriodTab /> : (
         <>
           <FitnessCaptureBox
             isLoading={capture.isPending}
