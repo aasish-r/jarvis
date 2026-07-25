@@ -1,0 +1,67 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth.dependencies import get_current_user
+from app.core.db import get_db
+from app.core.models import User
+from app.domains.health.merges import list_merge_candidates, merge_issues, reverse_merge
+from app.domains.health.schemas import HealthMergeCandidate, HealthMergeRequest, HealthMergeResponse
+
+router = APIRouter(prefix="/api/health", tags=["health"])
+
+
+def _error(exc: LookupError | ValueError):
+    code = status.HTTP_404_NOT_FOUND if isinstance(exc, LookupError) else status.HTTP_409_CONFLICT
+    raise HTTPException(status_code=code, detail=str(exc)) from exc
+
+
+@router.get("/issues/{issue_id}/merge-candidates", response_model=list[HealthMergeCandidate])
+async def merge_candidates_route(
+    issue_id: str,
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if date_from and date_to and date_to < date_from:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
+        )
+    try:
+        return await list_merge_candidates(db, current_user.id, issue_id, date_from, date_to)
+    except (LookupError, ValueError) as exc:
+        _error(exc)
+
+
+@router.post("/issues/{issue_id}/merge", response_model=HealthMergeResponse)
+async def merge_issues_route(
+    issue_id: str,
+    payload: HealthMergeRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await merge_issues(
+            db,
+            current_user.id,
+            issue_id,
+            payload.destination_issue_id,
+            payload.canonical_name,
+            payload.primary_category,
+        )
+    except (LookupError, ValueError) as exc:
+        _error(exc)
+
+
+@router.post("/merges/{merge_id}/reverse", response_model=HealthMergeResponse)
+async def reverse_merge_route(
+    merge_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await reverse_merge(db, current_user.id, merge_id)
+    except (LookupError, ValueError) as exc:
+        _error(exc)
