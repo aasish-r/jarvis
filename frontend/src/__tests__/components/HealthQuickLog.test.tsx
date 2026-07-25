@@ -36,15 +36,22 @@ describe("HealthQuickLog", () => {
     expect(screen.getByLabelText("Notes")).toBeVisible();
   });
 
+  it("uses mental-specific quick-log copy", () => {
+    render(<HealthQuickLog domain="mental" />);
+
+    expect(screen.getByLabelText("How are you feeling?")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save feeling" })).toBeVisible();
+  });
+
   it("uses an exact-match issue when selected", async () => {
     findExactHealthIssueMock.mockResolvedValue([
       { id: "existing", display_name: "Headache" },
     ]);
     render(<HealthQuickLog domain="mental" />);
 
-    fireEvent.change(screen.getByLabelText("What is coming up for you?"), { target: { value: "Headache" } });
+    fireEvent.change(screen.getByLabelText("How are you feeling?"), { target: { value: "Headache" } });
     fireEvent.click(await screen.findByRole("button", { name: "Use existing: Headache" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save feeling" }));
 
     expect(createHealthOccurrenceMock).toHaveBeenCalledWith(
       expect.objectContaining({ domain: "mental", issue_id: "existing", issue_name: undefined }),
