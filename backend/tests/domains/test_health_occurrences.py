@@ -1,5 +1,7 @@
 import pytest
+from sqlalchemy import select
 
+from app.domains.health.models import HealthIssue
 from app.domains.health.occurrence_router import router
 from app.main import app
 
@@ -74,3 +76,53 @@ async def test_patch_and_delete_are_user_scoped(client, auth_headers):
     detail = await client.get(f"/api/health/issues/{created['issue']['id']}", headers=auth_headers)
     assert detail.status_code == 200
     assert detail.json()["occurrences"] == []
+
+
+async def test_detail_keeps_merged_source_occurrences_visible(client, auth_headers, db):
+    destination = await create_direct_issue(client, auth_headers, "Headache")
+    source = await create_direct_issue(client, auth_headers, "Migraine")
+    source_issue = (
+        await db.execute(select(HealthIssue).where(HealthIssue.id == source["issue"]["id"]))
+    ).scalar_one()
+    source_issue.merged_into_id = destination["issue"]["id"]
+    await db.flush()
+
+    detail = await client.get(
+        f"/api/health/issues/{destination['issue']['id']}", headers=auth_headers
+    )
+
+    assert detail.status_code == 200
+    assert {item["id"] for item in detail.json()["occurrences"]} == {
+        destination["occurrence"]["id"],
+        source["occurrence"]["id"],
+    }
+
+
+async def test_merged_source_occurrence_rejects_patch_and_delete(client, auth_headers, db):
+    destination = await create_direct_issue(client, auth_headers, "Headache")
+    source = await create_direct_issue(client, auth_headers, "Migraine")
+    source_issue = (
+        await db.execute(select(HealthIssue).where(HealthIssue.id == source["issue"]["id"]))
+    ).scalar_one()
+    source_issue.merged_into_id = destination["issue"]["id"]
+    await db.flush()
+
+    patched = await client.patch(
+        f"/api/health/occurrences/{source['occurrence']['id']}",
+        headers=auth_headers,
+        json={"severity": 8},
+    )
+    deleted = await client.delete(
+        f"/api/health/occurrences/{source['occurrence']['id']}", headers=auth_headers
+    )
+
+    assert patched.status_code == 409
+    assert deleted.status_code == 409
+
+
+async def test_blank_exact_match_is_invalid(client, auth_headers):
+    response = await client.get(
+        "/api/health/issues/match?domain=physical&name=%20%20", headers=auth_headers
+    )
+
+    assert response.status_code == 422
