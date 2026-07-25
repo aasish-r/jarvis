@@ -25,6 +25,7 @@ from app.domains.gcal.router import oauth_callback_router as gcal_oauth_router
 from app.domains.gcal.router import router as gcal_router
 from app.domains.goals.router import router as goals_router
 from app.domains.guidelines.router import router as guidelines_router
+from app.domains.health.router import router as health_router
 from app.domains.journal.router import router as journal_router
 from app.domains.learnings.router import router as learnings_router
 from app.domains.mental.router import router as mental_router
@@ -60,6 +61,7 @@ app.add_middleware(RequestIDMiddleware)
 app.include_router(auth_router)
 app.include_router(goals_router)
 app.include_router(guidelines_router)
+app.include_router(health_router)
 app.include_router(tasks_router)
 app.include_router(comments_router)
 app.include_router(fitness_router)

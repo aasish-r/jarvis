@@ -202,6 +202,7 @@ async def create_brief(db: AsyncSession, user_id: str, data: VisitBriefCreate) -
     await db.flush()
     brief.content_text = await assemble_content(db, user_id, brief)
     await db.flush()
+    await db.refresh(brief)
     return brief
 
 
@@ -249,6 +250,7 @@ async def update_brief(
     for key, value in values.items():
         setattr(brief, key, value)
     await db.flush()
+    await db.refresh(brief)
     return brief
 
 
@@ -256,4 +258,5 @@ async def regenerate_brief(db: AsyncSession, user_id: str, brief_id: str) -> Vis
     brief = await get_brief(db, user_id, brief_id)
     brief.content_text = await assemble_content(db, user_id, brief)
     await db.flush()
+    await db.refresh(brief)
     return brief
