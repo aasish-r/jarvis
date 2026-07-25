@@ -5,15 +5,15 @@ import type { Suggestion } from "../types/api";
 import type { HealthDomain, HealthSuggestion } from "../types/health";
 
 type Props = { suggestion: Suggestion; onDismiss: () => void };
-type Values = HealthSuggestion & { issue_name: string; category: string };
+type Values = HealthSuggestion & { domain: HealthDomain };
 const keys = ["duration_text", "severity", "body_area", "impact", "accompanying", "user_context", "things_tried", "reported_response", "note"] as const;
 
 function valuesFor(suggestion: Suggestion): Values {
   const data = suggestion.parsed_data;
   return {
-    domain: data.domain === "mental" ? "mental" : "physical",
-    issue_name: String(data.issue_name ?? ""),
-    category: String(data.category ?? "Other"),
+    domain: suggestion.type === "mental_health_issue" ? "mental" : "physical",
+    issue_name: stringOrUndefined(data.issue_name),
+    category: stringOrUndefined(data.category),
     start_date: stringOrNull(data.start_date),
     end_date: stringOrNull(data.end_date),
     duration_text: stringOrNull(data.duration_text),
@@ -33,6 +33,10 @@ function stringOrNull(value: unknown) {
   return typeof value === "string" && value ? value : null;
 }
 
+function stringOrUndefined(value: unknown) {
+  return typeof value === "string" && value ? value : undefined;
+}
+
 function missing(label: string, value: unknown) {
   return value === null || value === undefined || value === "" ? `${label} not stated` : String(value);
 }
@@ -44,11 +48,11 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
   const [issueId, setIssueId] = useState<string>();
   const [error, setError] = useState<string>();
   const confirm = useConfirmHealthSuggestion();
-  const domain = values.domain as HealthDomain;
+  const domain = values.domain;
   const change = <K extends keyof Values>(key: K, value: Values[K]) => setValues((current) => ({ ...current, [key]: value }));
 
   async function showMatches() {
-    setMatches(await findExactHealthIssue(domain, values.issue_name));
+    setMatches(await findExactHealthIssue(domain, values.issue_name ?? ""));
   }
 
   async function submit() {
@@ -61,7 +65,7 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
   }
 
   return <article className="px-4 py-3 border-b border-border-subtle space-y-2" aria-label={`Review health suggestion: ${suggestion.body_text}`}>
-    <blockquote className="text-sm text-text-primary">{suggestion.body_text}</blockquote>
+    <blockquote className="text-sm text-text-primary">{values.source_excerpt ?? "Journal excerpt not stated"}</blockquote>
     <p className="text-xs text-text-secondary"><span>{values.issue_name || "Issue not stated"}</span> · <span>{values.category || "Category not stated"}</span></p>
     <div className="text-xs text-text-muted space-y-1">
       <p>{values.start_date ? values.end_date && values.end_date !== values.start_date ? `${values.start_date} – ${values.end_date}` : values.start_date : "Date not stated"}</p>
@@ -76,8 +80,8 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
       {values.note && <p>Notes: {values.note}</p>}
     </div>
     {editing && <div className="grid gap-2 text-xs sm:grid-cols-2">
-      <label>Issue name<input aria-label="Issue name" value={values.issue_name} onChange={(event) => change("issue_name", event.target.value)} className="block w-full border rounded" /></label>
-      <label>Category<input aria-label="Category" value={values.category} onChange={(event) => change("category", event.target.value)} className="block w-full border rounded" /></label>
+      <label>Issue name<input aria-label="Issue name" value={values.issue_name ?? ""} onChange={(event) => change("issue_name", event.target.value || undefined)} className="block w-full border rounded" /></label>
+      <label>Category<input aria-label="Category" value={values.category ?? ""} onChange={(event) => change("category", event.target.value || undefined)} className="block w-full border rounded" /></label>
       <label>Start date<input aria-label="Start date" type="date" value={values.start_date ?? ""} onChange={(event) => change("start_date", event.target.value || null)} className="block w-full border rounded" /></label>
       <label>End date<input aria-label="End date" type="date" value={values.end_date ?? ""} onChange={(event) => change("end_date", event.target.value || null)} className="block w-full border rounded" /></label>
       <label>Severity<input aria-label="Severity" type="number" min="1" max="10" value={values.severity ?? ""} onChange={(event) => change("severity", event.target.value ? Number(event.target.value) : null)} className="block w-full border rounded" /></label>
