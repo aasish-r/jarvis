@@ -1,0 +1,198 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth.dependencies import get_current_user
+from app.core.db import get_db
+from app.core.models import User
+from app.domains.health.constants import CATEGORIES_BY_DOMAIN, HEALTH_DOMAINS, normalize_issue_name
+from app.domains.health.models import HealthIssue, HealthOccurrence
+from app.domains.health.occurrences import create_occurrence, find_exact_issue, summarize_issue
+from app.domains.health.schemas import (
+    HealthIssueDetail,
+    HealthIssuePatch,
+    HealthIssueResponse,
+    HealthIssueSummary,
+    HealthOccurrenceCreate,
+    HealthOccurrenceResponse,
+    HealthOccurrenceUpdate,
+)
+
+router = APIRouter(prefix="/api/health", tags=["health"])
+
+
+def occurrence_response(occurrence: HealthOccurrence) -> HealthOccurrenceResponse:
+    values = {
+        field: getattr(occurrence, field)
+        for field in HealthOccurrenceResponse.model_fields
+        if field != "attachments"
+    }
+    return HealthOccurrenceResponse.model_validate({**values, "attachments": []})
+
+
+def not_found(detail: str = "Not found"):
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
+@router.post("/occurrences", status_code=status.HTTP_201_CREATED)
+async def create_occurrence_route(
+    payload: HealthOccurrenceCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        issue, occurrence = await create_occurrence(db, current_user.id, payload)
+    except LookupError:
+        not_found("Issue not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return {
+        "issue": HealthIssueResponse.model_validate(issue),
+        "occurrence": occurrence_response(occurrence),
+    }
+
+
+@router.patch("/occurrences/{occurrence_id}", response_model=HealthOccurrenceResponse)
+async def patch_occurrence_route(
+    occurrence_id: str,
+    payload: HealthOccurrenceUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    occurrence = await db.get(HealthOccurrence, occurrence_id)
+    if occurrence is None or occurrence.user_id != current_user.id:
+        not_found("Occurrence not found")
+    values = payload.model_dump(exclude_unset=True)
+    start_date = values.get("start_date", occurrence.start_date)
+    end_date = values.get("end_date", occurrence.end_date)
+    if end_date and end_date < start_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
+        )
+    for key, value in values.items():
+        setattr(occurrence, key, value)
+    await db.flush()
+    await db.refresh(occurrence)
+    return occurrence_response(occurrence)
+
+
+@router.delete("/occurrences/{occurrence_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_occurrence_route(
+    occurrence_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    occurrence = await db.get(HealthOccurrence, occurrence_id)
+    if occurrence is None or occurrence.user_id != current_user.id:
+        not_found("Occurrence not found")
+    await db.delete(occurrence)
+    await db.flush()
+
+
+@router.patch("/issues/{issue_id}", response_model=HealthIssueResponse)
+async def patch_issue_route(
+    issue_id: str,
+    payload: HealthIssuePatch,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    issue = await db.get(HealthIssue, issue_id)
+    if issue is None or issue.user_id != current_user.id:
+        not_found("Issue not found")
+    if issue.merged_into_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Cannot write through a merged issue"
+        )
+    values = payload.model_dump(exclude_unset=True)
+    if "display_name" in values:
+        issue.display_name = values["display_name"]
+        issue.normalized_name = normalize_issue_name(values["display_name"])
+    if "primary_category" in values:
+        if values["primary_category"] not in CATEGORIES_BY_DOMAIN[issue.domain]:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid category"
+            )
+        issue.primary_category = values["primary_category"]
+    await db.flush()
+    return HealthIssueResponse.model_validate(issue)
+
+
+@router.get("/issues/match", response_model=list[HealthIssueResponse])
+async def match_issues_route(
+    domain: str,
+    name: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if domain not in HEALTH_DOMAINS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid health domain"
+        )
+    issue = await find_exact_issue(db, current_user.id, domain, name)
+    return [HealthIssueResponse.model_validate(issue)] if issue else []
+
+
+@router.get("/issues", response_model=list[HealthIssueSummary])
+async def list_issues_route(
+    domain: str,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    category: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if domain not in HEALTH_DOMAINS or (category and category not in CATEGORIES_BY_DOMAIN[domain]):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid filter"
+        )
+    if date_from and date_to and date_to < date_from:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
+        )
+    statement = select(HealthIssue).where(
+        HealthIssue.user_id == current_user.id,
+        HealthIssue.domain == domain,
+        HealthIssue.merged_into_id.is_(None),
+    )
+    if category:
+        statement = statement.where(HealthIssue.primary_category == category)
+    issues = (await db.execute(statement)).scalars().all()
+    summaries = [
+        await summarize_issue(db, current_user.id, issue, date_from, date_to) for issue in issues
+    ]
+    return [summary for summary in summaries if summary.reported_day_count]
+
+
+@router.get("/issues/{issue_id}", response_model=HealthIssueDetail)
+async def get_issue_route(
+    issue_id: str,
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    issue = await db.get(HealthIssue, issue_id)
+    if issue is None or issue.user_id != current_user.id:
+        not_found("Issue not found")
+    if date_from and date_to and date_to < date_from:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
+        )
+    summary = await summarize_issue(db, current_user.id, issue, date_from, date_to)
+    occurrences = (
+        (
+            await db.execute(
+                select(HealthOccurrence).where(
+                    HealthOccurrence.user_id == current_user.id,
+                    HealthOccurrence.issue_id == issue.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return HealthIssueDetail.model_validate(summary).model_copy(
+        update={"occurrences": [occurrence_response(item) for item in occurrences]}
+    )
