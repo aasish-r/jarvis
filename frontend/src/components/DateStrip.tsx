@@ -42,6 +42,15 @@ export function DateStrip({
   entryDates,
   selectedDate,
   onSelect,
+  allNavigable,
+}: Props) {
+  return <DateStripWeek key={selectedDate} entryDates={entryDates} selectedDate={selectedDate} onSelect={onSelect} allNavigable={allNavigable} />;
+}
+
+function DateStripWeek({
+  entryDates,
+  selectedDate,
+  onSelect,
   allNavigable = false,
 }: Props) {
   const today = todayDate();
