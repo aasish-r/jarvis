@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DateStrip } from "../components/DateStrip";
@@ -114,6 +115,18 @@ describe("DateStrip", () => {
     expect(onSelect).toHaveBeenCalledWith(today());
   });
 
+  it("shows today after a selected past date resets it", () => {
+    const pastDate = "2026-04-22";
+    function ControlledStrip() {
+      const [selectedDate, setSelectedDate] = useState(pastDate);
+      return <DateStrip entryDates={new Set([pastDate])} selectedDate={selectedDate} onSelect={setSelectedDate} />;
+    }
+
+    render(<ControlledStrip />);
+    fireEvent.click(screen.getByTestId(`date-${pastDate}`));
+    expect(screen.getByTestId(`date-${today()}`)).toHaveAttribute("aria-current", "date");
+  });
+
   it("shifts week backward when clicking left arrow", () => {
     render(
       <DateStrip
@@ -128,6 +141,7 @@ describe("DateStrip", () => {
       .getAllByRole("button")
       .filter((b) => b.getAttribute("data-date"));
     expect(buttons).toHaveLength(7);
+    expect(screen.getByTestId("date-2026-04-20")).toBeInTheDocument();
   });
 
   it("allows selecting an empty past day when allNavigable is enabled", () => {
