@@ -10,6 +10,13 @@ from app.domains.health.models import HealthOccurrence, HealthOccurrenceAttachme
 logger = logging.getLogger(__name__)
 
 
+def _delete_storage(gcs_object: str) -> None:
+    try:
+        storage.delete_object(gcs_object)
+    except Exception:
+        logger.warning("GCS delete failed object=%s", gcs_object, exc_info=True)
+
+
 async def claim_attachments(
     db: AsyncSession, user_id: str, occurrence_id: str, attachment_ids: list[str]
 ) -> list[HealthOccurrenceAttachment]:
@@ -81,10 +88,9 @@ async def delete_occurrence_attachments(db: AsyncSession, user_id: str, occurren
         )
     )
     for link, attachment in result.all():
-        try:
-            storage.delete_object(attachment.gcs_object)
-        except Exception:
-            logger.warning("GCS delete failed object=%s", attachment.gcs_object, exc_info=True)
+        db.info.setdefault("post_commit_callbacks", []).append(
+            lambda gcs_object=attachment.gcs_object: _delete_storage(gcs_object)
+        )
         await db.delete(link)
         await db.delete(attachment)
     await db.flush()
