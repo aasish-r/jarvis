@@ -10,7 +10,10 @@ from app.domains.health.suggestion_router import router
 from app.domains.suggestions.models import Suggestion
 from app.main import app
 
-if not any(route.path == "/api/health/suggestions/{suggestion_id}/confirm" for route in app.routes):
+if not any(
+    getattr(route, "path", None) == "/api/health/suggestions/{suggestion_id}/confirm"
+    for route in app.routes
+):
     app.include_router(router)
 
 

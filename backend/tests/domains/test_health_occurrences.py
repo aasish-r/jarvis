@@ -10,7 +10,7 @@ from app.domains.health.schemas import HealthQuickAddExtraction
 from app.domains.health.similarity import resolve_relative_duration
 from app.main import app
 
-if not any(route.path == "/api/health/occurrences" for route in app.routes):
+if not any(getattr(route, "path", None) == "/api/health/occurrences" for route in app.routes):
     app.include_router(router)
 
 
