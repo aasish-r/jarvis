@@ -22,21 +22,31 @@ describe("HealthMergeDialog", () => {
     reverseHealthIssueMergeMock.mockResolvedValue({});
   });
 
-  it("shows only same-domain candidates and merges then reverses with a fixed category selector", async () => {
+  it("shows only same-domain candidates and merges with an inferred category", async () => {
     render(<HealthMergeDialog issue={issue} onClose={() => {}} onChanged={() => {}} />);
 
     expect(await screen.findByText(/Anxiety.*Anxiety and stress.*first 2026-01-02.*latest 2026-01-05.*4 reported days/)).toBeVisible();
     expect(screen.getByText("Could not settle")).toBeVisible();
     expect(screen.queryByText("Should never render")).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("Mood and emotions");
+    expect(screen.getByRole("textbox", { name: "Category" })).toHaveValue("Mood and emotions");
 
     fireEvent.click(screen.getByRole("radio", { name: /Anxiety/ }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "Anxiety and stress" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Category" }), { target: { value: "Work-related anxiety" } });
     fireEvent.click(screen.getByRole("button", { name: "Merge issues" }));
-    expect(mergeHealthIssueMock).toHaveBeenCalledWith("source", expect.objectContaining({ destination_issue_id: "mental", primary_category: "Anxiety and stress" }));
+    expect(mergeHealthIssueMock).toHaveBeenCalledWith("source", expect.objectContaining({ destination_issue_id: "mental", primary_category: "Work-related anxiety" }));
     expect(screen.getByText(/All occurrences remain preserved/)).toBeVisible();
 
     fireEvent.click(await screen.findByRole("button", { name: "Reverse merge" }));
     await waitFor(() => expect(reverseHealthIssueMergeMock).toHaveBeenCalledWith("merge-1"));
+  });
+
+  it("has modal semantics and closes on Escape", async () => {
+    const onClose = vi.fn();
+    render(<HealthMergeDialog issue={issue} onClose={onClose} onChanged={() => {}} />);
+
+    expect(screen.getByRole("dialog", { name: "Merge health issues" })).toHaveAttribute("aria-modal", "true");
+    await screen.findByText(/Anxiety.*Anxiety and stress/);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

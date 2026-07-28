@@ -1,13 +1,9 @@
 from datetime import date, datetime, time
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.domains.health.constants import (
-    BLEED_FLOWS,
-    CATEGORIES_BY_DOMAIN,
-    HEALTH_DOMAINS,
-    normalize_issue_name,
-)
+from app.domains.health.constants import BLEED_FLOWS, HEALTH_DOMAINS, normalize_issue_name
 
 
 class HealthOccurrenceFields(BaseModel):
@@ -48,19 +44,57 @@ class HealthOccurrenceFields(BaseModel):
     def validate_health_fields(self) -> "HealthOccurrenceFields":
         if self.end_date is not None and self.end_date < self.start_date:
             raise ValueError("end_date must not be before start_date")
-        if self.category is not None and self.category not in CATEGORIES_BY_DOMAIN[self.domain]:
-            raise ValueError("Category does not belong to the selected domain")
         return self
 
 
 class HealthOccurrenceCreate(HealthOccurrenceFields):
-    category: str | None = "Other"
+    category: str | None = None
+    merge_resolution: Literal["separate"] | None = None
 
     @model_validator(mode="after")
     def require_issue_reference(self) -> "HealthOccurrenceCreate":
         if self.issue_id is None and self.issue_name is None:
             raise ValueError("Either issue_id or issue_name is required")
         return self
+
+
+class HealthIssueMatchDecision(BaseModel):
+    action: Literal["auto_merge", "review", "separate"]
+    candidate_issue_id: str | None = None
+
+
+class HealthQuickAddExtractionRequest(BaseModel):
+    domain: str
+    text: str = Field(min_length=1)
+
+    @field_validator("domain")
+    @classmethod
+    def validate_domain(cls, value: str) -> str:
+        if value not in HEALTH_DOMAINS:
+            raise ValueError("Invalid health domain")
+        return value
+
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        return " ".join(value.split())
+
+
+class HealthQuickAddExtraction(BaseModel):
+    issue_name: str
+    category: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    time_of_day: time | None = None
+    duration_text: str | None = None
+    severity: int | None = Field(default=None, ge=1, le=10)
+    body_area: str | None = None
+    impact: str | None = None
+    accompanying: str | None = None
+    user_context: str | None = None
+    things_tried: str | None = None
+    reported_response: str | None = None
+    note: str | None = None
 
 
 class HealthOccurrenceUpdate(BaseModel):

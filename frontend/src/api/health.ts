@@ -1,10 +1,11 @@
 import api from "./client";
-import type { BleedDay, BleedDayUpsert, HealthAttachmentPatch, HealthDomain, HealthIssue, HealthIssueDetail, HealthIssuePatch, HealthIssueSummary, HealthMerge, HealthMergeCandidate, HealthMergeRequest, HealthOccurrence, HealthOccurrenceCreate, HealthOccurrencePatch, HealthSuggestion, VisitBrief, VisitBriefCreate, VisitBriefPatch } from "../types/health";
+import type { BleedDay, BleedDayUpsert, HealthAttachmentPatch, HealthDomain, HealthIssue, HealthIssueDetail, HealthIssuePatch, HealthIssueSummary, HealthMerge, HealthMergeCandidate, HealthMergeRequest, HealthOccurrence, HealthOccurrenceCreate, HealthOccurrencePatch, HealthQuickAddExtraction, HealthQuickAddResult, HealthSuggestion, VisitBrief, VisitBriefCreate, VisitBriefPatch } from "../types/health";
 
 export async function listHealthIssues(domain: HealthDomain, params: { date_from?: string; date_to?: string; category?: string } = {}) { return (await api.get<HealthIssueSummary[]>("/health/issues", { params: { domain, ...params } })).data; }
 export async function getHealthIssue(id: string, params: { date_from?: string; date_to?: string } = {}) { return (await api.get<HealthIssueDetail>(`/health/issues/${id}`, { params })).data; }
 export async function findExactHealthIssue(domain: HealthDomain, name: string) { return (await api.get<HealthIssue[]>("/health/issues/match", { params: { domain, name } })).data; }
-export async function createHealthOccurrence(payload: HealthOccurrenceCreate) { return (await api.post<{ issue: HealthIssue; occurrence: HealthOccurrence }>("/health/occurrences", payload)).data; }
+export async function createHealthOccurrence(payload: HealthOccurrenceCreate) { return (await api.post<HealthQuickAddResult>("/health/occurrences", payload)).data; }
+export async function extractHealthQuickAdd(domain: HealthDomain, text: string) { return (await api.post<HealthQuickAddExtraction>("/health/occurrences/extract", { domain, text })).data; }
 export async function patchHealthOccurrence(id: string, patch: HealthOccurrencePatch) { return (await api.patch<HealthOccurrence>(`/health/occurrences/${id}`, patch)).data; }
 export async function deleteHealthOccurrence(id: string) { await api.delete(`/health/occurrences/${id}`); }
 export async function patchHealthIssue(id: string, patch: HealthIssuePatch) { return (await api.patch<HealthIssue>(`/health/issues/${id}`, patch)).data; }

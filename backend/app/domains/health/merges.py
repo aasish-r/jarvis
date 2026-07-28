@@ -3,7 +3,7 @@ from datetime import date, datetime
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.health.constants import CATEGORIES_BY_DOMAIN, normalize_issue_name
+from app.domains.health.constants import normalize_issue_name
 from app.domains.health.models import (
     HealthIssue,
     HealthIssueAlias,
@@ -83,6 +83,7 @@ async def _name_is_taken(
                     HealthIssue.user_id == user_id,
                     HealthIssue.domain == domain,
                     HealthIssue.normalized_name == normalized_name,
+                    HealthIssue.merged_into_id.is_(None),
                 )
             )
         )
@@ -121,8 +122,6 @@ async def merge_issues(
         raise ValueError("Issues must have the same domain")
     if source.merged_into_id or destination.merged_into_id:
         raise ValueError("Only unmerged issues can be merged")
-    if primary_category not in CATEGORIES_BY_DOMAIN[source.domain]:
-        raise ValueError("Invalid category")
     normalized_name = normalize_issue_name(canonical_name)
     if await _name_is_taken(
         db, user_id, source.domain, normalized_name, {source.id, destination.id}

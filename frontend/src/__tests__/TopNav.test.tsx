@@ -29,7 +29,7 @@ describe("TopNav", () => {
     );
   });
 
-  it("labels the physical health destination in the track menu", () => {
+  it("shows the fitness destination in the track menu", () => {
     render(
       <MemoryRouter>
         <TopNav
@@ -40,10 +40,11 @@ describe("TopNav", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Track" }));
+    fireEvent.mouseEnter(screen.getByRole("link", { name: /track/i }));
 
-    expect(
-      screen.getByRole("link", { name: "Physical Health" }),
-    ).toHaveAttribute("href", "/fitness");
+    expect(screen.getByRole("link", { name: "Fitness" })).toHaveAttribute(
+      "href",
+      "/fitness",
+    );
   });
 });

@@ -21,14 +21,14 @@ def test_health_occurrence_rejects_invalid_range():
         )
 
 
-def test_health_occurrence_rejects_wrong_domain_category():
-    with pytest.raises(ValidationError):
-        HealthOccurrenceCreate(
-            domain="mental",
-            issue_name="Anxiety",
-            category="Pain",
-            start_date=date(2026, 7, 25),
-        )
+def test_health_occurrence_accepts_free_form_category():
+    payload = HealthOccurrenceCreate(
+        domain="mental",
+        issue_name="Anxiety",
+        category="Pain",
+        start_date=date(2026, 7, 25),
+    )
+    assert payload.category == "Pain"
 
 
 def test_health_occurrence_accepts_blank_optional_fields():
@@ -48,7 +48,7 @@ def test_journal_confirmation_preserves_missing_category_while_direct_logs_defau
         domain="mental", issue_name="Anxiety", start_date=date(2026, 7, 25)
     )
     journal = HealthSuggestionConfirmRequest(domain="mental", issue_name="Anxiety")
-    assert direct.category == "Other"
+    assert direct.category is None
     assert journal.category is None
 
 

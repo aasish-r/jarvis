@@ -68,6 +68,32 @@ async def test_merge_preserves_occurrence_issue_ids_and_adds_alias(db, sample_us
     assert (await summarize_issue(db, sample_user.id, destination)).reported_day_count == 1
 
 
+async def test_merge_allows_a_canonical_name_held_by_merged_history(db, sample_user):
+    from app.domains.health.merges import merge_issues
+
+    old_source, destination, *_ = await seed_merge_pair(db, sample_user.id)
+    old_source.display_name = "Legs swelling"
+    old_source.normalized_name = "legs swelling"
+    destination.display_name = "Legs swelling"
+    destination.normalized_name = "legs swelling"
+    await db.flush()
+    await merge_issues(db, sample_user.id, old_source.id, destination.id, "Legs swelling", "Pain")
+
+    new_source = HealthIssue(
+        user_id=sample_user.id,
+        domain="physical",
+        display_name="Legs swelling a lot",
+        normalized_name="legs swelling a lot",
+        primary_category="Pain",
+    )
+    db.add(new_source)
+    await db.flush()
+
+    await merge_issues(db, sample_user.id, new_source.id, destination.id, "Legs swelling", "Pain")
+
+    assert new_source.merged_into_id == destination.id
+
+
 async def test_reverse_restores_destination_and_source(db, sample_user):
     from app.domains.health.merges import merge_issues, reverse_merge
 

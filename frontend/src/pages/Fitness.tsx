@@ -88,7 +88,7 @@ export function Fitness() {
   return (
     <div className="px-6 py-8 max-w-3xl">
       <FitnessHeader tab={selectedTab} onTabChange={setSelectedTab} showPeriod={showPeriod} />
-      {showProfileBanner && <ProfileSetupBanner />}
+      {showProfileBanner && selectedTab === "fitness" && <ProfileSetupBanner />}
 
       {selectedTab === "issues" ? <HealthIssuesTab domain="physical" /> : selectedTab === "period" ? <PeriodTab /> : (
         <>

@@ -66,7 +66,7 @@ export function WeeklySummary() {
                 key={i}
                 className="text-sm text-text-secondary leading-relaxed"
               >
-                {p}
+                {p.observation}
               </li>
             ))}
           </ul>

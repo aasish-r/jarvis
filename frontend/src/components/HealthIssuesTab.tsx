@@ -1,6 +1,36 @@
 import { useState } from "react";
+import { useHealthIssues } from "../hooks/useHealthIssues";
+import type { HealthDomain } from "../types/health";
 import { HealthIssueCard } from "./HealthIssueCard";
 import { HealthQuickLog } from "./HealthQuickLog";
-import { useHealthIssues } from "../hooks/useHealthIssues";
-import { HEALTH_CATEGORIES, type HealthDomain } from "../types/health";
-export function HealthIssuesTab({ domain }: { domain: HealthDomain }) { const [date_from, setFrom] = useState(""); const [date_to, setTo] = useState(""); const [category, setCategory] = useState("All"); const { issues, loading, refresh } = useHealthIssues(domain, { ...(date_from && { date_from }), ...(date_to && { date_to }), ...(category !== "All" && { category }) }); return <div className="max-w-2xl space-y-4"><HealthQuickLog domain={domain} onSaved={() => void refresh()} /><section className="border border-border-subtle rounded-md p-3"><div className="flex gap-2 flex-wrap"><label className="text-xs">From <input aria-label="From" type="date" value={date_from} onChange={(e) => setFrom(e.target.value)} className="border rounded" /></label><label className="text-xs">To <input aria-label="To" type="date" value={date_to} onChange={(e) => setTo(e.target.value)} className="border rounded" /></label></div><div className="flex gap-1 flex-wrap mt-2">{["All", ...HEALTH_CATEGORIES[domain]].map((item) => <button type="button" key={item} onClick={() => setCategory(item)} className={category === item ? "px-2 py-1 text-xs rounded bg-accent-gold text-white" : "px-2 py-1 text-xs rounded border"}>{item}</button>)}</div></section><a href={`/health/visit-brief?domain=${domain}`} className="text-sm underline">Prepare visit brief</a>{loading ? <p>Loading…</p> : issues.length ? issues.map((issue) => <HealthIssueCard key={issue.id} issue={issue} onChanged={() => void refresh()} />) : <p className="text-sm text-text-muted">No issues in this range.</p>}</div>; }
+
+export function HealthIssuesTab({ domain }: { domain: HealthDomain }) {
+  const [date_from, setFrom] = useState("");
+  const [date_to, setTo] = useState("");
+  const [category, setCategory] = useState("All");
+  const { issues, loading, refresh } = useHealthIssues(domain, {
+    ...(date_from && { date_from }),
+    ...(date_to && { date_to }),
+  });
+  const categories = [...new Set(issues.map((issue) => issue.primary_category).filter(Boolean))];
+  const visibleIssues = category === "All" ? issues : issues.filter((issue) => issue.primary_category === category);
+
+  return <div className="max-w-2xl space-y-4">
+    <HealthQuickLog domain={domain} onSaved={() => void refresh()} />
+    <section className="rounded-lg border border-border-subtle bg-bg-card p-4 space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <label className="text-xs font-medium text-text-muted">From
+          <input aria-label="From" type="date" value={date_from} onChange={(e) => setFrom(e.target.value)} className="mt-1 block w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-text-primary outline-none focus:border-accent-gold" />
+        </label>
+        <label className="text-xs font-medium text-text-muted">To
+          <input aria-label="To" type="date" value={date_to} onChange={(e) => setTo(e.target.value)} className="mt-1 block w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-text-primary outline-none focus:border-accent-gold" />
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {["All", ...categories].map((item) => <button type="button" key={item} aria-pressed={category === item} onClick={() => setCategory(item)} className={category === item ? "rounded-md bg-accent-gold px-2.5 py-1 text-xs font-medium text-text-primary" : "rounded-md border border-border-default px-2.5 py-1 text-xs text-text-secondary hover:border-accent-gold"}>{item}</button>)}
+      </div>
+      <a href={`/health/visit-brief?domain=${domain}`} className="inline-block text-sm text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare visit brief</a>
+    </section>
+    {loading ? <p className="text-sm text-text-muted">Loading…</p> : visibleIssues.length ? visibleIssues.map((issue) => <HealthIssueCard key={issue.id} issue={issue} onChanged={() => void refresh()} />) : <p className="text-sm text-text-muted">No issues in this range.</p>}
+  </div>;
+}

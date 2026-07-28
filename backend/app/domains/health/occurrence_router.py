@@ -1,12 +1,13 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.core.time import today
 from app.domains.health.attachments import (
     claim_attachments,
     delete_occurrence_attachments,
@@ -15,9 +16,9 @@ from app.domains.health.attachments import (
 from app.domains.health.constants import CATEGORIES_BY_DOMAIN, HEALTH_DOMAINS, normalize_issue_name
 from app.domains.health.models import HealthIssue, HealthOccurrence, HealthOccurrenceAttachment
 from app.domains.health.occurrences import (
-    create_occurrence,
     find_exact_issue,
     merged_issue_ids,
+    resolve_quick_add,
     summarize_issue,
 )
 from app.domains.health.schemas import (
@@ -30,7 +31,10 @@ from app.domains.health.schemas import (
     HealthOccurrenceCreate,
     HealthOccurrenceResponse,
     HealthOccurrenceUpdate,
+    HealthQuickAddExtraction,
+    HealthQuickAddExtractionRequest,
 )
+from app.domains.health.similarity import extract_health_quick_add
 
 router = APIRouter(prefix="/api/health", tags=["health"])
 
@@ -61,6 +65,22 @@ def not_found(detail: str = "Not found"):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
 
+@router.post("/occurrences/extract", response_model=HealthQuickAddExtraction)
+async def extract_occurrence_route(
+    payload: HealthQuickAddExtractionRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    extracted = HealthQuickAddExtraction.model_validate(
+        await extract_health_quick_add(
+            payload.domain, payload.text, observed_on=await today(db, current_user.id)
+        )
+    )
+    if extracted.category not in CATEGORIES_BY_DOMAIN[payload.domain]:
+        return extracted.model_copy(update={"category": None})
+    return extracted
+
+
 @router.patch(
     "/occurrence-attachments/{attachment_link_id}", response_model=HealthAttachmentResponse
 )
@@ -88,10 +108,21 @@ async def create_occurrence_route(
     payload: HealthOccurrenceCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    response: Response = None,
 ):
     try:
         async with db.begin_nested():
-            issue, occurrence = await create_occurrence(db, current_user.id, payload)
+            result = await resolve_quick_add(db, current_user.id, payload)
+            if result.review_candidate is not None:
+                response.status_code = status.HTTP_200_OK
+                return {
+                    "status": "review",
+                    "candidate": {
+                        "id": result.review_candidate.id,
+                        "display_name": result.review_candidate.display_name,
+                    },
+                }
+            issue, occurrence = result.issue, result.occurrence
             await claim_attachments(db, current_user.id, occurrence.id, payload.attachment_ids)
     except LookupError:
         raise HTTPException(
@@ -101,8 +132,10 @@ async def create_occurrence_route(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return {
+        "status": "saved",
         "issue": HealthIssueResponse.model_validate(issue),
         "occurrence": await occurrence_response(db, occurrence),
+        "merge": result.merge,
     }
 
 
@@ -173,10 +206,6 @@ async def patch_issue_route(
         issue.display_name = values["display_name"]
         issue.normalized_name = normalize_issue_name(values["display_name"])
     if "primary_category" in values:
-        if values["primary_category"] not in CATEGORIES_BY_DOMAIN[issue.domain]:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid category"
-            )
         issue.primary_category = values["primary_category"]
     await db.flush()
     return HealthIssueResponse.model_validate(issue)
@@ -211,7 +240,7 @@ async def list_issues_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if domain not in HEALTH_DOMAINS or (category and category not in CATEGORIES_BY_DOMAIN[domain]):
+    if domain not in HEALTH_DOMAINS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid filter"
         )

@@ -74,6 +74,7 @@ async def test_health_api_contract(client, db, fake_gcs):
             "issue_name": "Migraine",
             "category": "Pain",
             "start_date": "2026-07-22",
+            "merge_resolution": "separate",
         },
     )
     assert migraine.status_code == 201, migraine.text

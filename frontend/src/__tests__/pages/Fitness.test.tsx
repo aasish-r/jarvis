@@ -177,6 +177,19 @@ describe("Fitness page", () => {
     expect(await screen.findByText(/72.4 kg/)).toBeInTheDocument();
   });
 
+  it("does not show the profile setup banner on non-fitness tabs", async () => {
+    vi.mocked(getProfile).mockResolvedValueOnce({
+      user_id: "u1", sex_at_birth: "female", birth_year: 1990, height_cm: 178,
+      primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: false,
+    });
+
+    render(wrap("/fitness?tab=issues"));
+
+    expect(await screen.findByRole("heading", { name: "Physical Health" })).toBeInTheDocument();
+    await screen.findByText("No issues in this range.");
+    expect(screen.queryByText(/Set up your profile to see your daily kcal target/i)).not.toBeInTheDocument();
+  });
+
   it("shows Period only for female profiles and falls back to Fitness otherwise", async () => {
     vi.mocked(getProfile).mockResolvedValueOnce({
       user_id: "u1", sex_at_birth: "female", birth_year: 1990, height_cm: 178,
