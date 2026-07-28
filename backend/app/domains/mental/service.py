@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import InputSource
+from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.models import MentalFitnessLog, MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.planner.service import list_slots_for_day
 from app.domains.wellbeing.service import summary as wellbeing_summary
@@ -47,6 +48,11 @@ _ANDROID_APP_LABELS = {
 
 _YOUTUBE_WEB = "youtube.com"
 _YOUTUBE_ANDROID = "com.google.android.youtube"
+_DAILY_FOCUS_TARGET_RE = re.compile(
+    r"(?=.*\b(?:focus(?:ed)?|deep work)\b)(?=.*\b(?:daily|a day|per day)\b)"
+    r".*?\b(?P<amount>\d+)\s*(?P<unit>h(?:ours?)?|m(?:in(?:ute)?s?)?)\b",
+    re.IGNORECASE,
+)
 
 
 def _clean_keywords(value: list[str] | None) -> list[str] | None:
@@ -58,6 +64,14 @@ def _clean_keywords(value: list[str] | None) -> list[str] | None:
 
 def _minutes(seconds: int) -> int:
     return int(round(seconds / 60))
+
+
+def parse_daily_focus_target(text: str) -> int | None:
+    match = _DAILY_FOCUS_TARGET_RE.search(text)
+    if match is None:
+        return None
+    amount = int(match["amount"])
+    return amount * 60 if match["unit"].lower().startswith("h") else amount
 
 
 def _source_label(item: dict) -> str:
@@ -283,7 +297,9 @@ async def list_focus_habit_completion_state(
     ]
 
 
-async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict:
+async def _focus_day_data(
+    db: AsyncSession, user_id: str, day: date
+) -> tuple[list, dict, int, float | None]:
     slots = [
         slot
         for slot in await list_slots_for_day(db, user_id, day)
@@ -291,18 +307,95 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
     ]
     focus_windows = [(slot.starts_at, slot.ends_at) for slot in slots]
     wb = await wellbeing_summary(db, user_id, day, day, focus_blocks=focus_windows)
+    logs = await list_mental_logs(db, user_id)
+    day_logs = [
+        log for log in logs if log.date == day and log.status in {"confirmed", "pending_review"}
+    ]
+    manual_focus_minutes = sum(
+        (log.duration_minutes or 0) for log in day_logs if log.session_type == "focus"
+    )
+    quality_values = [log.mood_score for log in day_logs if log.mood_score is not None]
+    quality = round(sum(quality_values) / len(quality_values), 1) if quality_values else None
+    return slots, wb, manual_focus_minutes, quality
+
+
+def _focus_summary_from_data(slots: list, wb: dict, manual_focus_minutes: int) -> dict:
+    compliance = wb.get("focus_block_compliance", [])
+    blocks: list[dict] = []
+    planned_total = 0
+    slipped_total = 0
+    distraction_seconds = 0
+    for slot, comp in zip(slots, compliance, strict=False):
+        planned_total += max(0, int((slot.ends_at - slot.starts_at).total_seconds() // 60))
+        seconds = int(comp.get("distraction_seconds", 0))
+        slipped_total += _minutes(seconds)
+        distraction_seconds += seconds
+        blocks.append(
+            {
+                "status": "distracted" if seconds else "clean",
+                "distraction_minutes": _minutes(seconds),
+            }
+        )
+
+    return {
+        "required_focus_minutes": None,
+        "today_focus_minutes": max(0, planned_total - slipped_total) + manual_focus_minutes,
+        "in_block_distraction_minutes": _minutes(distraction_seconds),
+        "blocks": blocks,
+    }
+
+
+async def get_focus_summary(db: AsyncSession, user_id: str, day: date) -> dict:
+    slots, wb, manual_focus_minutes, _ = await _focus_day_data(db, user_id, day)
+    return _focus_summary_from_data(slots, wb, manual_focus_minutes)
+
+
+async def list_focus_guideline_evidence(
+    db: AsyncSession, user_id: str, day: date, actual_minutes: int
+) -> tuple[int | None, list[dict]]:
+    guidelines = [
+        guideline
+        for guideline in await list_guidelines(db, user_id, status="active")
+        if day.weekday() < len(guideline.dow_mask) and guideline.dow_mask[day.weekday()] != "-"
+    ]
+    targets = [
+        target
+        for guideline in guidelines
+        if (target := parse_daily_focus_target(guideline.text)) is not None
+    ]
+    evidence: list[dict] = []
+    for guideline in guidelines:
+        target = parse_daily_focus_target(guideline.text)
+        status = "awaiting_evidence"
+        detail = "Awaiting evidence"
+        if target is not None:
+            remaining = max(0, target - actual_minutes)
+            status = "on_track" if remaining == 0 else "behind"
+            detail = "Target met" if remaining == 0 else f"{remaining}m remaining"
+        evidence.append(
+            {
+                "id": guideline.id,
+                "text": guideline.text,
+                "status": status,
+                "detail": detail,
+            }
+        )
+    return max(targets, default=None), evidence
+
+
+async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict:
+    slots, wb, manual_focus_minutes, quality = await _focus_day_data(db, user_id, day)
+    focus_summary = _focus_summary_from_data(slots, wb, manual_focus_minutes)
     compliance = wb.get("focus_block_compliance", [])
 
     blocks: list[dict] = []
     planned_total = 0
-    slipped_total = 0
     opens_total = 0
     for slot, comp in zip(slots, compliance, strict=False):
         planned = max(0, int((slot.ends_at - slot.starts_at).total_seconds() // 60))
         slipped = _minutes(int(comp.get("distraction_seconds", 0)))
         opens = int(comp.get("opens_during_block", 0))
         planned_total += planned
-        slipped_total += slipped
         opens_total += opens
         blocks.append(
             {
@@ -332,7 +425,11 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
         bucket["opens"] += int(item.get("opens", 0))
         bucket["active_minutes"] += _minutes(int(item.get("active_seconds", 0)))
 
-    context = "during planned focus" if slipped_total > 0 else "outside planned focus"
+    context = (
+        "during planned focus"
+        if focus_summary["in_block_distraction_minutes"] > 0
+        else "outside planned focus"
+    )
     top_distractions = [
         {**item, "context": context}
         for item in sorted(
@@ -342,24 +439,14 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
         )[:5]
     ]
 
-    logs = await list_mental_logs(db, user_id)
-    day_logs = [
-        log for log in logs if log.date == day and log.status in {"confirmed", "pending_review"}
-    ]
-    manual_focus_minutes = sum(
-        (log.duration_minutes or 0) for log in day_logs if log.session_type == "focus"
-    )
-    quality_values = [log.mood_score for log in day_logs if log.mood_score is not None]
-    quality = round(sum(quality_values) / len(quality_values), 1) if quality_values else None
-
     return {
         "date": day,
         "stats": {
             "planned_focus_minutes": planned_total,
-            "actual_focus_minutes": max(0, planned_total - slipped_total) + manual_focus_minutes,
+            "actual_focus_minutes": focus_summary["today_focus_minutes"],
             "quality_score": quality,
             "distraction_opens": opens_total or int(wb.get("totals", {}).get("opens", 0)),
-            "slipped_minutes": slipped_total,
+            "slipped_minutes": focus_summary["in_block_distraction_minutes"],
         },
         "blocks": blocks,
         "top_distractions": top_distractions,
