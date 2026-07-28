@@ -151,6 +151,9 @@ class FocusTrendDay(BaseModel):
     focused_min: int = 0
     opens: int = 0
     below_baseline: bool = False
+    required_focus_minutes: int | None = None
+    in_block_distraction_minutes: int = 0
+    day_distraction_minutes: int = 0
 
 
 class FocusFollowThrough(BaseModel):
@@ -175,6 +178,7 @@ class FocusTrend(BaseModel):
     follow_through: FocusFollowThrough
     top_ruptures: list[FocusRupture]
     plan_vs_reality: FocusPlanVsReality
+    has_history: bool = False
 
 
 class FocusCoachTodaySession(BaseModel):
