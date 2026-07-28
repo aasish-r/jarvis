@@ -458,6 +458,46 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
     }
 
 
+async def get_focus_overview(
+    db: AsyncSession, user_id: str, day: date, *, weeks: int = 2
+) -> dict:
+    from app.domains.mental.coach_service import get_focus_coach
+    from app.domains.wellbeing.service import planner_day_wellbeing
+
+    focus_summary = await get_focus_summary(db, user_id, day)
+    _, guidelines = await list_focus_guideline_evidence(
+        db, user_id, day, focus_summary["today_focus_minutes"]
+    )
+    slots, _, _, _ = await _focus_day_data(db, user_id, day)
+    focus_windows = [(slot.starts_at, slot.ends_at) for slot in slots]
+    day_wellbeing = await wellbeing_summary(db, user_id, day, day, focus_blocks=focus_windows)
+    anonymous = await planner_day_wellbeing(db, user_id, day, focus_blocks=focus_windows)
+    sources: dict[str, dict] = {}
+    for item in day_wellbeing.get("by_domain", []):
+        key = _source_bucket_key(item)
+        source = sources.setdefault(
+            key, {"label": _source_label(item), "opens": 0, "active_minutes": 0}
+        )
+        source["opens"] += int(item.get("opens", 0))
+        source["active_minutes"] += _minutes(int(item.get("active_seconds", 0)))
+    coach = await get_focus_coach(db, user_id, weeks=weeks, end=day)
+    return {
+        "date": day,
+        "focus_summary": focus_summary,
+        "day_distractions": {
+            "minutes": int(day_wellbeing.get("totals", {}).get("active_seconds", 0) / 60),
+            "opens": int(day_wellbeing.get("totals", {}).get("opens", 0)),
+            "sources": sorted(sources.values(), key=lambda item: item["active_minutes"], reverse=True),
+            "segments": anonymous.get("segments", []),
+            "by_hour": day_wellbeing.get("by_hour", []),
+        },
+        "guidelines": guidelines,
+        "habits": await list_focus_habit_completion_state(db, user_id, day),
+        "progress": coach.trend.model_dump(),
+        "coaching": coach.suggestions,
+    }
+
+
 async def complete_focus_habits_from_journal(
     db: AsyncSession, user_id: str, entry: InputSource
 ) -> int:

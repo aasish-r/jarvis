@@ -30,7 +30,7 @@ from app.domains.mental.schemas import (
     FocusTrend,
     FocusTrendDay,
 )
-from app.domains.mental.service import get_focus_dashboard
+from app.domains.mental.service import get_focus_dashboard, get_focus_summary
 from app.domains.planner.models import SessionFeedback, TimeBlock
 from app.domains.wellbeing.service import summary as wellbeing_summary
 
@@ -131,14 +131,20 @@ async def compute_trend(db: AsyncSession, user_id: str, start: date, end: date) 
     current = start
     planned_total = 0
     focused_total = 0
+    tracked_days = 0
     while current <= end:
         dashboard = await get_focus_dashboard(db, user_id, current)
+        summary = await get_focus_summary(db, user_id, current)
+        day_wellbeing = await wellbeing_summary(db, user_id, current, current)
         day_ratings = ratings_by_day.get(current, (None, None))
         focus_quality = day_ratings[0]
         planned = int(dashboard["stats"]["planned_focus_minutes"])
         focused = int(dashboard["stats"]["actual_focus_minutes"])
         planned_total += planned
         focused_total += focused
+        day_distraction_minutes = int(day_wellbeing.get("totals", {}).get("active_seconds", 0) / 60)
+        if planned or focused or day_distraction_minutes or summary["in_block_distraction_minutes"]:
+            tracked_days += 1
         days.append(
             FocusTrendDay(
                 day=current.isoformat(),
@@ -150,6 +156,9 @@ async def compute_trend(db: AsyncSession, user_id: str, start: date, end: date) 
                 below_baseline=bool(
                     baseline is not None and focus_quality is not None and focus_quality < baseline
                 ),
+                required_focus_minutes=summary["required_focus_minutes"],
+                in_block_distraction_minutes=summary["in_block_distraction_minutes"],
+                day_distraction_minutes=day_distraction_minutes,
             )
         )
         current += timedelta(days=1)
@@ -167,6 +176,7 @@ async def compute_trend(db: AsyncSession, user_id: str, start: date, end: date) 
             focused_min=focused_total,
             note=note,
         ),
+        has_history=tracked_days >= 2,
     )
 
 
@@ -220,8 +230,10 @@ def _fallback_suggestion(signal) -> FocusSuggestion:
     )
 
 
-async def get_focus_coach(db: AsyncSession, user_id: str, *, weeks: int = 2) -> FocusCoachResponse:
-    end = await user_today(db, user_id)
+async def get_focus_coach(
+    db: AsyncSession, user_id: str, *, weeks: int = 2, end: date | None = None
+) -> FocusCoachResponse:
+    end = end or await user_today(db, user_id)
     start = end - timedelta(days=(weeks * 7) - 1)
     trend = await compute_trend(db, user_id, start, end)
     today = await build_today_drillin(db, user_id, end)

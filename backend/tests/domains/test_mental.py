@@ -293,6 +293,77 @@ async def test_focus_dashboard_correlates_planner_blocks_with_wellbeing(client, 
     assert body["top_distractions"][0]["label"] == "x.com"
 
 
+async def test_focus_overview_separates_in_block_and_day_wide_distraction(
+    client, auth_headers, db
+):
+    user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
+    await client.post(
+        "/api/planner/slots",
+        headers=auth_headers,
+        json={
+            "title": "Deep work",
+            "block_type": "focus",
+            "starts_at": "2026-07-28T09:00:00+00:00",
+            "ends_at": "2026-07-28T10:00:00+00:00",
+            "effort_category": "deep_work",
+        },
+    )
+    device = WellbeingDevice(id="overview-device", user_id=user.id, name="Chrome", token_hash="x")
+    db.add_all(
+        [
+            device,
+            WellbeingDailyRollup(
+                user_id=user.id,
+                date=date(2026, 7, 28),
+                domain="youtube.com",
+                platform="web",
+                category="entertainment",
+                opens_count=21,
+                active_seconds=31 * 60,
+                scroll_burst_count=0,
+            ),
+            WellbeingEvent(
+                user_id=user.id,
+                device_id=device.id,
+                event_type="tab_focused",
+                domain="youtube.com",
+                occurred_at=datetime.fromisoformat("2026-07-28T09:10:00+00:00"),
+            ),
+            WellbeingEvent(
+                user_id=user.id,
+                device_id=device.id,
+                event_type="tab_blurred",
+                domain="youtube.com",
+                occurred_at=datetime.fromisoformat("2026-07-28T09:28:00+00:00"),
+            ),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/mental/focus-overview?date=2026-07-28&weeks=2", headers=auth_headers
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["focus_summary"]["in_block_distraction_minutes"] == 18
+    assert body["day_distractions"]["minutes"] == 31
+    assert body["day_distractions"]["sources"] == [
+        {"label": "YouTube", "opens": 21, "active_minutes": 31}
+    ]
+    assert body["focus_summary"]["blocks"][0]["status"] == "distracted"
+    assert "top_distraction" not in body["focus_summary"]["blocks"][0]
+
+
+async def test_focus_overview_has_no_history_fallback(client, auth_headers):
+    response = await client.get("/api/mental/focus-overview?date=2026-07-28", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["coaching"] == []
+    assert body["progress"]["has_history"] is False
+
+
 async def test_focus_dashboard_labels_app_packages(client, auth_headers, db):
     user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
     db.add(

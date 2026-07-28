@@ -10,6 +10,7 @@ from app.core.models import User
 from app.domains.mental.coach_service import get_focus_coach
 from app.domains.mental.schemas import (
     FocusCoachResponse,
+    FocusOverviewResponse,
     FocusDashboardResponse,
     FocusHabitCreate,
     FocusHabitResponse,
@@ -26,6 +27,7 @@ from app.domains.mental.service import (
     delete_focus_habit_completion,
     delete_mental_log,
     get_focus_dashboard,
+    get_focus_overview,
     get_focus_habit,
     get_mental_log,
     list_focus_habits,
@@ -195,3 +197,13 @@ async def focus_coach_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await get_focus_coach(db, current_user.id, weeks=weeks)
+
+
+@router.get("/focus-overview", response_model=FocusOverviewResponse)
+async def focus_overview_route(
+    date: Date,
+    weeks: int = Query(default=2, ge=1, le=8),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_focus_overview(db, current_user.id, date, weeks=weeks)
