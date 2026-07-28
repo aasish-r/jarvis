@@ -1,6 +1,6 @@
 from datetime import date as Date
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -116,6 +116,25 @@ class FocusDashboardResponse(BaseModel):
     habits: list[FocusHabitCompletionResponse]
 
 
+class FocusOverviewBlock(BaseModel):
+    status: Literal["clean", "distracted"]
+    distraction_minutes: int
+
+
+class FocusSummary(BaseModel):
+    required_focus_minutes: int | None = None
+    today_focus_minutes: int
+    in_block_distraction_minutes: int
+    blocks: list[FocusOverviewBlock]
+
+
+class FocusGuidelineEvidence(BaseModel):
+    id: str
+    text: str
+    status: Literal["on_track", "behind", "awaiting_evidence"]
+    detail: str
+
+
 class FocusSignal(BaseModel):
     kind: str
     headline: str
@@ -183,3 +202,13 @@ class FocusCoachResponse(BaseModel):
     suggestions: list[FocusSuggestion]
     trend: FocusTrend
     today: FocusCoachToday
+
+
+class FocusOverviewResponse(BaseModel):
+    date: Date
+    focus_summary: FocusSummary
+    day_distractions: dict[str, Any]
+    guidelines: list[FocusGuidelineEvidence]
+    habits: list[FocusHabitCompletionResponse]
+    progress: dict[str, Any]
+    coaching: list[FocusSuggestion]

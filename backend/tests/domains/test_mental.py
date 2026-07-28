@@ -6,6 +6,8 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import User
+from app.domains.guidelines.models import Guideline
+from app.domains.mental import service as mental_service
 from app.domains.wellbeing.models import WellbeingDailyRollup, WellbeingDevice, WellbeingEvent
 
 
@@ -166,6 +168,66 @@ async def test_focus_habit_delete_completion_unticks_auto_or_manual(client, auth
     habit = next(h for h in dashboard.json()["habits"] if h["id"] == habit_id)
     assert habit["done"] is False
     assert habit["source"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Focus for 4 hours a day", 240),
+        ("4h of deep work daily", 240),
+        ("Do 120 minutes focused work per day", 120),
+        ("Be more focused", None),
+        ("Exercise for 45 minutes daily", None),
+    ],
+)
+def test_parse_daily_focus_target(text, expected):
+    assert mental_service.parse_daily_focus_target(text) == expected
+
+
+async def test_focus_overview_uses_highest_applicable_target_and_evidence(client, auth_headers, db):
+    user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
+    db.add_all(
+        [
+            Guideline(
+                user_id=user.id,
+                kind="generic",
+                params={"text": "Focus for 2 hours a day"},
+                dow_mask="M------",
+            ),
+            Guideline(
+                user_id=user.id,
+                kind="generic",
+                params={"text": "4h of deep work daily"},
+                dow_mask="M------",
+            ),
+            Guideline(
+                user_id=user.id,
+                kind="generic",
+                params={"text": "Focus for 8 hours a day"},
+                dow_mask="M------",
+                status="archived",
+            ),
+            Guideline(
+                user_id=user.id,
+                kind="generic",
+                params={"text": "Take breaks"},
+                dow_mask="M------",
+            ),
+        ]
+    )
+    await db.flush()
+
+    summary = await mental_service.get_focus_summary(db, user.id, date(2026, 7, 27))
+    target, evidence = await mental_service.list_focus_guideline_evidence(
+        db, user.id, date(2026, 7, 27), summary["today_focus_minutes"]
+    )
+
+    assert target == 240
+    assert {item["status"] for item in evidence} == {"behind", "awaiting_evidence"}
+    assert (
+        next(item for item in evidence if item["text"] == "4h of deep work daily")["detail"]
+        == "240m remaining"
+    )
 
 
 async def test_focus_dashboard_correlates_planner_blocks_with_wellbeing(client, auth_headers, db):
