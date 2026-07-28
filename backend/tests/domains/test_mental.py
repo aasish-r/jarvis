@@ -222,6 +222,7 @@ async def test_focus_overview_uses_highest_applicable_target_and_evidence(client
         db, user.id, date(2026, 7, 27), summary["today_focus_minutes"]
     )
 
+    assert summary["required_focus_minutes"] == 240
     assert target == 240
     assert {item["status"] for item in evidence} == {"behind", "awaiting_evidence"}
     assert (

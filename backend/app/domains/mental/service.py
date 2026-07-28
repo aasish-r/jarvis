@@ -347,7 +347,11 @@ def _focus_summary_from_data(slots: list, wb: dict, manual_focus_minutes: int) -
 
 async def get_focus_summary(db: AsyncSession, user_id: str, day: date) -> dict:
     slots, wb, manual_focus_minutes, _ = await _focus_day_data(db, user_id, day)
-    return _focus_summary_from_data(slots, wb, manual_focus_minutes)
+    summary = _focus_summary_from_data(slots, wb, manual_focus_minutes)
+    summary["required_focus_minutes"], _ = await list_focus_guideline_evidence(
+        db, user_id, day, summary["today_focus_minutes"]
+    )
+    return summary
 
 
 async def list_focus_guideline_evidence(
