@@ -293,9 +293,7 @@ async def test_focus_dashboard_correlates_planner_blocks_with_wellbeing(client, 
     assert body["top_distractions"][0]["label"] == "x.com"
 
 
-async def test_focus_overview_separates_in_block_and_day_wide_distraction(
-    client, auth_headers, db
-):
+async def test_focus_overview_separates_in_block_and_day_wide_distraction(client, auth_headers, db):
     user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
     await client.post(
         "/api/planner/slots",

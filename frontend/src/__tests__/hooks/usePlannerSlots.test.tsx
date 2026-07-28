@@ -49,10 +49,14 @@ describe("usePlannerSlots", () => {
       unscheduled_tasks: [],
       guidelines: [],
       digital_wellbeing: {
-        totals: { lost_minutes: 0, opens: 0 },
         segments: [],
-        top_distractions: [],
         focus_block_compliance: [],
+        focus_summary: {
+          required_focus_minutes: null,
+          today_focus_minutes: 0,
+          in_block_distraction_minutes: 0,
+          blocks: [],
+        },
       },
     });
 

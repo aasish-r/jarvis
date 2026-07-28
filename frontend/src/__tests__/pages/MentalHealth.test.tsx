@@ -6,8 +6,8 @@ const { useHealthIssuesMock } = vi.hoisted(() => ({
   useHealthIssuesMock: vi.fn(),
 }));
 
-vi.mock("../../components/FocusCoachDashboard", () => ({
-  FocusCoachDashboard: () => <p>Focus coach dashboard</p>,
+vi.mock("../../components/MentalFocusDashboard", () => ({
+  MentalFocusDashboard: () => <p>Focus today</p>,
 }));
 vi.mock("../../hooks/useHealthIssues", () => ({
   useHealthIssues: useHealthIssuesMock,
@@ -42,7 +42,7 @@ describe("MentalHealth page", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "Issues" })).toBeVisible();
-    expect(screen.getByText("Focus coach dashboard")).toBeVisible();
+    expect(screen.getByText("Focus today")).toBeVisible();
   });
 
   it("renders mental issues without physical-only controls", () => {

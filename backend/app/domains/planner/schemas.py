@@ -176,26 +176,32 @@ class GuidelineProgressOut(BaseModel):
 # --- DayPlan boundary output (D-01, D-02) ---
 
 
-class DigitalWellbeingTotalsOut(BaseModel):
-    lost_minutes: int
-    opens: int
-
-
 class DigitalWellbeingSegmentOut(BaseModel):
     start: datetime
     end: datetime
-    label: str
     opens: int
     active_minutes: int
-    category: str
     overlaps_planned_focus: bool
 
 
+class PlannerFocusSummaryBlockOut(BaseModel):
+    id: str
+    title: str
+    status: Literal["clean", "distracted"]
+    distraction_minutes: int
+
+
+class PlannerFocusSummaryOut(BaseModel):
+    required_focus_minutes: int | None = None
+    today_focus_minutes: int
+    in_block_distraction_minutes: int
+    blocks: list[PlannerFocusSummaryBlockOut]
+
+
 class DigitalWellbeingOut(BaseModel):
-    totals: DigitalWellbeingTotalsOut
     segments: list[DigitalWellbeingSegmentOut]
-    top_distractions: list[dict]
     focus_block_compliance: list[dict]
+    focus_summary: PlannerFocusSummaryOut
 
 
 class DayPlan(BaseModel):

@@ -427,6 +427,43 @@ export interface MentalFocusDashboard {
   today: FocusCoachToday;
 }
 
+export interface MentalFocusOverviewBlock {
+  status: "clean" | "distracted";
+  distraction_minutes: number;
+}
+
+export interface MentalFocusSummary {
+  required_focus_minutes: number | null;
+  today_focus_minutes: number;
+  in_block_distraction_minutes: number;
+  blocks: MentalFocusOverviewBlock[];
+}
+
+export interface MentalFocusGuidelineEvidence {
+  id: string;
+  text: string;
+  status: "on_track" | "behind" | "awaiting_evidence";
+  detail: string;
+}
+
+export interface MentalFocusDayDistractions {
+  minutes: number;
+  opens: number;
+  sources: Array<{ label: string; opens: number; active_minutes: number }>;
+  segments: Array<Record<string, unknown>>;
+  by_hour: Array<Record<string, unknown>>;
+}
+
+export interface MentalFocusOverview {
+  date: string;
+  focus_summary: MentalFocusSummary;
+  day_distractions: MentalFocusDayDistractions;
+  guidelines: MentalFocusGuidelineEvidence[];
+  habits: MentalFocusHabitState[];
+  progress: FocusTrend & { has_history: boolean };
+  coaching: FocusSuggestion[];
+}
+
 export interface FocusSuggestion {
   kind: string;
   headline: string;
@@ -467,6 +504,7 @@ export interface FocusTrend {
   follow_through: FocusFollowThrough;
   top_ruptures: FocusRupture[];
   plan_vs_reality: FocusPlanVsReality;
+  has_history?: boolean;
 }
 
 export interface FocusCoachTodaySession {
@@ -984,38 +1022,39 @@ export interface GuidelineProgress {
 
 export type GCalEvent = Record<string, unknown>;
 
-export interface PlannerDigitalWellbeingTotals {
-  lost_minutes: number;
-  opens: number;
-}
-
 export interface PlannerDigitalWellbeingSegment {
   start: string;
   end: string;
-  label: string;
   opens: number;
   active_minutes: number;
-  category: string;
   overlaps_planned_focus: boolean;
+  label?: string;
+  category?: string;
+}
+
+export interface PlannerFocusSummaryBlock {
+  id: string;
+  title: string;
+  status: "clean" | "distracted";
+  distraction_minutes: number;
+}
+
+export interface PlannerFocusSummary {
+  required_focus_minutes: number | null;
+  today_focus_minutes: number;
+  in_block_distraction_minutes: number;
+  blocks: PlannerFocusSummaryBlock[];
 }
 
 export interface PlannerDigitalWellbeing {
-  totals: PlannerDigitalWellbeingTotals;
   segments: PlannerDigitalWellbeingSegment[];
-  top_distractions: Array<{
-    domain: string | null;
-    platform: string | null;
-    app_package: string | null;
-    active_seconds: number;
-    top_titles: string[];
-  }>;
   focus_block_compliance: Array<{
-    block_start: string;
-    block_end: string;
-    distraction_seconds: number;
-    opens_during_block: number;
-    top_domain: string | null;
+    id?: string;
+    title?: string;
+    status: "clean" | "distracted";
+    distraction_minutes: number;
   }>;
+  focus_summary: PlannerFocusSummary;
 }
 
 export interface DayPlan {

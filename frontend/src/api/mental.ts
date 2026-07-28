@@ -1,5 +1,15 @@
 import api from "./client";
-import type { MentalFocusDashboard } from "../types/api";
+import type { MentalFocusDashboard, MentalFocusOverview } from "../types/api";
+
+export async function getMentalFocusOverview(
+  date: string,
+  weeks = 2,
+): Promise<MentalFocusOverview> {
+  const res = await api.get<MentalFocusOverview>("/mental/focus-overview", {
+    params: { date, weeks },
+  });
+  return res.data;
+}
 
 export interface FocusHabitWrite {
   title?: string;

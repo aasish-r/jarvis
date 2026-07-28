@@ -20,6 +20,26 @@ from app.domains.planner.schemas import DayPlan
 from app.domains.planner.validator import validate_proposed_plan
 
 
+@pytest.fixture
+async def auth_headers(client):
+    response = await client.post(
+        "/api/auth/register",
+        json={"email": "planner-focus@example.com", "password": "p", "name": "Planner"},
+    )
+    return {"Authorization": f"Bearer {response.json()['token']}"}
+
+
+@pytest.mark.asyncio
+async def test_day_plan_exposes_only_compact_focus_wellbeing(client, auth_headers):
+    response = await client.get("/api/planner/day?date=2026-07-01", headers=auth_headers)
+
+    assert response.status_code == 200
+    wellbeing = response.json()["digital_wellbeing"]
+    assert {"segments", "focus_block_compliance", "focus_summary"} <= wellbeing.keys()
+    assert "totals" not in wellbeing
+    assert "top_distractions" not in wellbeing
+
+
 def _make_plan(
     blocks: list[ProposedBlock], skipped: list[SkippedTask] | None = None
 ) -> ProposedDayPlan:
@@ -283,10 +303,14 @@ async def test_day_planner_prompt_includes_only_day_relevant_active_learnings(
         ],
         guidelines=[],
         digital_wellbeing={
-            "totals": {"lost_minutes": 0, "opens": 0},
             "segments": [],
-            "top_distractions": [],
             "focus_block_compliance": [],
+            "focus_summary": {
+                "required_focus_minutes": None,
+                "today_focus_minutes": 0,
+                "in_block_distraction_minutes": 0,
+                "blocks": [],
+            },
         },
     )
     result = await planner.generate(db, sample_user.id, day_plan)
@@ -363,10 +387,14 @@ async def test_day_planner_prompt_uses_sleep_context_for_learning_relevance(
         ],
         guidelines=[],
         digital_wellbeing={
-            "totals": {"lost_minutes": 0, "opens": 0},
             "segments": [],
-            "top_distractions": [],
             "focus_block_compliance": [],
+            "focus_summary": {
+                "required_focus_minutes": None,
+                "today_focus_minutes": 0,
+                "in_block_distraction_minutes": 0,
+                "blocks": [],
+            },
         },
     )
 

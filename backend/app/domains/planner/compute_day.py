@@ -21,6 +21,7 @@ from app.core.time import _user_tz, day_bounds
 from app.domains.gcal.service import list_events_for_day as gcal_list_events
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.reality_overlay import get_reality_overlay
+from app.domains.mental.service import get_focus_summary
 from app.domains.planner.models import TimeBlock
 from app.domains.planner.schemas import (
     DayPlan,
@@ -63,6 +64,20 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
         if block.block_type in {"focus", "task"}
     ]
     dw_payload = await planner_day_wellbeing(db, user_id, d, focus_blocks=focus_windows)
+    focus_summary = await get_focus_summary(db, user_id, d)
+    focus_blocks_out = [
+        {
+            "id": block.id,
+            "title": block.title,
+            "status": summary_block["status"],
+            "distraction_minutes": summary_block["distraction_minutes"],
+        }
+        for block, summary_block in zip(
+            [block for block in day_blocks if block.block_type in {"focus", "task"}],
+            focus_summary["blocks"],
+            strict=False,
+        )
+    ]
 
     return DayPlan(
         date=d,
@@ -70,7 +85,23 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
         gcal_events=gcal_events,
         unscheduled_tasks=unscheduled_out,
         guidelines=guidelines_out,
-        digital_wellbeing=dw_payload,
+        digital_wellbeing={
+            "segments": [
+                {
+                    key: segment[key]
+                    for key in (
+                        "start",
+                        "end",
+                        "opens",
+                        "active_minutes",
+                        "overlaps_planned_focus",
+                    )
+                }
+                for segment in dw_payload["segments"]
+            ],
+            "focus_block_compliance": focus_summary["blocks"],
+            "focus_summary": {**focus_summary, "blocks": focus_blocks_out},
+        },
     )
 
 
