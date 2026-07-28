@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Planner - Work / Personal Segmentation</title>
+    <style>
+      :root {
+        --bg: #faf7f2;
+        --card: #ffffff;
+        --rail: #f5efe6;
+        --border: #e4ddd1;
+        --text: #2d2a26;
+        --muted: #7d7366;
+        --dim: #a79c8f;
+        --gold: #c89b63;
+        --gold-soft: #efe0cc;
+        --blue: #6b86a6;
+        --blue-soft: #dde6ef;
+        --green: #7a9a78;
+        --green-soft: #dce8db;
+        --shadow: 0 12px 30px rgba(45, 42, 38, 0.08);
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); }
+      .page { max-width: 1450px; margin: 0 auto; padding: 24px; }
+      .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
+      h1 { margin: 0; font-family: Georgia, serif; font-size: 30px; font-weight: 500; }
+      .subhead { margin-top: 8px; color: var(--muted); max-width: 880px; line-height: 1.55; }
+      .view-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+      .pill { border: 1px solid var(--border); background: rgba(255,255,255,0.78); border-radius: 999px; padding: 8px 11px; font-size: 12px; color: var(--muted); }
+      .pill.active { border-color: var(--gold); color: var(--text); box-shadow: 0 0 0 3px rgba(200,155,99,0.12); }
+      .cta { background: linear-gradient(180deg, #d8b17f, #c89b63); color: white; border: 0; border-radius: 10px; padding: 11px 14px; font-size: 12px; font-weight: 600; box-shadow: var(--shadow); }
+      .planner { display: grid; grid-template-columns: 250px minmax(0, 1fr) 310px; gap: 16px; min-height: 760px; }
+      .panel { background: rgba(255,255,255,0.84); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; }
+      .panel-head { padding: 15px 16px 12px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, #fbf7f0, #fff); }
+      .panel-head h2 { margin: 0; font-size: 13px; }
+      .panel-head p { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+      .rail { padding: 14px; background: var(--rail); }
+      .budget { border: 1px solid var(--border); border-radius: 14px; background: white; padding: 12px; margin-bottom: 12px; }
+      .budget .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--dim); }
+      .budget .row { margin-top: 8px; display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: 12px; }
+      .budget .bar { margin-top: 10px; height: 10px; border-radius: 999px; background: #f1ebe3; overflow: hidden; }
+      .budget .fill { width: 61%; height: 100%; background: linear-gradient(90deg, var(--gold), #d7b37e); }
+      .section { margin-top: 14px; }
+      .section h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--dim); }
+      .chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 4px 8px; font-size: 10px; border: 1px solid transparent; }
+      .blue { background: var(--blue-soft); color: #3f5877; }
+      .green { background: var(--green-soft); color: #486246; }
+      .gold { background: var(--gold-soft); color: #7c5b33; }
+      .gray { background: #f3efe8; color: var(--muted); border-color: var(--border); }
+      .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+      .task-chip { border: 1px solid var(--border); border-radius: 14px; background: white; padding: 10px 10px 9px; margin-bottom: 8px; }
+      .task-chip .title { font-size: 12px; line-height: 1.35; font-weight: 600; }
+      .task-chip .foot { margin-top: 6px; display: flex; justify-content: space-between; gap: 10px; font-size: 10px; color: var(--muted); }
+      .grid { position: relative; background: linear-gradient(180deg, #fcfbf8, #f9f5ee); }
+      .grid-inner { position: relative; height: 1440px; background-image: linear-gradient(to bottom, rgba(228,221,209,0.9) 1px, transparent 1px); background-size: 100% 48px; }
+      .hour { position: absolute; left: 0; width: 54px; text-align: right; padding-right: 8px; font-size: 11px; color: var(--dim); transform: translateY(-6px); }
+      .gutter { position: absolute; left: 54px; right: 0; top: 0; bottom: 0; border-left: 1px solid var(--border); }
+      .now { position: absolute; left: 0; right: 0; height: 2px; background: #d85c56; top: 662px; }
+      .now::before { content: ""; position: absolute; left: 12px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #d85c56; }
+      .block {
+        position: absolute;
+        left: 70px;
+        right: 16px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: white;
+        box-shadow: 0 10px 20px rgba(45,42,38,0.06);
+        overflow: hidden;
+      }
+      .block.work { border-left: 4px solid var(--blue); }
+      .block.personal { border-left: 4px solid var(--green); }
+      .block.task { border-left-color: var(--gold); }
+      .block .body { padding: 10px 11px; }
+      .block .head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+      .block .title { font-size: 12px; font-weight: 600; line-height: 1.4; }
+      .block .sub { margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+      .stripe { height: 10px; background-image: repeating-linear-gradient(135deg, rgba(200,155,99,0.18) 0, rgba(200,155,99,0.18) 8px, rgba(255,255,255,0.55) 8px, rgba(255,255,255,0.55) 16px); border-bottom: 1px solid rgba(200,155,99,0.25); }
+      .proposal { border-style: dashed; background: #fffaf0; }
+      .proposal .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 4px 8px; font-size: 10px; background: var(--gold-soft); color: #7c5b33; }
+      .accept-row { display: flex; gap: 6px; margin-top: 8px; opacity: 0.95; }
+      .icon { width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--border); background: white; font-size: 12px; display: grid; place-items: center; }
+      .reasoning { padding: 14px; }
+      .reason-card { border: 1px solid var(--border); border-radius: 14px; background: #fcfbf8; padding: 12px; margin-bottom: 10px; }
+      .reason-card h3 { margin: 0 0 8px; font-size: 13px; }
+      .reason-card p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+      .timeline { margin-top: 10px; display: grid; gap: 8px; }
+      .timeline-item { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; }
+      .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gold); margin-top: 4px; box-shadow: 0 0 0 4px rgba(200,155,99,0.16); }
+      .timeline-item .box { border: 1px solid var(--border); border-radius: 12px; background: white; padding: 10px; font-size: 12px; line-height: 1.45; }
+      .timeline-item .box strong { display: block; margin-bottom: 3px; }
+      .mixed-note { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: linear-gradient(135deg, rgba(221,230,239,0.35), rgba(220,232,219,0.35)); border: 1px dashed #d7c9b6; font-size: 12px; color: #645a4f; }
+      @media (max-width: 1240px) { .planner { grid-template-columns: 1fr; } .grid-inner { height: 760px; } }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="topbar">
+        <div>
+          <h1>Planner blocks with one explicit life area</h1>
+          <p class="subhead">
+            The planner keeps block kind and life area separate. A block can be a focus block, a task block, or a personal block, while still being tagged Work or Personal.
+          </p>
+          <div class="view-pills">
+            <span class="pill active">All</span>
+            <span class="pill">Work</span>
+            <span class="pill">Personal</span>
+            <span class="pill">Mixed</span>
+          </div>
+        </div>
+        <button class="cta">+ New slot</button>
+      </div>
+
+      <div class="planner">
+        <section class="panel rail">
+          <div class="budget">
+            <div class="label">Work / Personal split today</div>
+            <div class="row"><span>Work</span><strong>5h 45m</strong></div>
+            <div class="row"><span>Personal</span><strong>2h 15m</strong></div>
+            <div class="bar"><div class="fill"></div></div>
+          </div>
+
+          <div class="section">
+            <h3>Unscheduled tasks</h3>
+            <div class="chip-row">
+              <span class="chip blue">Work</span>
+              <span class="chip green">Personal</span>
+            </div>
+            <div class="task-chip">
+              <div class="title">Prepare promotion packet</div>
+              <div class="foot"><span>Work</span><span>60m</span></div>
+            </div>
+            <div class="task-chip">
+              <div class="title">Automate savings transfer</div>
+              <div class="foot"><span>Personal</span><span>15m</span></div>
+            </div>
+            <div class="task-chip">
+              <div class="title">Research job market and side income</div>
+              <div class="foot"><span>Mixed</span><span>45m</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel grid">
+          <div class="panel-head">
+            <h2>Day grid</h2>
+            <p>Block kind remains visible, while the life area chip gives the work/personal boundary at a glance.</p>
+          </div>
+          <div class="grid-inner">
+            <div class="gutter"></div>
+            <div class="hour" style="top:0px;">08:00</div>
+            <div class="hour" style="top:96px;">09:00</div>
+            <div class="hour" style="top:192px;">10:00</div>
+            <div class="hour" style="top:288px;">11:00</div>
+            <div class="hour" style="top:384px;">12:00</div>
+            <div class="hour" style="top:480px;">13:00</div>
+            <div class="hour" style="top:576px;">14:00</div>
+            <div class="hour" style="top:672px;">15:00</div>
+            <div class="hour" style="top:768px;">16:00</div>
+            <div class="hour" style="top:864px;">17:00</div>
+            <div class="hour" style="top:960px;">18:00</div>
+            <div class="hour" style="top:1056px;">19:00</div>
+            <div class="hour" style="top:1152px;">20:00</div>
+            <div class="hour" style="top:1248px;">21:00</div>
+            <div class="hour" style="top:1344px;">22:00</div>
+
+            <div class="now"></div>
+
+            <div class="block work task" style="top:120px; height:132px;">
+              <div class="stripe"></div>
+              <div class="body">
+                <div class="head">
+                  <div>
+                    <div class="chip blue">Task</div>
+                    <div class="chip gray">Work</div>
+                  </div>
+                  <div class="chip gray">60m</div>
+                </div>
+                <div class="title" style="margin-top:8px;">Prepare promotion packet</div>
+                <div class="sub">Linked to Financial independence > Salary hike > Promotion readiness</div>
+                <div class="accept-row"><div class="icon">✓</div><div class="icon">x</div></div>
+              </div>
+            </div>
+
+            <div class="block personal focus" style="top:420px; height:96px;">
+              <div class="body">
+                <div class="head">
+                  <div>
+                    <div class="chip green">Focus</div>
+                    <div class="chip gray">Personal</div>
+                  </div>
+                  <div class="chip gray">30m</div>
+                </div>
+                <div class="title" style="margin-top:8px;">Budget review</div>
+                <div class="sub">Personal admin block, no task links.</div>
+              </div>
+            </div>
+
+            <div class="block proposal work task" style="top:600px; height:120px;">
+              <div class="stripe"></div>
+              <div class="body">
+                <div class="head">
+                  <div>
+                    <span class="badge">AI proposal</span>
+                    <div class="chip-row" style="margin-top:8px; margin-bottom:0;">
+                      <span class="chip blue">Task</span>
+                      <span class="chip gold">Work</span>
+                    </div>
+                  </div>
+                  <div class="chip gray">45m</div>
+                </div>
+                <div class="title" style="margin-top:8px;">Research job market</div>
+                <div class="sub">If accepted, this becomes the work-oriented step toward the personal finance goal.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel reasoning">
+          <div class="panel-head">
+            <h2>Reasoning rail</h2>
+            <p>Show why the block is here and whether it belongs to work or personal time.</p>
+          </div>
+          <div class="reason-card">
+            <h3>Life area rule</h3>
+            <p>Every block gets one explicit life area. This is independent from block kind and independent from linked goal hierarchy.</p>
+          </div>
+          <div class="reason-card">
+            <h3>Mixed task handling</h3>
+            <p>If a block links tasks from both areas, keep the block area explicit and surface a warning if the tasks conflict.</p>
+            <div class="mixed-note">Suggested pattern: choose a primary area, then let the linked goal chain explain the mixed context.</div>
+          </div>
+          <div class="reason-card">
+            <h3>Editor concept</h3>
+            <p>Slot popover should contain Time, Block kind, Life area, Linked tasks, and Notes. The life area chip should be visible even when a block is created from a task.</p>
+          </div>
+          <div class="reason-card">
+            <h3>Visual rule</h3>
+            <p>Use color only for the life-area chip and left edge. Keep block kind neutral so the same visual system scales to focus, break, task, and personal slots.</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </body>
+</html>

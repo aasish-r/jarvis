@@ -71,6 +71,16 @@ describe("HealthSuggestionCard", () => {
     expect(screen.getByText("Context not stated")).toBeVisible();
   });
 
+  it("reports whether the editable health fields are open", () => {
+    render(<HealthSuggestionCard suggestion={suggestion} onDismiss={vi.fn()} />, { wrapper });
+
+    const edit = screen.getByRole("button", { name: "Edit details" });
+    expect(edit).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(edit);
+    expect(edit).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Issue name")).toBeVisible();
+  });
+
   it("derives the domain from the suggestion type and preserves missing category", async () => {
     render(<HealthSuggestionCard suggestion={{ ...suggestion, type: "mental_health_issue", parsed_data: { issue_name: "Anxiety" } }} onDismiss={vi.fn()} />, { wrapper });
 

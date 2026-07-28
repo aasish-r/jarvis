@@ -49,6 +49,7 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
   const [error, setError] = useState<string>();
   const confirm = useConfirmHealthSuggestion();
   const domain = values.domain;
+  const editFieldsId = `health-suggestion-fields-${suggestion.id}`;
   const change = <K extends keyof Values>(key: K, value: Values[K]) => setValues((current) => ({ ...current, [key]: value }));
 
   async function showMatches() {
@@ -66,10 +67,10 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
     }
   }
 
-  return <article className="px-4 py-3 border-b border-border-subtle space-y-2" aria-label={`Review health suggestion: ${suggestion.body_text}`}>
-    <blockquote className="text-sm text-text-primary">{values.source_excerpt ?? "Journal excerpt not stated"}</blockquote>
-    <p className="text-xs text-text-secondary"><span>{values.issue_name || "Issue not stated"}</span> · <span>{values.category || "Category not stated"}</span></p>
-    <div className="text-xs text-text-muted space-y-1">
+  return <article className="space-y-3 border-b border-border-subtle px-4 py-4" aria-label={`Review health suggestion: ${suggestion.body_text}`}>
+    <blockquote className="border-l-2 border-accent-gold bg-bg-page px-3 py-2 text-sm leading-relaxed text-text-primary">{values.source_excerpt ?? "Journal excerpt not stated"}</blockquote>
+    <p className="text-xs text-text-secondary"><span className="font-medium text-text-primary">{values.issue_name || "Issue not stated"}</span> · <span>{values.category || "Category not stated"}</span></p>
+    <div className="space-y-1 text-xs leading-relaxed text-text-muted">
       <p>{values.start_date ? values.end_date && values.end_date !== values.start_date ? `${values.start_date} – ${values.end_date}` : values.start_date : "Date not stated"}</p>
       <p>{missing("Severity", values.severity === null ? null : `${values.severity}/10`)}</p>
       <p>{missing("Duration", values.duration_text)}</p>
@@ -81,21 +82,21 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
       {values.reported_response && <p>Response: {values.reported_response}</p>}
       {values.note && <p>Notes: {values.note}</p>}
     </div>
-    {editing && <div className="grid gap-2 text-xs sm:grid-cols-2">
-      <label>Issue name<input aria-label="Issue name" value={values.issue_name ?? ""} onChange={(event) => change("issue_name", event.target.value || undefined)} className="block w-full border rounded" /></label>
-      <label>Category<input aria-label="Category" value={values.category ?? ""} onChange={(event) => change("category", event.target.value || undefined)} className="block w-full border rounded" /></label>
-      <label>Start date<input aria-label="Start date" type="date" value={values.start_date ?? ""} onChange={(event) => change("start_date", event.target.value || null)} className="block w-full border rounded" /></label>
-      <label>End date<input aria-label="End date" type="date" value={values.end_date ?? ""} onChange={(event) => change("end_date", event.target.value || null)} className="block w-full border rounded" /></label>
-      <label>Severity<input aria-label="Severity" type="number" min="1" max="10" value={values.severity ?? ""} onChange={(event) => change("severity", event.target.value ? Number(event.target.value) : null)} className="block w-full border rounded" /></label>
-      {keys.filter((key) => key !== "severity").map((key) => <label key={key}>{key.replaceAll("_", " ")}<input aria-label={key.replaceAll("_", " ")} value={values[key] ?? ""} onChange={(event) => change(key, event.target.value || null)} className="block w-full border rounded" /></label>)}
+    {editing && <div id={editFieldsId} className="grid gap-3 rounded-lg border border-border-default bg-bg-card p-3 text-xs sm:grid-cols-2">
+      <label className="space-y-1 text-text-muted">Issue name<input aria-label="Issue name" value={values.issue_name ?? ""} onChange={(event) => change("issue_name", event.target.value || undefined)} className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold" /></label>
+      <label className="space-y-1 text-text-muted">Category<input aria-label="Category" value={values.category ?? ""} onChange={(event) => change("category", event.target.value || undefined)} className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold" /></label>
+      <label className="space-y-1 text-text-muted">Start date<input aria-label="Start date" type="date" value={values.start_date ?? ""} onChange={(event) => change("start_date", event.target.value || null)} className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold" /></label>
+      <label className="space-y-1 text-text-muted">End date<input aria-label="End date" type="date" value={values.end_date ?? ""} onChange={(event) => change("end_date", event.target.value || null)} className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold" /></label>
+      <label className="space-y-1 text-text-muted">Severity<input aria-label="Severity" type="number" min="1" max="10" value={values.severity ?? ""} onChange={(event) => change("severity", event.target.value ? Number(event.target.value) : null)} className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold" /></label>
+      {keys.filter((key) => key !== "severity").map((key) => <label key={key} className="space-y-1 text-text-muted">{key.replaceAll("_", " ")}<input aria-label={key.replaceAll("_", " ")} value={values[key] ?? ""} onChange={(event) => change(key, event.target.value || null)} className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold" /></label>)}
     </div>}
-    {matches.length > 0 && <div className="space-y-1">{matches.map((match) => <button type="button" key={match.id} onClick={() => { setIssueId(match.id); setMatches([]); }} className="block text-xs underline">Use existing: {match.display_name}</button>)}</div>}
+    {matches.length > 0 && <div className="space-y-1">{matches.map((match) => <button type="button" key={match.id} onClick={() => { setIssueId(match.id); setMatches([]); }} className="block rounded-md border border-border-default px-2.5 py-1.5 text-left text-xs text-text-secondary hover:bg-bg-chip">Use existing: {match.display_name}</button>)}</div>}
     {error && <p role="alert" className="text-xs text-accent-red">{error}</p>}
-    <div className="flex gap-2 flex-wrap">
-      <button type="button" onClick={() => void submit()} className="px-3 py-1.5 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md">Confirm</button>
-      <button type="button" onClick={() => setEditing((open) => !open)} className="px-3 py-1.5 border border-border-default text-xs rounded-md">Edit details</button>
-      <button type="button" onClick={() => void showMatches()} disabled={!values.issue_name} className="px-3 py-1.5 border border-border-default text-xs rounded-md">Merge with existing issue</button>
-      <button type="button" onClick={onDismiss} className="px-3 py-1.5 border border-border-default text-xs rounded-md">Dismiss</button>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <button type="button" onClick={() => void submit()} className="rounded-md bg-bg-button-primary px-3 py-1.5 text-xs font-medium text-text-oncard-dark hover:bg-bg-button-primary-hover active:bg-bg-button-primary-active">Confirm</button>
+      <button type="button" onClick={() => setEditing((open) => !open)} aria-expanded={editing} aria-controls={editFieldsId} className="text-xs text-text-muted hover:text-text-primary">Edit details</button>
+      <button type="button" onClick={() => void showMatches()} disabled={!values.issue_name} className="text-xs text-text-muted hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50">Merge with existing issue</button>
+      <button type="button" onClick={onDismiss} className="text-xs text-text-muted hover:text-text-primary">Dismiss</button>
     </div>
   </article>;
 }

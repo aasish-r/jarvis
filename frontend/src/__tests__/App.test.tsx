@@ -23,7 +23,7 @@ vi.mock("../pages/HealthVisitBrief", () => ({
 
 describe("App", () => {
   it("routes authenticated visit briefs to their page", () => {
-    window.history.pushState({}, "", "/health/visit-brief");
+    window.history.pushState({}, "", "/health/visit-brief?domain=physical");
 
     render(<App />);
 

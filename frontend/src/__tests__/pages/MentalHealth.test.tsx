@@ -49,10 +49,8 @@ describe("MentalHealth page", () => {
     renderPage("/mental-health?tab=issues");
 
     expect(screen.getByLabelText("How are you feeling?")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save feeling" })).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Anxiety and stress" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review details" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "All" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Physical" })).not.toBeInTheDocument();
     expect(screen.queryByText(/period/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/combined history/i)).not.toBeInTheDocument();

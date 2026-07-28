@@ -12,11 +12,11 @@ describe("VisitBriefBuilder", () => {
 
     expect(screen.getByLabelText("Appointment date")).toHaveAttribute("type", "date");
     expect(screen.getByLabelText("From")).toHaveAttribute("type", "date");
+    expect(screen.getByRole("checkbox", { name: "Include period overlap" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Include interventions" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Include excerpts" })).toBeChecked();
     fireEvent.change(screen.getByLabelText("Brief title"), { target: { value: "Neurology visit" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Migraine" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Include period overlap" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Include interventions" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Include excerpts" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /Include excerpt: Light hurt/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Include image: eye/ }));
     fireEvent.change(screen.getByLabelText("Help note"), { target: { value: "Find patterns" } });

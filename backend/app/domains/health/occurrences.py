@@ -6,15 +6,23 @@ from typing import NamedTuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.health.constants import normalize_issue_name
+from app.domains.health.constants import infer_health_category, normalize_issue_name
 from app.domains.health.models import HealthIssue, HealthIssueAlias, HealthOccurrence
 from app.domains.health.schemas import HealthIssueSummary, HealthOccurrenceCreate
+from app.domains.health.similarity import assess_health_similarity
 
 
 class ObservedRun(NamedTuple):
     start_date: date
     end_date: date
     day_count: int
+
+
+class QuickAddResult(NamedTuple):
+    issue: HealthIssue | None
+    occurrence: HealthOccurrence | None
+    merge: object | None
+    review_candidate: HealthIssue | None
 
 
 def covered_dates(start_date: date, end_date: date | None = None):
@@ -104,20 +112,38 @@ async def create_occurrence(
     elif payload.issue_name:
         issue = await find_exact_issue(db, user_id, payload.domain, payload.issue_name)
         if issue is None:
-            if payload.category is None:
-                raise ValueError("Category is required when creating a new issue")
+            categories = (
+                (
+                    await db.execute(
+                        select(HealthIssue.primary_category).where(
+                            HealthIssue.user_id == user_id,
+                            HealthIssue.domain == payload.domain,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
             issue = HealthIssue(
                 user_id=user_id,
                 domain=payload.domain,
                 display_name=payload.issue_name,
                 normalized_name=normalize_issue_name(payload.issue_name),
-                primary_category=payload.category,
+                primary_category=payload.category
+                or infer_health_category(payload.domain, payload.issue_name, categories),
             )
             db.add(issue)
             await db.flush()
 
     values = payload.model_dump(
-        exclude={"domain", "issue_id", "issue_name", "category", "attachment_ids"}
+        exclude={
+            "domain",
+            "issue_id",
+            "issue_name",
+            "category",
+            "attachment_ids",
+            "merge_resolution",
+        }
     )
     occurrence = HealthOccurrence(
         user_id=user_id,
@@ -137,6 +163,42 @@ async def create_occurrence(
     db.add(occurrence)
     await db.flush()
     return issue, occurrence
+
+
+async def resolve_quick_add(
+    db: AsyncSession, user_id: str, payload: HealthOccurrenceCreate
+) -> QuickAddResult:
+    if payload.issue_id or payload.merge_resolution == "separate" or not payload.issue_name:
+        issue, occurrence = await create_occurrence(db, user_id, payload)
+        return QuickAddResult(issue, occurrence, None, None)
+    exact = await find_exact_issue(db, user_id, payload.domain, payload.issue_name)
+    if exact is not None:
+        issue, occurrence = await create_occurrence(db, user_id, payload)
+        return QuickAddResult(issue, occurrence, None, None)
+    decision = await assess_health_similarity(db, user_id, payload.domain, payload.issue_name)
+    candidate = (
+        await db.get(HealthIssue, decision.candidate_issue_id)
+        if decision.candidate_issue_id
+        else None
+    )
+    if (
+        candidate is None
+        or candidate.user_id != user_id
+        or candidate.domain != payload.domain
+        or candidate.merged_into_id
+    ):
+        decision = decision.model_copy(update={"action": "separate", "candidate_issue_id": None})
+    if decision.action == "review":
+        return QuickAddResult(None, None, None, candidate)
+    issue, occurrence = await create_occurrence(db, user_id, payload)
+    if decision.action != "auto_merge":
+        return QuickAddResult(issue, occurrence, None, None)
+    from app.domains.health.merges import merge_issues
+
+    merge = await merge_issues(
+        db, user_id, issue.id, candidate.id, candidate.display_name, candidate.primary_category
+    )
+    return QuickAddResult(candidate, occurrence, merge, None)
 
 
 async def merged_issue_ids(db: AsyncSession, user_id: str, issue_id: str) -> list[str]:

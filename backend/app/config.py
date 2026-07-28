@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # pytest warnings, but MUST be replaced via .env in any non-test environment.
     jwt_secret: str = "change-me-to-a-random-string-of-at-least-32-bytes"
     jwt_expiry_days: int = 30
-    llm_model: str = "deepseek/deepseek-chat"
+    llm_model: str = "deepseek/deepseek-v4-flash"
     llm_extraction_model: str | None = None
     llm_planning_model: str | None = None
     llm_simple_model: str | None = None

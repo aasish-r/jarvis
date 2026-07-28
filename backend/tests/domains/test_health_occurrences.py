@@ -1,8 +1,13 @@
+from datetime import date
+
 import pytest
 from sqlalchemy import select
 
+from app.domains.health.constants import infer_health_category
 from app.domains.health.models import HealthIssue
 from app.domains.health.occurrence_router import router
+from app.domains.health.schemas import HealthQuickAddExtraction
+from app.domains.health.similarity import resolve_relative_duration
 from app.main import app
 
 if not any(route.path == "/api/health/occurrences" for route in app.routes):
@@ -49,6 +54,21 @@ async def test_direct_log_creates_issue_and_occurrence(client, auth_headers):
     assert response.json()["occurrence"]["source_type"] == "direct"
 
 
+def test_health_category_inference_reuses_or_creates_category():
+    assert infer_health_category("physical", "Migraine", []) == "Pain"
+    assert infer_health_category("mental", "Derealization", []) == "Derealization"
+
+
+async def test_direct_log_infers_category_without_fixed_payload(client, auth_headers):
+    response = await client.post(
+        "/api/health/occurrences",
+        headers=auth_headers,
+        json={"domain": "physical", "issue_name": "Migraine", "start_date": "2026-07-25"},
+    )
+    assert response.status_code == 201
+    assert response.json()["issue"]["primary_category"] == "Pain"
+
+
 async def test_exact_case_whitespace_match_auto_attaches(client, auth_headers):
     first = await create_direct_issue(client, auth_headers, "Swollen legs")
     second = await create_direct_issue(client, auth_headers, " swollen   LEGS ")
@@ -57,8 +77,63 @@ async def test_exact_case_whitespace_match_auto_attaches(client, auth_headers):
 
 async def test_no_substring_match_auto_attaches(client, auth_headers):
     first = await create_direct_issue(client, auth_headers, "Headache")
-    second = await create_direct_issue(client, auth_headers, "Headaches")
+    second = await create_direct_issue(
+        client, auth_headers, "Headaches", merge_resolution="separate"
+    )
     assert second["issue"]["id"] != first["issue"]["id"]
+
+
+async def test_quick_add_auto_merges_a_high_confidence_match(client, auth_headers, monkeypatch):
+    from app.domains.health.schemas import HealthIssueMatchDecision
+
+    destination = await create_direct_issue(client, auth_headers, "Headache")
+
+    async def judge(*_args):
+        return HealthIssueMatchDecision(
+            action="auto_merge", candidate_issue_id=destination["issue"]["id"]
+        )
+
+    monkeypatch.setattr("app.domains.health.occurrences.assess_health_similarity", judge)
+    response = await client.post(
+        "/api/health/occurrences",
+        headers=auth_headers,
+        json={"domain": "physical", "issue_name": "Tension headache", "start_date": "2026-07-25"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "saved"
+    assert response.json()["issue"]["id"] == destination["issue"]["id"]
+    assert response.json()["merge"] is not None
+
+
+async def test_quick_add_returns_a_candidate_without_writing_for_an_uncertain_match(
+    client, auth_headers, monkeypatch
+):
+    from app.domains.health.schemas import HealthIssueMatchDecision
+
+    destination = await create_direct_issue(client, auth_headers, "Headache")
+
+    async def judge(*_args):
+        return HealthIssueMatchDecision(
+            action="review", candidate_issue_id=destination["issue"]["id"]
+        )
+
+    monkeypatch.setattr("app.domains.health.occurrences.assess_health_similarity", judge)
+    response = await client.post(
+        "/api/health/occurrences",
+        headers=auth_headers,
+        json={"domain": "physical", "issue_name": "Head pressure", "start_date": "2026-07-25"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "review",
+        "candidate": {"id": destination["issue"]["id"], "display_name": "Headache"},
+    }
+    issues = await client.get(
+        "/api/health/issues", headers=auth_headers, params={"domain": "physical"}
+    )
+    assert [issue["display_name"] for issue in issues.json()] == ["Headache"]
 
 
 async def test_patch_and_delete_are_user_scoped(client, auth_headers):
@@ -80,7 +155,9 @@ async def test_patch_and_delete_are_user_scoped(client, auth_headers):
 
 async def test_detail_keeps_merged_source_occurrences_visible(client, auth_headers, db):
     destination = await create_direct_issue(client, auth_headers, "Headache")
-    source = await create_direct_issue(client, auth_headers, "Migraine")
+    source = await create_direct_issue(
+        client, auth_headers, "Migraine", merge_resolution="separate"
+    )
     source_issue = (
         await db.execute(select(HealthIssue).where(HealthIssue.id == source["issue"]["id"]))
     ).scalar_one()
@@ -100,7 +177,9 @@ async def test_detail_keeps_merged_source_occurrences_visible(client, auth_heade
 
 async def test_merged_source_occurrence_rejects_patch_and_delete(client, auth_headers, db):
     destination = await create_direct_issue(client, auth_headers, "Headache")
-    source = await create_direct_issue(client, auth_headers, "Migraine")
+    source = await create_direct_issue(
+        client, auth_headers, "Migraine", merge_resolution="separate"
+    )
     source_issue = (
         await db.execute(select(HealthIssue).where(HealthIssue.id == source["issue"]["id"]))
     ).scalar_one()
@@ -126,3 +205,51 @@ async def test_blank_exact_match_is_invalid(client, auth_headers):
     )
 
     assert response.status_code == 422
+
+
+async def test_quick_add_extracts_editable_fields(client, auth_headers, monkeypatch):
+    async def extract(*_args, **_kwargs):
+        return {
+            "issue_name": "Leg swelling",
+            "category": "physical",
+            "body_area": "legs",
+            "user_context": "after workout",
+        }
+
+    monkeypatch.setattr(
+        "app.domains.health.occurrence_router.extract_health_quick_add", extract, raising=False
+    )
+    response = await client.post(
+        "/api/health/occurrences/extract",
+        headers=auth_headers,
+        json={"domain": "physical", "text": "Legs swelling after workout"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "issue_name": "Leg swelling",
+        "body_area": "legs",
+        "user_context": "after workout",
+        "category": None,
+        "start_date": None,
+        "end_date": None,
+        "time_of_day": None,
+        "duration_text": None,
+        "severity": None,
+        "impact": None,
+        "accompanying": None,
+        "things_tried": None,
+        "reported_response": None,
+        "note": None,
+    }
+
+
+def test_quick_add_resolves_ongoing_day_duration_to_start_date():
+    extracted = resolve_relative_duration(
+        HealthQuickAddExtraction(issue_name="Leg swelling", duration_text="since 2 days"),
+        observed_on=date(2026, 7, 28),
+    )
+
+    assert extracted.start_date == date(2026, 7, 26)
+    assert extracted.end_date is None
+    assert extracted.duration_text is None

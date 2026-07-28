@@ -172,11 +172,16 @@ export interface WeeklyWellbeing {
   top_distractions: WeeklyWellbeingDistraction[];
 }
 
+export interface WeeklyPattern {
+  observation: string;
+  domain: string;
+}
+
 export interface WeeklySummary {
   id: string;
   week_start: string;
   narrative: string;
-  patterns: string[];
+  patterns: WeeklyPattern[];
   wins: string[] | null;
   promises: string[];
   reflection_question: string;

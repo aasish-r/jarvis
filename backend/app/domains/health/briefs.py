@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.health.models import (
@@ -118,8 +118,8 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
                     HealthOccurrence.user_id == user_id,
                     HealthOccurrence.issue_id.in_(selected_ids),
                     HealthOccurrence.start_date <= brief.date_to,
-                    (HealthOccurrence.end_date.is_(None))
-                    | (HealthOccurrence.end_date >= brief.date_from),
+                    func.coalesce(HealthOccurrence.end_date, HealthOccurrence.start_date)
+                    >= brief.date_from,
                 )
                 .order_by(
                     HealthOccurrence.start_date, HealthOccurrence.end_date, HealthOccurrence.id
@@ -134,38 +134,52 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
         source_ids = set(await merged_issue_ids(db, user_id, issue.id))
         by_issue[issue.id] = [item for item in occurrences if item.issue_id in source_ids]
 
-    lines = ["Patient-reported visit brief"]
+    lines = ["Patient-reported visit summary"]
     if brief.title:
-        lines.append(brief.title)
+        lines.append(f"Visit: {brief.title}")
     if brief.appointment_date:
-        lines.append(f"Appointment date: {brief.appointment_date}")
-    lines.append(f"Selected date range: {brief.date_from} to {brief.date_to}")
+        lines.append(f"Appointment: {brief.appointment_date}")
+    lines.append(f"Reporting period: {brief.date_from} to {brief.date_to}")
     if brief.help_note:
-        lines.append(f"Help requested: {brief.help_note}")
+        lines.append(f"Reason for visit: {brief.help_note}")
+    lines.extend(["", "Main concerns"])
     for issue in issues:
         items = by_issue[issue.id]
         days = _dates(items, brief.date_from, brief.date_to)
-        lines.extend(["", f"{issue.display_name} — {issue.primary_category}"])
-        if days:
-            lines.extend(
-                [
-                    f"First reported: {min(days)}",
-                    f"Latest reported: {max(days)}",
-                    f"Reported on {len(days)} unique day(s)",
-                ]
-            )
-            for start, end, count in observed_runs(list(days)):
-                lines.append(f"Observed run: {start} to {end} ({count} days)")
+        lines.extend(["", issue.display_name])
+        if not days:
+            lines.append("No reports recorded in this date range.")
+            continue
+        day_label = "day" if len(days) == 1 else "days"
+        lines.append(f"Reported on {len(days)} {day_label}, from {min(days)} to {max(days)}.")
+        runs = observed_runs(list(days))
+        if runs:
+            longest = max(runs, key=lambda run: run.day_count)
+            if longest.day_count == len(days):
+                lines.append(f"Pattern: a continuous {longest.day_count}-day run.")
+            else:
+                lines.append(
+                    "Longest continuous run: "
+                    f"{longest.start_date} to {longest.end_date} ({longest.day_count} days)."
+                )
         severities = [item.severity for item in items if item.severity is not None]
         if severities:
-            lines.append(f"Recorded severity/intensity: {min(severities)}–{max(severities)}")
+            low, high = min(severities), max(severities)
+            severity = f"{low}/10" if low == high else f"{low}–{high}/10"
+            lines.append(f"Severity recorded: {severity}.")
         accompanying = _values(items, "accompanying")
         if accompanying:
-            lines.append(f"Accompanying symptoms or feelings: {accompanying}")
+            lines.append(f"Associated symptoms: {accompanying}.")
         if brief.include_interventions:
-            interventions = _values(items, "things_tried", "reported_response")
-            if interventions:
-                lines.append(f"Things tried and reported response: {interventions}")
+            things_tried = _values(items, "things_tried")
+            response = _values(items, "reported_response")
+            if things_tried:
+                line = f"Tried: {things_tried}."
+                if response:
+                    line += f" Reported response: {response}."
+                lines.append(line)
+            elif response:
+                lines.append(f"Reported response: {response}.")
         if brief.include_period_overlap and days:
             overlap = await period_overlap(db, user_id, days)
             lines.append(
@@ -180,13 +194,13 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
                 if item.id in brief.excerpt_occurrence_ids and item.source_excerpt
             ]
             if excerpts:
-                lines.append("Selected journal excerpts:")
+                lines.append("Selected journal note:")
                 lines.extend(f"- {item.start_date}: {item.source_excerpt}" for item in excerpts)
     lines.extend(
         [
             "",
-            "Missing data: only information recorded by the patient is included.",
-            "Reports may be under-reported.",
+            "This is patient-reported information, not a diagnosis.",
+            "Only recorded information is included and may be incomplete.",
         ]
     )
     return "\n".join(lines)

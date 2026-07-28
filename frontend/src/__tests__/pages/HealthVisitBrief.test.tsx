@@ -20,5 +20,6 @@ describe("HealthVisitBrief", () => {
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith("brief", { content_text: "My edits" }));
     fireEvent.click(screen.getByRole("button", { name: "Regenerate brief" }));
     expect(await screen.findByLabelText("Brief content")).toHaveValue("Regenerated");
+    expect(screen.getByRole("button", { name: "Regenerate brief" })).toHaveClass("print:hidden");
   });
 });

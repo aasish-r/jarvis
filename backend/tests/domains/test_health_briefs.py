@@ -78,31 +78,51 @@ async def test_create_brief_uses_only_selected_records_and_optional_sections(db,
             date_from=date(2026, 7, 1),
             date_to=date(2026, 7, 31),
             issue_ids=[selected.id],
+            include_interventions=True,
             include_excerpts=True,
             excerpt_occurrence_ids=[selected_excerpt.id],
             help_note="Please help identify patterns.",
         ),
     )
 
-    assert "Patient-reported" in brief.content_text
     assert "Neurology visit" in brief.content_text
-    assert "Appointment date: 2026-08-01" in brief.content_text
-    assert "Please help identify patterns." in brief.content_text
-    assert "2026-07-01 to 2026-07-31" in brief.content_text
-    assert "First reported: 2026-07-20" in brief.content_text
-    assert "Latest reported: 2026-07-22" in brief.content_text
-    assert "Reported on 3 unique day(s)" in brief.content_text
-    assert "Observed run: 2026-07-20 to 2026-07-22 (3 days)" in brief.content_text
-    assert "Recorded severity/intensity: 3–3" in brief.content_text
-    assert "light sensitivity" in brief.content_text
+    assert "Appointment: 2026-08-01" in brief.content_text
+    assert "Reason for visit: Please help identify patterns." in brief.content_text
+    assert "Headache\nReported on 3 days, from 2026-07-20 to 2026-07-22." in brief.content_text
+    assert "Pattern: a continuous 3-day run." in brief.content_text
+    assert "Severity recorded: 3/10." in brief.content_text
+    assert "Associated symptoms: light sensitivity." in brief.content_text
+    assert "Tried: rest. Reported response: helped." in brief.content_text
     assert "Nausea" not in brief.content_text
     assert "Must not appear" not in brief.content_text
     assert "Selected excerpt" in brief.content_text
     assert "Unselected excerpt" not in brief.content_text
-    assert "Things tried" not in brief.content_text
+    assert "Observed run" not in brief.content_text
     assert "Period overlap" not in brief.content_text
-    assert "Missing data:" in brief.content_text
-    assert "may be under-reported" in brief.content_text
+    assert "This is patient-reported information, not a diagnosis." in brief.content_text
+
+
+async def test_create_brief_excludes_one_day_occurrences_outside_the_selected_range(
+    db, sample_user
+):
+    from app.domains.health.briefs import create_brief
+
+    issue = await seed_issue(db, sample_user.id, name="Leg swelling")
+    await seed_occurrence(db, sample_user.id, issue.id, start_date=date(2026, 7, 25), severity=8)
+
+    brief = await create_brief(
+        db,
+        sample_user.id,
+        VisitBriefCreate(
+            domain="physical",
+            date_from=date(2026, 7, 28),
+            date_to=date(2026, 7, 28),
+            issue_ids=[issue.id],
+        ),
+    )
+
+    assert "No reports recorded in this date range." in brief.content_text
+    assert "Severity recorded" not in brief.content_text
 
 
 async def test_create_brief_rejects_mixed_domain_and_foreign_issue_or_image(db, sample_user):
