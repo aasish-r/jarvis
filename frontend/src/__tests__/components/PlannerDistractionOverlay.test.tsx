@@ -9,7 +9,6 @@ function makeSegment(
   return {
     start: "2026-07-08T10:00:00",
     end: "2026-07-08T10:04:00",
-    label: "x.com",
     opens: 2,
     active_minutes: 4,
     category: "social",

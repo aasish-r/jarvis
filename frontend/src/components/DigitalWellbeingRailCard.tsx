@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import type { PlannerDigitalWellbeing } from "../types/api";
 
 function minutesLabel(minutes: number): string {
@@ -12,77 +11,31 @@ export function DigitalWellbeingRailCard({
 }: {
   digitalWellbeing: PlannerDigitalWellbeing;
 }) {
-  const focusDistractedMinutes = useMemo(
-    () =>
-      Math.round(
-        digitalWellbeing.focus_block_compliance.reduce(
-          (sum, b) => sum + b.distraction_seconds,
-          0,
-        ) / 60,
-      ),
-    [digitalWellbeing.focus_block_compliance],
-  );
-
-  const hasFocusDistractions =
-    digitalWellbeing.focus_block_compliance.length > 0 &&
-    focusDistractedMinutes > 0;
-
-  const isEmpty =
-    digitalWellbeing.totals.lost_minutes === 0 &&
-    digitalWellbeing.totals.opens === 0 &&
-    digitalWellbeing.top_distractions.length === 0;
-
   return (
     <section className="rounded-2xl border border-border-subtle bg-bg-card p-4 mb-3">
       <div className="text-[10px] uppercase tracking-wider text-accent-gold mb-1">
         Jarvis
       </div>
       <h3 className="font-serif text-lg text-text-primary">
-        Digital Wellbeing
+        Focus today
       </h3>
-      {isEmpty ? (
-        <p className="mt-2 text-[11px] text-text-muted">
-          No distraction data yet.
-        </p>
-      ) : (
-        <>
-          {hasFocusDistractions && (
-            <div className="mt-3 flex items-baseline justify-between">
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-text-muted">
-                  In focus slots
-                </div>
-                <span className="font-serif text-2xl text-error-primary">
-                  {minutesLabel(focusDistractedMinutes)}
-                </span>
-              </div>
-            </div>
-          )}
-          <div
-            className={`mt-3 flex items-baseline justify-between ${hasFocusDistractions ? "border-t border-border-subtle pt-3" : ""}`}
-          >
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-text-muted">
-                Total distracted time
-              </div>
-              <span className="font-serif text-2xl text-text-primary">
-                {minutesLabel(digitalWellbeing.totals.lost_minutes)}
-              </span>
-            </div>
-            <span className="text-[11px] text-text-muted">
-              {digitalWellbeing.totals.opens} opens
-            </span>
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <Metric label="Required focus" value={digitalWellbeing.focus_summary.required_focus_minutes == null ? "Not set" : minutesLabel(digitalWellbeing.focus_summary.required_focus_minutes)} />
+        <Metric label="Today focus" value={minutesLabel(digitalWellbeing.focus_summary.today_focus_minutes)} />
+        <Metric label="Distracted in focus" value={`${minutesLabel(digitalWellbeing.focus_summary.in_block_distraction_minutes)} distracted`} />
+      </div>
+      <div className="mt-3 border-t border-border-subtle pt-3 space-y-1">
+        {digitalWellbeing.focus_summary.blocks.map((block) => (
+          <div key={block.id} className="flex justify-between text-[11px] text-text-muted">
+            <span>{block.title}</span>
+            <span>{block.status === "clean" ? "Clean" : `${minutesLabel(block.distraction_minutes)} distracted`}</span>
           </div>
-          {digitalWellbeing.top_distractions.slice(0, 4).map((item) => (
-            <div
-              key={`${item.domain}-${item.app_package}`}
-              className="mt-3 text-[11px] text-text-primary"
-            >
-              {item.domain ?? item.app_package ?? "Unknown source"}
-            </div>
-          ))}
-        </>
-      )}
+        ))}
+      </div>
     </section>
   );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return <div><div className="text-[10px] uppercase tracking-wider text-text-muted">{label}</div><div className="font-serif text-lg text-text-primary">{value}</div></div>;
 }

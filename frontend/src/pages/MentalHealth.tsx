@@ -1,10 +1,14 @@
 import { useSearchParams } from "react-router-dom";
-import { FocusCoachDashboard } from "../components/FocusCoachDashboard";
+import { MentalFocusDashboard } from "../components/MentalFocusDashboard";
 import { HealthIssuesTab } from "../components/HealthIssuesTab";
+import { todayLocalIso } from "../lib/dates";
 
 export function MentalHealth() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "issues" ? "issues" : "focus";
+  const today = todayLocalIso();
+  const requestedDate = params.get("date") ?? today;
+  const selectedDate = requestedDate <= today && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : today;
 
   return (
     <div className="px-6 py-8 max-w-3xl">
@@ -37,7 +41,15 @@ export function MentalHealth() {
           </div>
         </div>
       </header>
-      {tab === "focus" ? <FocusCoachDashboard /> : <HealthIssuesTab domain="mental" />}
+      {tab === "focus" ? (
+        <>
+          <label className="mb-4 flex items-center gap-2 text-sm text-text-muted">
+            Day
+            <input className="rounded-lg border border-border-subtle bg-bg-card px-3 py-2 text-text-primary" type="date" max={today} value={selectedDate} onChange={(event) => { const next = new URLSearchParams(params); if (event.currentTarget.value === today) next.delete("date"); else next.set("date", event.currentTarget.value); setParams(next, { replace: false }); }} />
+          </label>
+          <MentalFocusDashboard date={selectedDate} />
+        </>
+      ) : <HealthIssuesTab domain="mental" />}
     </div>
   );
 }

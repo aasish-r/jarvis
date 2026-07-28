@@ -458,9 +458,7 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
     }
 
 
-async def get_focus_overview(
-    db: AsyncSession, user_id: str, day: date, *, weeks: int = 2
-) -> dict:
+async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks: int = 2) -> dict:
     from app.domains.mental.coach_service import get_focus_coach
     from app.domains.wellbeing.service import planner_day_wellbeing
 
@@ -487,7 +485,9 @@ async def get_focus_overview(
         "day_distractions": {
             "minutes": int(day_wellbeing.get("totals", {}).get("active_seconds", 0) / 60),
             "opens": int(day_wellbeing.get("totals", {}).get("opens", 0)),
-            "sources": sorted(sources.values(), key=lambda item: item["active_minutes"], reverse=True),
+            "sources": sorted(
+                sources.values(), key=lambda item: item["active_minutes"], reverse=True
+            ),
             "segments": anonymous.get("segments", []),
             "by_hour": day_wellbeing.get("by_hour", []),
         },

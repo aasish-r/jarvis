@@ -5,12 +5,25 @@ import {
   deleteFocusHabit,
   deleteFocusHabitCompletion,
   getMentalFocusDashboard,
+  getMentalFocusOverview,
   patchFocusHabit,
   type FocusHabitWrite,
 } from "../api/mental";
 
 export function mentalFocusDashboardKey(date: string) {
   return ["mental", "focus-dashboard", date] as const;
+}
+
+export function mentalFocusOverviewKey(date: string, weeks = 2) {
+  return ["mental", "focus-overview", date, weeks] as const;
+}
+
+export function useMentalFocusOverview(date: string, weeks = 2) {
+  return useQuery({
+    queryKey: mentalFocusOverviewKey(date, weeks),
+    queryFn: () => getMentalFocusOverview(date, weeks),
+    staleTime: 30_000,
+  });
 }
 
 export function useMentalFocusDashboard(date: string) {
@@ -24,7 +37,7 @@ export function useMentalFocusDashboard(date: string) {
 function useInvalidateMentalFocus(date: string) {
   const qc = useQueryClient();
   return () =>
-    qc.invalidateQueries({ queryKey: mentalFocusDashboardKey(date) });
+    qc.invalidateQueries({ queryKey: ["mental", "focus-overview", date] });
 }
 
 export function useToggleMentalFocusHabit(date: string) {

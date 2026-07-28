@@ -3,36 +3,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../api/mental", () => ({
-  getMentalFocusDashboard: vi.fn(async () => ({
+  getMentalFocusOverview: vi.fn(async () => ({
     date: "2026-06-27",
-    stats: {
-      planned_focus_minutes: 240,
-      actual_focus_minutes: 200,
-      quality_score: 4.1,
-      distraction_opens: 24,
-      slipped_minutes: 52,
+    focus_summary: {
+      required_focus_minutes: 240,
+      today_focus_minutes: 200,
+      in_block_distraction_minutes: 19,
+      blocks: [
+      {
+        status: "distracted",
+        distraction_minutes: 19,
+      },
+      ],
     },
-    blocks: [
-      {
-        id: "block-1",
-        start_time: "09:00",
-        end_time: "10:30",
-        title: "Deep work: Planner polish",
-        planned_minutes: 90,
-        focused_minutes: 71,
-        slipped_minutes: 19,
-        opens: 7,
-        top_distraction: "x.com",
-      },
-    ],
-    top_distractions: [
-      {
-        label: "x.com",
-        opens: 18,
-        active_minutes: 37,
-        context: "mostly during 09:00 block",
-      },
-    ],
+    day_distractions: { minutes: 37, opens: 18, sources: [{ label: "x.com", opens: 18, active_minutes: 37 }], segments: [], by_hour: [] },
+    guidelines: [{ id: "g1", text: "Focus for 4 hours daily", status: "behind", detail: "40m remaining" }],
     habits: [
       {
         id: "habit-1",
@@ -42,6 +27,8 @@ vi.mock("../../api/mental", () => ({
         evidence: null,
       },
     ],
+    progress: { days: [], follow_through: { done: 0, missed: 0, rate: 0 }, top_ruptures: [], plan_vs_reality: { planned_min: 240, focused_min: 200, note: null }, has_history: false },
+    coaching: [],
   })),
   completeFocusHabit: vi.fn(async () => undefined),
   deleteFocusHabitCompletion: vi.fn(async () => undefined),
@@ -63,13 +50,12 @@ function wrap() {
 }
 
 describe("MentalFocusDashboard", () => {
-  it("renders dashboard stats, blocks, distractions, and toggles habits", async () => {
+  it("renders focus evidence and toggles habits", async () => {
     render(wrap());
 
-    expect(await screen.findByText("Focus time")).toBeInTheDocument();
-    expect(screen.getByText("3h 20m")).toBeInTheDocument();
-    expect(screen.getByText("Deep work: Planner polish")).toBeInTheDocument();
-    expect(screen.getByText(/19m slipped/i)).toBeInTheDocument();
+    expect(await screen.findByText("Focus today")).toBeInTheDocument();
+    expect(screen.getAllByText("3h 20m").length).toBeGreaterThan(0);
+    expect(screen.getByText(/19m distracted/i)).toBeInTheDocument();
     expect(screen.getByText("x.com")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("checkbox", { name: /10m meditation/i }));
@@ -82,16 +68,11 @@ describe("MentalFocusDashboard", () => {
     fireEvent.change(screen.getByPlaceholderText(/habit title/i), {
       target: { value: "Phone away" },
     });
-    fireEvent.change(screen.getByPlaceholderText(/keywords/i), {
-      target: { value: "phone away, kept my phone away" },
-    });
     fireEvent.click(screen.getByRole("button", { name: /^add$/i }));
 
     await waitFor(() => {
       expect(createFocusHabit).toHaveBeenCalledWith({
         title: "Phone away",
-        match_keywords: ["phone away", "kept my phone away"],
-        active: true,
       });
     });
   });
