@@ -48,8 +48,8 @@ _ANDROID_APP_LABELS = {
 
 _YOUTUBE_WEB = "youtube.com"
 _YOUTUBE_ANDROID = "com.google.android.youtube"
-_DAILY_FOCUS_TARGET_RE = re.compile(
-    r"(?=.*\b(?:focus(?:ed)?|deep work)\b)(?=.*\b(?:daily|a day|per day)\b)"
+_FOCUS_TARGET_RE = re.compile(
+    r"(?=.*\b(?:focus(?:ed)?|deep work)\b)"
     r".*?\b(?P<amount>\d+)\s*(?P<unit>h(?:ours?)?|m(?:in(?:ute)?s?)?)\b",
     re.IGNORECASE,
 )
@@ -67,7 +67,7 @@ def _minutes(seconds: int) -> int:
 
 
 def parse_daily_focus_target(text: str) -> int | None:
-    match = _DAILY_FOCUS_TARGET_RE.search(text)
+    match = _FOCUS_TARGET_RE.search(text)
     if match is None:
         return None
     amount = int(match["amount"])
@@ -324,11 +324,13 @@ def _focus_summary_from_data(slots: list, wb: dict, manual_focus_minutes: int) -
     blocks: list[dict] = []
     planned_total = 0
     slipped_total = 0
+    opens_total = 0
     distraction_seconds = 0
     for slot, comp in zip(slots, compliance, strict=False):
         planned_total += max(0, int((slot.ends_at - slot.starts_at).total_seconds() // 60))
         seconds = int(comp.get("distraction_seconds", 0))
         slipped_total += _minutes(seconds)
+        opens_total += int(comp.get("opens_during_block", 0))
         distraction_seconds += seconds
         blocks.append(
             {
@@ -341,6 +343,7 @@ def _focus_summary_from_data(slots: list, wb: dict, manual_focus_minutes: int) -
         "required_focus_minutes": None,
         "today_focus_minutes": max(0, planned_total - slipped_total) + manual_focus_minutes,
         "in_block_distraction_minutes": _minutes(distraction_seconds),
+        "in_block_distraction_opens": opens_total,
         "blocks": blocks,
     }
 

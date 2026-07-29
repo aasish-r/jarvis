@@ -195,6 +195,7 @@ class PlannerFocusSummaryOut(BaseModel):
     required_focus_minutes: int | None = None
     today_focus_minutes: int
     in_block_distraction_minutes: int
+    in_block_distraction_opens: int = 0
     blocks: list[PlannerFocusSummaryBlockOut]
 
 

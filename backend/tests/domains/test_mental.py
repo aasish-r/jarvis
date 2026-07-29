@@ -174,6 +174,7 @@ async def test_focus_habit_delete_completion_unticks_auto_or_manual(client, auth
     ("text", "expected"),
     [
         ("Focus for 4 hours a day", 240),
+        ("Focus for 4 hours on work", 240),
         ("4h of deep work daily", 240),
         ("Do 120 minutes focused work per day", 120),
         ("Be more focused", None),
