@@ -8,7 +8,7 @@ import type {
   SlotCreateRequest,
   SlotUpdateRequest,
 } from "../types/api";
-import { todayLocalIso } from "../lib/dates";
+import { formatLocalDate } from "../lib/dates";
 import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
 import { timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
@@ -38,12 +38,7 @@ interface Props {
   goals?: Goal[];
 }
 
-function todayStr(): string {
-  return todayLocalIso();
-}
-
-function getNowPixel(): number {
-  const now = new Date();
+function getNowPixel(now: Date): number {
   return now.getHours() * 96 + (now.getMinutes() / 30) * 48;
 }
 
@@ -72,6 +67,8 @@ export function TimeGrid({
   goals,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => new Date());
+  const [returnSignal, setReturnSignal] = useState(0);
   const selectionStartRef = useRef<string | null>(null);
   const selectionMovedRef = useRef(false);
   const draftRef = useRef<DraftSelection | null>(null);
@@ -98,7 +95,7 @@ export function TimeGrid({
     }
     return result;
   }, []);
-  const isToday = selectedDate === todayStr();
+  const isToday = selectedDate === formatLocalDate(now);
   const visibleProposedBlockIndexSet = useMemo(
     () =>
       visibleProposedBlockIndices ? new Set(visibleProposedBlockIndices) : null,
@@ -157,10 +154,30 @@ export function TimeGrid({
     );
   };
 
-  // Auto-scroll to now-line minus 80px on initial load (today only)
+  useEffect(() => {
+    const refreshNow = () => setNow(new Date());
+    const handleReturn = () => {
+      refreshNow();
+      setReturnSignal((signal) => signal + 1);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") handleReturn();
+    };
+
+    const interval = window.setInterval(refreshNow, 60_000);
+    window.addEventListener("focus", handleReturn);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleReturn);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  // Auto-scroll to now-line minus 80px on initial load, date change, and return.
   useEffect(() => {
     if (!isToday || !scrollRef.current) return;
-    const offset = Math.max(0, getNowPixel() - 80);
+    const offset = Math.max(0, getNowPixel(new Date()) - 80);
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
@@ -168,7 +185,7 @@ export function TimeGrid({
       top: offset,
       behavior: prefersReducedMotion ? "instant" : "smooth",
     });
-  }, [isToday, selectedDate]);
+  }, [isToday, selectedDate, returnSignal]);
 
   return (
     <div
@@ -235,7 +252,7 @@ export function TimeGrid({
         ))}
 
         {/* Now-line (today only) */}
-        {isToday && <NowLine />}
+        {isToday && <NowLine now={now} />}
 
         {/* Day-wide distraction overlay bands */}
         {digitalWellbeing && (
@@ -302,8 +319,8 @@ export function TimeGrid({
   );
 }
 
-function NowLine() {
-  const top = getNowPixel();
+function NowLine({ now }: { now: Date }) {
+  const top = getNowPixel(now);
 
   return (
     <div
