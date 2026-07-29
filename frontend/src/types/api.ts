@@ -1043,6 +1043,7 @@ export interface PlannerFocusSummary {
   required_focus_minutes: number | null;
   today_focus_minutes: number;
   in_block_distraction_minutes: number;
+  in_block_distraction_opens?: number;
   blocks: PlannerFocusSummaryBlock[];
 }
 

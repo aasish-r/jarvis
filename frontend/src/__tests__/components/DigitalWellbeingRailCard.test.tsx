@@ -9,6 +9,7 @@ const fixture: PlannerDigitalWellbeing = {
     required_focus_minutes: 240,
     today_focus_minutes: 90,
     in_block_distraction_minutes: 18,
+    in_block_distraction_opens: 2,
     blocks: [],
   },
   focus_block_compliance: [
@@ -28,7 +29,9 @@ describe("DigitalWellbeingRailCard", () => {
     expect(screen.getByText("Required focus")).toBeVisible();
     expect(screen.getByText("Today focus")).toBeVisible();
     expect(screen.getByText("Distracted in focus")).toBeVisible();
-    expect(screen.getByText("18m distracted")).toBeVisible();
-    expect(screen.queryByText(/YouTube|opens|day-wide/i)).not.toBeInTheDocument();
+    expect(screen.getByText("18m")).toBeVisible();
+    expect(screen.getByText("2 distractions")).toBeVisible();
+    expect(screen.queryByText("Write")).not.toBeInTheDocument();
+    expect(screen.queryByText(/YouTube|day-wide/i)).not.toBeInTheDocument();
   });
 });

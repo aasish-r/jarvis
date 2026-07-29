@@ -22,20 +22,12 @@ export function DigitalWellbeingRailCard({
       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
         <Metric label="Required focus" value={digitalWellbeing.focus_summary.required_focus_minutes == null ? "Not set" : minutesLabel(digitalWellbeing.focus_summary.required_focus_minutes)} />
         <Metric label="Today focus" value={minutesLabel(digitalWellbeing.focus_summary.today_focus_minutes)} />
-        <Metric label="Distracted in focus" value={`${minutesLabel(digitalWellbeing.focus_summary.in_block_distraction_minutes)} distracted`} />
-      </div>
-      <div className="mt-3 border-t border-border-subtle pt-3 space-y-1">
-        {digitalWellbeing.focus_summary.blocks.map((block) => (
-          <div key={block.id} className="flex justify-between text-[11px] text-text-muted">
-            <span>{block.title}</span>
-            <span>{block.status === "clean" ? "Clean" : `${minutesLabel(block.distraction_minutes)} distracted`}</span>
-          </div>
-        ))}
+        <Metric label="Distracted in focus" value={minutesLabel(digitalWellbeing.focus_summary.in_block_distraction_minutes)} detail={`${digitalWellbeing.focus_summary.in_block_distraction_opens ?? 0} distractions`} />
       </div>
     </section>
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return <div><div className="text-[10px] uppercase tracking-wider text-text-muted">{label}</div><div className="font-serif text-lg text-text-primary">{value}</div></div>;
+function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  return <div className="min-w-0"><div className="text-[10px] uppercase tracking-wider text-text-muted">{label}</div><div className="font-serif text-lg text-text-primary">{value}</div>{detail && <div className="text-[10px] text-text-muted">{detail}</div>}</div>;
 }
