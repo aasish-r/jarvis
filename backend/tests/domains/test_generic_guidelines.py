@@ -240,10 +240,13 @@ async def test_day_planner_generic_guideline_validation():
             )
         ],
         digital_wellbeing={
-            "totals": {"lost_minutes": 0, "opens": 0},
             "segments": [],
-            "top_distractions": [],
             "focus_block_compliance": [],
+            "focus_summary": {
+                "today_focus_minutes": 0,
+                "in_block_distraction_minutes": 0,
+                "blocks": [],
+            },
         },
     )
 
