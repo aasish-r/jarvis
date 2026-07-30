@@ -15,21 +15,12 @@ from app.domains.health.schemas import VisitBriefCreate, VisitBriefUpdate
 
 
 async def _issues(
-    db: AsyncSession, user_id: str, domain: str, issue_ids: list[str]
+    db: AsyncSession, user_id: str, scope: str, issue_ids: list[str]
 ) -> list[HealthIssue]:
-    rows = (
-        (
-            await db.execute(
-                select(HealthIssue).where(
-                    HealthIssue.id.in_(issue_ids),
-                    HealthIssue.user_id == user_id,
-                    HealthIssue.domain == domain,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+    filters = [HealthIssue.id.in_(issue_ids), HealthIssue.user_id == user_id]
+    if scope != "combined":
+        filters.append(HealthIssue.domain == scope)
+    rows = (await db.execute(select(HealthIssue).where(*filters))).scalars().all()
     if len(rows) != len(set(issue_ids)):
         raise LookupError("Issue not found")
     by_id = {issue.id: issue for issue in rows}
@@ -143,9 +134,28 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
     if brief.help_note:
         lines.append(f"Reason for visit: {brief.help_note}")
     lines.extend(["", "Main concerns"])
+    if brief.domain == "combined":
+        physical_items = [
+            item for issue in issues if issue.domain == "physical" for item in by_issue[issue.id]
+        ]
+        mental_items = [
+            item for issue in issues if issue.domain == "mental" for item in by_issue[issue.id]
+        ]
+        physical_days = _dates(physical_items, brief.date_from, brief.date_to)
+        mental_days = _dates(mental_items, brief.date_from, brief.date_to)
+        same_dates = sorted(physical_days & mental_days)
+        if same_dates:
+            lines.append(
+                "Both physical and mental concerns were recorded on "
+                f"{', '.join(map(str, same_dates))}."
+            )
+    current_domain = None
     for issue in issues:
         items = by_issue[issue.id]
         days = _dates(items, brief.date_from, brief.date_to)
+        if brief.domain == "combined" and issue.domain != current_domain:
+            lines.extend(["", f"{issue.domain.title()} health"])
+            current_domain = issue.domain
         lines.extend(["", issue.display_name])
         if not days:
             lines.append("No reports recorded in this date range.")

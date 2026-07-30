@@ -11,7 +11,7 @@ from app.domains.health.briefs import (
     regenerate_brief,
     update_brief,
 )
-from app.domains.health.constants import HEALTH_DOMAINS
+from app.domains.health.constants import BRIEF_SCOPES
 from app.domains.health.schemas import VisitBriefCreate, VisitBriefResponse, VisitBriefUpdate
 
 router = APIRouter(prefix="/api/health/briefs", tags=["health"])
@@ -42,7 +42,7 @@ async def list_briefs_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if domain not in HEALTH_DOMAINS:
+    if domain not in BRIEF_SCOPES:
         raise HTTPException(status_code=422, detail="Invalid health domain")
     return await list_briefs(db, current_user.id, domain)
 
