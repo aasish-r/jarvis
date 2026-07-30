@@ -4,16 +4,21 @@ import { VisitBriefBuilder } from "../components/VisitBriefBuilder";
 import { VisitBriefPrint } from "../components/VisitBriefPrint";
 import { useHealthIssues } from "../hooks/useHealthIssues";
 import { useVisitBrief } from "../hooks/useVisitBrief";
-import type { HealthDomain, VisitBrief, VisitBriefCreate } from "../types/health";
+import type { VisitBrief, VisitBriefCreate, VisitBriefScope } from "../types/health";
 
 export function HealthVisitBrief() {
   const [params] = useSearchParams();
-  const domain: HealthDomain = params.get("domain") === "mental" ? "mental" : "physical";
-  const { issues, loading, getIssue } = useHealthIssues(domain);
+  const domain: VisitBriefScope = params.get("domain") === "combined" ? "combined" : params.get("domain") === "mental" ? "mental" : "physical";
+  const physical = useHealthIssues("physical", {}, domain !== "mental");
+  const mental = useHealthIssues("mental", {}, domain !== "physical");
+  const selected = domain === "mental" ? mental : physical;
+  const issues = domain === "combined" ? [...physical.issues, ...mental.issues] : selected.issues;
+  const loading = domain === "combined" ? physical.loading || mental.loading : selected.loading;
+  const getIssue = selected.getIssue;
   const { create, update, regenerate } = useVisitBrief();
   const [brief, setBrief] = useState<VisitBrief>();
   const [content, setContent] = useState("");
-  const domainLabel = domain === "mental" ? "Mental health" : "Physical health";
+  const domainLabel = domain === "combined" ? "Whole health" : domain === "mental" ? "Mental health" : "Physical health";
 
   const save = async (payload: VisitBriefCreate) => {
     const result = brief ? await update(brief.id, payload) : await create(payload);

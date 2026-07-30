@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getHealthIssue, patchHealthAttachment } from "../api/health";
+import { getHealthIssue, patchHealthAttachment, reopenHealthIssue, resolveHealthIssue } from "../api/health";
 import type { CommentAttachment } from "../types/api";
 import type { HealthAttachment, HealthIssueDetail, HealthIssueSummary } from "../types/health";
 import { AttachmentLightbox } from "./AttachmentLightbox";
@@ -33,7 +33,8 @@ export function HealthIssueCard({ issue, onChanged }: { issue: HealthIssueSummar
         {issue.observed_runs.length > 0 && <p className="mt-2 text-xs text-text-muted">Observed {issue.observed_runs.map(([start, end]) => start === end ? start : `${start}–${end}`).join(", ")}</p>}
         {issue.period_overlap && <p className="mt-1 text-xs text-text-muted">Period overlap: {issue.period_overlap.overlap_days} days</p>}
       </button>
-      <button type="button" onClick={() => setMergeOpen(true)} className="mt-3 text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary">Merge or reverse</button>
+      {issue.status === "resolved" && <p className="mt-2 text-xs text-text-muted">Resolved {issue.resolved_at ?? ""}</p>}
+      <div className="mt-3 flex gap-3"><button type="button" onClick={() => void (issue.status === "resolved" ? reopenHealthIssue(issue.id) : resolveHealthIssue(issue.id)).then(onChanged)} className="text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary">{issue.status === "resolved" ? "Reopen concern" : "Mark as resolved"}</button><button type="button" onClick={() => setMergeOpen(true)} className="text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary">Merge or reverse</button></div>
       {open && <div className="mt-4 space-y-4 border-t border-border-subtle pt-4">{detail?.occurrences.map((occurrence) => <div key={occurrence.id} className="space-y-2 text-sm"><p className="text-text-primary">{occurrence.start_date}{occurrence.end_date ? ` – ${occurrence.end_date}` : ""} · severity {value(occurrence.severity)}</p><p className="text-text-secondary">Body area: {value(occurrence.body_area)} · Impact: {value(occurrence.impact)}</p>{occurrence.source_excerpt && <blockquote className="border-l-2 border-accent-gold pl-3 text-text-muted">{occurrence.source_excerpt}</blockquote>}<div className="flex flex-wrap gap-2">{occurrence.attachments.map((attachment) => <AttachmentDetails key={attachment.id} attachment={attachment} onChanged={refresh} onOpen={() => setLightbox(attachment.attachment_id)} />)}</div><HealthOccurrenceEditor occurrence={occurrence} onChanged={refresh} /></div>)}</div>}
       {lightbox && <AttachmentLightbox attachmentId={lightbox} onClose={() => setLightbox(undefined)} />}
     </article>
