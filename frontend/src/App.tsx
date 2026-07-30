@@ -6,6 +6,7 @@ import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
 import { Fitness } from "./pages/Fitness";
 import { HealthVisitBrief } from "./pages/HealthVisitBrief";
+import { WholeHealth } from "./pages/WholeHealth";
 import { Goals } from "./pages/Goals";
 import { MentalHealth } from "./pages/MentalHealth";
 import { Guidelines } from "./pages/Guidelines";
@@ -66,6 +67,7 @@ function App() {
             />
             <Route path="/fitness" element={<Fitness />} />
             <Route path="/mental-health" element={<MentalHealth />} />
+            <Route path="/health" element={<WholeHealth />} />
             <Route path="/health/visit-brief" element={<HealthVisitBrief />} />
             <Route path="/settings" element={<Settings />} />
           </Route>

@@ -17,6 +17,7 @@ const PATH_TO_PAGE: Record<string, PageId> = {
   "/tasks": "tasks",
   "/fitness": "fitness",
   "/mental-health": "mental_health",
+  "/health": "whole_health",
 };
 
 export function CompanionRail() {

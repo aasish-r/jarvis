@@ -371,6 +371,7 @@ export type PageId =
   | "settings"
   | "fitness"
   | "mental_health"
+  | "whole_health"
   | "planner";
 
 export interface MentalFocusHabitResponse {
