@@ -5,6 +5,7 @@ HealthSourceType = Literal["direct", "journal"]
 BleedFlow = Literal["spotting", "light", "medium", "heavy"]
 
 HEALTH_DOMAINS = ("physical", "mental")
+BRIEF_SCOPES = ("physical", "mental", "combined")
 HEALTH_SOURCE_TYPES = ("direct", "journal")
 BLEED_FLOWS = ("spotting", "light", "medium", "heavy")
 PHYSICAL_CATEGORIES = (

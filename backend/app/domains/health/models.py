@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime, time
+from typing import Literal
 
 from sqlalchemy import (
     Boolean,
@@ -38,12 +39,20 @@ class HealthIssue(Base):
     merged_into_id: Mapped[str | None] = mapped_column(
         ForeignKey("health_issues.id"), nullable=True
     )
+    status: Mapped[Literal["open", "resolved"]] = mapped_column(
+        String(16), nullable=False, default="open", server_default="open"
+    )
+    resolved_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )
 
     occurrences: Mapped[list["HealthOccurrence"]] = relationship(back_populates="issue")
+
+    def __init__(self, **kwargs: object) -> None:
+        kwargs.setdefault("status", "open")
+        super().__init__(**kwargs)
 
 
 class HealthIssueAlias(Base):
@@ -177,14 +186,18 @@ class MenstrualBleedDay(Base):
 class VisitBrief(Base):
     __tablename__ = "visit_briefs"
     __table_args__ = (
-        CheckConstraint("domain IN ('physical', 'mental')", name="ck_visit_briefs_domain"),
+        CheckConstraint(
+            "domain IN ('physical', 'mental', 'combined')", name="ck_visit_briefs_domain"
+        ),
         CheckConstraint("date_to >= date_from", name="ck_visit_briefs_range"),
         Index("ix_visit_briefs_user_domain_created_at", "user_id", "domain", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
-    domain: Mapped[str] = mapped_column(String(16), nullable=False)
+    domain: Mapped[Literal["physical", "mental", "combined"]] = mapped_column(
+        String(16), nullable=False
+    )
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     appointment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     date_from: Mapped[date] = mapped_column(Date, nullable=False)
