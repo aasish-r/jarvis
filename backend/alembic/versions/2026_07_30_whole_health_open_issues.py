@@ -34,6 +34,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    combined_brief = op.get_bind().execute(
+        sa.text("SELECT 1 FROM visit_briefs WHERE domain = 'combined' LIMIT 1")
+    ).scalar()
+    if combined_brief:
+        raise RuntimeError(
+            "Cannot downgrade: combined Visit Briefs exist. Delete or migrate them before downgrading."
+        )
+
     with op.batch_alter_table("visit_briefs", recreate="always") as batch:
         batch.drop_constraint("ck_visit_briefs_domain", type_="check")
         batch.create_check_constraint(
