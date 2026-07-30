@@ -64,6 +64,7 @@ async def find_exact_issue(
                 HealthIssue.user_id == user_id,
                 HealthIssue.domain == domain,
                 HealthIssue.normalized_name == normalized_name,
+                HealthIssue.status == "open",
             )
         )
     ).scalar_one_or_none()
@@ -76,12 +77,13 @@ async def find_exact_issue(
                     HealthIssueAlias.user_id == user_id,
                     HealthIssueAlias.domain == domain,
                     HealthIssueAlias.normalized_name == normalized_name,
+                    HealthIssue.status == "open",
                 )
             )
         ).scalar_one_or_none()
     while issue is not None and issue.merged_into_id:
         issue = await db.get(HealthIssue, issue.merged_into_id)
-    return issue
+    return issue if issue is not None and issue.status == "open" else None
 
 
 async def create_occurrence(
@@ -190,6 +192,7 @@ async def resolve_quick_add(
         or candidate.user_id != user_id
         or candidate.domain != payload.domain
         or candidate.merged_into_id
+        or candidate.status != "open"
     ):
         decision = decision.model_copy(update={"action": "separate", "candidate_issue_id": None})
     if decision.action == "review":
