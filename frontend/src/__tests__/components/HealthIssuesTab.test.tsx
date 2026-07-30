@@ -28,12 +28,29 @@ describe("HealthIssuesTab", () => {
     expect(screen.getByRole("link", { name: "Prepare visit brief" })).toHaveAttribute("href", "/health/visit-brief?domain=physical");
   });
 
-  it("keeps resolved concerns reachable", () => {
-    useHealthIssuesMock.mockReturnValue({ issues: [], loading: false, refresh: vi.fn() });
+  it("keeps resolved concerns reachable after clearing a stale category", () => {
+    useHealthIssuesMock.mockImplementation((_domain, filters) => ({ issues: filters.status === "resolved" ? [
+      { id: "resolved", domain: "physical", display_name: "Resolved migraine", primary_category: "Pain" },
+    ] : [
+      { id: "mobility", domain: "physical", display_name: "Knee pain", primary_category: "Mobility" },
+    ], loading: false, refresh: vi.fn() }));
     render(<HealthIssuesTab domain="physical" />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Mobility" }));
     expect(screen.getByRole("link", { name: "Resolved concerns" })).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: "Resolved concerns" }));
     expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { status: "resolved" });
+    expect(screen.getByText("Resolved migraine")).toBeVisible();
+  });
+
+  it("shows an issue-load error instead of the empty state", () => {
+    const refetch = vi.fn();
+    useHealthIssuesMock.mockReturnValue({ issues: [], loading: false, isError: true, refetch, refresh: vi.fn() });
+    render(<HealthIssuesTab domain="physical" />);
+
+    expect(screen.getByText(/couldn't load issues/i)).toBeVisible();
+    expect(screen.queryByText("No issues in this range.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 });

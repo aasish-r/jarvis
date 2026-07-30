@@ -11,10 +11,17 @@ function weekStart(today: string) {
 }
 
 function sameDayNote(items: HealthTimelineItem[]) {
-  const byDate = new Map<string, HealthTimelineItem[]>();
-  for (const item of items) byDate.set(item.start_date, [...(byDate.get(item.start_date) ?? []), item]);
-  const overlap = [...byDate.entries()].find(([, rows]) => new Set(rows.map((row) => row.domain)).size > 1);
-  return overlap ? `${overlap[1].map((row) => row.issue_name).join(" and ")} were recorded on the same day.` : null;
+  for (let index = 0; index < items.length; index += 1) {
+    for (const other of items.slice(index + 1)) {
+      const item = items[index];
+      if (item.domain === other.domain) continue;
+      const overlapDate = item.start_date > other.start_date ? item.start_date : other.start_date;
+      const itemEnd = item.end_date ?? item.start_date;
+      const otherEnd = other.end_date ?? other.start_date;
+      if (overlapDate <= itemEnd && overlapDate <= otherEnd) return `${item.issue_name} and ${other.issue_name} were recorded on the same day (${overlapDate}).`;
+    }
+  }
+  return null;
 }
 
 export function WholeHealth() {
