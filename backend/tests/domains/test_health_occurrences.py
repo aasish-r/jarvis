@@ -1,4 +1,6 @@
 from datetime import date
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -79,6 +81,30 @@ def test_issue_lifecycle_defaults_and_combined_brief_scope():
         ).domain
         == "combined"
     )
+
+
+def test_lifecycle_downgrade_refuses_combined_visit_briefs(monkeypatch):
+    migration_path = (
+        Path(__file__).parents[2] / "alembic/versions/2026_07_30_whole_health_open_issues.py"
+    )
+    spec = spec_from_file_location("whole_health_open_issues", migration_path)
+    assert spec and spec.loader
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    class Result:
+        def scalar(self):
+            return 1
+
+    class Bind:
+        def execute(self, statement):
+            assert "domain = 'combined'" in str(statement)
+            return Result()
+
+    monkeypatch.setattr(migration.op, "get_bind", lambda: Bind())
+
+    with pytest.raises(RuntimeError, match="combined Visit Briefs exist"):
+        migration.downgrade()
 
 
 async def test_direct_log_infers_category_without_fixed_payload(client, auth_headers):
