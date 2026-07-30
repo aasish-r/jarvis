@@ -184,6 +184,121 @@ async def test_create_brief_rejects_mixed_domain_and_foreign_issue_or_image(db, 
         )
 
 
+async def test_create_combined_brief_groups_selected_records_without_inferring_causation(
+    db, sample_user
+):
+    from app.core.models import User
+    from app.domains.comments.service import create_telegram_attachment
+    from app.domains.health.attachments import claim_attachments
+    from app.domains.health.brief_router import list_briefs_route
+    from app.domains.health.briefs import create_brief
+
+    physical = await seed_issue(db, sample_user.id, name="Headache")
+    mental = await seed_issue(db, sample_user.id, domain="mental", name="Anxiety", category="Mood")
+    ignored = await seed_issue(db, sample_user.id, name="Nausea")
+    physical_occurrence = await seed_occurrence(
+        db,
+        sample_user.id,
+        physical.id,
+        start_date=date(2026, 7, 20),
+        source_type="journal",
+        source_excerpt="Headache note",
+    )
+    mental_occurrence = await seed_occurrence(
+        db,
+        sample_user.id,
+        mental.id,
+        start_date=date(2026, 7, 20),
+        source_type="journal",
+        source_excerpt="Anxiety note",
+    )
+    ignored_occurrence = await seed_occurrence(
+        db, sample_user.id, ignored.id, source_type="journal", source_excerpt="Ignored note"
+    )
+    selected_attachment = await create_telegram_attachment(
+        db,
+        sample_user.id,
+        gcs_object="users/x/selected.jpg",
+        mime_type="image/jpeg",
+        size_bytes=1,
+    )
+    ignored_attachment = await create_telegram_attachment(
+        db,
+        sample_user.id,
+        gcs_object="users/x/ignored.jpg",
+        mime_type="image/jpeg",
+        size_bytes=1,
+    )
+    await claim_attachments(db, sample_user.id, physical_occurrence.id, [selected_attachment.id])
+    await claim_attachments(db, sample_user.id, ignored_occurrence.id, [ignored_attachment.id])
+
+    brief = await create_brief(
+        db,
+        sample_user.id,
+        VisitBriefCreate(
+            domain="combined",
+            date_from=date(2026, 7, 1),
+            date_to=date(2026, 7, 31),
+            issue_ids=[physical.id, mental.id],
+            include_excerpts=True,
+            excerpt_occurrence_ids=[physical_occurrence.id, mental_occurrence.id],
+            image_attachment_ids=[selected_attachment.id],
+        ),
+    )
+
+    assert "Physical health" in brief.content_text
+    assert "Mental health" in brief.content_text
+    assert "Headache note" in brief.content_text
+    assert "Anxiety note" in brief.content_text
+    assert "Ignored note" not in brief.content_text
+    assert "Both physical and mental concerns were recorded on 2026-07-20." in brief.content_text
+    assert "caused" not in brief.content_text.lower()
+    briefs = await list_briefs_route(domain="combined", current_user=sample_user, db=db)
+    assert [item.id for item in briefs] == [brief.id]
+
+    with pytest.raises(LookupError):
+        await create_brief(
+            db,
+            sample_user.id,
+            VisitBriefCreate(
+                domain="combined",
+                date_from=date(2026, 7, 1),
+                date_to=date(2026, 7, 31),
+                issue_ids=[physical.id, mental.id],
+                include_excerpts=True,
+                excerpt_occurrence_ids=[ignored_occurrence.id],
+            ),
+        )
+    with pytest.raises(LookupError):
+        await create_brief(
+            db,
+            sample_user.id,
+            VisitBriefCreate(
+                domain="combined",
+                date_from=date(2026, 7, 1),
+                date_to=date(2026, 7, 31),
+                issue_ids=[physical.id, mental.id],
+                image_attachment_ids=[ignored_attachment.id],
+            ),
+        )
+
+    other = User(email="other@example.com", password_hash="x", name="Other")
+    db.add(other)
+    await db.flush()
+    foreign = await seed_issue(db, other.id)
+    with pytest.raises(LookupError):
+        await create_brief(
+            db,
+            sample_user.id,
+            VisitBriefCreate(
+                domain="combined",
+                date_from=date(2026, 7, 1),
+                date_to=date(2026, 7, 31),
+                issue_ids=[foreign.id],
+            ),
+        )
+
+
 async def test_update_keeps_manual_text_and_regenerate_replaces_it(db, sample_user):
     from app.domains.health.briefs import create_brief, regenerate_brief, update_brief
     from app.domains.health.periods import upsert_bleed_day
