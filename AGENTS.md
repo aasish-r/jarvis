@@ -5,6 +5,7 @@
 - Expects daily planner editing to include time/duration, attached tasks, notes, and effort category.
 
 ## Rules
+- Automatically use the repo-local `feature-delivery` workflow for every enhancement idea or non-production feature request. It owns the idea-to-CI sequence; preserve its user approval gates and cost-aware subagent routing.
 - Always run linters before committing: `cd backend && uv run ruff check . && uv run ruff format .` and `cd frontend && npm run lint`. Fix any errors before proceeding with the commit.
 - Always use the `/production-debug` skill when investigating or debugging production issues. Do not attempt to guess the root cause from local code alone — pull production logs and inspect live data first.
 
