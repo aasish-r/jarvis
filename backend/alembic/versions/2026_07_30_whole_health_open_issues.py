@@ -42,6 +42,17 @@ def downgrade() -> None:
             "Cannot downgrade: combined Visit Briefs exist. Delete or migrate them before downgrading."
         )
 
+    resolved_issue = op.get_bind().execute(
+        sa.text(
+            "SELECT 1 FROM health_issues "
+            "WHERE status = 'resolved' OR resolved_at IS NOT NULL LIMIT 1"
+        )
+    ).scalar()
+    if resolved_issue:
+        raise RuntimeError(
+            "Cannot downgrade: resolved health issues exist. Reopen them before downgrading."
+        )
+
     with op.batch_alter_table("visit_briefs", recreate="always") as batch:
         batch.drop_constraint("ck_visit_briefs_domain", type_="check")
         batch.create_check_constraint(

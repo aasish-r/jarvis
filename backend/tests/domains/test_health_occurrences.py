@@ -101,9 +101,42 @@ def test_lifecycle_downgrade_refuses_combined_visit_briefs(monkeypatch):
             assert "domain = 'combined'" in str(statement)
             return Result()
 
-    monkeypatch.setattr(migration.op, "get_bind", lambda: Bind())
+    bind = Bind()
+    monkeypatch.setattr(migration.op, "get_bind", lambda: bind)
 
     with pytest.raises(RuntimeError, match="combined Visit Briefs exist"):
+        migration.downgrade()
+
+
+def test_lifecycle_downgrade_refuses_resolved_issues(monkeypatch):
+    migration_path = (
+        Path(__file__).parents[2] / "alembic/versions/2026_07_30_whole_health_open_issues.py"
+    )
+    spec = spec_from_file_location("whole_health_open_issues", migration_path)
+    assert spec and spec.loader
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    class Result:
+        def __init__(self, value):
+            self.value = value
+
+        def scalar(self):
+            return self.value
+
+    class Bind:
+        def __init__(self):
+            self.results = iter((None, 1))
+
+        def execute(self, statement):
+            if "health_issues" in str(statement):
+                assert "resolved_at IS NOT NULL" in str(statement)
+            return Result(next(self.results))
+
+    bind = Bind()
+    monkeypatch.setattr(migration.op, "get_bind", lambda: bind)
+
+    with pytest.raises(RuntimeError, match="resolved health issues exist"):
         migration.downgrade()
 
 

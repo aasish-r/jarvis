@@ -14,6 +14,7 @@ export function HealthVisitBrief() {
   const selected = domain === "mental" ? mental : physical;
   const issues = domain === "combined" ? [...physical.issues, ...mental.issues] : selected.issues;
   const loading = domain === "combined" ? physical.loading || mental.loading : selected.loading;
+  const isError = domain === "combined" ? physical.isError || mental.isError : selected.isError;
   const getIssue = selected.getIssue;
   const { create, update, regenerate } = useVisitBrief();
   const [brief, setBrief] = useState<VisitBrief>();
@@ -44,7 +45,7 @@ export function HealthVisitBrief() {
         <p className="mt-1 text-sm text-text-muted">Prepare the details you want to bring to your appointment.</p>
       </header>
 
-      {loading ? <p className="text-sm text-text-muted">Loading…</p> : <div className="space-y-4">
+      {loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <p className="text-sm text-text-muted">Couldn&apos;t load open concerns. <button type="button" onClick={() => { if (domain !== "mental") void physical.refetch(); if (domain !== "physical") void mental.refetch(); }} className="underline underline-offset-2 hover:text-text-primary">Retry</button></p> : <div className="space-y-4">
         <div className={brief ? "print:hidden" : undefined}>
           <VisitBriefBuilder domain={domain} issues={issues} getIssue={getIssue} onSubmit={(payload) => void save(payload)} submitLabel={brief ? "Save changes" : "Create brief"} />
         </div>

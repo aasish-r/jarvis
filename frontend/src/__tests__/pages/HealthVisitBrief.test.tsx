@@ -38,4 +38,15 @@ describe("HealthVisitBrief", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create brief" }));
     await waitFor(() => expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ domain: "combined", issue_ids: ["physical-pain"] })));
   });
+
+  it("shows a concern-load error instead of an empty builder", () => {
+    const refetch = vi.fn();
+    useHealthIssuesMock.mockReturnValue({ issues: [], loading: false, isError: true, refetch, getIssue: vi.fn() });
+    render(<MemoryRouter initialEntries={["/health/visit-brief?domain=physical"]}><HealthVisitBrief /></MemoryRouter>);
+
+    expect(screen.getByText(/couldn't load open concerns/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Create brief" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
 });

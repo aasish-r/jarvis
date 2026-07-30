@@ -18,8 +18,8 @@ const timeline = [
     issue_id: "headache",
     issue_name: "Headache",
     domain: "physical" as const,
-    start_date: "2026-07-24",
-    end_date: null,
+    start_date: "2026-07-20",
+    end_date: "2026-07-22",
     severity: 2,
     context: null,
     issue_status: "open" as const,
@@ -29,7 +29,7 @@ const timeline = [
     issue_id: "anxiety",
     issue_name: "Anxiety",
     domain: "mental" as const,
-    start_date: "2026-07-24",
+    start_date: "2026-07-22",
     end_date: null,
     severity: null,
     context: null,
@@ -64,10 +64,11 @@ describe("WholeHealth", () => {
     );
   });
 
-  it("describes same-day records without causal language", () => {
+  it("describes overlapping recorded dates without causal language", () => {
     renderPage();
 
     expect(screen.getByText(/recorded on the same day/i)).toBeVisible();
+    expect(screen.getByText(/same day \(2026-07-22\)/i)).toBeVisible();
     expect(screen.queryByText(/caused|because|related to/i)).not.toBeInTheDocument();
   });
 
