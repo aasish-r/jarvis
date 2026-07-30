@@ -11,7 +11,7 @@ export async function deleteHealthOccurrence(id: string) { await api.delete(`/he
 export async function patchHealthIssue(id: string, patch: HealthIssuePatch) { return (await api.patch<HealthIssue>(`/health/issues/${id}`, patch)).data; }
 export async function resolveHealthIssue(id: string) { return (await api.post<HealthIssue>(`/health/issues/${id}/resolve`)).data; }
 export async function reopenHealthIssue(id: string) { return (await api.post<HealthIssue>(`/health/issues/${id}/reopen`)).data; }
-export async function listHealthTimeline(params: { date_from?: string; date_to?: string } = {}) { return (await api.get<HealthTimelineItem[]>("/health/timeline", { params })).data; }
+export async function getHealthTimeline(params: { date_from?: string; date_to?: string } = {}) { return (await api.get<HealthTimelineItem[]>("/health/timeline", { params })).data; }
 export async function patchHealthAttachment(id: string, patch: HealthAttachmentPatch) { return (await api.patch(`/health/occurrence-attachments/${id}`, patch)).data; }
 export async function listMergeCandidates(id: string, params: { date_from?: string; date_to?: string } = {}) { return (await api.get<HealthMergeCandidate[]>(`/health/issues/${id}/merge-candidates`, { params })).data; }
 export async function mergeHealthIssue(id: string, payload: HealthMergeRequest) { return (await api.post<HealthMerge>(`/health/issues/${id}/merge`, payload)).data; }
