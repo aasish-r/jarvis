@@ -3,12 +3,16 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.health.constants import infer_health_category, normalize_issue_name
 from app.domains.health.models import HealthIssue, HealthIssueAlias, HealthOccurrence
-from app.domains.health.schemas import HealthIssueSummary, HealthOccurrenceCreate
+from app.domains.health.schemas import (
+    HealthIssueSummary,
+    HealthOccurrenceCreate,
+    HealthTimelineItem,
+)
 from app.domains.health.similarity import assess_health_similarity
 
 
@@ -208,6 +212,60 @@ async def merged_issue_ids(db: AsyncSession, user_id: str, issue_id: str) -> lis
         )
     )
     return [issue_id, *sources.scalars().all()]
+
+
+async def set_issue_status(
+    db: AsyncSession,
+    user_id: str,
+    issue_id: str,
+    status: str,
+    resolved_at: date | None,
+) -> HealthIssue:
+    issue = await db.get(HealthIssue, issue_id)
+    if issue is None or issue.user_id != user_id:
+        raise LookupError("Issue not found")
+    if issue.merged_into_id:
+        raise ValueError("Cannot write through a merged issue")
+    issue.status = status
+    issue.resolved_at = resolved_at if status == "resolved" else None
+    await db.flush()
+    await db.refresh(issue)
+    return issue
+
+
+async def list_timeline(
+    db: AsyncSession, user_id: str, date_from: date | None, date_to: date | None
+) -> list[HealthTimelineItem]:
+    statement = (
+        select(HealthOccurrence, HealthIssue)
+        .join(HealthIssue, HealthOccurrence.issue_id == HealthIssue.id)
+        .where(HealthOccurrence.user_id == user_id, HealthIssue.user_id == user_id)
+    )
+    if date_to:
+        statement = statement.where(HealthOccurrence.start_date <= date_to)
+    if date_from:
+        statement = statement.where(
+            func.coalesce(HealthOccurrence.end_date, HealthOccurrence.start_date) >= date_from
+        )
+    rows = await db.execute(
+        statement.order_by(
+            HealthOccurrence.start_date, HealthOccurrence.time_of_day, HealthOccurrence.id
+        )
+    )
+    return [
+        HealthTimelineItem(
+            occurrence_id=occurrence.id,
+            issue_id=issue.id,
+            issue_name=issue.display_name,
+            domain=issue.domain,
+            start_date=occurrence.start_date,
+            end_date=occurrence.end_date,
+            severity=occurrence.severity,
+            context=occurrence.user_context,
+            issue_status=issue.status,
+        )
+        for occurrence, issue in rows
+    ]
 
 
 async def summarize_issue(

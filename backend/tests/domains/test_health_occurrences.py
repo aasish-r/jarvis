@@ -247,6 +247,115 @@ async def test_merged_source_occurrence_rejects_patch_and_delete(client, auth_he
     assert deleted.status_code == 409
 
 
+async def test_issue_lifecycle_is_owned_and_filters_history(client, auth_headers, db, monkeypatch):
+    created = await create_direct_issue(client, auth_headers, "Headache")
+    issue_id = created["issue"]["id"]
+
+    async def user_today(*_args):
+        return date(2026, 7, 30)
+
+    monkeypatch.setattr("app.domains.health.occurrence_router.today", user_today)
+    resolved = await client.post(f"/api/health/issues/{issue_id}/resolve", headers=auth_headers)
+
+    assert resolved.status_code == 200
+    assert resolved.json()["status"] == "resolved"
+    assert resolved.json()["resolved_at"] == "2026-07-30"
+    assert (
+        await client.get("/api/health/issues", headers=auth_headers, params={"domain": "physical"})
+    ).json() == []
+    assert (
+        await client.get(
+            "/api/health/issues",
+            headers=auth_headers,
+            params={"domain": "physical", "status": "resolved"},
+        )
+    ).json()[0]["id"] == issue_id
+    assert (
+        await client.get(
+            "/api/health/issues",
+            headers=auth_headers,
+            params={"domain": "physical", "status": "all"},
+        )
+    ).json()[0]["id"] == issue_id
+
+    reopened = await client.post(f"/api/health/issues/{issue_id}/reopen", headers=auth_headers)
+    assert reopened.status_code == 200
+    assert reopened.json()["status"] == "open"
+    assert reopened.json()["resolved_at"] is None
+
+    foreign = await client.post(
+        "/api/auth/register", json={"email": "other@e.com", "password": "p", "name": "Other"}
+    )
+    foreign_headers = {"Authorization": f"Bearer {foreign.json()['token']}"}
+    assert (
+        await client.post(f"/api/health/issues/{issue_id}/resolve", headers=foreign_headers)
+    ).status_code == 404
+
+    merged = await create_direct_issue(
+        client, auth_headers, "Migraine", merge_resolution="separate"
+    )
+    merged_issue = await db.get(HealthIssue, merged["issue"]["id"])
+    merged_issue.merged_into_id = issue_id
+    await db.flush()
+    assert (
+        await client.post(
+            f"/api/health/issues/{merged['issue']['id']}/resolve", headers=auth_headers
+        )
+    ).status_code == 409
+
+
+async def test_timeline_is_owned_and_includes_overlapping_physical_and_mental_records(
+    client, auth_headers
+):
+    physical = await create_direct_issue(
+        client,
+        auth_headers,
+        "Headache",
+        start_date="2026-06-30",
+        end_date="2026-07-02",
+        severity=6,
+        user_context="after a late night",
+    )
+    mental = await client.post(
+        "/api/health/occurrences",
+        headers=auth_headers,
+        json={
+            "domain": "mental",
+            "issue_name": "Anxiety",
+            "start_date": "2026-07-15",
+            "severity": 4,
+        },
+    )
+    assert mental.status_code == 201
+
+    timeline = await client.get(
+        "/api/health/timeline",
+        headers=auth_headers,
+        params={"date_from": "2026-07-01", "date_to": "2026-07-31"},
+    )
+
+    assert timeline.status_code == 200
+    assert {row["domain"] for row in timeline.json()} == {"physical", "mental"}
+    assert timeline.json()[0] == {
+        "occurrence_id": physical["occurrence"]["id"],
+        "issue_id": physical["issue"]["id"],
+        "issue_name": "Headache",
+        "domain": "physical",
+        "start_date": "2026-06-30",
+        "end_date": "2026-07-02",
+        "severity": 6,
+        "context": "after a late night",
+        "issue_status": "open",
+    }
+    assert (
+        await client.get(
+            "/api/health/timeline",
+            headers=auth_headers,
+            params={"date_from": "2026-07-31", "date_to": "2026-07-01"},
+        )
+    ).status_code == 422
+
+
 async def test_blank_exact_match_is_invalid(client, auth_headers):
     response = await client.get(
         "/api/health/issues/match?domain=physical&name=%20%20", headers=auth_headers

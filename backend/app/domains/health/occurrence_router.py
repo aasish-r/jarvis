@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
@@ -17,8 +18,10 @@ from app.domains.health.constants import CATEGORIES_BY_DOMAIN, HEALTH_DOMAINS, n
 from app.domains.health.models import HealthIssue, HealthOccurrence, HealthOccurrenceAttachment
 from app.domains.health.occurrences import (
     find_exact_issue,
+    list_timeline,
     merged_issue_ids,
     resolve_quick_add,
+    set_issue_status,
     summarize_issue,
 )
 from app.domains.health.schemas import (
@@ -33,6 +36,7 @@ from app.domains.health.schemas import (
     HealthOccurrenceUpdate,
     HealthQuickAddExtraction,
     HealthQuickAddExtractionRequest,
+    HealthTimelineItem,
 )
 from app.domains.health.similarity import extract_health_quick_add
 
@@ -237,6 +241,7 @@ async def list_issues_route(
     date_from: date | None = None,
     date_to: date | None = None,
     category: str | None = None,
+    issue_status: Literal["open", "resolved", "all"] = Query(default="open", alias="status"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -255,11 +260,59 @@ async def list_issues_route(
     )
     if category:
         statement = statement.where(HealthIssue.primary_category == category)
+    if issue_status != "all":
+        statement = statement.where(HealthIssue.status == issue_status)
     issues = (await db.execute(statement)).scalars().all()
     summaries = [
         await summarize_issue(db, current_user.id, issue, date_from, date_to) for issue in issues
     ]
     return [summary for summary in summaries if summary.reported_day_count]
+
+
+@router.post("/issues/{issue_id}/resolve", response_model=HealthIssueResponse)
+async def resolve_issue_route(
+    issue_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        issue = await set_issue_status(
+            db, current_user.id, issue_id, "resolved", await today(db, current_user.id)
+        )
+    except LookupError:
+        not_found("Issue not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return HealthIssueResponse.model_validate(issue)
+
+
+@router.post("/issues/{issue_id}/reopen", response_model=HealthIssueResponse)
+async def reopen_issue_route(
+    issue_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        issue = await set_issue_status(db, current_user.id, issue_id, "open", None)
+    except LookupError:
+        not_found("Issue not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return HealthIssueResponse.model_validate(issue)
+
+
+@router.get("/timeline", response_model=list[HealthTimelineItem])
+async def timeline_route(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if date_from and date_to and date_to < date_from:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
+        )
+    return await list_timeline(db, current_user.id, date_from, date_to)
 
 
 @router.get("/issues/{issue_id}", response_model=HealthIssueDetail)
