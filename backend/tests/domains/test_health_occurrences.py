@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.domains.health.constants import infer_health_category
 from app.domains.health.models import HealthIssue
 from app.domains.health.occurrence_router import router
-from app.domains.health.schemas import HealthQuickAddExtraction
+from app.domains.health.schemas import HealthQuickAddExtraction, VisitBriefCreate
 from app.domains.health.similarity import resolve_relative_duration
 from app.main import app
 
@@ -57,6 +57,28 @@ async def test_direct_log_creates_issue_and_occurrence(client, auth_headers):
 def test_health_category_inference_reuses_or_creates_category():
     assert infer_health_category("physical", "Migraine", []) == "Pain"
     assert infer_health_category("mental", "Derealization", []) == "Derealization"
+
+
+def test_issue_lifecycle_defaults_and_combined_brief_scope():
+    issue = HealthIssue(
+        user_id="user",
+        domain="physical",
+        display_name="Headache",
+        normalized_name="headache",
+        primary_category="Pain",
+    )
+
+    assert issue.status == "open"
+    assert issue.resolved_at is None
+    assert (
+        VisitBriefCreate(
+            domain="combined",
+            date_from=date(2026, 7, 1),
+            date_to=date(2026, 7, 31),
+            issue_ids=["issue"],
+        ).domain
+        == "combined"
+    )
 
 
 async def test_direct_log_infers_category_without_fixed_payload(client, auth_headers):

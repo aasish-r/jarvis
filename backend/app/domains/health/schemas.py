@@ -3,7 +3,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.domains.health.constants import BLEED_FLOWS, HEALTH_DOMAINS, normalize_issue_name
+from app.domains.health.constants import (
+    BLEED_FLOWS,
+    BRIEF_SCOPES,
+    HEALTH_DOMAINS,
+    normalize_issue_name,
+)
+
+HealthIssueStatus = Literal["open", "resolved"]
+VisitBriefScope = Literal["physical", "mental", "combined"]
 
 
 class HealthOccurrenceFields(BaseModel):
@@ -166,6 +174,8 @@ class HealthIssueResponse(BaseModel):
     normalized_name: str
     primary_category: str
     merged_into_id: str | None
+    status: HealthIssueStatus
+    resolved_at: date | None
     created_at: datetime
     updated_at: datetime
 
@@ -183,6 +193,22 @@ class HealthIssuePatch(BaseModel):
             return None
         normalize_issue_name(value)
         return " ".join(value.split())
+
+
+class HealthIssueStatusUpdate(BaseModel):
+    status: Literal["resolved", "open"]
+
+
+class HealthTimelineItem(BaseModel):
+    occurrence_id: str
+    issue_id: str
+    issue_name: str
+    domain: Literal["physical", "mental"]
+    start_date: date
+    end_date: date | None
+    severity: int | None
+    context: str | None
+    issue_status: HealthIssueStatus
 
 
 class HealthIssueSummary(HealthIssueResponse):
@@ -259,7 +285,7 @@ class HealthSuggestionConfirmRequest(HealthOccurrenceCreate):
 
 
 class VisitBriefFields(BaseModel):
-    domain: str
+    domain: VisitBriefScope
     title: str | None = None
     appointment_date: date | None = None
     date_from: date
@@ -274,8 +300,8 @@ class VisitBriefFields(BaseModel):
 
     @field_validator("domain")
     @classmethod
-    def validate_domain(cls, value: str) -> str:
-        if value not in HEALTH_DOMAINS:
+    def validate_domain(cls, value: VisitBriefScope) -> VisitBriefScope:
+        if value not in BRIEF_SCOPES:
             raise ValueError("Invalid health domain")
         return value
 
