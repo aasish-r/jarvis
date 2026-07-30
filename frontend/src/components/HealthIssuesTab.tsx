@@ -8,9 +8,11 @@ export function HealthIssuesTab({ domain }: { domain: HealthDomain }) {
   const [date_from, setFrom] = useState("");
   const [date_to, setTo] = useState("");
   const [category, setCategory] = useState("All");
+  const [history, setHistory] = useState<"open" | "resolved">("open");
   const { issues, loading, refresh } = useHealthIssues(domain, {
     ...(date_from && { date_from }),
     ...(date_to && { date_to }),
+    ...(history === "resolved" && { status: history }),
   });
   const categories = [...new Set(issues.map((issue) => issue.primary_category).filter(Boolean))];
   const visibleIssues = category === "All" ? issues : issues.filter((issue) => issue.primary_category === category);
@@ -29,7 +31,7 @@ export function HealthIssuesTab({ domain }: { domain: HealthDomain }) {
       <div className="flex flex-wrap gap-1.5">
         {["All", ...categories].map((item) => <button type="button" key={item} aria-pressed={category === item} onClick={() => setCategory(item)} className={category === item ? "rounded-md bg-accent-gold px-2.5 py-1 text-xs font-medium text-text-primary" : "rounded-md border border-border-default px-2.5 py-1 text-xs text-text-secondary hover:border-accent-gold"}>{item}</button>)}
       </div>
-      <a href={`/health/visit-brief?domain=${domain}`} className="inline-block text-sm text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare visit brief</a>
+      <div className="flex gap-3 text-sm"><a href={`#${history === "open" ? "resolved" : "open"}`} onClick={(event) => { event.preventDefault(); setHistory(history === "open" ? "resolved" : "open"); }} className="text-text-secondary underline underline-offset-2 hover:text-text-primary">{history === "open" ? "Resolved concerns" : "Open concerns"}</a><a href={`/health/visit-brief?domain=${domain}`} className="text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare visit brief</a></div>
     </section>
     {loading ? <p className="text-sm text-text-muted">Loading…</p> : visibleIssues.length ? visibleIssues.map((issue) => <HealthIssueCard key={issue.id} issue={issue} onChanged={() => void refresh()} />) : <p className="text-sm text-text-muted">No issues in this range.</p>}
   </div>;

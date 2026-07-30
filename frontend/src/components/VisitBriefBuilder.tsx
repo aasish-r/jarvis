@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { HealthDomain, HealthIssueDetail, HealthIssueSummary, VisitBriefCreate } from "../types/health";
+import type { HealthDomain, HealthIssueDetail, HealthIssueSummary, VisitBriefCreate, VisitBriefScope } from "../types/health";
 
 type Props = {
-  domain: HealthDomain;
+  domain: VisitBriefScope;
   issues: HealthIssueSummary[];
   getIssue: (id: string) => Promise<HealthIssueDetail>;
   onSubmit: (payload: VisitBriefCreate) => void;
@@ -43,7 +43,7 @@ export function VisitBriefBuilder({ domain, issues, getIssue, onSubmit, submitLa
           <label className="block text-xs font-medium text-text-muted">From<input aria-label="From" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className={fieldClass} /></label>
           <label className="block text-xs font-medium text-text-muted">To<input aria-label="To" type="date" min={dateFrom} value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={fieldClass} /></label>
         </div>
-        <fieldset className="border-t border-border-subtle pt-4"><legend className="text-sm font-medium text-text-primary">Issues</legend><div className="mt-2 space-y-1">{issues.filter((issue) => issue.domain === domain).map((issue) => <label key={issue.id} className={optionClass}><input type="checkbox" checked={issueIds.includes(issue.id)} onChange={() => setIssueIds(toggle(issueIds, issue.id))} /> <span>{issue.display_name}</span></label>)}</div></fieldset>
+        <fieldset className="border-t border-border-subtle pt-4"><legend className="text-sm font-medium text-text-primary">Issues</legend>{(["physical", "mental"] as HealthDomain[]).filter((issueDomain) => domain === "combined" || domain === issueDomain).map((issueDomain) => <div key={issueDomain} className="mt-2 space-y-1">{domain === "combined" && <h3 className="text-sm font-medium text-text-primary">Open {issueDomain} concerns</h3>}{issues.filter((issue) => issue.domain === issueDomain).map((issue) => <label key={issue.id} className={optionClass}><input type="checkbox" checked={issueIds.includes(issue.id)} onChange={() => setIssueIds(toggle(issueIds, issue.id))} /> <span>{issue.display_name}</span></label>)}</div>)}</fieldset>
         <fieldset className="border-t border-border-subtle pt-4"><legend className="text-sm font-medium text-text-primary">Include</legend><div className="mt-2 space-y-1"><label className={optionClass}><input type="checkbox" checked={period} onChange={(e) => setPeriod(e.target.checked)} /> <span>Include period overlap</span></label><label className={optionClass}><input type="checkbox" checked={interventions} onChange={(e) => setInterventions(e.target.checked)} /> <span>Include interventions</span></label><label className={optionClass}><input type="checkbox" checked={excerpts} onChange={(e) => setExcerpts(e.target.checked)} /> <span>Include excerpts</span></label></div></fieldset>
         {excerpts && details.flatMap((detail) => detail.occurrences.filter((occurrence) => occurrence.source_excerpt).map((occurrence) => <label key={occurrence.id} className={optionClass}><input type="checkbox" checked={excerptIds.includes(occurrence.id)} onChange={() => setExcerptIds(toggle(excerptIds, occurrence.id))} /> <span>Include excerpt: {occurrence.source_excerpt}</span></label>))}
         {details.flatMap((detail) => detail.occurrences.flatMap((occurrence) => occurrence.attachments.map((attachment) => <label key={attachment.attachment_id} className={optionClass}><input type="checkbox" checked={imageIds.includes(attachment.attachment_id)} onChange={() => setImageIds(toggle(imageIds, attachment.attachment_id))} /> <span>Include image: {attachment.caption || attachment.attachment_id}</span></label>)))}

@@ -27,4 +27,13 @@ describe("HealthIssuesTab", () => {
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("link", { name: "Prepare visit brief" })).toHaveAttribute("href", "/health/visit-brief?domain=physical");
   });
+
+  it("keeps resolved concerns reachable", () => {
+    useHealthIssuesMock.mockReturnValue({ issues: [], loading: false, refresh: vi.fn() });
+    render(<HealthIssuesTab domain="physical" />);
+
+    expect(screen.getByRole("link", { name: "Resolved concerns" })).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: "Resolved concerns" }));
+    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { status: "resolved" });
+  });
 });

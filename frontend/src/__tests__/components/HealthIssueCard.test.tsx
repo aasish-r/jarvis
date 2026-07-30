@@ -1,10 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getHealthIssueMock, patchHealthAttachmentMock } = vi.hoisted(() => ({ getHealthIssueMock: vi.fn(), patchHealthAttachmentMock: vi.fn() }));
+const { getHealthIssueMock, patchHealthAttachmentMock, resolveHealthIssueMock, reopenHealthIssueMock } = vi.hoisted(() => ({ getHealthIssueMock: vi.fn(), patchHealthAttachmentMock: vi.fn(), resolveHealthIssueMock: vi.fn(), reopenHealthIssueMock: vi.fn() }));
 vi.mock("../../api/health", () => ({
   getHealthIssue: getHealthIssueMock,
   patchHealthAttachment: patchHealthAttachmentMock,
+  resolveHealthIssue: resolveHealthIssueMock,
+  reopenHealthIssue: reopenHealthIssueMock,
 }));
 vi.mock("../../api/comments", () => ({ viewUrl: vi.fn().mockResolvedValue({ url: "https://image" }) }));
 vi.mock("../../components/HealthMergeDialog", () => ({ HealthMergeDialog: () => <div role="dialog" aria-label="Merge health issues" /> }));
@@ -41,6 +43,21 @@ describe("HealthIssueCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Merge or reverse" }));
 
     expect(await screen.findByRole("dialog", { name: "Merge health issues" })).toBeVisible();
+  });
+
+  it("resolves an open concern and reopens a resolved concern", async () => {
+    resolveHealthIssueMock.mockResolvedValue({});
+    reopenHealthIssueMock.mockResolvedValue({});
+    const onChanged = vi.fn();
+    const { rerender } = render(<HealthIssueCard issue={{ ...issue, status: "open", resolved_at: null }} onChanged={onChanged} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark as resolved" }));
+    expect(resolveHealthIssueMock).toHaveBeenCalledWith("1");
+
+    rerender(<HealthIssueCard issue={{ ...issue, status: "resolved", resolved_at: "2026-01-03" }} onChanged={onChanged} />);
+    expect(screen.getByText("Resolved 2026-01-03")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen concern" }));
+    expect(reopenHealthIssueMock).toHaveBeenCalledWith("1");
   });
 
 });
