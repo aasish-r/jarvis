@@ -123,6 +123,19 @@ async def test_exact_case_whitespace_match_auto_attaches(client, auth_headers):
     assert second["issue"]["id"] == first["issue"]["id"]
 
 
+async def test_quick_add_does_not_reuse_a_resolved_exact_issue(client, auth_headers, db):
+    resolved = await create_direct_issue(client, auth_headers, "Headache")
+    issue = await db.get(HealthIssue, resolved["issue"]["id"])
+    issue.status = "resolved"
+    issue.resolved_at = date(2026, 7, 30)
+    await db.flush()
+
+    logged_again = await create_direct_issue(client, auth_headers, " headache ")
+
+    assert logged_again["issue"]["id"] != resolved["issue"]["id"]
+    assert logged_again["issue"]["status"] == "open"
+
+
 async def test_no_substring_match_auto_attaches(client, auth_headers):
     first = await create_direct_issue(client, auth_headers, "Headache")
     second = await create_direct_issue(
