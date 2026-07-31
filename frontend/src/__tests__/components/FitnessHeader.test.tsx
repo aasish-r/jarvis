@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { FitnessHeader } from "../../components/FitnessHeader";
 
 describe("FitnessHeader", () => {
-  it("renders the Physical Health shell with Fitness and Issues tabs", () => {
+  it("renders the Physical shell with Fitness and Issues tabs", () => {
     render(<FitnessHeader tab="fitness" onTabChange={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "Physical Health" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Physical" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /^fitness$/i }),
     ).toBeInTheDocument();

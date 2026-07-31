@@ -22,25 +22,25 @@ const VERBS = [
     matchPaths: ["/journal", "/learnings", "/weekly-summary"],
   },
   {
-    label: "Track",
-    defaultPath: "/goals",
+    label: "Health",
+    defaultPath: "/fitness",
     items: [
-      { label: "Goals", path: "/goals" },
-      { label: "Progress", path: "/progress" },
-      { label: "Fitness", path: "/fitness" },
-      { label: "Mental Health", path: "/mental-health" },
-      { label: "Whole Health", path: "/health" },
+      { label: "Physical", path: "/fitness" },
+      { label: "Mental", path: "/mental-health" },
+      { label: "Wholistic Health View", path: "/health" },
     ],
-    matchPaths: ["/goals", "/progress", "/fitness", "/mental-health", "/health"],
+    matchPaths: ["/fitness", "/mental-health", "/health"],
   },
   {
-    label: "Plan",
+    label: "Planner",
     defaultPath: "/tasks",
     items: [
       { label: "Tasks", path: "/tasks" },
-      { label: "Planner", path: "/planner" },
+      { label: "Calendar", path: "/planner" },
+      { label: "Goals", path: "/goals" },
+      { label: "Progress", path: "/progress" },
     ],
-    matchPaths: ["/tasks", "/planner"],
+    matchPaths: ["/tasks", "/planner", "/goals", "/progress"],
   },
 ];
 

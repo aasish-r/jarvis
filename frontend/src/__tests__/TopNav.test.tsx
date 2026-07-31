@@ -29,7 +29,7 @@ describe("TopNav", () => {
     );
   });
 
-  it("shows the fitness destination in the track menu", () => {
+  it("groups existing destinations under Health and Planner", () => {
     render(
       <MemoryRouter>
         <TopNav
@@ -40,11 +40,18 @@ describe("TopNav", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.mouseEnter(screen.getByRole("link", { name: /track/i }));
+    fireEvent.mouseEnter(screen.getByRole("link", { name: /health/i }));
 
-    expect(screen.getByRole("link", { name: "Fitness" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Physical" })).toHaveAttribute(
       "href",
       "/fitness",
     );
+    expect(screen.getByRole("link", { name: "Mental" })).toHaveAttribute("href", "/mental-health");
+    expect(screen.getByRole("link", { name: "Wholistic Health View" })).toHaveAttribute("href", "/health");
+
+    fireEvent.mouseEnter(screen.getByRole("link", { name: /planner/i }));
+    expect(screen.getByRole("link", { name: "Calendar" })).toHaveAttribute("href", "/planner");
+    expect(screen.getByRole("link", { name: "Goals" })).toHaveAttribute("href", "/goals");
+    expect(screen.getByRole("link", { name: "Progress" })).toHaveAttribute("href", "/progress");
   });
 });
