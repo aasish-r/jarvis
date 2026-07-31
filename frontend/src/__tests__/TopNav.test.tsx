@@ -29,6 +29,18 @@ describe("TopNav", () => {
     );
   });
 
+  it("does not expose Weekly summary in Reflect", () => {
+    render(
+      <MemoryRouter>
+        <TopNav userName="Test" onLogout={vi.fn()} bellSlot={<div />} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /menu/i }));
+
+    expect(screen.queryByText("Weekly summary")).not.toBeInTheDocument();
+  });
+
   it("groups existing destinations under Health and Planner", () => {
     render(
       <MemoryRouter>
