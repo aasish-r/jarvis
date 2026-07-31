@@ -77,11 +77,11 @@ async def test_schedule_upserts_on_same_kind_and_ref_id(db, sample_user):
         .scalars()
         .all()
     )
-    statuses = [row.status for row in rows]
-
-    assert first.id != second.id
-    assert "cancelled" in statuses
-    assert statuses.count("pending") == 1
+    assert first.id == second.id
+    assert len(rows) == 1
+    assert second.status == "pending"
+    assert second.payload == {"title": "a2", "body": "b2"}
+    assert second.deep_link == "/p2"
 
 
 @pytest.mark.asyncio
