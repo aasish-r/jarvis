@@ -43,6 +43,49 @@ export interface ExtractResponse {
   suggestion_count: number;
 }
 
+export interface DailyReflection {
+  id: string;
+  date: string;
+  narrative: string;
+  reflection_question: string;
+  push_level_used: number;
+  generated_at: string;
+}
+
+export interface WeeklyPattern {
+  observation: string;
+}
+
+export interface WeeklyWellbeingCategory {
+  category: string;
+  active_seconds: number;
+  opens: number;
+}
+
+export interface WeeklyWellbeingDistraction {
+  domain: string;
+  minutes: number;
+}
+
+export interface WeeklyWellbeing {
+  active_minutes: number;
+  by_category: WeeklyWellbeingCategory[];
+  top_distractions: WeeklyWellbeingDistraction[];
+}
+
+export interface WeeklySummary {
+  id: string;
+  week_start: string;
+  narrative: string;
+  patterns: WeeklyPattern[];
+  wins: string[] | null;
+  promises: Array<{ text: string; source_date: string }>;
+  reflection_question: string;
+  push_level_used: number;
+  generated_at: string;
+  wellbeing_week: WeeklyWellbeing | null;
+}
+
 export type LifeArea = "work" | "personal";
 
 export interface GoalResponse {
