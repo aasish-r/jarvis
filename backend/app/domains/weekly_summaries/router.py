@@ -15,12 +15,33 @@ from app.domains.goals.progress_service import list_progress
 from app.domains.goals.service import list_goals
 from app.domains.suggestions.service import create_suggestion, generate_goal_nudges
 from app.domains.tasks.service import list_tasks
-from app.domains.weekly_summaries.schemas import GenerateRequest, WeeklySummaryResponse
-from app.domains.weekly_summaries.service import generate, get_by_week, get_latest
+from app.domains.weekly_summaries.schemas import (
+    GenerateRequest,
+    WeeklySummaryPreview,
+    WeeklySummaryResponse,
+)
+from app.domains.weekly_summaries.service import generate, get_by_week, get_latest, list_history
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/weekly-summary", tags=["weekly-summary"])
+
+
+@router.get("/history", response_model=list[WeeklySummaryPreview])
+async def list_history_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    summaries = await list_history(db, current_user.id)
+    return [
+        WeeklySummaryPreview(
+            week_start=summary.week_start,
+            week_end=summary.week_start + timedelta(days=6),
+            narrative_preview=summary.narrative[:160],
+            generated_at=summary.generated_at,
+        )
+        for summary in summaries
+    ]
 
 
 @router.get("/latest", response_model=WeeklySummaryResponse)
