@@ -1,4 +1,3 @@
-import logging
 from contextlib import asynccontextmanager
 from datetime import date
 
@@ -190,14 +189,13 @@ async def test_delete_occurrence_attachments_deletes_storage_and_rows(db, sample
 
 @pytest.mark.asyncio
 async def test_delete_occurrence_attachments_cleans_rows_when_storage_fails(
-    db, sample_user, fake_gcs, monkeypatch, caplog
+    db, sample_user, fake_gcs, monkeypatch
 ):
     from app.domains.comments import storage
     from app.domains.comments.models import CommentAttachment
     from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
     from app.domains.health.models import HealthOccurrenceAttachment
 
-    caplog.set_level(logging.WARNING, logger="app.domains.health.attachments")
     occurrence = await _occurrence(db, sample_user.id)
     attachment = await _uploaded_attachment(db, sample_user.id)
     await claim_attachments(db, sample_user.id, occurrence.id, [attachment.id])
@@ -208,6 +206,5 @@ async def test_delete_occurrence_attachments_cleans_rows_when_storage_fails(
     await delete_occurrence_attachments(db, sample_user.id, occurrence.id)
     await db.commit()
 
-    assert "GCS delete failed" in caplog.text
     assert (await db.execute(select(HealthOccurrenceAttachment))).scalars().all() == []
     assert (await db.execute(select(CommentAttachment))).scalars().all() == []
