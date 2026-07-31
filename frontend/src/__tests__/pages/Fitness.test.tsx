@@ -177,7 +177,7 @@ function wrap(initial = "/fitness") {
 describe("Fitness page", () => {
   it("renders the Fitness tab by default with stat row + capture box", async () => {
     render(wrap());
-    expect(await screen.findByRole("heading", { name: "Physical Health" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Physical" })).toBeInTheDocument();
     expect(
       screen.getByPlaceholderText(/log a meal, weight, workout/i),
     ).toBeInTheDocument();
@@ -192,7 +192,7 @@ describe("Fitness page", () => {
 
     render(wrap("/fitness?tab=issues"));
 
-    expect(await screen.findByRole("heading", { name: "Physical Health" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Physical" })).toBeInTheDocument();
     await screen.findByText("No issues in this range.");
     expect(screen.queryByText(/Set up your profile to see your daily kcal target/i)).not.toBeInTheDocument();
   });

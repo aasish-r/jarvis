@@ -77,8 +77,8 @@ describe("WholeHealth", () => {
     renderPage();
 
     expect(screen.getByText(/no records in this range/i)).toBeVisible();
-    expect(screen.getByRole("link", { name: "Fitness" })).toHaveAttribute("href", "/fitness?tab=issues");
-    expect(screen.getByRole("link", { name: "Mental Health" })).toHaveAttribute("href", "/mental-health?tab=issues");
+    expect(screen.getByRole("link", { name: "Physical" })).toHaveAttribute("href", "/fitness?tab=issues");
+    expect(screen.getByRole("link", { name: "Mental" })).toHaveAttribute("href", "/mental-health?tab=issues");
   });
 
   it("shows a load error instead of inviting new logging", () => {

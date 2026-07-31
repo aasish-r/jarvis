@@ -37,6 +37,7 @@ describe("MentalHealth page", () => {
   it("defaults to the Focus tab", () => {
     renderPage();
 
+    expect(screen.getByRole("heading", { name: "Mental" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Focus" })).toHaveAttribute(
       "aria-pressed",
       "true",
