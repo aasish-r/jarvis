@@ -82,6 +82,16 @@ async def get_latest(db: AsyncSession, user_id: str) -> WeeklySummary | None:
     return summary
 
 
+async def list_history(db: AsyncSession, user_id: str) -> list[WeeklySummary]:
+    rows = await db.execute(
+        select(WeeklySummary)
+        .where(WeeklySummary.user_id == user_id)
+        .order_by(WeeklySummary.week_start.desc())
+        .limit(2)
+    )
+    return list(rows.scalars())
+
+
 async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary:
     logger.info("Generating weekly summary week=%s user=%s", week_start, user_id)
     week_end = week_start + timedelta(days=6)

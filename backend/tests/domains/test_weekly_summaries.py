@@ -1,7 +1,12 @@
 import json
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
+
+from app.core.auth.service import decode_token
+from app.core.models import User
+from app.domains.weekly_summaries.models import WeeklySummary
 
 
 @pytest.fixture
@@ -29,6 +34,55 @@ SUMMARY_JSON = json.dumps(
         "reflection_question": "What would make next week feel lighter?",
     }
 )
+
+
+async def seed_weeks(
+    db, user_id: str, week_starts: list[date], narrative: str | None = None
+) -> None:
+    for week_start in week_starts:
+        db.add(
+            WeeklySummary(
+                user_id=user_id,
+                week_start=week_start,
+                narrative=narrative or f"Reflection for {week_start}",
+                patterns=[],
+                wins=[],
+                promises=[],
+                reflection_question="What next?",
+                push_level_used=1,
+            )
+        )
+    await db.flush()
+
+
+async def test_history_returns_newest_two_for_current_user(client, auth_headers, db, sample_user):
+    user_id = decode_token(auth_headers["Authorization"].removeprefix("Bearer "))["sub"]
+    await seed_weeks(
+        db,
+        user_id,
+        [date(2026, 7, 13), date(2026, 7, 20), date(2026, 7, 27)],
+        narrative="x" * 161,
+    )
+
+    response = await client.get("/api/weekly-summary/history", headers=auth_headers)
+
+    assert response.status_code == 200
+    history = response.json()
+    assert [item["week_start"] for item in history] == ["2026-07-27", "2026-07-20"]
+    assert history[0]["week_end"] == "2026-08-02"
+    assert history[0]["narrative_preview"] == "x" * 160
+
+
+async def test_history_does_not_return_another_users_summary(client, auth_headers, db, sample_user):
+    other = User(email="other@example.com", password_hash="hash", name="Other")
+    db.add(other)
+    await db.flush()
+    await seed_weeks(db, other.id, [date(2026, 7, 27)])
+
+    response = await client.get("/api/weekly-summary/history", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json() == []
 
 
 async def test_generate_summary(client, auth_headers):

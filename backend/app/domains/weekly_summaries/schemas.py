@@ -20,5 +20,12 @@ class WeeklySummaryResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class WeeklySummaryPreview(BaseModel):
+    week_start: date
+    week_end: date
+    narrative_preview: str
+    generated_at: datetime
+
+
 class GenerateRequest(BaseModel):
     week_start: date
