@@ -17,7 +17,11 @@ from app.domains.notifications.models import Notification
 async def auth_headers(client):
     response = await client.post(
         "/api/auth/register",
-        json={"email": "daily@example.com", "password": "daily-pass-123", "name": "Daily"},  # pragma: allowlist secret
+        json={
+            "email": "daily@example.com",
+            "password": "daily-pass-123",  # pragma: allowlist secret
+            "name": "Daily",
+        },
     )
     return {"Authorization": f"Bearer {response.json()['token']}"}
 
