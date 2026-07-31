@@ -1,7 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import api from "../../api/client";
 import { Today } from "../../pages/Today";
 
+vi.mock("../../api/client", () => ({
+  default: { get: vi.fn() },
+}));
 vi.mock("../../hooks/useGCalConnection", () => ({
   useGCalConnection: () => ({ data: undefined }),
 }));
@@ -20,5 +24,6 @@ describe("Today", () => {
     render(<Today />);
 
     expect(screen.getByText(/Monday/i)).toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalled();
   });
 });
