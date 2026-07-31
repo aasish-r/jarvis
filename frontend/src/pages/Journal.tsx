@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { DateStrip } from "../components/DateStrip";
+import { DailyReflection } from "../components/DailyReflection";
+import { WeeklyReflection } from "../components/WeeklyReflection";
+import { getDailyReflection, getWeeklySummary } from "../api/journal";
 import { useEntryDates } from "../hooks/useEntryDates";
 import { useJournal } from "../hooks/useJournal";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
@@ -20,10 +25,37 @@ function weekRange(centerDate: string): { from: string; to: string } {
   };
 }
 
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T12:00:00`);
+  return !Number.isNaN(parsed.getTime()) && formatLocalDate(parsed) === value;
+}
+
+function weekStart(date: string): string {
+  const selected = new Date(`${date}T12:00:00`);
+  selected.setDate(selected.getDate() - ((selected.getDay() + 6) % 7));
+  return formatLocalDate(selected);
+}
+
 export function Journal() {
-  const [selectedDate, setSelectedDate] = useState(todayDate());
+  const today = todayDate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedDate = searchParams.get("date");
+  const selectedDate =
+    requestedDate && isValidIsoDate(requestedDate) ? requestedDate : today;
   const { from, to } = weekRange(selectedDate);
   const { entryDates } = useEntryDates(from, to);
+  const { data: reflections } = useQuery({
+    queryKey: ["journal-reflections", selectedDate],
+    queryFn: async () => {
+      const daily = await getDailyReflection(selectedDate);
+      const weekly =
+        new Date(`${selectedDate}T12:00:00`).getDay() === 0
+          ? await getWeeklySummary(weekStart(selectedDate))
+          : null;
+      return { daily, weekly };
+    },
+  });
 
   const {
     text,
@@ -81,6 +113,13 @@ export function Journal() {
     if (extractionStatus === "extracted") return "extracted";
     if (extractionStatus === "failed") return "extraction failed";
     return "not extracted";
+  }
+
+  function setSelectedDate(next: string) {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === today) nextParams.delete("date");
+    else nextParams.set("date", next);
+    setSearchParams(nextParams, { replace: false });
   }
 
   if (loading) {
@@ -149,6 +188,13 @@ export function Journal() {
           Jarvis found {extractResult.count} thing
           {extractResult.count > 1 ? "s" : ""} to review →
         </button>
+      )}
+
+      {reflections?.daily && (
+        <DailyReflection reflection={reflections.daily} />
+      )}
+      {reflections?.weekly && (
+        <WeeklyReflection reflection={reflections.weekly} />
       )}
     </div>
   );

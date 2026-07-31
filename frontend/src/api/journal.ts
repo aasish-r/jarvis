@@ -1,7 +1,10 @@
+import axios from "axios";
 import type {
+  DailyReflection,
   ExtractResponse,
   JournalEntry,
   JournalSaveResponse,
+  WeeklySummary,
 } from "../types/api";
 import api from "./client";
 
@@ -36,4 +39,28 @@ export async function listEntryDates(
     `/journal/dates?from_date=${from}&to_date=${to}`,
   );
   return res.data.dates;
+}
+
+async function getOrNull<T>(url: string): Promise<T | null> {
+  try {
+    const res = await api.get<T>(url);
+    return res.data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export function getDailyReflection(
+  date: string,
+): Promise<DailyReflection | null> {
+  return getOrNull(`/daily-reflections?date=${date}`);
+}
+
+export function getWeeklySummary(
+  weekStart: string,
+): Promise<WeeklySummary | null> {
+  return getOrNull(`/weekly-summary?week=${weekStart}`);
 }
