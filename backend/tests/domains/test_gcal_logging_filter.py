@@ -9,8 +9,7 @@ from app.core.logging import TokenScrubFilter, configure_logging
 
 
 def _capture(logger_name: str, level: int = logging.INFO) -> tuple[logging.Logger, io.StringIO]:
-    """Reconfigure logging and attach an in-memory handler to the named logger."""
-    configure_logging("INFO")
+    """Attach an in-memory handler to the named logger."""
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
     handler.setLevel(level)
@@ -53,8 +52,12 @@ def test_passthrough_does_not_alter_safe_strings():
 
 
 def test_root_filter_is_attached_after_configure():
-    configure_logging("INFO")
     root = logging.getLogger()
-    assert any(isinstance(f, TokenScrubFilter) for f in root.filters), (
-        "configure_logging must install TokenScrubFilter on the root logger"
-    )
+    handlers = root.handlers[:]
+    try:
+        configure_logging("INFO")
+        assert any(isinstance(f, TokenScrubFilter) for f in root.filters), (
+            "configure_logging must install TokenScrubFilter on the root logger"
+        )
+    finally:
+        root.handlers[:] = handlers
