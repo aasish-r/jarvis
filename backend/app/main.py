@@ -1,23 +1,19 @@
 import logging
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.narration import generate_today
 from app.config import settings
-from app.core.auth.dependencies import get_current_user
 from app.core.auth.router import router as auth_router
-from app.core.db import get_db
 from app.core.inputs.router import router as inputs_router
 from app.core.logging import RequestIDMiddleware, configure_logging, get_request_id
-from app.core.models import User
 from app.core.scheduler import lifespan as scheduler_lifespan
 from app.domains.audit.router import router as audit_router
 from app.domains.comments.router import router as comments_router
+from app.domains.daily_reflections.router import router as daily_reflections_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
 from app.domains.foods.router import router as foods_router
@@ -64,6 +60,7 @@ app.include_router(guidelines_router)
 app.include_router(health_router)
 app.include_router(tasks_router)
 app.include_router(comments_router)
+app.include_router(daily_reflections_router)
 app.include_router(fitness_router)
 app.include_router(foods_router)
 app.include_router(nutrition_router)
@@ -108,14 +105,6 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         content={"detail": "Internal server error", "request_id": rid},
         headers={"X-Request-ID": rid},
     )
-
-
-@app.get("/api/narration/today")
-async def today_route(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    return await generate_today(db, current_user.id, current_user.name)
 
 
 @app.get("/api/health")

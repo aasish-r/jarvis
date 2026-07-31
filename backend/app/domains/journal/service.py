@@ -1,5 +1,5 @@
 import logging
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -265,17 +265,5 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
             user_id,
             exc_info=True,
         )
-
-    # Trigger weekly summary on Saturday
-    if entry.date.weekday() == 5:  # Saturday
-        week_start = entry.date - timedelta(days=entry.date.weekday())
-        try:
-            from app.domains.weekly_summaries.service import generate as generate_weekly_summary
-
-            await generate_weekly_summary(db, user_id, week_start)
-        except Exception:
-            logger.warning(
-                "Weekly summary generation failed for week=%s user=%s", week_start, user_id
-            )
 
     return counters["new_created"] + counters["updated_in_place"]

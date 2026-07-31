@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.ai.narration import _aggregate_today
-from app.ai.prompts import narration_prompt
+from app.ai.narration import aggregate_day
+from app.ai.prompts import daily_reflection_prompt
 
 
 def _fake_summary(active_minutes: int = 80) -> dict:
@@ -45,13 +45,13 @@ def _fake_summary(active_minutes: int = 80) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_aggregate_today_includes_wellbeing_when_data(db, sample_user):
+async def test_aggregate_day_includes_wellbeing_when_data(db, sample_user):
     fake = _fake_summary(active_minutes=80)
     with patch(
         "app.domains.wellbeing.service.summary",
         new=AsyncMock(return_value=fake),
     ):
-        data = await _aggregate_today(db, sample_user.id)
+        data = await aggregate_day(db, sample_user.id, date.today())
 
     assert "wellbeing" in data
     assert data["wellbeing"]["active_minutes"] == 80
@@ -61,7 +61,7 @@ async def test_aggregate_today_includes_wellbeing_when_data(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_aggregate_today_skips_wellbeing_when_zero(db, sample_user):
+async def test_aggregate_day_skips_wellbeing_when_zero(db, sample_user):
     fake = _fake_summary(active_minutes=0)
     fake["totals"]["active_seconds"] = 0
     fake["by_domain"] = []
@@ -69,23 +69,23 @@ async def test_aggregate_today_skips_wellbeing_when_zero(db, sample_user):
         "app.domains.wellbeing.service.summary",
         new=AsyncMock(return_value=fake),
     ):
-        data = await _aggregate_today(db, sample_user.id)
+        data = await aggregate_day(db, sample_user.id, date.today())
 
     assert "wellbeing" not in data
 
 
 @pytest.mark.asyncio
-async def test_aggregate_today_swallows_wellbeing_errors(db, sample_user):
+async def test_aggregate_day_swallows_wellbeing_errors(db, sample_user):
     with patch(
         "app.domains.wellbeing.service.summary",
         new=AsyncMock(side_effect=RuntimeError("boom")),
     ):
         # Must not raise; narration must keep working for V1-only users.
-        data = await _aggregate_today(db, sample_user.id)
+        data = await aggregate_day(db, sample_user.id, date.today())
     assert "wellbeing" not in data
 
 
-def test_narration_prompt_renders_wellbeing_block():
+def test_daily_reflection_prompt_renders_wellbeing_block():
     today_data = {
         "wellbeing": {
             "active_minutes": 80,
@@ -95,7 +95,7 @@ def test_narration_prompt_renders_wellbeing_block():
             ],
         }
     }
-    system, user = narration_prompt("Test", 3, today_data, None)
+    system, user = daily_reflection_prompt("Test", 3, today_data)
     # System prompt must invite the model to reference wellbeing.
     assert "wellbeing" in system.lower()
     # User block carries the actual numbers for grounding.

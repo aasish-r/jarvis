@@ -375,6 +375,19 @@ def narration_prompt(
     return system, user
 
 
+def daily_reflection_prompt(user_name: str, push_level: int, day_data: dict) -> tuple[str, str]:
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        f"Write an end-of-day reflection for {user_name}. Push level: {push_level}/5.\n\n"
+        "Return JSON with:\n"
+        "- narrative: 2-4 sentences about the day's data, using effort language and no diagnosis\n"
+        "- reflection_question: one gentle question for tomorrow\n\n"
+        "If a `wellbeing` block is present, you may gently reference attention patterns without "
+        "judgment. Witness, do not warn."
+    )
+    return system, f"Day's data:\n{json.dumps(day_data, indent=2, default=str)}"
+
+
 def weekly_summary_prompt(
     user_name: str,
     push_level: int,

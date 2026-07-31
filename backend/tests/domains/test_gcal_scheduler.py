@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -10,6 +12,7 @@ from apscheduler.triggers.cron import CronTrigger
 from app.core import scheduler as scheduler_module
 from app.core.scheduler import (
     _gcal_ping_job,
+    _scheduled_reflections_job,
     register_jobs,
     scheduler,
 )
@@ -27,6 +30,77 @@ def test_gcal_ping_registered_with_cron_and_safety_flags():
     assert isinstance(job.trigger, CronTrigger)
     assert job.max_instances == 1
     assert job.coalesce is True
+
+
+def test_scheduled_reflections_registered_with_cron_and_safety_flags():
+    register_jobs()
+    job = scheduler.get_job("scheduled_reflections")
+    assert job is not None
+    assert isinstance(job.trigger, CronTrigger)
+    assert job.max_instances == 1
+    assert job.coalesce is True
+
+
+@pytest.mark.asyncio
+async def test_reflection_job_generates_daily_and_weekly_only_at_sunday_2200(monkeypatch):
+    daily = AsyncMock()
+    weekly = AsyncMock()
+    monkeypatch.setattr(
+        scheduler_module,
+        "list_user_timezones",
+        AsyncMock(return_value=[("ist", "Isha", "Asia/Kolkata"), ("utc", "Uma", "UTC")]),
+    )
+    monkeypatch.setattr(scheduler_module, "generate_daily_for_user", daily)
+    monkeypatch.setattr(scheduler_module, "generate_weekly_for_user", weekly)
+
+    await _scheduled_reflections_job(now=datetime(2026, 8, 2, 16, 30, tzinfo=UTC))
+
+    daily.assert_awaited_once_with("ist", date(2026, 8, 2), "Isha")
+    weekly.assert_awaited_once_with("ist", date(2026, 7, 27))
+
+
+@pytest.mark.asyncio
+async def test_reflection_job_continues_after_one_user_fails(monkeypatch):
+    daily = AsyncMock(side_effect=[RuntimeError("boom"), None])
+    monkeypatch.setattr(
+        scheduler_module,
+        "list_user_timezones",
+        AsyncMock(return_value=[("one", "One", "UTC"), ("two", "Two", "UTC")]),
+    )
+    monkeypatch.setattr(scheduler_module, "generate_daily_for_user", daily)
+    monkeypatch.setattr(scheduler_module, "generate_weekly_for_user", AsyncMock())
+
+    await _scheduled_reflections_job(now=datetime(2026, 8, 2, 22, 0, tzinfo=UTC))
+
+    assert daily.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_weekly_generation_creates_inbox_item_only_for_new_summary(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from app.core import db as db_module
+    from app.domains.notifications import service as notifications_service
+    from app.domains.weekly_summaries import service as weekly_service
+
+    session = SimpleNamespace(commit=AsyncMock())
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    create_ready = AsyncMock()
+    monkeypatch.setattr(db_module, "async_session", session_factory)
+    monkeypatch.setattr(
+        weekly_service,
+        "generate_if_missing",
+        AsyncMock(return_value=(SimpleNamespace(id="summary-id"), True)),
+    )
+    monkeypatch.setattr(notifications_service, "create_weekly_ready", create_ready)
+
+    await scheduler_module.generate_weekly_for_user("user-id", date(2026, 7, 27))
+
+    create_ready.assert_awaited_once_with(session, "user-id", date(2026, 7, 27), "summary-id")
 
 
 @pytest.mark.asyncio

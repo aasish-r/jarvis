@@ -92,6 +92,14 @@ async def list_history(db: AsyncSession, user_id: str) -> list[WeeklySummary]:
     return list(rows.scalars())
 
 
+async def generate_if_missing(
+    db: AsyncSession, user_id: str, week_start: date
+) -> tuple[WeeklySummary, bool]:
+    if existing := await get_by_week(db, user_id, week_start):
+        return existing, False
+    return await generate(db, user_id, week_start), True
+
+
 async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary:
     logger.info("Generating weekly summary week=%s user=%s", week_start, user_id)
     week_end = week_start + timedelta(days=6)
