@@ -69,14 +69,14 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     id: "related_entry",
     name: "Related past entry",
     description: "Semantically similar past entry",
-    compatiblePages: ["journal", "goals", "weekly_summary"],
+    compatiblePages: ["journal", "goals"],
     defaultPriority: 9,
   },
   {
     id: "jarvis_memory",
     name: "From Jarvis' memory",
     description: "Long-term user-taught facts",
-    compatiblePages: ["today", "journal", "goals", "weekly_summary"],
+    compatiblePages: ["today", "journal", "goals"],
     defaultPriority: 10,
   },
   {

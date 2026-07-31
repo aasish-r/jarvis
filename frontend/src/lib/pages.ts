@@ -71,11 +71,6 @@ export const PAGE_META: Record<PageId, PageMeta> = {
     ],
     defaultRailWidgets: ["patterns", "momentum", "streak"],
   },
-  weekly_summary: {
-    id: "weekly_summary",
-    supportedWidgets: ["related_entry", "jarvis_memory", "week_question"],
-    defaultRailWidgets: ["related_entry", "jarvis_memory", "week_question"],
-  },
   tasks: {
     id: "tasks",
     supportedWidgets: [

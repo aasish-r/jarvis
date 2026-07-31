@@ -17,9 +17,8 @@ const VERBS = [
     items: [
       { label: "Journal", path: "/journal" },
       { label: "Learnings", path: "/learnings" },
-      { label: "Weekly summary", path: "/weekly-summary" },
     ],
-    matchPaths: ["/journal", "/learnings", "/weekly-summary"],
+    matchPaths: ["/journal", "/learnings"],
   },
   {
     label: "Health",

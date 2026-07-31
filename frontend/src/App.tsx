@@ -20,7 +20,6 @@ import { Register } from "./pages/Register";
 import { Today } from "./pages/Today";
 import Settings from "./pages/Settings";
 import Tasks from "./pages/Tasks";
-import { WeeklySummary } from "./pages/WeeklySummary";
 
 function App() {
   const { user, loading, login, register, logout } = useAuth();
@@ -58,7 +57,6 @@ function App() {
             <Route path="/goals" element={<Goals />} />
             <Route path="/guidelines" element={<Guidelines />} />
             <Route path="/progress" element={<Progress />} />
-            <Route path="/weekly-summary" element={<WeeklySummary />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/planner" element={<Planner />} />
             <Route
