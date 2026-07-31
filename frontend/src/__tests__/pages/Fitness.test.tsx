@@ -151,6 +151,13 @@ vi.mock("../../api/profile", () => ({
   })),
   putProfile: vi.fn(),
 }));
+vi.mock("../../api/health", () => ({
+  listHealthIssues: vi.fn(async () => []),
+  getHealthIssue: vi.fn(),
+  getBleedDays: vi.fn(async () => []),
+  putBleedDay: vi.fn(),
+  deleteBleedDay: vi.fn(),
+}));
 
 import { getDashboard, getMeals, postCapture } from "../../api/fitness";
 import { getProfile } from "../../api/profile";
