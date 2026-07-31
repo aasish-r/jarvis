@@ -10,6 +10,11 @@ vi.mock("../../api/progress", () => ({
   getTransformationCalendar: vi.fn(),
 }));
 
+vi.mock("../../api/weekly-summary", () => ({
+  getHistory: vi.fn(async () => []),
+  getByWeek: vi.fn(),
+}));
+
 import { listGoals } from "../../api/goals";
 import { getTransformationCalendar } from "../../api/progress";
 import { Progress } from "../../pages/Progress";
@@ -45,5 +50,6 @@ describe("Progress page", () => {
     expect(
       await screen.findByText(/Create a goal to start tracking your progress/i),
     ).toBeInTheDocument();
+    expect(await screen.findByText("Weekly reflections")).toBeInTheDocument();
   });
 });
