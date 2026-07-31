@@ -50,6 +50,4 @@ def test_health_migration_upgrades_temporary_database(tmp_path):
         constraint["column_names"] == ["source_suggestion_id"]
         for constraint in inspector.get_unique_constraints("health_occurrences")
     )
-    assert ScriptDirectory.from_config(config).get_heads() == [
-        "2026_07_30_whole_health_open_issues"
-    ]
+    assert len(ScriptDirectory.from_config(config).get_heads()) == 1

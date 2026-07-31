@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from datetime import date
 
@@ -196,6 +197,7 @@ async def test_delete_occurrence_attachments_cleans_rows_when_storage_fails(
     from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
     from app.domains.health.models import HealthOccurrenceAttachment
 
+    caplog.set_level(logging.WARNING, logger="app.domains.health.attachments")
     occurrence = await _occurrence(db, sample_user.id)
     attachment = await _uploaded_attachment(db, sample_user.id)
     await claim_attachments(db, sample_user.id, occurrence.id, [attachment.id])
