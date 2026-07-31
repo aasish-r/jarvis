@@ -150,17 +150,9 @@ class FullExtractionResult(BaseModel):
     items: list[ExtractedItem] = []
 
 
-class NarrationResult(BaseModel):
-    greeting: str
-    narration: str
-    affirmation: str
-    question: str
-
-
-class TendingGoal(BaseModel):
-    goal_id: str
-    goal_name: str
-    effort_summary: str
+class DailyReflectionResult(BaseModel):
+    narrative: str
+    reflection_question: str
 
 
 class WeeklySummaryResult(BaseModel):

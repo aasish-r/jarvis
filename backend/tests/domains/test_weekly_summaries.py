@@ -7,6 +7,7 @@ import pytest
 from app.core.auth.service import decode_token
 from app.core.models import User
 from app.domains.weekly_summaries.models import WeeklySummary
+from app.domains.weekly_summaries.service import generate_if_missing
 
 
 @pytest.fixture
@@ -173,3 +174,17 @@ async def test_regenerate_replaces_existing(client, auth_headers):
 
     res = await client.get("/api/weekly-summary?week=2026-04-28", headers=auth_headers)
     assert res.json()["narrative"] == "Updated narrative."
+
+
+async def test_generate_if_missing_returns_existing_without_calling_llm(
+    db, sample_user, monkeypatch
+):
+    await seed_weeks(db, sample_user.id, [date(2026, 7, 27)])
+    complete = AsyncMock()
+    monkeypatch.setattr("app.ai.llm.LiteLLMClient.complete", complete)
+
+    summary, created = await generate_if_missing(db, sample_user.id, date(2026, 7, 27))
+
+    assert summary.week_start == date(2026, 7, 27)
+    assert created is False
+    complete.assert_not_awaited()
