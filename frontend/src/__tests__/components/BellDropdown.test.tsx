@@ -1,8 +1,58 @@
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BellCard } from "../../components/BellCard";
+import { BellDropdown } from "../../components/BellDropdown";
 import type { Suggestion } from "../../types/api";
+
+const hooks = vi.hoisted(() => ({
+  suggestions: [] as Suggestion[],
+  inbox: [] as Array<{
+    id: string;
+    kind: string;
+    title: string;
+    body: string;
+    deep_link: string | null;
+    created_at: string;
+    read_at: string | null;
+  }>,
+  markRead: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("../../hooks/useSuggestions", () => ({
+  useSuggestions: () => ({
+    suggestions: hooks.suggestions,
+    count: hooks.suggestions.length,
+    approve: vi.fn(),
+    dismiss: vi.fn(),
+    edit: vi.fn(),
+  }),
+}));
+
+vi.mock("../../hooks/useNotificationInbox", () => ({
+  useNotificationInbox: () => ({
+    notifications: hooks.inbox,
+    unreadCount: hooks.inbox.filter((notification) => !notification.read_at)
+      .length,
+    markRead: hooks.markRead,
+  }),
+}));
+
+afterEach(() => {
+  hooks.suggestions = [];
+  hooks.inbox = [];
+  hooks.markRead.mockClear();
+});
+
+function LocationPath() {
+  return <p>{useLocation().pathname + useLocation().search}</p>;
+}
 
 function make(over: Partial<Suggestion>): Suggestion {
   return {
@@ -101,5 +151,65 @@ describe("BellCard new suggestion types", () => {
       ),
     );
     expect(screen.getByText(/First pull-up/)).toBeInTheDocument();
+  });
+});
+
+describe("BellDropdown", () => {
+  it("mixes a weekly item with suggestions by newest timestamp", () => {
+    hooks.inbox = [
+      {
+        id: "weekly-1",
+        kind: "weekly_reflection_ready",
+        title: "Your weekly reflection is ready",
+        body: "Look back on your week.",
+        deep_link: "/journal?date=2026-08-02",
+        created_at: "2026-08-02T16:30:00Z",
+        read_at: null,
+      },
+    ];
+    hooks.suggestions = [make({ created_at: "2026-08-02T16:00:00Z" })];
+
+    render(
+      <MemoryRouter>
+        <BellDropdown />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByLabelText(/Notifications/));
+
+    const weeklyItem = screen.getAllByRole("article")[0];
+    expect(weeklyItem).toHaveTextContent("Your weekly reflection is ready");
+    expect(
+      within(weeklyItem).queryByRole("button", { name: /Approve/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("marks a weekly item read before following its journal link", async () => {
+    hooks.inbox = [
+      {
+        id: "weekly-1",
+        kind: "weekly_reflection_ready",
+        title: "Your weekly reflection is ready",
+        body: "Look back on your week.",
+        deep_link: "/journal?date=2026-08-02",
+        created_at: "2026-08-02T16:30:00Z",
+        read_at: null,
+      },
+    ];
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <BellDropdown />
+        <LocationPath />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByLabelText(/Notifications/));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Your weekly reflection is ready" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("/journal?date=2026-08-02")).toBeInTheDocument(),
+    );
+    expect(hooks.markRead).toHaveBeenCalledWith("weekly-1");
   });
 });

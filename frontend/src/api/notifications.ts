@@ -1,5 +1,15 @@
 import api from "./client";
 
+export interface InAppNotification {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  deep_link: string | null;
+  created_at: string;
+  read_at: string | null;
+}
+
 export interface NotificationChannel {
   id: string;
   kind: "web_push" | "fcm";
@@ -37,6 +47,18 @@ export async function removeChannel(id: string): Promise<void> {
 export async function getVapidPublicKey(): Promise<{ public_key: string }> {
   const response = await api.get<{ public_key: string }>(
     "/notifications/vapid-public-key",
+  );
+  return response.data;
+}
+
+export async function listInbox(): Promise<InAppNotification[]> {
+  const response = await api.get<InAppNotification[]>("/notifications/inbox");
+  return response.data;
+}
+
+export async function markRead(id: string): Promise<InAppNotification> {
+  const response = await api.post<InAppNotification>(
+    `/notifications/${id}/read`,
   );
   return response.data;
 }
