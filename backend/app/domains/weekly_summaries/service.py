@@ -87,7 +87,7 @@ async def list_history(db: AsyncSession, user_id: str) -> list[WeeklySummary]:
         select(WeeklySummary)
         .where(WeeklySummary.user_id == user_id)
         .order_by(WeeklySummary.week_start.desc())
-        .limit(2)
+        .limit(3)
     )
     return list(rows.scalars())
 

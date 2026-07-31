@@ -56,7 +56,7 @@ async def seed_weeks(
     await db.flush()
 
 
-async def test_history_returns_newest_two_for_current_user(client, auth_headers, db, sample_user):
+async def test_history_returns_newest_three_for_current_user(client, auth_headers, db, sample_user):
     user_id = decode_token(auth_headers["Authorization"].removeprefix("Bearer "))["sub"]
     await seed_weeks(
         db,
@@ -69,7 +69,7 @@ async def test_history_returns_newest_two_for_current_user(client, auth_headers,
 
     assert response.status_code == 200
     history = response.json()
-    assert [item["week_start"] for item in history] == ["2026-07-27", "2026-07-20"]
+    assert [item["week_start"] for item in history] == ["2026-07-27", "2026-07-20", "2026-07-13"]
     assert history[0]["week_end"] == "2026-08-02"
     assert history[0]["narrative_preview"] == "x" * 160
 
