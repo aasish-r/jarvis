@@ -32,16 +32,23 @@ async def schedule(
     ref_id: str | None = None,
 ) -> Notification:
     if ref_id is not None:
-        await db.execute(
-            update(Notification)
-            .where(
+        notification = await db.scalar(
+            select(Notification).where(
                 Notification.user_id == user_id,
                 Notification.kind == kind,
                 Notification.ref_id == ref_id,
-                Notification.status == "pending",
             )
-            .values(status="cancelled")
         )
+        if notification is not None:
+            notification.payload = _payload(title, body)
+            notification.deep_link = deep_link
+            notification.send_at = send_at
+            notification.status = "pending"
+            notification.sent_at = None
+            notification.read_at = None
+            await db.flush()
+            return notification
+
     notification = Notification(
         user_id=user_id,
         kind=kind,

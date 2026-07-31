@@ -34,6 +34,7 @@ class Notification(Base):
     __table_args__ = (
         Index("ix_notifications_status_send_at", "status", "send_at"),
         Index("ix_notifications_ref_id", "ref_id"),
+        UniqueConstraint("user_id", "kind", "ref_id", name="uq_notifications_user_kind_ref"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -48,3 +49,4 @@ class Notification(Base):
     ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
