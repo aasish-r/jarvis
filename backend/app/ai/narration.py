@@ -16,12 +16,15 @@ logger = logging.getLogger(__name__)
 
 async def aggregate_day(db: AsyncSession, user_id: str, day: date) -> dict:
     """Collect confirmed activity for one user-local calendar day."""
-    day_start, _ = await day_bounds(db, user_id, day)
+    day_start, day_end = await day_bounds(db, user_id, day)
     data: dict = {}
 
     tasks = await db.execute(
         select(Task).where(
-            Task.user_id == user_id, Task.status == "confirmed", Task.updated_at >= day_start
+            Task.user_id == user_id,
+            Task.status == "done",
+            Task.completed_at >= day_start,
+            Task.completed_at < day_end,
         )
     )
     if task_list := list(tasks.scalars().all()):

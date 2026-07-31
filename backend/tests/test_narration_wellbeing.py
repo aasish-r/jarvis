@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from app.ai.narration import aggregate_day
 from app.ai.prompts import daily_reflection_prompt
+from app.domains.tasks.models import Task
 
 
 def _fake_summary(active_minutes: int = 80) -> dict:
@@ -83,6 +84,33 @@ async def test_aggregate_day_swallows_wellbeing_errors(db, sample_user):
         # Must not raise; narration must keep working for V1-only users.
         data = await aggregate_day(db, sample_user.id, date.today())
     assert "wellbeing" not in data
+
+
+@pytest.mark.asyncio
+async def test_aggregate_day_uses_task_completion_time_not_open_task_edits(db, sample_user):
+    day = date(2026, 8, 2)
+    sample_user.timezone = "UTC"
+    db.add_all(
+        [
+            Task(
+                user_id=sample_user.id,
+                title="Finished task",
+                status="done",
+                completed_at=datetime(2026, 8, 2, 12, tzinfo=UTC),
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Edited open task",
+                status="confirmed",
+                updated_at=datetime(2026, 8, 2, 12, tzinfo=UTC),
+            ),
+        ]
+    )
+    await db.flush()
+
+    data = await aggregate_day(db, sample_user.id, day)
+
+    assert data["tasks_completed"] == [{"title": "Finished task", "goal_id": None}]
 
 
 def test_daily_reflection_prompt_renders_wellbeing_block():
