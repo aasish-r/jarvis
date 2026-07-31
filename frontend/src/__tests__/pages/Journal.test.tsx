@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getDailyReflection, getWeeklySummary } = vi.hoisted(() => ({
   getDailyReflection: vi.fn(),
@@ -44,6 +44,10 @@ function mockReflections({ daily, weekly }: { daily: unknown; weekly: unknown })
 }
 
 describe("Journal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("keeps the editor before Sunday reflections", async () => {
     mockReflections({
       daily: {
