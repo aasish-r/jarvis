@@ -1,12 +1,40 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import type { InAppNotification } from "../api/notifications";
+import { useNotificationInbox } from "../hooks/useNotificationInbox";
 import { useSuggestions } from "../hooks/useSuggestions";
+import type { Suggestion } from "../types/api";
 import { BellCard } from "./BellCard";
+import { WeeklyReflectionBellItem } from "./WeeklyReflectionBellItem";
+
+type BellFeedItem =
+  | { kind: "suggestion"; created_at: string; suggestion: Suggestion }
+  | {
+      kind: "notification";
+      created_at: string;
+      notification: InAppNotification;
+    };
 
 export function BellDropdown() {
   const { suggestions, count, approve, dismiss, edit } = useSuggestions();
+  const { notifications, unreadCount, markRead } = useNotificationInbox();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const totalCount = count + unreadCount;
+  const feed: BellFeedItem[] = [
+    ...suggestions.map((suggestion) => ({
+      kind: "suggestion" as const,
+      created_at: suggestion.created_at,
+      suggestion,
+    })),
+    ...notifications.map((notification) => ({
+      kind: "notification" as const,
+      created_at: notification.created_at,
+      notification,
+    })),
+  ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -47,7 +75,7 @@ export function BellDropdown() {
           if (!next) setExpandedId(null);
         }}
         className="relative text-text-muted hover:text-text-primary"
-        aria-label={`Notifications${count > 0 ? `, ${count} pending` : ""}`}
+        aria-label={`Notifications${totalCount > 0 ? `, ${totalCount} pending` : ""}`}
       >
         <svg
           className="w-5 h-5"
@@ -62,9 +90,9 @@ export function BellDropdown() {
             d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
           />
         </svg>
-        {count > 0 && (
+        {totalCount > 0 && (
           <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-accent-red text-white text-[9px] font-medium rounded-full flex items-center justify-center">
-            {count > 9 ? "9+" : count}
+            {totalCount > 9 ? "9+" : totalCount}
           </span>
         )}
       </button>
@@ -73,29 +101,45 @@ export function BellDropdown() {
         <div className="absolute right-0 top-full mt-2 w-[380px] max-h-[560px] overflow-y-auto bg-bg-card border border-border-default rounded-lg shadow-floating z-50">
           <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
             <span className="text-sm font-medium text-text-primary">
-              Pending suggestions
+              Notifications
             </span>
-            <span className="text-sm text-text-dim">{count}</span>
+            <span className="text-sm text-text-dim">{totalCount}</span>
           </div>
 
-          {suggestions.length === 0 ? (
+          {feed.length === 0 ? (
             <p className="px-4 py-8 text-sm italic text-text-dim text-center">
-              No pending suggestions
+              No notifications
             </p>
           ) : (
-            suggestions.map((s) => (
-              <BellCard
-                key={s.id}
-                suggestion={s}
-                expanded={expandedId === s.id}
-                onToggleExpand={() =>
-                  setExpandedId((prev) => (prev === s.id ? null : s.id))
-                }
-                onApprove={() => approve(s.id)}
-                onDismiss={() => dismiss(s.id)}
-                onEdit={(text) => edit(s.id, text)}
-              />
-            ))
+            feed.map((item) =>
+              item.kind === "suggestion" ? (
+                <BellCard
+                  key={item.suggestion.id}
+                  suggestion={item.suggestion}
+                  expanded={expandedId === item.suggestion.id}
+                  onToggleExpand={() =>
+                    setExpandedId((prev) =>
+                      prev === item.suggestion.id ? null : item.suggestion.id,
+                    )
+                  }
+                  onApprove={() => approve(item.suggestion.id)}
+                  onDismiss={() => dismiss(item.suggestion.id)}
+                  onEdit={(text) => edit(item.suggestion.id, text)}
+                />
+              ) : (
+                <WeeklyReflectionBellItem
+                  key={item.notification.id}
+                  notification={item.notification}
+                  onOpen={() => {
+                    void markRead(item.notification.id).then(() => {
+                      setOpen(false);
+                      if (item.notification.deep_link)
+                        navigate(item.notification.deep_link);
+                    });
+                  }}
+                />
+              ),
+            )
           )}
         </div>
       )}
