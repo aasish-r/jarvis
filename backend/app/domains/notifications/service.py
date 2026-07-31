@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -94,6 +94,59 @@ async def send_now(
         deep_link=deep_link,
         send_at=datetime.now(UTC),
     )
+
+
+async def create_weekly_ready(
+    db: AsyncSession, user_id: str, week_start: date, summary_id: str
+) -> Notification:
+    notification = await db.scalar(
+        select(Notification).where(
+            Notification.user_id == user_id,
+            Notification.kind == "weekly_reflection_ready",
+            Notification.ref_id == summary_id,
+        )
+    )
+    if notification is not None:
+        return notification
+
+    notification = Notification(
+        user_id=user_id,
+        kind="weekly_reflection_ready",
+        payload={"title": "Weekly reflection", "body": "Your weekly reflection is ready."},
+        deep_link=f"/journal?date={week_start + timedelta(days=6)}",
+        send_at=datetime.now(UTC),
+        ref_id=summary_id,
+    )
+    db.add(notification)
+    await db.flush()
+    return notification
+
+
+async def list_inbox(db: AsyncSession, user_id: str) -> list[Notification]:
+    rows = await db.execute(
+        select(Notification)
+        .where(
+            Notification.user_id == user_id,
+            Notification.kind == "weekly_reflection_ready",
+        )
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+    )
+    return list(rows.scalars().all())
+
+
+async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Notification | None:
+    notification = await db.scalar(
+        select(Notification).where(
+            Notification.id == notification_id,
+            Notification.user_id == user_id,
+            Notification.kind == "weekly_reflection_ready",
+        )
+    )
+    if notification is None:
+        return None
+    notification.read_at = datetime.now(UTC)
+    await db.flush()
+    return notification
 
 
 async def enroll_channel(

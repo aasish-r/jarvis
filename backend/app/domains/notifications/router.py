@@ -9,12 +9,51 @@ from app.core.db import get_db
 from app.core.models import User
 from app.domains.notifications.schemas import (
     EnrollChannelIn,
+    InAppNotification,
     NotificationChannelOut,
     VapidPublicKeyOut,
 )
-from app.domains.notifications.service import enroll_channel, list_channels, remove_channel
+from app.domains.notifications.service import (
+    enroll_channel,
+    list_channels,
+    list_inbox,
+    mark_read,
+    remove_channel,
+)
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
+
+
+def _inbox_item(notification) -> InAppNotification:
+    return InAppNotification(
+        id=notification.id,
+        kind=notification.kind,
+        title=notification.payload["title"],
+        body=notification.payload["body"],
+        deep_link=notification.deep_link,
+        created_at=notification.created_at,
+        read_at=notification.read_at,
+    )
+
+
+@router.get("/inbox", response_model=list[InAppNotification])
+async def inbox_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return [_inbox_item(notification) for notification in await list_inbox(db, current_user.id)]
+
+
+@router.post("/{notification_id}/read", response_model=InAppNotification)
+async def mark_read_route(
+    notification_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    notification = await mark_read(db, current_user.id, notification_id)
+    if notification is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+    return _inbox_item(notification)
 
 
 @router.post("/enroll", response_model=NotificationChannelOut)

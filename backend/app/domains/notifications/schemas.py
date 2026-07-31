@@ -34,5 +34,15 @@ class NotificationOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class InAppNotification(BaseModel):
+    id: str
+    kind: str
+    title: str
+    body: str
+    deep_link: str | None = None
+    created_at: datetime
+    read_at: datetime | None = None
+
+
 class VapidPublicKeyOut(BaseModel):
     public_key: str
