@@ -1,12 +1,5 @@
-import type { WeeklySummary } from "../types/api";
+import type { WeeklySummary, WeeklySummaryPreview } from "../types/api";
 import api from "./client";
-
-export interface WeeklySummaryPreview {
-  week_start: string;
-  week_end: string;
-  narrative_preview: string;
-  generated_at: string;
-}
 
 export async function getHistory(): Promise<WeeklySummaryPreview[]> {
   const res = await api.get<WeeklySummaryPreview[]>("/weekly-summary/history");
