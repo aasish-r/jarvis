@@ -1,28 +1,17 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { DateStrip } from "../components/DateStrip";
 import { DailyReflection } from "../components/DailyReflection";
+import { JournalCalendar } from "../components/JournalCalendar";
+import { MonthlyReflection } from "../components/MonthlyReflection";
 import { WeeklyReflection } from "../components/WeeklyReflection";
-import { getDailyReflection, getWeeklySummary } from "../api/journal";
-import { useEntryDates } from "../hooks/useEntryDates";
+import { getDailyReflection, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummary } from "../api/journal";
+import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
 import { useJournal } from "../hooks/useJournal";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
 
 function todayDate(): string {
   return todayLocalIso();
-}
-
-function weekRange(centerDate: string): { from: string; to: string } {
-  const center = new Date(centerDate + "T12:00:00");
-  const from = new Date(center);
-  from.setDate(center.getDate() - 28);
-  const to = new Date(center);
-  to.setDate(center.getDate() + 7);
-  return {
-    from: formatLocalDate(from),
-    to: formatLocalDate(to),
-  };
 }
 
 function isValidIsoDate(value: string): boolean {
@@ -37,14 +26,28 @@ function weekStart(date: string): string {
   return formatLocalDate(selected);
 }
 
+function previousMonthStart(date: string): string {
+  const selected = new Date(`${date}T12:00:00`);
+  return formatLocalDate(new Date(selected.getFullYear(), selected.getMonth() - 1, 1));
+}
+
+function weekEnd(weekStart: string): string {
+  const end = new Date(`${weekStart}T12:00:00`);
+  end.setDate(end.getDate() + 6);
+  return formatLocalDate(end);
+}
+
+function followingMonthStart(monthStart: string): string {
+  const month = new Date(`${monthStart}T12:00:00`);
+  return formatLocalDate(new Date(month.getFullYear(), month.getMonth() + 1, 1));
+}
+
 export function Journal() {
   const today = todayDate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedDate = searchParams.get("date");
   const selectedDate =
     requestedDate && isValidIsoDate(requestedDate) ? requestedDate : today;
-  const { from, to } = weekRange(selectedDate);
-  const { entryDates } = useEntryDates(from, to);
   const { data: reflections } = useQuery({
     queryKey: ["journal-reflections", selectedDate],
     queryFn: async () => {
@@ -53,9 +56,23 @@ export function Journal() {
         new Date(`${selectedDate}T12:00:00`).getDay() === 0
           ? await getWeeklySummary(weekStart(selectedDate))
           : null;
-      return { daily, weekly };
+      const monthly =
+        new Date(`${selectedDate}T12:00:00`).getDate() === 1
+          ? await getMonthlyReflection(previousMonthStart(selectedDate))
+          : null;
+      return { daily, weekly, monthly };
     },
   });
+  const { data: weeklyHistory = [] } = useQuery({
+    queryKey: ["weekly-summary", "history"],
+    queryFn: getWeeklySummaryHistory,
+  });
+  const { data: monthlyHistory = [] } = useQuery({
+    queryKey: ["monthly-reflections", "history"],
+    queryFn: getMonthlyReflectionHistory,
+  });
+  const weeklyDates = new Set(weeklyHistory.map((reflection) => weekEnd(reflection.week_start)));
+  const monthlyDates = new Set(monthlyHistory.map((reflection) => followingMonthStart(reflection.month_start)));
 
   const {
     text,
@@ -125,9 +142,10 @@ export function Journal() {
   if (loading) {
     return (
       <div>
-        <DateStrip
-          entryDates={entryDates}
+        <JournalCalendar
           selectedDate={selectedDate}
+          weeklyDates={weeklyDates}
+          monthlyDates={monthlyDates}
           onSelect={setSelectedDate}
         />
         <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-6">
@@ -140,11 +158,11 @@ export function Journal() {
 
   return (
     <div className="max-w-[640px] mx-auto">
-      <DateStrip
-        entryDates={entryDates}
+      <JournalCalendar
         selectedDate={selectedDate}
+        weeklyDates={weeklyDates}
+        monthlyDates={monthlyDates}
         onSelect={setSelectedDate}
-        allNavigable
       />
 
       <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-6">
@@ -195,6 +213,9 @@ export function Journal() {
       )}
       {reflections?.weekly && (
         <WeeklyReflection reflection={reflections.weekly} />
+      )}
+      {reflections?.monthly && (
+        <MonthlyReflection reflection={reflections.monthly} />
       )}
     </div>
   );

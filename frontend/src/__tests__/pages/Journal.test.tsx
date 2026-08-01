@@ -2,10 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MonthlyReflectionPreview, WeeklySummaryPreview } from "../../types/api";
 
-const { getDailyReflection, getWeeklySummary } = vi.hoisted(() => ({
+const { getDailyReflection, getWeeklySummary, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummaryHistory } = vi.hoisted(() => ({
   getDailyReflection: vi.fn(),
   getWeeklySummary: vi.fn(),
+  getMonthlyReflection: vi.fn(),
+  getMonthlyReflectionHistory: vi.fn<() => Promise<MonthlyReflectionPreview[]>>(async () => []),
+  getWeeklySummaryHistory: vi.fn<() => Promise<WeeklySummaryPreview[]>>(async () => []),
 }));
 
 vi.mock("../../api/journal", () => ({
@@ -21,6 +25,12 @@ vi.mock("../../api/journal", () => ({
   extractEntry: vi.fn(),
   getDailyReflection,
   getWeeklySummary,
+  getMonthlyReflection,
+  getMonthlyReflectionHistory,
+}));
+
+vi.mock("../../api/weekly-summary", () => ({
+  getHistory: getWeeklySummaryHistory,
 }));
 
 import { Journal } from "../../pages/Journal";
@@ -38,9 +48,10 @@ function renderAt(route: string) {
   );
 }
 
-function mockReflections({ daily, weekly }: { daily: unknown; weekly: unknown }) {
+function mockReflections({ daily, weekly, monthly = null }: { daily: unknown; weekly: unknown; monthly?: unknown }) {
   getDailyReflection.mockResolvedValue(daily);
   getWeeklySummary.mockResolvedValue(weekly);
+  getMonthlyReflection.mockResolvedValue(monthly);
 }
 
 describe("Journal", () => {
@@ -48,36 +59,90 @@ describe("Journal", () => {
     vi.clearAllMocks();
   });
 
-  it("keeps the editor before Sunday reflections", async () => {
+  it("keeps the editor before Sunday-first reflections", async () => {
     mockReflections({
       daily: {
-        id: "daily-1", date: "2026-08-02", narrative: "Daily narrative",
-        reflection_question: "Daily question", push_level_used: 2, generated_at: "2026-08-02T16:30:00Z",
+        id: "daily-1", date: "2026-11-01", narrative: "Daily narrative",
+        reflection_question: "Daily question", push_level_used: 2, generated_at: "2026-11-01T16:30:00Z",
       },
       weekly: {
-        id: "weekly-1", week_start: "2026-07-27", narrative: "Weekly narrative",
+        id: "weekly-1", week_start: "2026-10-26", narrative: "Weekly narrative",
         patterns: [], wins: [], promises: [], reflection_question: "Weekly question",
-        push_level_used: 2, generated_at: "2026-08-02T16:30:00Z", wellbeing_week: null,
+        push_level_used: 2, generated_at: "2026-11-01T16:30:00Z", wellbeing_week: null,
+      },
+      monthly: {
+        id: "monthly-1", month_start: "2026-10-01", narrative: "Monthly narrative",
+        reflection_question: "Monthly question", push_level_used: 2, generated_at: "2026-11-01T16:30:00Z",
       },
     });
 
-    renderAt("/journal?date=2026-08-02");
+    renderAt("/journal?date=2026-11-01");
 
     const editor = await screen.findByRole("textbox");
     const daily = await screen.findByText("Your day");
     const weekly = await screen.findByText("Your week");
+    const monthly = await screen.findByText("Your month");
     expect(editor.compareDocumentPosition(daily) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(daily.compareDocumentPosition(weekly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(getWeeklySummary).toHaveBeenCalledWith("2026-07-27");
+    expect(weekly.compareDocumentPosition(monthly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(getWeeklySummary).toHaveBeenCalledWith("2026-10-26");
+    expect(getMonthlyReflection).toHaveBeenCalledWith("2026-10-01");
   });
 
   it("shows no reflection chrome before a stored record exists", async () => {
     mockReflections({ daily: null, weekly: null });
-    renderAt("/journal?date=2026-08-01");
+    renderAt("/journal?date=2026-08-03");
 
     await waitFor(() => expect(screen.getByRole("textbox")).toBeInTheDocument());
     expect(screen.queryByText("Your day")).not.toBeInTheDocument();
     expect(screen.queryByText("Your week")).not.toBeInTheDocument();
     expect(getWeeklySummary).not.toHaveBeenCalled();
+    expect(getMonthlyReflection).not.toHaveBeenCalled();
+  });
+
+  it("shows a stored daily reflection on a normal day", async () => {
+    mockReflections({
+      daily: {
+        id: "daily-1", date: "2026-08-01", narrative: "Daily narrative",
+        reflection_question: "Daily question", push_level_used: 2, generated_at: "2026-08-01T16:30:00Z",
+      },
+      weekly: null,
+    });
+    renderAt("/journal?date=2026-08-01");
+
+    expect(await screen.findByText("Your day")).toBeInTheDocument();
+    expect(getWeeklySummary).not.toHaveBeenCalled();
+  });
+
+  it("hides the weekly card when Sunday has no stored weekly reflection", async () => {
+    mockReflections({ daily: null, weekly: null });
+    renderAt("/journal?date=2026-08-02");
+
+    await screen.findByRole("textbox");
+    expect(screen.queryByText("Your week")).not.toBeInTheDocument();
+    expect(getWeeklySummary).toHaveBeenCalledWith("2026-07-27");
+  });
+
+  it("hides the monthly card when the first has no stored monthly reflection", async () => {
+    mockReflections({ daily: null, weekly: null, monthly: null });
+    renderAt("/journal?date=2026-08-01");
+
+    await screen.findByRole("textbox");
+    expect(screen.queryByText("Your month")).not.toBeInTheDocument();
+    expect(getMonthlyReflection).toHaveBeenCalledWith("2026-07-01");
+  });
+
+  it("marks calendar dates from persisted reflection histories", async () => {
+    mockReflections({ daily: null, weekly: null });
+    getWeeklySummaryHistory.mockResolvedValue([
+      { week_start: "2026-07-27", week_end: "2026-08-02", narrative_preview: "Weekly", generated_at: "2026-08-02T16:30:00Z" },
+    ]);
+    getMonthlyReflectionHistory.mockResolvedValue([
+      { month_start: "2026-07-01", generated_at: "2026-08-01T16:30:00Z" },
+    ]);
+    renderAt("/journal?date=2026-08-03");
+
+    expect(await screen.findByTestId("journal-calendar-date-2026-08-02")).toHaveAttribute("data-reflection", "weekly");
+    expect(screen.getByTestId("journal-calendar-date-2026-08-01")).toHaveAttribute("data-reflection", "monthly");
   });
 });
