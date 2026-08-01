@@ -60,6 +60,23 @@ async def test_reflection_job_generates_daily_and_weekly_only_at_sunday_2200(mon
 
 
 @pytest.mark.asyncio
+async def test_first_of_month_job_generates_previous_month(monkeypatch):
+    monthly = AsyncMock()
+    monkeypatch.setattr(
+        scheduler_module,
+        "list_user_timezones",
+        AsyncMock(return_value=[("ist", "Isha", "Asia/Kolkata")]),
+    )
+    monkeypatch.setattr(scheduler_module, "generate_daily_for_user", AsyncMock())
+    monkeypatch.setattr(scheduler_module, "generate_weekly_for_user", AsyncMock())
+    monkeypatch.setattr(scheduler_module, "generate_monthly_for_user", monthly)
+
+    await _scheduled_reflections_job(now=datetime(2026, 8, 1, 16, 30, tzinfo=UTC))
+
+    monthly.assert_awaited_once_with("ist", date(2026, 7, 1), "Isha")
+
+
+@pytest.mark.asyncio
 async def test_reflection_job_continues_after_one_user_fails(monkeypatch):
     daily = AsyncMock(side_effect=[RuntimeError("boom"), None])
     monkeypatch.setattr(

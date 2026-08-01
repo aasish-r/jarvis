@@ -388,6 +388,29 @@ def daily_reflection_prompt(user_name: str, push_level: int, day_data: dict) -> 
     return system, f"Day's data:\n{json.dumps(day_data, indent=2, default=str)}"
 
 
+def monthly_reflection_prompt(
+    user_name: str,
+    push_level: int,
+    journal_entries: list[dict],
+    domain_summaries: dict,
+    goals: list[dict],
+) -> tuple[str, str]:
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        f"Write a completed-month reflection for {user_name}. Push level: {push_level}/5.\n\n"
+        "Return JSON with:\n"
+        "- narrative: 3-5 warm, grounded sentences about the supplied month; no diagnosis\n"
+        "- reflection_question: one gentle question for the coming month\n\n"
+        "Use only the supplied records. Describe effort, patterns, and attention without judgment."
+    )
+    user = (
+        f"Journal entries this month:\n{json.dumps(journal_entries, indent=2, default=str)}\n\n"
+        f"Domain summaries:\n{json.dumps(domain_summaries, indent=2, default=str)}\n\n"
+        f"Active goals:\n{json.dumps(goals, indent=2, default=str)}"
+    )
+    return system, user
+
+
 def weekly_summary_prompt(
     user_name: str,
     push_level: int,
