@@ -155,6 +155,11 @@ class DailyReflectionResult(BaseModel):
     reflection_question: str
 
 
+class MonthlyReflectionResult(BaseModel):
+    narrative: str
+    reflection_question: str
+
+
 class WeeklySummaryResult(BaseModel):
     narrative: str
     patterns: list[dict] = []

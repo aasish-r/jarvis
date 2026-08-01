@@ -60,6 +60,15 @@ async def generate_weekly_for_user(user_id: str, week_start: date) -> None:
         await db.commit()
 
 
+async def generate_monthly_for_user(user_id: str, month_start: date, user_name: str) -> None:
+    from app.core.db import async_session
+    from app.domains.monthly_reflections.service import generate_if_missing
+
+    async with async_session() as db:
+        await generate_if_missing(db, user_id, month_start, user_name)
+        await db.commit()
+
+
 async def _scheduled_reflections_job(now: datetime | None = None) -> None:
     instant = now or datetime.now(UTC)
     for user_id, user_name, timezone_name in await list_user_timezones():
@@ -70,6 +79,11 @@ async def _scheduled_reflections_job(now: datetime | None = None) -> None:
             await generate_daily_for_user(user_id, local_now.date(), user_name)
             if local_now.weekday() == 6:
                 await generate_weekly_for_user(user_id, local_now.date() - timedelta(days=6))
+            if local_now.day == 1:
+                previous_month_start = (
+                    local_now.date().replace(day=1) - timedelta(days=1)
+                ).replace(day=1)
+                await generate_monthly_for_user(user_id, previous_month_start, user_name)
         except Exception:
             logger.exception("Scheduled reflections failed user=%s", user_id)
 

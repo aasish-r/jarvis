@@ -1,9 +1,15 @@
 from datetime import date
+from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.ai.schemas import MonthlyReflectionResult
+from app.core.models import InputSource
+from app.domains.audit.models import AiAuditLog
 from app.domains.monthly_reflections.models import MonthlyReflection
+from app.domains.monthly_reflections.service import generate_if_missing
 
 
 @pytest.fixture
@@ -39,6 +45,52 @@ async def test_monthly_reflection_is_unique_per_user_and_month(db, sample_user):
 
     with pytest.raises(IntegrityError):
         await db.flush()
+
+
+async def test_generate_if_missing_returns_stored_month_without_calling_llm(
+    db, sample_user, monkeypatch
+):
+    stored = make_reflection(sample_user.id, date(2026, 7, 1))
+    db.add(stored)
+    await db.flush()
+    complete = AsyncMock()
+    monkeypatch.setattr("app.ai.llm.LiteLLMClient.complete", complete)
+
+    reflection = await generate_if_missing(db, sample_user.id, date(2026, 7, 1), "Sample")
+
+    assert reflection.id == stored.id
+    complete.assert_not_awaited()
+
+
+async def test_generate_if_missing_persists_grounded_snapshot_and_audit(
+    db, sample_user, monkeypatch
+):
+    db.add(
+        InputSource(
+            user_id=sample_user.id,
+            type="journal",
+            content="Made steady progress.",
+            date=date(2026, 7, 20),
+        )
+    )
+    complete = AsyncMock(
+        return_value=MonthlyReflectionResult(
+            narrative="July held steady effort.",
+            reflection_question="What would you carry forward?",
+        )
+    )
+    monkeypatch.setattr("app.ai.llm.LiteLLMClient.complete", complete)
+
+    reflection = await generate_if_missing(db, sample_user.id, date(2026, 7, 1), "Sample")
+
+    assert reflection.narrative == "July held steady effort."
+    assert complete.await_count == 1
+    audit = await db.scalar(
+        select(AiAuditLog).where(
+            AiAuditLog.user_id == sample_user.id, AiAuditLog.action_type == "monthly_reflection"
+        )
+    )
+    assert audit is not None
 
 
 async def test_monthly_history_is_scoped_and_newest_first(client, auth_headers, db):
