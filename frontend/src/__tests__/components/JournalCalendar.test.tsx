@@ -31,4 +31,20 @@ describe("JournalCalendar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
     expect(screen.getByTestId("journal-calendar-date-2026-08-01")).toBeInTheDocument();
   });
+
+  it("follows an externally selected date into its month", () => {
+    const { rerender } = render(<JournalCalendar selectedDate="2026-08-02" weeklyDates={new Set()} monthlyDates={new Set()} onSelect={vi.fn()} />);
+
+    rerender(<JournalCalendar selectedDate="2026-09-03" weeklyDates={new Set()} monthlyDates={new Set()} onSelect={vi.fn()} />);
+
+    expect(screen.getByTestId("journal-calendar-date-2026-09-03")).toHaveAttribute("aria-current", "date");
+    expect(screen.queryByTestId("journal-calendar-date-2026-08-02")).not.toBeInTheDocument();
+  });
+
+  it("keeps and announces both persisted reflection markers on the same date", () => {
+    render(<JournalCalendar selectedDate="2026-08-02" weeklyDates={new Set(["2026-08-02"])} monthlyDates={new Set(["2026-08-02"])} onSelect={vi.fn()} />);
+
+    expect(screen.getByTestId("journal-calendar-date-2026-08-02")).toHaveAttribute("data-reflection", "weekly monthly");
+    expect(screen.getByTestId("journal-calendar-date-2026-08-02")).toHaveAccessibleName(/weekly and monthly reflections/i);
+  });
 });
