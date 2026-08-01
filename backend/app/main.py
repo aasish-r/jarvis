@@ -25,6 +25,7 @@ from app.domains.health.router import router as health_router
 from app.domains.journal.router import router as journal_router
 from app.domains.learnings.router import router as learnings_router
 from app.domains.mental.router import router as mental_router
+from app.domains.monthly_reflections.router import router as monthly_reflections_router
 from app.domains.notifications.router import router as notifications_router
 from app.domains.nutrition.router import router as nutrition_router
 from app.domains.planner.router import router as planner_router
@@ -61,6 +62,7 @@ app.include_router(health_router)
 app.include_router(tasks_router)
 app.include_router(comments_router)
 app.include_router(daily_reflections_router)
+app.include_router(monthly_reflections_router)
 app.include_router(fitness_router)
 app.include_router(foods_router)
 app.include_router(nutrition_router)
