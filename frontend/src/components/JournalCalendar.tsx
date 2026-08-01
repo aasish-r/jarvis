@@ -72,7 +72,7 @@ export function JournalCalendar({
       <div className="grid grid-cols-7 gap-1 text-center text-xs text-text-muted">
         {"SMTWTFS".split("").map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
       </div>
-      <div role="grid" aria-label="Journal reflection calendar" className="mt-1 grid grid-cols-7 gap-1">
+      <div className="mt-1 grid grid-cols-7 gap-1">
         {Array.from({ length: firstWeekday }, (_, index) => <span key={`empty-${index}`} aria-hidden="true" />)}
         {Array.from({ length: days }, (_, index) => {
           const date = new Date(month.getFullYear(), month.getMonth(), index + 1);
