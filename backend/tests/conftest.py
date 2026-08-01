@@ -18,6 +18,7 @@ import app.domains.goals.models  # noqa: F401
 import app.domains.guidelines.models  # noqa: F401
 import app.domains.health.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401
+import app.domains.monthly_reflections.models  # noqa: F401
 import app.domains.notifications.models  # noqa: F401
 import app.domains.nutrition.models  # noqa: F401
 import app.domains.planner.models  # noqa: F401
