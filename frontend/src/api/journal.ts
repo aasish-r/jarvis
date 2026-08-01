@@ -4,6 +4,8 @@ import type {
   ExtractResponse,
   JournalEntry,
   JournalSaveResponse,
+  MonthlyReflection,
+  MonthlyReflectionPreview,
   WeeklySummary,
 } from "../types/api";
 import api from "./client";
@@ -63,4 +65,22 @@ export function getWeeklySummary(
   weekStart: string,
 ): Promise<WeeklySummary | null> {
   return getOrNull(`/weekly-summary?week=${weekStart}`);
+}
+
+export function getMonthlyReflection(
+  monthStart: string,
+): Promise<MonthlyReflection | null> {
+  return getOrNull(`/monthly-reflections?month=${monthStart}`);
+}
+
+export async function getMonthlyReflectionHistory(): Promise<
+  MonthlyReflectionPreview[]
+> {
+  const res = await api.get<MonthlyReflectionPreview[]>(
+    "/monthly-reflections/history",
+  );
+  return res.data.map(({ month_start, generated_at }) => ({
+    month_start,
+    generated_at,
+  }));
 }

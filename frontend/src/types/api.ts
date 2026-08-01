@@ -86,6 +86,27 @@ export interface WeeklySummary {
   wellbeing_week: WeeklyWellbeing | null;
 }
 
+export interface WeeklySummaryPreview {
+  week_start: string;
+  week_end: string;
+  narrative_preview: string;
+  generated_at: string;
+}
+
+export interface MonthlyReflection {
+  id: string;
+  month_start: string;
+  narrative: string;
+  reflection_question: string;
+  push_level_used: number;
+  generated_at: string;
+}
+
+export interface MonthlyReflectionPreview {
+  month_start: string;
+  generated_at: string;
+}
+
 export type LifeArea = "work" | "personal";
 
 export interface GoalResponse {
