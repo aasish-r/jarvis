@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { listGoals } from "../api/goals";
 import { getTransformationCalendar } from "../api/progress";
 import { ProgressTransformationCalendar } from "../components/ProgressTransformationCalendar";
-import { WeeklyReflectionArchive } from "../components/WeeklyReflectionArchive";
 import { monthWindow } from "../lib/progressCalendar";
 import type { Goal, TransformationCalendarResponse } from "../types/api";
 
@@ -92,7 +91,6 @@ export function Progress() {
           Progress
         </h1>
         <p className="text-sm italic text-text-dim">Loading…</p>
-        <WeeklyReflectionArchive />
       </div>
     );
   }
@@ -104,7 +102,6 @@ export function Progress() {
           Progress
         </h1>
         <p className="text-sm italic text-text-dim">Could not load goals.</p>
-        <WeeklyReflectionArchive />
       </div>
     );
   }
@@ -118,7 +115,6 @@ export function Progress() {
         <p className="text-sm text-text-dim italic">
           Create a goal to start tracking your progress.
         </p>
-        <WeeklyReflectionArchive />
       </div>
     );
   }
@@ -130,7 +126,6 @@ export function Progress() {
           Progress
         </h1>
         <p className="text-sm italic text-text-dim">Loading calendar…</p>
-        <WeeklyReflectionArchive />
       </div>
     );
   }
@@ -207,7 +202,6 @@ export function Progress() {
         monthIso={effectiveMonth}
         onMonthChange={(nextMonth) => setVisibleMonth(nextMonth)}
       />
-      <WeeklyReflectionArchive />
     </div>
   );
 }
