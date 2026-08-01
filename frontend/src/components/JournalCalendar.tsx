@@ -12,24 +12,27 @@ function parseDate(date: string) {
   return new Date(`${date}T12:00:00`);
 }
 
-function reflectionFor(
+type Reflection = "weekly" | "monthly";
+
+function reflectionsFor(
   date: string,
   weeklyDates: Set<string>,
   monthlyDates: Set<string>,
-) {
-  if (weeklyDates.has(date)) return "weekly";
-  if (monthlyDates.has(date)) return "monthly";
-  return undefined;
+): Reflection[] {
+  return (["weekly", "monthly"] as const).filter((reflection) =>
+    reflection === "weekly" ? weeklyDates.has(date) : monthlyDates.has(date),
+  );
 }
 
-function dateLabel(date: Date, reflection?: string) {
+function dateLabel(date: Date, reflections: Reflection[]) {
   const label = date.toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
     year: "numeric",
   });
-  return reflection ? `${label}, ${reflection} reflection` : label;
+  if (reflections.length === 0) return label;
+  return `${label}, ${reflections.join(" and ")} reflection${reflections.length > 1 ? "s" : ""}`;
 }
 
 export function JournalCalendar({
@@ -38,22 +41,28 @@ export function JournalCalendar({
   monthlyDates,
   onSelect,
 }: Props) {
-  const [month, setMonth] = useState(() => {
-    const date = parseDate(selectedDate);
-    return new Date(date.getFullYear(), date.getMonth(), 1);
-  });
+  const [navigation, setNavigation] = useState(() => ({
+    selectedDate,
+    offset: 0,
+  }));
+  const selected = parseDate(selectedDate);
+  const offset = navigation.selectedDate === selectedDate ? navigation.offset : 0;
+  const month = new Date(selected.getFullYear(), selected.getMonth() + offset, 1);
   const firstWeekday = month.getDay();
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
 
-  function changeMonth(offset: number) {
-    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
+  function changeMonth(delta: number) {
+    setNavigation({ selectedDate, offset: offset + delta });
   }
 
   function moveFocus(date: Date, offset: number) {
     const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
     const nextDate = formatLocalDate(next);
     if (next.getMonth() !== month.getMonth() || next.getFullYear() !== month.getFullYear()) {
-      setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+      setNavigation({
+        selectedDate,
+        offset: (next.getFullYear() - selected.getFullYear()) * 12 + next.getMonth() - selected.getMonth(),
+      });
       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="journal-calendar-date-${nextDate}"]`)?.focus());
       return;
     }
@@ -77,15 +86,15 @@ export function JournalCalendar({
         {Array.from({ length: days }, (_, index) => {
           const date = new Date(month.getFullYear(), month.getMonth(), index + 1);
           const iso = formatLocalDate(date);
-          const reflection = reflectionFor(iso, weeklyDates, monthlyDates);
+          const reflections = reflectionsFor(iso, weeklyDates, monthlyDates);
           return (
             <button
               key={iso}
               type="button"
               data-testid={`journal-calendar-date-${iso}`}
-              data-reflection={reflection}
+              data-reflection={reflections.length ? reflections.join(" ") : undefined}
               aria-current={selectedDate === iso ? "date" : undefined}
-              aria-label={dateLabel(date, reflection)}
+              aria-label={dateLabel(date, reflections)}
               onClick={() => onSelect(iso)}
               onKeyDown={(event) => {
                 const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
@@ -97,7 +106,7 @@ export function JournalCalendar({
               className={`relative min-h-10 rounded-md text-sm hover:bg-bg-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold ${selectedDate === iso ? "bg-bg-edit ring-1 ring-accent-gold" : ""}`}
             >
               {date.getDate()}
-              {reflection && <span aria-hidden="true" className={`absolute bottom-1 left-1/2 size-1.5 -translate-x-1/2 rounded-full ${reflection === "weekly" ? "bg-accent-gold" : "bg-text-dim"}`} />}
+              {reflections.length > 0 && <span aria-hidden="true" className="absolute bottom-1 left-1/2 flex -translate-x-1/2 gap-0.5">{reflections.map((reflection) => <span key={reflection} className={`size-1.5 rounded-full ${reflection === "weekly" ? "bg-accent-gold" : "bg-text-dim"}`} />)}</span>}
             </button>
           );
         })}
