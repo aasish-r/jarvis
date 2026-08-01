@@ -142,7 +142,9 @@ describe("Journal", () => {
     ]);
     renderAt("/journal?date=2026-08-03");
 
-    expect(await screen.findByTestId("journal-calendar-date-2026-08-02")).toHaveAttribute("data-reflection", "weekly");
-    expect(screen.getByTestId("journal-calendar-date-2026-08-01")).toHaveAttribute("data-reflection", "monthly");
+    await waitFor(() => {
+      expect(screen.getByTestId("journal-calendar-date-2026-08-02")).toHaveAttribute("data-reflection", "weekly");
+      expect(screen.getByTestId("journal-calendar-date-2026-08-01")).toHaveAttribute("data-reflection", "monthly");
+    });
   });
 });
