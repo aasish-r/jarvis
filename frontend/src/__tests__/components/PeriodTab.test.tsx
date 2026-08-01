@@ -41,6 +41,9 @@ describe("PeriodTab", () => {
     const past = new Date(`${todayLocalIso()}T12:00:00`);
     past.setDate(past.getDate() - 7);
     const pastDate = formatLocalDate(past);
+    if (past.getMonth() !== new Date(`${todayLocalIso()}T12:00:00`).getMonth()) {
+      fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    }
     fireEvent.click(screen.getByRole("button", { name: past.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) }));
     fireEvent.click(screen.getByRole("button", { name: "Spotting" }));
     await waitFor(() => expect(putBleedDay).toHaveBeenCalledWith(pastDate, { date: pastDate, flow: "spotting", note: null }));
