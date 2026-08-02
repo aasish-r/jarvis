@@ -44,6 +44,10 @@ vi.mock("../../hooks/useNotificationInbox", () => ({
   }),
 }));
 
+vi.mock("../../hooks/usePlanningSuggestions", () => ({
+  usePlanningSuggestions: () => ({ data: hooks.suggestions.filter((s) => s.type === "task_update" || s.type === "tomorrow_candidate") }),
+}));
+
 afterEach(() => {
   hooks.suggestions = [];
   hooks.inbox = [];

@@ -1,5 +1,5 @@
 import type { DragEndEvent } from "@dnd-kit/core";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
@@ -53,6 +53,7 @@ export function Planner() {
   const selectedDate =
     rawDateParam && isValidIsoDate(rawDateParam) ? rawDateParam : today;
   const [lifeAreaFilter, setLifeAreaFilter] = useState<LifeAreaFilter>("all");
+  const generatedFromJournal = useRef(false);
 
   const setSelectedDate = useCallback(
     (next: string) => {
@@ -86,6 +87,12 @@ export function Planner() {
     approveAll,
     rejectAll,
   } = useAiPlan(selectedDate, user?.id ?? "");
+
+  useEffect(() => {
+    if (searchParams.get("from") !== "journal" || generatedFromJournal.current || !dayPlan) return;
+    generatedFromJournal.current = true;
+    generate();
+  }, [dayPlan, generate, searchParams]);
 
   // Build id-to-title map for proposed block title resolution
   const taskMap = useMemo(
@@ -381,6 +388,8 @@ export function Planner() {
           onGenerate={() => generate()}
           isGenerating={isGenerating}
           hasProposal={!!proposal}
+          question={generateResult?.question}
+          onAnswerQuestion={(answer) => generate(answer)}
         />
       </div>
 

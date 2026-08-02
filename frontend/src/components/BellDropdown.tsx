@@ -3,9 +3,11 @@ import { useNavigate } from "react-router-dom";
 import type { InAppNotification } from "../api/notifications";
 import { useNotificationInbox } from "../hooks/useNotificationInbox";
 import { useSuggestions } from "../hooks/useSuggestions";
+import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
 import type { Suggestion } from "../types/api";
 import { BellCard } from "./BellCard";
 import { SuggestionReviewModal } from "./SuggestionReviewModal";
+import { NextDayPlanningReviewModal } from "./NextDayPlanningReviewModal";
 import { WeeklyReflectionBellItem } from "./WeeklyReflectionBellItem";
 
 type BellFeedItem =
@@ -17,11 +19,16 @@ type BellFeedItem =
     };
 
 export function BellDropdown() {
-  const { suggestions, count, approve, dismiss, edit } = useSuggestions();
+  const { suggestions, count, approve, dismiss, edit, editPlanning } = useSuggestions();
   const { notifications, unreadCount, markRead } = useNotificationInbox();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [selectedSuggestion, setSelectedSuggestion] = useState<Suggestion | null>(null);
+  const [planningNotification, setPlanningNotification] = useState<InAppNotification | null>(null);
+  const journalDate = planningNotification
+    ? new URLSearchParams(planningNotification.deep_link?.split("?")[1]).get("journal_date")
+    : null;
+  const { data: planningSuggestions = [] } = usePlanningSuggestions(journalDate);
   const ref = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLButtonElement>(null);
   const totalCount = count + unreadCount;
@@ -131,6 +138,11 @@ export function BellDropdown() {
                   key={item.notification.id}
                   notification={item.notification}
                   onOpen={() => {
+                    if (item.notification.kind === "next_day_plan") {
+                      setOpen(false);
+                      setPlanningNotification(item.notification);
+                      return;
+                    }
                     void markRead(item.notification.id).then(() => {
                       setOpen(false);
                       if (item.notification.deep_link)
@@ -158,6 +170,16 @@ export function BellDropdown() {
           onEdit={async (text) => {
             await edit(selectedSuggestion.id, text);
           }}
+        />
+      )}
+      {planningNotification && (
+        <NextDayPlanningReviewModal
+          suggestions={planningSuggestions}
+          onClose={() => setPlanningNotification(null)}
+          onApprove={approve}
+          onDismiss={dismiss}
+          onEdit={editPlanning}
+          onContinue={() => void markRead(planningNotification.id).then(() => { const link = planningNotification.deep_link; setPlanningNotification(null); if (link) navigate(link); })}
         />
       )}
     </div>

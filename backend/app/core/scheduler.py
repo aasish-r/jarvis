@@ -85,13 +85,25 @@ async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
         await db.commit()
 
 
+async def create_next_day_reminder_for_user(user_id: str, target_date: date) -> None:
+    from app.core.db import async_session
+    from app.domains.notifications.service import create_next_day_plan_ready
+
+    async with async_session() as db:
+        await create_next_day_plan_ready(db, user_id, target_date)
+        await db.commit()
+
+
 async def _scheduled_reflections_job(now: datetime | None = None) -> None:
     instant = now or datetime.now(UTC)
     for user_id, user_name, timezone_name in await list_user_timezones():
         try:
             local_now = instant.astimezone(ZoneInfo(timezone_name))
-            if local_now.hour == 0 and local_now.minute == 10:
-                await extract_journal_for_user(user_id, local_now.date() - timedelta(days=1))
+            if local_now.hour == 23 and local_now.minute == 0:
+                await extract_journal_for_user(user_id, local_now.date())
+                await create_next_day_reminder_for_user(
+                    user_id, local_now.date() + timedelta(days=1)
+                )
             if local_now.hour != 22 or local_now.minute != 0:
                 continue
             await generate_daily_for_user(user_id, local_now.date(), user_name)
