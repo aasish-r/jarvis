@@ -69,11 +69,29 @@ async def generate_monthly_for_user(user_id: str, month_start: date, user_name: 
         await db.commit()
 
 
+async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
+    from app.core.db import async_session
+    from app.domains.journal.service import get_entry, trigger_extraction
+
+    async with async_session() as db:
+        entry = await get_entry(db, user_id, entry_date)
+        if (
+            not entry
+            or not entry.content.strip()
+            or entry.extraction_status not in {"pending", "stale"}
+        ):
+            return
+        await trigger_extraction(db, user_id, entry)
+        await db.commit()
+
+
 async def _scheduled_reflections_job(now: datetime | None = None) -> None:
     instant = now or datetime.now(UTC)
     for user_id, user_name, timezone_name in await list_user_timezones():
         try:
             local_now = instant.astimezone(ZoneInfo(timezone_name))
+            if local_now.hour == 0 and local_now.minute == 10:
+                await extract_journal_for_user(user_id, local_now.date() - timedelta(days=1))
             if local_now.hour != 22 or local_now.minute != 0:
                 continue
             await generate_daily_for_user(user_id, local_now.date(), user_name)

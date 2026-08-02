@@ -18,9 +18,6 @@ export function useJournal(selectedDate?: string) {
   );
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [extracting, setExtracting] = useState(false);
-  const [extractResult, setExtractResult] = useState<{ count: number } | null>(
-    null,
-  );
   const [loading, setLoading] = useState(true);
   const [extractionStatus, setExtractionStatus] = useState<string>("pending");
   const [wordCount, setWordCount] = useState(0);
@@ -46,7 +43,6 @@ export function useJournal(selectedDate?: string) {
       setText("");
       setSaveStatus("idle");
       setLastSaved(null);
-      setExtractResult(null);
       setExtractionStatus("pending");
       setWordCount(0);
     };
@@ -76,10 +72,8 @@ export function useJournal(selectedDate?: string) {
     if (text.trim().length === 0) return;
     await save(text);
     setExtracting(true);
-    setExtractResult(null);
     try {
-      const result = await extractEntry(date);
-      setExtractResult({ count: result.suggestion_count });
+      await extractEntry(date);
       queryClient.invalidateQueries({ queryKey: ["suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
     } finally {
@@ -87,18 +81,14 @@ export function useJournal(selectedDate?: string) {
     }
   }, [text, save, date, queryClient]);
 
-  const dismissExtractResult = useCallback(() => setExtractResult(null), []);
-
   return {
     text,
     loading,
     saveStatus,
     lastSaved,
     extracting,
-    extractResult,
     handleChange,
     extract,
-    dismissExtractResult,
     isToday,
     extractionStatus,
     wordCount,

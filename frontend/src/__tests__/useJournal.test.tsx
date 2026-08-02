@@ -79,24 +79,6 @@ describe("useJournal.extract", () => {
     );
   });
 
-  it("exposes the suggestion count returned by the extract API", async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-
-    const { result } = renderHook(() => useJournal("2026-05-11"), {
-      wrapper: ({ children }) => wrapper({ children, queryClient }),
-    });
-
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await act(async () => {
-      await result.current.extract();
-    });
-
-    expect(result.current.extractResult).toEqual({ count: 2 });
-  });
-
   it("allows editing text for a past selected date", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

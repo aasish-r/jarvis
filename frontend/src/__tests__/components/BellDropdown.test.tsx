@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BellCard } from "../../components/BellCard";
+import { SuggestionDetails } from "../../components/BellCard";
 import { BellDropdown } from "../../components/BellDropdown";
 import type { Suggestion } from "../../types/api";
 
@@ -80,14 +80,7 @@ describe("BellCard new suggestion types", () => {
   it("renders meal totals and a Review on /fitness link", () => {
     render(
       wrap(
-        <BellCard
-          suggestion={make({})}
-          expanded={true}
-          onToggleExpand={vi.fn()}
-          onApprove={vi.fn()}
-          onDismiss={vi.fn()}
-          onEdit={vi.fn()}
-        />,
+        <SuggestionDetails suggestion={make({})} />,
       ),
     );
     expect(screen.getByText(/480 kcal/)).toBeInTheDocument();
@@ -98,17 +91,10 @@ describe("BellCard new suggestion types", () => {
   it("renders weight summary", () => {
     render(
       wrap(
-        <BellCard
-          suggestion={make({
+        <SuggestionDetails suggestion={make({
             type: "weight",
             parsed_data: { weight_kg: 72.4, date: "2026-05-11" },
-          })}
-          expanded={true}
-          onToggleExpand={vi.fn()}
-          onApprove={vi.fn()}
-          onDismiss={vi.fn()}
-          onEdit={vi.fn()}
-        />,
+          })} />,
       ),
     );
     expect(screen.getByText(/72.4 kg/)).toBeInTheDocument();
@@ -117,17 +103,10 @@ describe("BellCard new suggestion types", () => {
   it("renders workout summary", () => {
     render(
       wrap(
-        <BellCard
-          suggestion={make({
+        <SuggestionDetails suggestion={make({
             type: "workout",
             parsed_data: { exercise_name: "run", duration_minutes: 30 },
-          })}
-          expanded={true}
-          onToggleExpand={vi.fn()}
-          onApprove={vi.fn()}
-          onDismiss={vi.fn()}
-          onEdit={vi.fn()}
-        />,
+          })} />,
       ),
     );
     expect(screen.getByText(/run/)).toBeInTheDocument();
@@ -137,17 +116,10 @@ describe("BellCard new suggestion types", () => {
   it("renders fitness_milestone summary", () => {
     render(
       wrap(
-        <BellCard
-          suggestion={make({
+        <SuggestionDetails suggestion={make({
             type: "fitness_milestone",
             parsed_data: { title: "First pull-up", category: "strength" },
-          })}
-          expanded={true}
-          onToggleExpand={vi.fn()}
-          onApprove={vi.fn()}
-          onDismiss={vi.fn()}
-          onEdit={vi.fn()}
-        />,
+          })} />,
       ),
     );
     expect(screen.getByText(/First pull-up/)).toBeInTheDocument();
@@ -183,6 +155,20 @@ describe("BellDropdown", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps the bell dropdown within a narrow viewport", () => {
+    hooks.suggestions = [make({})];
+    render(
+      <MemoryRouter>
+        <BellDropdown />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByLabelText(/Notifications/));
+
+    expect(screen.getByText("Notifications").parentElement?.parentElement).toHaveClass(
+      "max-w-[calc(100vw-2rem)]",
+    );
+  });
+
   it("marks a weekly item read before following its journal link", async () => {
     hooks.inbox = [
       {
@@ -211,5 +197,35 @@ describe("BellDropdown", () => {
       expect(screen.getByText("/journal?date=2026-08-02")).toBeInTheDocument(),
     );
     expect(hooks.markRead).toHaveBeenCalledWith("weekly-1");
+  });
+
+  it("opens a suggestion in a review modal instead of expanding it in the bell", () => {
+    hooks.suggestions = [make({ type: "task", body_text: "Call amma" })];
+
+    render(
+      <MemoryRouter>
+        <BellDropdown />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByLabelText(/Notifications/));
+    fireEvent.click(screen.getByRole("button", { name: "task: Call amma" }));
+
+    expect(screen.getByRole("dialog", { name: /review task suggestion/i })).toBeInTheDocument();
+    expect(screen.getByText("Call amma")).toBeInTheDocument();
+  });
+
+  it("returns focus to the bell after closing a review modal", async () => {
+    hooks.suggestions = [make({ type: "task", body_text: "Call amma" })];
+    render(
+      <MemoryRouter>
+        <BellDropdown />
+      </MemoryRouter>,
+    );
+    const bell = screen.getByLabelText(/Notifications/);
+    fireEvent.click(bell);
+    fireEvent.click(screen.getByRole("button", { name: "task: Call amma" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() => expect(bell).toHaveFocus());
   });
 });

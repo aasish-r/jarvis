@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { DailyReflection } from "../components/DailyReflection";
@@ -80,10 +80,8 @@ export function Journal() {
     saveStatus,
     lastSaved,
     extracting,
-    extractResult,
     handleChange,
     extract,
-    dismissExtractResult,
     isToday,
     extractionStatus,
     wordCount,
@@ -91,7 +89,6 @@ export function Journal() {
   } = useJournal(selectedDate);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const dismissTimer = useRef<ReturnType<typeof setTimeout>>(null);
 
   const displayDate = new Date(date + "T12:00:00");
   const dateLabel = displayDate
@@ -101,16 +98,6 @@ export function Journal() {
       day: "numeric",
     })
     .toUpperCase();
-
-  useEffect(() => {
-    if (extractResult && extractResult.count > 0) {
-      if (dismissTimer.current) clearTimeout(dismissTimer.current);
-      dismissTimer.current = setTimeout(dismissExtractResult, 8000);
-    }
-    return () => {
-      if (dismissTimer.current) clearTimeout(dismissTimer.current);
-    };
-  }, [extractResult, dismissExtractResult]);
 
   function statusText(): string {
     if (!isToday) {
@@ -128,9 +115,17 @@ export function Journal() {
 
   function extractionLabel(): string {
     if (extractionStatus === "extracted") return "extracted";
+    if (extractionStatus === "stale") return "needs refresh";
     if (extractionStatus === "failed") return "extraction failed";
     return "not extracted";
   }
+
+  const manualExtractionLabel =
+    extractionStatus === "failed" ? "Retry extraction" : "Extract now";
+  const canManuallyExtract =
+    !isToday &&
+    text.trim().length > 0 &&
+    ["pending", "stale", "failed"].includes(extractionStatus);
 
   function setSelectedDate(next: string) {
     const nextParams = new URLSearchParams(searchParams);
@@ -185,27 +180,19 @@ export function Journal() {
 
       <div className="border-t border-border-default mt-4 pt-4 flex items-center justify-between">
         <p className="text-[11px] text-text-dim">{statusText()}</p>
-        <button
-          onClick={extract}
-          disabled={extracting || text.trim().length === 0}
-          className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover active:bg-bg-button-primary-active disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {extracting ? "Thinking…" : "Extract insights"}
-        </button>
+        {canManuallyExtract && (
+          <button
+            onClick={extract}
+            disabled={extracting}
+            className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {extracting ? "Thinking…" : manualExtractionLabel}
+          </button>
+        )}
       </div>
 
       {!isToday && (
         <p className="mt-3 text-[11px] text-text-dim">{extractionLabel()}</p>
-      )}
-
-      {extractResult && extractResult.count > 0 && (
-        <button
-          onClick={dismissExtractResult}
-          className="mt-3 text-sm text-accent-gold hover:underline"
-        >
-          Jarvis found {extractResult.count} thing
-          {extractResult.count > 1 ? "s" : ""} to review →
-        </button>
       )}
 
       {reflections?.daily && (
