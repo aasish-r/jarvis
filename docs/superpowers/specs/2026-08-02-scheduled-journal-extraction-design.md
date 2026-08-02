@@ -1,7 +1,9 @@
 # Scheduled Journal Extraction
 
 **Date:** 2026-08-02  
-**Status:** Proposed — awaiting approval
+**Status:** Superseded by [Journal next-day planning](2026-08-02-journal-next-day-planning-design.md)
+
+> The approved design uses a 23:00 local extraction and a review-first tomorrow-planning handoff. This retained proposal must not be implemented.
 
 ## Decision
 
