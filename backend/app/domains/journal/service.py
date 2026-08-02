@@ -28,6 +28,8 @@ async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
         entry = InputSource(user_id=user_id, type="journal", content=text, date=entry_date)
         db.add(entry)
     else:
+        if entry.content != text and entry.extraction_status == "extracted":
+            entry.extraction_status = "stale"
         entry.content = text
     await db.flush()
     logger.info("Journal entry upserted date=%s user=%s id=%s", entry_date, user_id, entry.id)

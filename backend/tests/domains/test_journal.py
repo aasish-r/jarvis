@@ -265,6 +265,35 @@ async def test_extract_sets_extraction_status(client, auth_headers):
     assert entry.json()["extraction_status"] == "extracted"
 
 
+async def test_editing_an_extracted_entry_marks_it_stale(client, auth_headers):
+    await client.put(
+        "/api/journal/2026-05-01",
+        headers=auth_headers,
+        json={"text": "Just a quiet day."},
+    )
+    triage_json = json.dumps(
+        {
+            "has_tasks": False,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(triage_json)):
+        await client.post("/api/journal/2026-05-01/extract", headers=auth_headers)
+
+    await client.put(
+        "/api/journal/2026-05-01",
+        headers=auth_headers,
+        json={"text": "Actually, I need to call amma."},
+    )
+
+    entry = await client.get("/api/journal/2026-05-01", headers=auth_headers)
+    assert entry.json()["extraction_status"] == "stale"
+
+
 async def test_list_entry_dates(client, auth_headers):
     await client.put("/api/journal/2026-04-28", headers=auth_headers, json={"text": "Mon"})
     await client.put("/api/journal/2026-04-30", headers=auth_headers, json={"text": "Wed"})

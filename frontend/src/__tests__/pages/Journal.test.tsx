@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MonthlyReflectionPreview, WeeklySummaryPreview } from "../../types/api";
 
 const { getDailyReflection, getWeeklySummary, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummaryHistory } = vi.hoisted(() => ({
@@ -57,6 +57,10 @@ function mockReflections({ daily, weekly, monthly = null }: { daily: unknown; we
 describe("Journal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("keeps the editor before Sunday-first reflections", async () => {
@@ -146,5 +150,23 @@ describe("Journal", () => {
       expect(screen.getByTestId("journal-calendar-date-2026-08-02")).toHaveAttribute("data-reflection", "weekly");
       expect(screen.getByTestId("journal-calendar-date-2026-08-01")).toHaveAttribute("data-reflection", "monthly");
     });
+  });
+
+  it("offers a small extraction recovery action only for a pending past entry", async () => {
+    mockReflections({ daily: null, weekly: null });
+    renderAt("/journal?date=2026-08-01");
+
+    expect(await screen.findByRole("button", { name: "Extract now" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Extract insights/i })).not.toBeInTheDocument();
+  });
+
+  it("does not show an extraction action for today's journal", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-02T12:00:00Z"));
+    mockReflections({ daily: null, weekly: null });
+    renderAt("/journal");
+
+    await screen.findByRole("textbox");
+    expect(screen.queryByRole("button", { name: /Extract/i })).not.toBeInTheDocument();
   });
 });

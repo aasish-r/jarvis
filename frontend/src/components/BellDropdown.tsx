@@ -5,6 +5,7 @@ import { useNotificationInbox } from "../hooks/useNotificationInbox";
 import { useSuggestions } from "../hooks/useSuggestions";
 import type { Suggestion } from "../types/api";
 import { BellCard } from "./BellCard";
+import { SuggestionReviewModal } from "./SuggestionReviewModal";
 import { WeeklyReflectionBellItem } from "./WeeklyReflectionBellItem";
 
 type BellFeedItem =
@@ -20,8 +21,9 @@ export function BellDropdown() {
   const { notifications, unreadCount, markRead } = useNotificationInbox();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedSuggestion, setSelectedSuggestion] = useState<Suggestion | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const bellRef = useRef<HTMLButtonElement>(null);
   const totalCount = count + unreadCount;
   const feed: BellFeedItem[] = [
     ...suggestions.map((suggestion) => ({
@@ -40,7 +42,6 @@ export function BellDropdown() {
     function handleClick(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
-        setExpandedId(null);
       }
     }
     if (open) document.addEventListener("mousedown", handleClick);
@@ -51,7 +52,6 @@ export function BellDropdown() {
     function handleKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setOpen(false);
-        setExpandedId(null);
       }
     }
     if (open) document.addEventListener("keydown", handleKey);
@@ -66,13 +66,18 @@ export function BellDropdown() {
     if (focusable.length > 0) focusable[0].focus();
   }, [open, suggestions]);
 
+  function closeSuggestion() {
+    setSelectedSuggestion(null);
+    requestAnimationFrame(() => bellRef.current?.focus());
+  }
+
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={bellRef}
         onClick={() => {
           const next = !open;
           setOpen(next);
-          if (!next) setExpandedId(null);
         }}
         className="relative text-text-muted hover:text-text-primary"
         aria-label={`Notifications${totalCount > 0 ? `, ${totalCount} pending` : ""}`}
@@ -98,7 +103,7 @@ export function BellDropdown() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-[380px] max-h-[560px] overflow-y-auto bg-bg-card border border-border-default rounded-lg shadow-floating z-50">
+        <div className="absolute right-0 top-full mt-2 w-[380px] max-w-[calc(100vw-2rem)] max-h-[560px] overflow-y-auto bg-bg-card border border-border-default rounded-lg shadow-floating z-50">
           <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
             <span className="text-sm font-medium text-text-primary">
               Notifications
@@ -116,15 +121,10 @@ export function BellDropdown() {
                 <BellCard
                   key={item.suggestion.id}
                   suggestion={item.suggestion}
-                  expanded={expandedId === item.suggestion.id}
-                  onToggleExpand={() =>
-                    setExpandedId((prev) =>
-                      prev === item.suggestion.id ? null : item.suggestion.id,
-                    )
-                  }
-                  onApprove={() => approve(item.suggestion.id)}
-                  onDismiss={() => dismiss(item.suggestion.id)}
-                  onEdit={(text) => edit(item.suggestion.id, text)}
+                  onOpen={() => {
+                    setOpen(false);
+                    setSelectedSuggestion(item.suggestion);
+                  }}
                 />
               ) : (
                 <WeeklyReflectionBellItem
@@ -142,6 +142,23 @@ export function BellDropdown() {
             )
           )}
         </div>
+      )}
+      {selectedSuggestion && (
+        <SuggestionReviewModal
+          suggestion={selectedSuggestion}
+          onClose={closeSuggestion}
+          onApprove={async () => {
+            await approve(selectedSuggestion.id);
+            closeSuggestion();
+          }}
+          onDismiss={async () => {
+            await dismiss(selectedSuggestion.id);
+            closeSuggestion();
+          }}
+          onEdit={async (text) => {
+            await edit(selectedSuggestion.id, text);
+          }}
+        />
       )}
     </div>
   );

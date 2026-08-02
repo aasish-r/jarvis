@@ -60,6 +60,21 @@ async def test_reflection_job_generates_daily_and_weekly_only_at_sunday_2200(mon
 
 
 @pytest.mark.asyncio
+async def test_reflection_job_extracts_the_completed_local_journal_day_at_0010(monkeypatch):
+    extract = AsyncMock()
+    monkeypatch.setattr(
+        scheduler_module,
+        "list_user_timezones",
+        AsyncMock(return_value=[("ist", "Isha", "Asia/Kolkata")]),
+    )
+    monkeypatch.setattr(scheduler_module, "extract_journal_for_user", extract, raising=False)
+
+    await _scheduled_reflections_job(now=datetime(2026, 8, 1, 18, 40, tzinfo=UTC))
+
+    extract.assert_awaited_once_with("ist", date(2026, 8, 1))
+
+
+@pytest.mark.asyncio
 async def test_first_of_month_job_generates_previous_month(monkeypatch):
     monthly = AsyncMock()
     monkeypatch.setattr(

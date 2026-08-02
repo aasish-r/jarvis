@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scheduled Journal Extraction</title>
+    <style>
+      :root { --page:#faf7f2; --card:#fff; --ink:#2d2a26; --muted:#6b655c; --line:#e4ddd1; --gold:#c89b63; }
+      * { box-sizing:border-box; } body { margin:0; background:var(--page); color:var(--ink); font:13px Inter, sans-serif; }
+      main { max-width:640px; margin:0 auto; padding:48px 28px; } .eyebrow { color:var(--muted); font-size:10px; letter-spacing:.1em; text-transform:uppercase; }
+      h1 { margin:8px 0 28px; font:400 26px/1.2 Georgia, serif; }.flow { margin-top:30px; color:var(--muted); font-size:11px; text-align:center; }.flow b { color:var(--ink); font-weight:500; }.dot { color:var(--gold); padding:0 7px; }
+      .bell { position:absolute; right:34px; top:26px; color:var(--ink); font-size:19px; }.count { display:inline-grid; place-items:center; width:15px; height:15px; margin-left:-5px; border-radius:999px; background:#c25a3e; color:#fff; font:9px Inter, sans-serif; vertical-align:top; }
+      .backdrop { position:fixed; inset:0; background:rgba(45,42,38,.24); display:grid; place-items:center; padding:20px; }.modal { width:min(520px,100%); border:1px solid var(--line); border-radius:8px; background:var(--card); padding:24px; }.top { display:flex; justify-content:space-between; align-items:start; }.close { background:transparent; color:var(--muted); font-size:20px; padding:0; }.modal h2 { margin:5px 0 15px; font:400 22px/1.2 Georgia,serif; }.source { border-left:2px solid var(--gold); padding-left:12px; color:#4a453d; font:14px/1.55 Georgia,serif; }.field { margin-top:18px; border:1px solid var(--line); border-radius:5px; padding:10px; color:var(--ink); }.actions { display:flex; gap:8px; margin-top:20px; }.secondary { border:1px solid var(--line); background:#fff; color:var(--muted); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="bell" aria-label="Notifications">♧<span class="count">2</span></span>
+      <p class="eyebrow">Journal extraction</p>
+      <h1>Next-day review stays in the bell</h1>
+      <p class="flow"><b>00:10 local time</b><span class="dot">→</span>completed day’s entry<span class="dot">→</span>bell suggestion<span class="dot">→</span>review modal</p>
+      <div class="backdrop">
+        <section class="modal" role="dialog" aria-modal="true" aria-label="Review task suggestion">
+          <div class="top"><p class="eyebrow">Task · from Journal · Yesterday</p><button class="close" aria-label="Close">×</button></div>
+          <h2>Protect the first hour for the proposal</h2>
+          <p class="source">“The walk helped reset me. I want to protect that first hour tomorrow.”</p>
+          <p class="eyebrow" style="margin-top:18px">What Jarvis understood</p>
+          <div class="field">Protect the first hour for the proposal</div>
+          <p class="eyebrow" style="margin-top:18px">Details</p>
+          <p style="color:var(--muted); margin:7px 0">Priority: High &nbsp;·&nbsp; Estimate: 60 min</p>
+          <div class="actions"><button>Approve</button><button class="secondary">Dismiss</button></div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
