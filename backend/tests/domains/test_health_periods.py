@@ -9,12 +9,15 @@ from app.domains.health.period_router import (
     upsert_bleed_day_route,
 )
 from app.domains.health.periods import (
+    cycle_context,
     delete_bleed_day,
     list_bleed_days,
     period_overlap,
+    start_cycle,
+    update_cycle,
     upsert_bleed_day,
 )
-from app.domains.health.schemas import BleedDayUpsert
+from app.domains.health.schemas import BleedDayUpsert, MenstrualCycleCreate, MenstrualCycleUpdate
 from app.domains.profiles.models import UserProfile
 
 
@@ -76,6 +79,33 @@ async def test_period_overlap_returns_zero_without_dates(db, female_user):
         "overlap_days": 0,
         "overlap_dates": [],
     }
+
+
+async def test_cycle_context_builds_then_estimates_from_recorded_starts(db, female_user):
+    await start_cycle(db, female_user.id, MenstrualCycleCreate(start_date=date(2026, 6, 1)))
+    await update_cycle(
+        db,
+        female_user.id,
+        date(2026, 6, 1),
+        MenstrualCycleUpdate(end_date=date(2026, 6, 5)),
+    )
+    building = await cycle_context(db, female_user.id, date(2026, 6, 7))
+    assert building.model_dump() == {
+        "label": "2 days after your recorded period ended",
+        "confidence": "building",
+        "estimated_next_start": None,
+    }
+
+    await start_cycle(db, female_user.id, MenstrualCycleCreate(start_date=date(2026, 6, 29)))
+    await update_cycle(
+        db,
+        female_user.id,
+        date(2026, 6, 29),
+        MenstrualCycleUpdate(end_date=date(2026, 7, 3)),
+    )
+    estimated = await cycle_context(db, female_user.id, date(2026, 7, 22))
+    assert estimated.label == "5 days before your estimated next period"
+    assert estimated.estimated_next_start == date(2026, 7, 27)
 
 
 async def test_period_routes_require_female_profile(db, sample_user):

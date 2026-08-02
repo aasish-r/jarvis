@@ -3,10 +3,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatLocalDate, todayLocalIso } from "../../lib/dates";
 
-const { getBleedDays, putBleedDay, deleteBleedDay } = vi.hoisted(() => ({
-  getBleedDays: vi.fn(), putBleedDay: vi.fn(), deleteBleedDay: vi.fn(),
+const { getBleedDays, putBleedDay, deleteBleedDay, getCycleContext, startCycle, endCycle, deleteCycle } = vi.hoisted(() => ({
+  getBleedDays: vi.fn(), putBleedDay: vi.fn(), deleteBleedDay: vi.fn(), getCycleContext: vi.fn(), startCycle: vi.fn(), endCycle: vi.fn(), deleteCycle: vi.fn(),
 }));
-vi.mock("../../api/health", () => ({ getBleedDays, putBleedDay, deleteBleedDay }));
+vi.mock("../../api/health", () => ({ getBleedDays, putBleedDay, deleteBleedDay, getCycleContext, startCycle, endCycle, deleteCycle, createHealthOccurrence: vi.fn() }));
 import { PeriodTab } from "../../components/PeriodTab";
 
 function renderTab() {
@@ -16,6 +16,7 @@ function renderTab() {
 describe("PeriodTab", () => {
   beforeEach(() => {
     getBleedDays.mockResolvedValue([]);
+    getCycleContext.mockResolvedValue({ confidence: "building", label: null, estimated_next_start: null, cycles: [] });
     putBleedDay.mockResolvedValue({});
     deleteBleedDay.mockResolvedValue(undefined);
   });
@@ -63,7 +64,7 @@ describe("PeriodTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Light" }));
     await waitFor(() => expect(screen.getByText(/could not save/i)).toBeInTheDocument());
     expect(screen.getByLabelText("Note")).toHaveValue("Cramps");
-    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
     await waitFor(() => expect(putBleedDay).toHaveBeenLastCalledWith(todayLocalIso(), { date: todayLocalIso(), flow: "light", note: "Cramps" }));
   });
 });

@@ -255,20 +255,26 @@ async def list_timeline(
             HealthOccurrence.start_date, HealthOccurrence.time_of_day, HealthOccurrence.id
         )
     )
-    return [
-        HealthTimelineItem(
-            occurrence_id=occurrence.id,
-            issue_id=issue.id,
-            issue_name=issue.display_name,
-            domain=issue.domain,
-            start_date=occurrence.start_date,
-            end_date=occurrence.end_date,
-            severity=occurrence.severity,
-            context=occurrence.user_context,
-            issue_status=issue.status,
+    items = []
+    from app.domains.health.periods import cycle_context
+
+    for occurrence, issue in rows:
+        timing = await cycle_context(db, user_id, occurrence.start_date)
+        items.append(
+            HealthTimelineItem(
+                occurrence_id=occurrence.id,
+                issue_id=issue.id,
+                issue_name=issue.display_name,
+                domain=issue.domain,
+                start_date=occurrence.start_date,
+                end_date=occurrence.end_date,
+                severity=occurrence.severity,
+                context=occurrence.user_context,
+                issue_status=issue.status,
+                cycle_timing=timing.label,
+            )
         )
-        for occurrence, issue in rows
-    ]
+    return items
 
 
 async def summarize_issue(
