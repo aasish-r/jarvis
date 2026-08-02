@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import ValidationError
@@ -10,6 +11,7 @@ from app.core.db import get_db
 from app.core.models import User
 from app.domains.suggestions.schemas import (
     BulkActionRequest,
+    PlanningSuggestionEdit,
     SuggestionEdit,
     SuggestionResponse,
 )
@@ -20,7 +22,9 @@ from app.domains.suggestions.service import (
     dismiss_suggestion,
     get_suggestion,
     list_pending,
+    list_pending_planning,
     reparse_suggestion,
+    update_suggestion,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,6 +48,40 @@ async def count_suggestions_route(
 ):
     count = await count_pending(db, current_user.id)
     return {"count": count}
+
+
+@router.get("/planning", response_model=list[SuggestionResponse])
+async def list_planning_suggestions_route(
+    journal_date: date,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    suggestions = await list_pending_planning(db, current_user.id, journal_date)
+    return [SuggestionResponse.model_validate(s) for s in suggestions]
+
+
+@router.patch("/{suggestion_id}/planning", response_model=SuggestionResponse)
+async def update_planning_suggestion_route(
+    suggestion_id: str,
+    req: PlanningSuggestionEdit,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    suggestion = await get_suggestion(db, current_user.id, suggestion_id)
+    if not suggestion or suggestion.type not in {"task_update", "tomorrow_candidate"}:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
+    parsed = {**(suggestion.parsed_data or {}), **req.model_dump(exclude_unset=True)}
+    if suggestion.type == "task_update" and not parsed.get("target_task_id"):
+        raise HTTPException(status_code=422, detail="Task update requires a target task")
+    if parsed.get("target_task_id"):
+        from app.domains.tasks.service import get_task
+
+        if not await get_task(db, current_user.id, parsed["target_task_id"]):
+            raise HTTPException(status_code=422, detail="Task update target not found")
+    if suggestion.type == "tomorrow_candidate" and parsed.get("prefer_tomorrow") is not True:
+        raise HTTPException(status_code=422, detail="Tomorrow candidate must prefer tomorrow")
+    updated = await update_suggestion(db, suggestion, {"parsed_data": parsed})
+    return SuggestionResponse.model_validate(updated)
 
 
 @router.patch("/{suggestion_id}", response_model=SuggestionResponse)

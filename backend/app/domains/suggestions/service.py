@@ -40,6 +40,25 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     return suggestions
 
 
+async def list_pending_planning(
+    db: AsyncSession, user_id: str, journal_date: date
+) -> list[Suggestion]:
+    result = await db.execute(
+        select(Suggestion)
+        .join(InputSource, Suggestion.input_source_id == InputSource.id)
+        .where(
+            Suggestion.user_id == user_id,
+            Suggestion.status == "pending",
+            Suggestion.type.in_(("task_update", "tomorrow_candidate")),
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            InputSource.date == journal_date,
+        )
+        .order_by(Suggestion.created_at.asc())
+    )
+    return list(result.scalars().all())
+
+
 async def count_pending(db: AsyncSession, user_id: str) -> int:
     suggestions = await list_pending(db, user_id)
     return len(suggestions)
@@ -471,6 +490,34 @@ async def _materialize_learning_evidence(db: AsyncSession, user_id: str, suggest
     )
 
 
+async def _materialize_task_update(db: AsyncSession, user_id: str, suggestion: Suggestion):
+    from app.domains.tasks.service import get_task, update_task
+
+    parsed = suggestion.parsed_data or {}
+    task_id = parsed.get("target_task_id")
+    if not task_id:
+        raise ValueError("Task update requires a target task")
+    task = await get_task(db, user_id, task_id)
+    if task is None:
+        raise ValueError("Task update target not found")
+    allowed = {
+        "title",
+        "description",
+        "priority",
+        "due_date",
+        "estimated_minutes",
+        "effort_category",
+    }
+    data = {key: parsed[key] for key in allowed if key in parsed}
+    data["ai_reasoning"] = suggestion.body_text
+    return await update_task(db, task, data)
+
+
+def _materialize_tomorrow_candidate(db: AsyncSession, user_id: str, suggestion: Suggestion):
+    """Approval keeps the preference on its Journal suggestion for the planner to read."""
+    return None
+
+
 async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> None:
     parsed = suggestion.parsed_data or {}
     target_goal_id = parsed.get("target_goal_id")
@@ -546,6 +593,8 @@ MATERIALIZE_MAP = {
     "goal_nudge": ("goals", _materialize_goal_nudge),
     "learning": ("learnings", _materialize_learning),
     "learning_evidence": ("learning_evidence", _materialize_learning_evidence),
+    "task_update": ("tasks", _materialize_task_update),
+    "tomorrow_candidate": ("planner_preference", _materialize_tomorrow_candidate),
 }
 
 

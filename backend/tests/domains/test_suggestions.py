@@ -1,9 +1,102 @@
 import json
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from app.core.models import InputSource
 from app.domains.suggestions.models import Suggestion
+from app.domains.tasks.models import Task
+
+
+@pytest.mark.asyncio
+async def test_approving_task_update_changes_existing_task(db, sample_user):
+    from app.domains.suggestions.service import approve_suggestion
+    from app.domains.tasks.models import Task
+
+    task = Task(user_id=sample_user.id, title="Client proposal", priority=3, status="confirmed")
+    db.add(task)
+    await db.flush()
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="task_update",
+        body_text="Raise the proposal priority",
+        parsed_data={"target_task_id": task.id, "priority": 1, "prefer_tomorrow": True},
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    await approve_suggestion(db, suggestion)
+
+    assert task.priority == 1
+    assert task.ai_reasoning == "Raise the proposal priority"
+    assert suggestion.status == "approved"
+
+
+@pytest.mark.asyncio
+async def test_approving_tomorrow_candidate_keeps_reviewed_preference(db, sample_user):
+    from app.domains.suggestions.service import approve_suggestion
+
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="tomorrow_candidate",
+        body_text="Prepare demo notes tomorrow",
+        parsed_data={"prefer_tomorrow": True},
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    result = await approve_suggestion(db, suggestion)
+
+    assert result["table"] == "planner_preference"
+    assert suggestion.status == "approved"
+
+
+async def test_planning_list_and_edit_are_scoped_to_the_journal_date(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    today_source = InputSource(
+        user_id=user_id, type="journal", content="Tonight", date=date(2026, 8, 2)
+    )
+    other_source = InputSource(
+        user_id=user_id, type="journal", content="Earlier", date=date(2026, 8, 1)
+    )
+    db.add_all([today_source, other_source])
+    await db.flush()
+    task = Task(user_id=user_id, title="Proposal", status="confirmed")
+    db.add(task)
+    await db.flush()
+    planning = Suggestion(
+        user_id=user_id,
+        input_source_id=today_source.id,
+        type="task_update",
+        body_text="Prioritise proposal",
+        parsed_data={"target_task_id": task.id, "priority": 2},
+    )
+    unrelated = Suggestion(
+        user_id=user_id,
+        input_source_id=other_source.id,
+        type="tomorrow_candidate",
+        body_text="Old preference",
+        parsed_data={"prefer_tomorrow": True},
+    )
+    db.add_all([planning, unrelated])
+    await db.flush()
+
+    listed = await client.get("/api/suggestions/planning?journal_date=2026-08-02", headers=headers)
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [planning.id]
+
+    edited = await client.patch(
+        f"/api/suggestions/{planning.id}/planning",
+        headers=headers,
+        json={"priority": 1, "prefer_tomorrow": True},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["parsed_data"] == {
+        "target_task_id": task.id,
+        "priority": 1,
+        "prefer_tomorrow": True,
+    }
 
 
 def _mock_llm_response(content: str) -> AsyncMock:

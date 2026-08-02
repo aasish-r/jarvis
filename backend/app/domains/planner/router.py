@@ -48,6 +48,7 @@ logger = logging.getLogger(__name__)
 
 class AiPlanRequest(BaseModel):
     date: str | None = None  # YYYY-MM-DD, defaults to user's today
+    planning_answer: str | None = None
 
 
 class AiPlanFeedbackRequest(BaseModel):
@@ -300,7 +301,9 @@ async def generate_ai_plan(
     day_planner = DayPlanner(llm)
 
     try:
-        result = await day_planner.generate(db, current_user.id, day_plan)
+        result = await day_planner.generate(
+            db, current_user.id, day_plan, planning_answer=req.planning_answer
+        )
     except Exception:
         logger.exception("AI plan generation unexpected error user=%s", current_user.id)
         return {

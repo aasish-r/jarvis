@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SuggestionResponse(BaseModel):
@@ -18,6 +18,15 @@ class SuggestionResponse(BaseModel):
 
 class SuggestionEdit(BaseModel):
     body_text: str
+
+
+class PlanningSuggestionEdit(BaseModel):
+    target_task_id: str | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
+    due_date: date | None = None
+    estimated_minutes: int | None = Field(default=None, ge=1)
+    effort_category: str | None = None
+    prefer_tomorrow: bool | None = None
 
 
 class BulkActionItem(BaseModel):

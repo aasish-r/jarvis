@@ -6,6 +6,13 @@ export async function listPending(): Promise<Suggestion[]> {
   return res.data;
 }
 
+export async function listPlanning(journalDate: string): Promise<Suggestion[]> {
+  const res = await api.get<Suggestion[]>("/suggestions/planning", {
+    params: { journal_date: journalDate },
+  });
+  return res.data;
+}
+
 export async function getCount(): Promise<number> {
   const res = await api.get<{ count: number }>("/suggestions/count");
   return res.data.count;
@@ -16,6 +23,14 @@ export async function editSuggestion(
   body_text: string,
 ): Promise<Suggestion> {
   const res = await api.patch<Suggestion>(`/suggestions/${id}`, { body_text });
+  return res.data;
+}
+
+export async function editPlanningSuggestion(
+  id: string,
+  parsed_data: Record<string, unknown>,
+): Promise<Suggestion> {
+  const res = await api.patch<Suggestion>(`/suggestions/${id}/planning`, parsed_data);
   return res.data;
 }
 

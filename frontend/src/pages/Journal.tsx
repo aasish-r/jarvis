@@ -123,7 +123,7 @@ export function Journal() {
   const manualExtractionLabel =
     extractionStatus === "failed" ? "Retry extraction" : "Extract now";
   const canManuallyExtract =
-    !isToday &&
+    (!isToday || new Date().getHours() >= 23) &&
     text.trim().length > 0 &&
     ["pending", "stale", "failed"].includes(extractionStatus);
 
@@ -186,7 +186,7 @@ export function Journal() {
             disabled={extracting}
             className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {extracting ? "Thinking…" : manualExtractionLabel}
+            {extracting ? "Thinking…" : isToday ? "Extract insights" : manualExtractionLabel}
           </button>
         )}
       </div>

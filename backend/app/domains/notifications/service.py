@@ -122,12 +122,30 @@ async def create_weekly_ready(
     return notification
 
 
+async def create_next_day_plan_ready(
+    db: AsyncSession, user_id: str, target_date: date
+) -> Notification:
+    return await schedule(
+        db,
+        user_id,
+        kind="next_day_plan",
+        title="Plan tomorrow",
+        body="Your tasks and commitments are ready when you are.",
+        deep_link=(
+            f"/planner?date={target_date.isoformat()}&from=journal"
+            f"&journal_date={(target_date - timedelta(days=1)).isoformat()}"
+        ),
+        send_at=datetime.now(UTC),
+        ref_id=target_date.isoformat(),
+    )
+
+
 async def list_inbox(db: AsyncSession, user_id: str) -> list[Notification]:
     rows = await db.execute(
         select(Notification)
         .where(
             Notification.user_id == user_id,
-            Notification.kind == "weekly_reflection_ready",
+            Notification.kind.in_(("weekly_reflection_ready", "next_day_plan")),
         )
         .order_by(Notification.created_at.desc(), Notification.id.desc())
     )
@@ -139,7 +157,7 @@ async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Not
         select(Notification).where(
             Notification.id == notification_id,
             Notification.user_id == user_id,
-            Notification.kind == "weekly_reflection_ready",
+            Notification.kind.in_(("weekly_reflection_ready", "next_day_plan")),
         )
     )
     if notification is None:
