@@ -157,6 +157,10 @@ vi.mock("../../api/health", () => ({
   getBleedDays: vi.fn(async () => []),
   putBleedDay: vi.fn(),
   deleteBleedDay: vi.fn(),
+  getCycleContext: vi.fn(async () => ({ cycles: [], predicted: [] })),
+  startCycle: vi.fn(),
+  endCycle: vi.fn(),
+  deleteCycle: vi.fn(),
 }));
 
 import { getDashboard, getMeals, postCapture } from "../../api/fitness";
