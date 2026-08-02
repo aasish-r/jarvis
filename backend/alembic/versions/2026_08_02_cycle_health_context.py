@@ -1,7 +1,7 @@
 """add explicit menstrual cycle boundaries
 
 Revision ID: 2026_08_02_cycle_health_context
-Revises: 2026_07_30_whole_health_open_issues
+Revises: 2026_08_01_monthly_reflections
 Create Date: 2026-08-02
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2026_08_02_cycle_health_context"
-down_revision: str | Sequence[str] | None = "2026_07_30_whole_health_open_issues"
+down_revision: str | Sequence[str] | None = "2026_08_01_monthly_reflections"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
