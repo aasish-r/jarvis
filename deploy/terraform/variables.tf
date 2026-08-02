@@ -41,7 +41,7 @@ variable "llm_model" {
 variable "llm_planning_model" {
   description = "LiteLLM model used for the planning tier (day planner). Empty = falls back to llm_model."
   type        = string
-  default     = "deepseek/deepseek-reasoner"
+  default     = "deepseek/deepseek-chat"
 }
 
 variable "github_owner" {
