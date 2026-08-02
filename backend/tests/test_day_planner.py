@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.ai.day_planner import DayPlanner, _get_recent_feedback
+from app.ai.day_planner import DayPlanner, _get_recent_feedback, material_tradeoff_question
 from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
 from app.domains.audit.models import AiAuditLog
@@ -48,6 +48,23 @@ def _make_plan(
         skipped_tasks=skipped or [],
         plan_summary="Test plan",
     )
+
+
+def test_material_tradeoff_question_only_when_priorities_do_not_fit():
+    day_plan = SimpleNamespace(
+        unscheduled_tasks=[
+            SimpleNamespace(id="a", title="Proposal", estimated_minutes=480),
+            SimpleNamespace(id="b", title="Interview prep", estimated_minutes=480),
+        ],
+        scheduled_blocks=[
+            SimpleNamespace(starts_at=datetime(2026, 7, 1, 8), ends_at=datetime(2026, 7, 1, 20))
+        ],
+    )
+
+    question = material_tradeoff_question(day_plan, [{"task_id": "a"}, {"task_id": "b"}])
+
+    assert question["id"] == "journal_priority_tradeoff"
+    assert len(question["choices"]) == 2
 
 
 def _make_block(

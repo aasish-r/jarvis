@@ -145,6 +145,7 @@ def extraction_prompt(
     item_types = (
         '"task", "task_action", "workout", "weight", "meal", "meal_skip", '
         '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone", '
+        '"task_update", "tomorrow_candidate", '
         '"physical_health_issue", "mental_health_issue"'
     )
     learning_guidance = ""
@@ -167,6 +168,11 @@ def extraction_prompt(
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
         f"{_TASK_PARSED_DATA_SPEC}"
+        "  - task_update: {target_task_id, priority (1-5 optional), "
+        "due_date (YYYY-MM-DD optional), estimated_minutes (optional), "
+        "prefer_tomorrow (boolean)}. Use only for a clear existing task.\n"
+        "  - tomorrow_candidate: {target_task_id (optional), prefer_tomorrow: true}. Use when the "
+        "user says they want to do an existing task tomorrow but does not state it is due.\n"
         "  - workout: {log_type, date (YYYY-MM-DD, default today), "
         "exercise_name, duration_minutes, value, unit, "
         "is_pr, calories_burned_user_declared, notes}\n"

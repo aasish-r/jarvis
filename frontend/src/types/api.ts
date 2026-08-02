@@ -1156,6 +1156,7 @@ export interface AiPlanResponse {
   }>;
   attempts: number;
   message?: string;
+  question?: { id: string; prompt: string; choices: Array<{ id: string; label: string }> };
 }
 
 export interface AiPlanFeedback {

@@ -34,6 +34,8 @@ interface Props {
   isGenerating?: boolean;
   /** Whether a proposal exists */
   hasProposal?: boolean;
+  question?: { prompt: string; choices: Array<{ id: string; label: string }> } | null;
+  onAnswerQuestion?: (answer: string) => void;
 }
 
 export function ReasoningRail({
@@ -49,6 +51,8 @@ export function ReasoningRail({
   onGenerate,
   isGenerating = false,
   hasProposal = false,
+  question,
+  onAnswerQuestion,
 }: Props) {
   const hasActiveProposal = proposal !== null && proposal !== undefined;
 
@@ -70,7 +74,13 @@ export function ReasoningRail({
         {digitalWellbeing && (
           <DigitalWellbeingRailCard digitalWellbeing={digitalWellbeing} />
         )}
-        {hasActiveProposal ? (
+        {question ? (
+          <div className="rounded-md border border-accent-gold-pale bg-[rgba(200,155,99,0.04)] p-3">
+            <div className="text-[10px] uppercase tracking-wider text-accent-gold">Jarvis needs your call</div>
+            <p className="mt-2 text-[12px] text-text-primary">{question.prompt}</p>
+            <div className="mt-3 space-y-2">{question.choices.map((choice) => <button key={choice.id} type="button" onClick={() => onAnswerQuestion?.(choice.id)} className="w-full rounded border border-border-default px-2 py-2 text-left text-xs text-text-primary hover:bg-bg-page">{choice.label}</button>)}</div>
+          </div>
+        ) : hasActiveProposal ? (
           <>
             <StrategyCard summary={proposal.plan_summary} />
             <ReasoningTimeline

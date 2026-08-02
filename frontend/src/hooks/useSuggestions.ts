@@ -3,6 +3,7 @@ import {
   approveSuggestion,
   dismissSuggestion,
   editSuggestion,
+  editPlanningSuggestion,
   getCount,
   listPending,
 } from "../api/suggestions";
@@ -40,6 +41,7 @@ export function useSuggestions() {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["suggestions"] });
     queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
+    queryClient.invalidateQueries({ queryKey: ["planningSuggestions"] });
     queryClient.invalidateQueries({ queryKey: ["fitness"] });
   };
 
@@ -70,6 +72,12 @@ export function useSuggestions() {
     onSuccess: invalidate,
     onError: onError("edit"),
   });
+  const editPlanningMut = useMutation({
+    mutationFn: ({ id, parsedData }: { id: string; parsedData: Record<string, unknown> }) =>
+      editPlanningSuggestion(id, parsedData),
+    onSuccess: invalidate,
+    onError: onError("edit"),
+  });
 
   return {
     suggestions,
@@ -79,6 +87,8 @@ export function useSuggestions() {
     dismiss: dismissMut.mutateAsync,
     edit: (id: string, bodyText: string) =>
       editMut.mutateAsync({ id, bodyText }),
+    editPlanning: (id: string, parsedData: Record<string, unknown>) =>
+      editPlanningMut.mutateAsync({ id, parsedData }),
     refresh: invalidate,
   };
 }

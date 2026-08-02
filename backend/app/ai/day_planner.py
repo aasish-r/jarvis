@@ -14,6 +14,7 @@ import json
 import logging
 import re
 from datetime import UTC, date, datetime, timedelta
+from inspect import isawaitable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +32,37 @@ from app.domains.planner.validator import validate_proposed_plan
 
 logger = logging.getLogger(__name__)
 
+
+async def _get_journal_tomorrow_preferences(
+    db: AsyncSession, user_id: str, target_date: date
+) -> str:
+    from app.core.models import InputSource
+    from app.domains.suggestions.models import Suggestion
+
+    rows = await db.execute(
+        select(Suggestion)
+        .join(InputSource, Suggestion.input_source_id == InputSource.id)
+        .where(
+            Suggestion.user_id == user_id,
+            Suggestion.status == "approved",
+            Suggestion.type.in_(("task_update", "tomorrow_candidate")),
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            InputSource.date == target_date - timedelta(days=1),
+        )
+    )
+    items = []
+    suggestions = rows.scalars()
+    if isawaitable(suggestions):
+        suggestions.close()
+        return ""
+    for suggestion in suggestions:
+        parsed = suggestion.parsed_data or {}
+        if parsed.get("prefer_tomorrow"):
+            items.append({"task_id": parsed.get("target_task_id"), "reason": suggestion.body_text})
+    return json.dumps(items) if items else ""
+
+
 DAY_PLAN_SYSTEM = (
     "You are Jarvis, a personal life coach AI. "
     "Plan the user's day by scheduling their pending tasks into time blocks.\n\n"
@@ -39,7 +71,7 @@ DAY_PLAN_SYSTEM = (
     "- Priority 1-2 tasks get the best focus windows (morning for deep work)\n"
     "- Respect estimated_minutes for each task\n"
     "- GCal events are immovable constraints — never overlap them\n"
-    "- You may suggest moving existing manually-scheduled blocks if it improves the plan\n"
+    "- Existing scheduled blocks are already accepted commitments — never move or replace them\n"
     "- You may leave tasks unscheduled if the day is too full — include them "
     "in skipped_tasks with reasoning\n"
     "- Mix effort categories within the day — alternate deep work with lighter tasks\n"
@@ -72,7 +104,7 @@ DAY_PLAN_SYSTEM = (
     "- task_ids references the actual task IDs from the pending tasks list\n"
     "- For task blocks, preserve the linked task life_area when available\n"
     "- For non-task blocks, choose life_area explicitly as work or personal\n"
-    "- is_existing_move=true when you suggest moving an existing scheduled block\n"
+    "- is_existing_move must always be false\n"
     "- Do NOT overlap blocks with each other or with GCal events\n"
     "- Keep all blocks within the available window\n"
 )
@@ -80,6 +112,29 @@ DAY_PLAN_SYSTEM = (
 MAX_ATTEMPTS = 3
 _VALID_LIFE_AREAS = {"work", "personal"}
 _LEARNING_CONTEXT_LIMIT = 8
+
+
+def material_tradeoff_question(day_plan, preferences: list[dict]) -> dict | None:
+    preferred_ids = {item.get("task_id") for item in preferences if item.get("task_id")}
+    preferred = [task for task in day_plan.unscheduled_tasks if task.id in preferred_ids]
+    preferred_minutes = sum(task.estimated_minutes or 30 for task in preferred)
+    committed_minutes = sum(
+        max(0, int((block.ends_at - block.starts_at).total_seconds() // 60))
+        for block in day_plan.scheduled_blocks
+    )
+    if len(preferred) < 2 or preferred_minutes <= max(0, 14 * 60 - committed_minutes):
+        return None
+    names = ", ".join(task.title for task in preferred[:2])
+    return {
+        "id": "journal_priority_tradeoff",
+        "prompt": f"Tomorrow cannot fit both journal priorities: {names}. Which should lead?",
+        "choices": [
+            {"id": preferred[0].id, "label": preferred[0].title},
+            {"id": preferred[1].id, "label": preferred[1].title},
+        ],
+    }
+
+
 _LEARNING_MATCH_STOPWORDS = frozenset(
     {
         "about",
@@ -174,6 +229,7 @@ class DayPlanner:
         day_plan: DayPlan,
         day_start: str = "08:00",
         day_end: str = "22:00",
+        planning_answer: str | None = None,
     ) -> dict:
         """Generate a validated AI day plan proposal.
 
@@ -199,6 +255,16 @@ class DayPlanner:
         learnings_context = await _get_active_learnings_context(db, user_id, learning_match_context)
         if learnings_context:
             user_msg += f"\n\nRelevant learnings:\n{learnings_context}"
+
+        tomorrow_preferences = await _get_journal_tomorrow_preferences(db, user_id, day_plan.date)
+        if tomorrow_preferences:
+            user_msg += f"\n\nJournal priorities for today:\n{tomorrow_preferences}"
+            preferences = json.loads(tomorrow_preferences)
+            question = material_tradeoff_question(day_plan, preferences)
+            if question and not planning_answer:
+                return {"error": False, "question": question, "attempts": 0}
+            if planning_answer:
+                user_msg += f"\n\nUser chose this priority for the tradeoff: {planning_answer}"
 
         # Retry loop (D-07: up to 2 retries = 3 total attempts)
         attempts = 0
