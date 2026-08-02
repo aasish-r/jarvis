@@ -392,6 +392,7 @@ async def test_timeline_is_owned_and_includes_overlapping_physical_and_mental_re
         "severity": 6,
         "context": "after a late night",
         "issue_status": "open",
+        "cycle_timing": None,
     }
     assert (
         await client.get(
