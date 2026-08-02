@@ -42,6 +42,20 @@ async def test_weekly_ready_creator_reuses_existing_item(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_next_day_reminder_is_visible_and_reused(db, sample_user):
+    from app.domains.notifications.service import create_next_day_plan_ready, list_inbox
+
+    first = await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 3))
+    first.read_at = date(2026, 8, 2)
+    second = await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 3))
+
+    assert second.id == first.id
+    assert second.read_at is None
+    assert second in await list_inbox(db, sample_user.id)
+    assert second.deep_link == "/planner?date=2026-08-03&from=journal&journal_date=2026-08-02"
+
+
+@pytest.mark.asyncio
 async def test_inbox_returns_current_users_weekly_ready_item(client, auth_headers, db):
     from app.domains.notifications.service import create_weekly_ready
 

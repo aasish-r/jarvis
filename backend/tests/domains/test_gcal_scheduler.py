@@ -60,18 +60,23 @@ async def test_reflection_job_generates_daily_and_weekly_only_at_sunday_2200(mon
 
 
 @pytest.mark.asyncio
-async def test_reflection_job_extracts_the_completed_local_journal_day_at_0010(monkeypatch):
+async def test_reflection_job_extracts_current_journal_and_reminds_at_2300(monkeypatch):
     extract = AsyncMock()
+    reminder = AsyncMock()
     monkeypatch.setattr(
         scheduler_module,
         "list_user_timezones",
         AsyncMock(return_value=[("ist", "Isha", "Asia/Kolkata")]),
     )
     monkeypatch.setattr(scheduler_module, "extract_journal_for_user", extract, raising=False)
+    monkeypatch.setattr(
+        scheduler_module, "create_next_day_reminder_for_user", reminder, raising=False
+    )
 
-    await _scheduled_reflections_job(now=datetime(2026, 8, 1, 18, 40, tzinfo=UTC))
+    await _scheduled_reflections_job(now=datetime(2026, 8, 1, 17, 30, tzinfo=UTC))
 
     extract.assert_awaited_once_with("ist", date(2026, 8, 1))
+    reminder.assert_awaited_once_with("ist", date(2026, 8, 2))
 
 
 @pytest.mark.asyncio
