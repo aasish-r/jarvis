@@ -29,7 +29,7 @@ Review the mockup, spec, and plan against the original intent and existing contr
 
 Implement the approved minimum. Reuse existing components and service boundaries. Keep domain reads/writes scoped by `user_id`, preserve review-before-save for AI-derived records, and do not change API contracts while doing visual-only work.
 
-Run focused tests while working, then the relevant full checks. For browser-facing changes, use the local browser workflow: start at `/login`, test the changed route plus an adjacent route, console/network errors, empty and populated states, and desktop/mobile layouts. Use `localhost:5173` if `127.0.0.1:5173` does not bind.
+Run focused tests while working, then the relevant full checks. For browser-facing changes, use the local browser workflow: start at `/login` with the test credentials in `.env.test.local`, test the changed route plus an adjacent route, console/network errors, empty and populated states, and desktop/mobile layouts. Use `localhost:5173` if `127.0.0.1:5173` does not bind.
 
 Before every commit, run:
 
