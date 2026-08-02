@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteBleedDay, getBleedDays, putBleedDay } from "../api/health";
+import { deleteBleedDay, deleteCycle, endCycle, getBleedDays, getCycleContext, putBleedDay, startCycle } from "../api/health";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
 import type { BleedDayUpsert } from "../types/health";
 
@@ -13,8 +13,15 @@ export function usePeriod(month: Date) {
     queryKey: ["health", "period", dateFrom],
     queryFn: () => getBleedDays(dateFrom, dateTo > todayLocalIso() ? todayLocalIso() : dateTo),
   });
+  const context = useQuery({
+    queryKey: ["health", "period-context", dateFrom],
+    queryFn: () => getCycleContext(dateFrom, dateTo > todayLocalIso() ? todayLocalIso() : dateTo),
+  });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["health", "period"] });
   const save = useMutation({ mutationFn: ({ date, payload }: { date: string; payload: BleedDayUpsert }) => putBleedDay(date, payload), onSuccess: refresh });
   const remove = useMutation({ mutationFn: deleteBleedDay, onSuccess: refresh });
-  return { days: query.data ?? emptyDays, save, remove };
+  const start = useMutation({ mutationFn: startCycle, onSuccess: refresh });
+  const end = useMutation({ mutationFn: ({ startDate, endDate }: { startDate: string; endDate: string | null }) => endCycle(startDate, endDate), onSuccess: refresh });
+  const removeCycle = useMutation({ mutationFn: deleteCycle, onSuccess: refresh });
+  return { days: query.data ?? emptyDays, context: context.data, save, remove, start, end, removeCycle };
 }

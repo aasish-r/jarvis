@@ -23,6 +23,7 @@ const timeline = [
     severity: 2,
     context: null,
     issue_status: "open" as const,
+    cycle_timing: "3 days after your recorded period ended",
   },
   {
     occurrence_id: "mental-1",
@@ -58,6 +59,7 @@ describe("WholeHealth", () => {
     expect(screen.getByText("Anxiety")).toBeVisible();
     expect(screen.getByText("Physical")).toBeVisible();
     expect(screen.getByText("Mental")).toBeVisible();
+    expect(screen.getAllByText("3 days after your recorded period ended").length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Prepare a visit brief" })).toHaveAttribute(
       "href",
       "/health/visit-brief?domain=combined",

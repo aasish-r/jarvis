@@ -1,11 +1,19 @@
 from collections.abc import Collection
-from datetime import date
+from datetime import date, timedelta
+from statistics import median
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.health.models import MenstrualBleedDay
-from app.domains.health.schemas import BleedDayUpsert, PeriodOverlap
+from app.domains.health.models import MenstrualBleedDay, MenstrualCycle
+from app.domains.health.schemas import (
+    BleedDayUpsert,
+    CycleContext,
+    CycleRangeContext,
+    MenstrualCycleCreate,
+    MenstrualCycleUpdate,
+    PeriodOverlap,
+)
 
 
 async def list_bleed_days(
@@ -68,4 +76,145 @@ async def period_overlap(db: AsyncSession, user_id: str, dates: Collection[date]
     overlap_dates = sorted(result.scalars())
     return PeriodOverlap(
         reported_days=len(dates), overlap_days=len(overlap_dates), overlap_dates=overlap_dates
+    )
+
+
+async def list_cycles(
+    db: AsyncSession, user_id: str, date_from: date, date_to: date
+) -> list[MenstrualCycle]:
+    rows = await db.execute(
+        select(MenstrualCycle)
+        .where(MenstrualCycle.user_id == user_id, MenstrualCycle.start_date <= date_to)
+        .where((MenstrualCycle.end_date.is_(None)) | (MenstrualCycle.end_date >= date_from))
+        .order_by(MenstrualCycle.start_date)
+    )
+    return list(rows.scalars())
+
+
+async def start_cycle(db: AsyncSession, user_id: str, data: MenstrualCycleCreate) -> MenstrualCycle:
+    cycle = await db.scalar(
+        select(MenstrualCycle).where(
+            MenstrualCycle.user_id == user_id, MenstrualCycle.start_date == data.start_date
+        )
+    )
+    if cycle is None:
+        cycle = MenstrualCycle(user_id=user_id, start_date=data.start_date)
+        db.add(cycle)
+    await db.flush()
+    await db.refresh(cycle)
+    return cycle
+
+
+async def update_cycle(
+    db: AsyncSession, user_id: str, start_date: date, data: MenstrualCycleUpdate
+) -> MenstrualCycle:
+    cycle = await db.scalar(
+        select(MenstrualCycle).where(
+            MenstrualCycle.user_id == user_id, MenstrualCycle.start_date == start_date
+        )
+    )
+    if cycle is None:
+        raise LookupError("Period not found")
+    if data.end_date is not None:
+        overlaps = await db.scalar(
+            select(MenstrualCycle.id).where(
+                MenstrualCycle.user_id == user_id,
+                MenstrualCycle.id != cycle.id,
+                MenstrualCycle.start_date <= data.end_date,
+                MenstrualCycle.end_date.is_not(None),
+                MenstrualCycle.end_date >= cycle.start_date,
+            )
+        )
+        if overlaps:
+            raise ValueError("Period dates overlap another recorded period")
+    cycle.end_date = data.end_date
+    await db.flush()
+    await db.refresh(cycle)
+    return cycle
+
+
+async def delete_cycle(db: AsyncSession, user_id: str, start_date: date) -> bool:
+    cycle = await db.scalar(
+        select(MenstrualCycle).where(
+            MenstrualCycle.user_id == user_id, MenstrualCycle.start_date == start_date
+        )
+    )
+    if cycle is None:
+        return False
+    await db.delete(cycle)
+    await db.flush()
+    return True
+
+
+async def cycle_context(db: AsyncSession, user_id: str, target: date) -> CycleContext:
+    cycles = (
+        (
+            await db.execute(
+                select(MenstrualCycle)
+                .where(MenstrualCycle.user_id == user_id)
+                .order_by(MenstrualCycle.start_date)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    starts = [cycle.start_date for cycle in cycles]
+    if len(starts) < 2:
+        current = next((cycle for cycle in reversed(cycles) if cycle.start_date <= target), None)
+        if current and (current.end_date is None or target <= current.end_date):
+            return CycleContext(label="During your recorded period", confidence="building")
+        if (
+            current
+            and current.end_date
+            and target > current.end_date
+            and target <= current.end_date + timedelta(days=7)
+        ):
+            return CycleContext(
+                label=f"{(target - current.end_date).days} days after your recorded period ended",
+                confidence="building",
+            )
+        return CycleContext(confidence="building")
+    recent_starts = starts[-7:]
+    interval = round(
+        median(
+            [
+                (later - earlier).days
+                for earlier, later in zip(recent_starts[:-1], recent_starts[1:], strict=True)
+            ]
+        )
+    )
+    current = next((cycle for cycle in reversed(cycles) if cycle.start_date <= target), None)
+    estimated_next = starts[-1] + timedelta(days=interval)
+    if current and (current.end_date is None or target <= current.end_date):
+        return CycleContext(
+            label="During your recorded period",
+            confidence="estimated",
+            estimated_next_start=estimated_next,
+        )
+    if (
+        current
+        and current.end_date
+        and target > current.end_date
+        and target <= current.end_date + timedelta(days=7)
+    ):
+        return CycleContext(
+            label=f"{(target - current.end_date).days} days after your recorded period ended",
+            confidence="estimated",
+            estimated_next_start=estimated_next,
+        )
+    if target < estimated_next and estimated_next - target <= timedelta(days=7):
+        return CycleContext(
+            label=f"{(estimated_next - target).days} days before your estimated next period",
+            confidence="estimated",
+            estimated_next_start=estimated_next,
+        )
+    return CycleContext(confidence="estimated", estimated_next_start=estimated_next)
+
+
+async def cycle_range_context(
+    db: AsyncSession, user_id: str, date_from: date, date_to: date
+) -> CycleRangeContext:
+    context = await cycle_context(db, user_id, date_to)
+    return CycleRangeContext(
+        **context.model_dump(), cycles=await list_cycles(db, user_id, date_from, date_to)
     )

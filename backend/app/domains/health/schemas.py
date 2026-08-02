@@ -209,6 +209,7 @@ class HealthTimelineItem(BaseModel):
     severity: int | None
     context: str | None
     issue_status: HealthIssueStatus
+    cycle_timing: str | None = None
 
 
 class HealthIssueSummary(HealthIssueResponse):
@@ -277,6 +278,34 @@ class PeriodOverlap(BaseModel):
     reported_days: int
     overlap_days: int
     overlap_dates: list[date]
+
+
+class MenstrualCycleCreate(BaseModel):
+    start_date: date
+
+
+class MenstrualCycleUpdate(BaseModel):
+    end_date: date | None = None
+
+
+class MenstrualCycleResponse(BaseModel):
+    id: str
+    start_date: date
+    end_date: date | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CycleContext(BaseModel):
+    label: str | None = None
+    confidence: Literal["building", "estimated"]
+    estimated_next_start: date | None = None
+
+
+class CycleRangeContext(CycleContext):
+    cycles: list[MenstrualCycleResponse] = Field(default_factory=list)
 
 
 class HealthSuggestionConfirmRequest(HealthOccurrenceCreate):

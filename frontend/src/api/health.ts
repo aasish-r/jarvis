@@ -1,5 +1,5 @@
 import api from "./client";
-import type { BleedDay, BleedDayUpsert, HealthAttachmentPatch, HealthDomain, HealthIssue, HealthIssueDetail, HealthIssueListStatus, HealthIssuePatch, HealthIssueSummary, HealthMerge, HealthMergeCandidate, HealthMergeRequest, HealthOccurrence, HealthOccurrenceCreate, HealthOccurrencePatch, HealthQuickAddExtraction, HealthQuickAddResult, HealthSuggestion, HealthTimelineItem, VisitBrief, VisitBriefCreate, VisitBriefPatch, VisitBriefScope } from "../types/health";
+import type { BleedDay, BleedDayUpsert, CycleContext, HealthAttachmentPatch, HealthDomain, HealthIssue, HealthIssueDetail, HealthIssueListStatus, HealthIssuePatch, HealthIssueSummary, HealthMerge, HealthMergeCandidate, HealthMergeRequest, HealthOccurrence, HealthOccurrenceCreate, HealthOccurrencePatch, HealthQuickAddExtraction, HealthQuickAddResult, HealthSuggestion, HealthTimelineItem, MenstrualCycle, VisitBrief, VisitBriefCreate, VisitBriefPatch, VisitBriefScope } from "../types/health";
 
 export async function listHealthIssues(domain: HealthDomain, params: { date_from?: string; date_to?: string; category?: string; status?: HealthIssueListStatus } = {}) { return (await api.get<HealthIssueSummary[]>("/health/issues", { params: { domain, ...params } })).data; }
 export async function getHealthIssue(id: string, params: { date_from?: string; date_to?: string } = {}) { return (await api.get<HealthIssueDetail>(`/health/issues/${id}`, { params })).data; }
@@ -19,6 +19,10 @@ export async function reverseHealthIssueMerge(id: string) { return (await api.po
 export async function getBleedDays(date_from: string, date_to: string) { return (await api.get<BleedDay[]>("/health/period", { params: { date_from, date_to } })).data; }
 export async function putBleedDay(date: string, payload: BleedDayUpsert) { return (await api.put<BleedDay>(`/health/period/${date}`, payload)).data; }
 export async function deleteBleedDay(date: string) { await api.delete(`/health/period/${date}`); }
+export async function getCycleContext(date_from: string, date_to: string) { return (await api.get<CycleContext>("/health/period/context", { params: { date_from, date_to } })).data; }
+export async function startCycle(start_date: string) { return (await api.post<MenstrualCycle>("/health/period/cycles", { start_date })).data; }
+export async function endCycle(start_date: string, end_date: string | null) { return (await api.put<MenstrualCycle>(`/health/period/cycles/${start_date}`, { end_date })).data; }
+export async function deleteCycle(start_date: string) { await api.delete(`/health/period/cycles/${start_date}`); }
 export async function createVisitBrief(payload: VisitBriefCreate) { return (await api.post<VisitBrief>("/health/briefs", payload)).data; }
 export async function listVisitBriefs(domain: VisitBriefScope) { return (await api.get<VisitBrief[]>("/health/briefs", { params: { domain } })).data; }
 export async function getVisitBrief(id: string) { return (await api.get<VisitBrief>(`/health/briefs/${id}`)).data; }

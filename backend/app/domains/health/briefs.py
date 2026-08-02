@@ -10,7 +10,7 @@ from app.domains.health.models import (
     VisitBrief,
 )
 from app.domains.health.occurrences import covered_dates, merged_issue_ids, observed_runs
-from app.domains.health.periods import period_overlap
+from app.domains.health.periods import cycle_context, period_overlap
 from app.domains.health.schemas import VisitBriefCreate, VisitBriefUpdate
 
 
@@ -191,12 +191,20 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
             elif response:
                 lines.append(f"Reported response: {response}.")
         if brief.include_period_overlap and days:
-            overlap = await period_overlap(db, user_id, days)
-            lines.append(
-                "Period overlap: "
-                f"{overlap.overlap_days} of {overlap.reported_days} reported days "
-                "overlapped with recorded bleeding"
-            )
+            timing = []
+            for day in sorted(days):
+                label = (await cycle_context(db, user_id, day)).label
+                if label:
+                    timing.append(label)
+            if timing:
+                lines.append(f"Cycle timing: {'; '.join(dict.fromkeys(timing))}.")
+            else:
+                overlap = await period_overlap(db, user_id, days)
+                lines.append(
+                    "Period overlap: "
+                    f"{overlap.overlap_days} of {overlap.reported_days} reported days "
+                    "overlapped with recorded bleeding"
+                )
         if brief.include_excerpts:
             excerpts = [
                 item
