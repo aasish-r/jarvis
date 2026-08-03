@@ -1149,6 +1149,10 @@ export interface ProposedDayPlan {
 export interface AiPlanResponse {
   error: boolean;
   proposal?: ProposedDayPlan;
+  soft_warnings?: Array<{
+    guideline_id: string;
+    detail: string;
+  }>;
   violations?: Array<{
     block_index: number;
     constraint: string;

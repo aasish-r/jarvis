@@ -10,6 +10,8 @@ Public API:
 
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel
 
 from app.ai.schemas import ProposedDayPlan
@@ -31,6 +33,50 @@ class ValidationResult(BaseModel):
     is_valid: bool
     hard_violations: list[HardViolation] = []
     soft_warnings: list[SoftWarning] = []
+
+
+def parse_work_duration_target(text: str) -> int | None:
+    """Return a work-duration target in minutes from a text-first guideline."""
+    match = re.search(
+        r"\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|minutes?|mins?|min)\s+(?:on\s+|of\s+)?work\b",
+        text,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    amount = float(match.group(1))
+    unit = match.group(2).lower()
+    return round(amount * 60) if unit.startswith("h") else round(amount)
+
+
+def validate_work_duration_guidelines(
+    proposed: ProposedDayPlan, guidelines: list[object]
+) -> list[SoftWarning]:
+    """Warn when proposed work blocks fall short of text-derived work targets."""
+    work_minutes = sum(
+        max(0, _time_to_minutes(block.ends_at) - _time_to_minutes(block.starts_at))
+        for block in proposed.blocks
+        if block.life_area == "work"
+    )
+    warnings: list[SoftWarning] = []
+    for guideline in guidelines:
+        text = getattr(getattr(guideline, "generic", None), "text", "")
+        target = parse_work_duration_target(text)
+        if target is None or work_minutes >= target:
+            continue
+        shortfall = target - work_minutes
+        target_label = f"{target // 60}-hour" if target % 60 == 0 else f"{target}-minute"
+        warnings.append(
+            SoftWarning(
+                block_index=-1,
+                guideline_id=getattr(guideline, "guideline_id", ""),
+                detail=(
+                    f"{work_minutes} minutes of work planned; {shortfall} minutes short of the "
+                    f"{target_label} target."
+                ),
+            )
+        )
+    return warnings
 
 
 def _parse_hhmm(time_str: str) -> tuple[int, int]:

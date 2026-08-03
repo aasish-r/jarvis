@@ -28,7 +28,11 @@ from app.domains.planner.schemas import (
     TaskSummaryOut,
     TimeBlockOut,
 )
-from app.domains.planner.validator import validate_proposed_plan
+from app.domains.planner.validator import (
+    parse_work_duration_target,
+    validate_proposed_plan,
+    validate_work_duration_guidelines,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +222,35 @@ def _apply_life_area_fallback(
     return proposal.model_copy(update={"blocks": blocks})
 
 
+def _weekday_work_guidelines(day_plan: DayPlan) -> list[GuidelineProgressOut]:
+    if day_plan.date.weekday() >= 5:
+        return []
+    return [
+        guideline
+        for guideline in day_plan.guidelines
+        if guideline.kind == "generic"
+        and guideline.dow_applies_today
+        and parse_work_duration_target(guideline.generic.text) is not None
+    ]
+
+
+def _prioritize_weekday_tasks(
+    tasks: list[TaskSummaryOut], target_date: date
+) -> list[TaskSummaryOut]:
+    if target_date.weekday() >= 5:
+        return tasks
+
+    def priority(task: TaskSummaryOut) -> int:
+        due_date = getattr(task, "due_date", None)
+        if getattr(task, "life_area", "personal") == "personal" and (
+            getattr(task, "priority", None) == 1 or (due_date and due_date <= target_date)
+        ):
+            return 0
+        return 1 if getattr(task, "life_area", "personal") == "work" else 2
+
+    return sorted(tasks, key=priority)
+
+
 class DayPlanner:
     def __init__(self, llm: LiteLLMClient):
         self.llm = llm
@@ -241,6 +274,7 @@ class DayPlanner:
         user_msg = self._build_prompt(day_plan, day_start, day_end)
         learning_match_context = user_msg
         task_life_areas = _collect_task_life_areas(day_plan)
+        work_duration_guidelines = _weekday_work_guidelines(day_plan)
 
         # Add conditional cross-domain context
         sleep_context = await _get_recent_sleep(db, user_id, day_plan.date)
@@ -269,6 +303,7 @@ class DayPlanner:
         # Retry loop (D-07: up to 2 retries = 3 total attempts)
         attempts = 0
         last_violations = []
+        work_target_retry_used = False
 
         for attempt in range(MAX_ATTEMPTS):
             attempts = attempt + 1
@@ -315,12 +350,13 @@ class DayPlanner:
             active_generic = [
                 g for g in day_plan.guidelines if g.kind == "generic" and g.dow_applies_today
             ]
-            if active_generic:
+            generic_to_audit = [g for g in active_generic if g not in work_duration_guidelines]
+            if generic_to_audit:
                 from app.ai.guideline_evaluator import validate_generic_plan
                 from app.domains.planner.validator import HardViolation, SoftWarning
 
                 generic_violations = await validate_generic_plan(
-                    self.llm, result.blocks, active_generic
+                    self.llm, result.blocks, generic_to_audit
                 )
 
                 for v in generic_violations:
@@ -351,7 +387,15 @@ class DayPlanner:
 
                 validation.is_valid = len(validation.hard_violations) == 0
 
+            work_warnings = validate_work_duration_guidelines(result, work_duration_guidelines)
+
+            if validation.is_valid and work_warnings and not work_target_retry_used:
+                work_target_retry_used = True
+                last_violations = work_warnings
+                continue
+
             if validation.is_valid:
+                validation.soft_warnings.extend(work_warnings)
                 # Log success (AIPLAN-08)
                 await log_llm_call(
                     db=db,
@@ -380,6 +424,7 @@ class DayPlanner:
                     "error": False,
                     "proposal": result.model_dump(),
                     "attempts": attempts,
+                    "soft_warnings": [w.model_dump() for w in validation.soft_warnings],
                 }
 
             # Validation failed — prepare for retry
@@ -445,13 +490,24 @@ class DayPlanner:
 
         # Section 4: Pending tasks to schedule
         if day_plan.unscheduled_tasks:
-            tasks_text = _format_tasks(day_plan.unscheduled_tasks)
+            tasks = _prioritize_weekday_tasks(day_plan.unscheduled_tasks, day_plan.date)
+            tasks_text = _format_tasks(tasks)
             sections.append(f"Pending tasks to schedule:\n{tasks_text}")
 
         # Section 5: Guidelines (with weekly pace per D-11)
         if day_plan.guidelines:
             guidelines_text = _format_guidelines(day_plan.guidelines)
             sections.append(f"Guidelines:\n{guidelines_text}")
+
+        work_guidelines = _weekday_work_guidelines(day_plan)
+        if work_guidelines:
+            targets = ", ".join(g.generic.text for g in work_guidelines)
+            sections.append(
+                "Weekday work priority:\n"
+                f"- First reserve enough work blocks to meet: {targets}\n"
+                "- Then schedule remaining work before ordinary personal tasks\n"
+                "- Personal priority-1 and due/overdue tasks may take precedence"
+            )
 
         return "\n\n".join(sections)
 

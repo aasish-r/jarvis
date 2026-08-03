@@ -34,6 +34,7 @@ interface Props {
   isGenerating?: boolean;
   /** Whether a proposal exists */
   hasProposal?: boolean;
+  softWarnings?: Array<{ guideline_id: string; detail: string }>;
   question?: { prompt: string; choices: Array<{ id: string; label: string }> } | null;
   onAnswerQuestion?: (answer: string) => void;
 }
@@ -51,6 +52,7 @@ export function ReasoningRail({
   onGenerate,
   isGenerating = false,
   hasProposal = false,
+  softWarnings = [],
   question,
   onAnswerQuestion,
 }: Props) {
@@ -83,6 +85,14 @@ export function ReasoningRail({
         ) : hasActiveProposal ? (
           <>
             <StrategyCard summary={proposal.plan_summary} />
+            {softWarnings.map((warning) => (
+              <div
+                key={`${warning.guideline_id}-${warning.detail}`}
+                className="mb-3 rounded-md border border-accent-gold-pale bg-[rgba(200,155,99,0.04)] p-3 text-[12px] leading-relaxed text-text-secondary"
+              >
+                {warning.detail}
+              </div>
+            ))}
             <ReasoningTimeline
               blocks={proposal.blocks}
               blockStatuses={

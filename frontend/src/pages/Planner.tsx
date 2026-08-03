@@ -388,6 +388,7 @@ export function Planner() {
           onGenerate={() => generate()}
           isGenerating={isGenerating}
           hasProposal={!!proposal}
+          softWarnings={generateResult?.soft_warnings}
           question={generateResult?.question}
           onAnswerQuestion={(answer) => generate(answer)}
         />

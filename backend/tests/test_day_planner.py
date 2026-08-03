@@ -17,7 +17,11 @@ from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
 from app.domains.audit.models import AiAuditLog
 from app.domains.planner.schemas import DayPlan
-from app.domains.planner.validator import validate_proposed_plan
+from app.domains.planner.validator import (
+    parse_work_duration_target,
+    validate_proposed_plan,
+    validate_work_duration_guidelines,
+)
 
 
 @pytest.fixture
@@ -104,6 +108,40 @@ class TestValidatorValidPlan:
         assert result.is_valid is True
         assert result.hard_violations == []
         assert result.soft_warnings == []
+
+
+class TestWorkDurationGuidelines:
+    def test_parses_hours_from_work_guideline(self):
+        assert parse_work_duration_target("Focus for 4 hours on work") == 240
+
+    def test_warns_when_proposal_is_short_of_parsed_work_target(self):
+        plan = _make_plan(
+            blocks=[
+                ProposedBlock(
+                    starts_at="09:00",
+                    ends_at="10:30",
+                    block_type="focus",
+                    life_area="work",
+                    task_ids=[],
+                    reasoning="Work first",
+                )
+            ]
+        )
+        guidelines = [
+            SimpleNamespace(
+                guideline_id="work-hours",
+                generic=SimpleNamespace(text="Focus for 2 hours on work"),
+            )
+        ]
+
+        warnings = validate_work_duration_guidelines(plan, guidelines)
+
+        assert len(warnings) == 1
+        assert warnings[0].guideline_id == "work-hours"
+        assert (
+            warnings[0].detail
+            == "90 minutes of work planned; 30 minutes short of the 2-hour target."
+        )
 
 
 class TestValidatorGcalOverlap:
@@ -252,6 +290,87 @@ class TestDayPlannerLifeAreaFallback:
 
         assert result["error"] is False
         assert result["proposal"]["blocks"][0]["life_area"] == "work"
+
+    async def test_generate_retries_a_short_work_target_then_returns_a_soft_warning(self):
+        day_plan = SimpleNamespace(
+            date=date(2026, 8, 3),
+            scheduled_blocks=[],
+            gcal_events=[],
+            unscheduled_tasks=[],
+            guidelines=[
+                SimpleNamespace(
+                    kind="generic",
+                    guideline_id="work-hours",
+                    is_hard=False,
+                    dow_applies_today=True,
+                    generic=SimpleNamespace(text="Focus for 2 hours on work"),
+                )
+            ],
+        )
+        proposed = ProposedDayPlan(
+            blocks=[
+                ProposedBlock(
+                    starts_at="09:00",
+                    ends_at="10:00",
+                    block_type="focus",
+                    life_area="work",
+                    task_ids=[],
+                    reasoning="Work first",
+                )
+            ],
+            skipped_tasks=[],
+            plan_summary="One hour available.",
+        )
+        llm = LiteLLMClient(model="test", api_key="test")
+        llm.complete = AsyncMock(return_value=proposed)
+        planner = DayPlanner(llm)
+
+        with (
+            patch("app.ai.day_planner._get_recent_sleep", new=AsyncMock(return_value=None)),
+            patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
+            patch(
+                "app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)
+            ),
+            patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
+            patch(
+                "app.ai.guideline_evaluator.validate_generic_plan", new=AsyncMock(return_value=[])
+            ),
+        ):
+            result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
+
+        assert result["error"] is False
+        assert llm.complete.await_count == 2
+        assert result["soft_warnings"][0]["guideline_id"] == "work-hours"
+
+    def test_weekday_prompt_lists_work_before_ordinary_personal_tasks(self):
+        def task(task_id, life_area, priority, due_date=None):
+            return SimpleNamespace(
+                id=task_id,
+                title=task_id,
+                life_area=life_area,
+                priority=priority,
+                due_date=due_date,
+                estimated_minutes=30,
+                effort_category="admin",
+                goal_id=None,
+            )
+
+        day_plan = SimpleNamespace(
+            date=date(2026, 8, 3),
+            scheduled_blocks=[],
+            gcal_events=[],
+            guidelines=[],
+            unscheduled_tasks=[
+                task("personal-later", "personal", 3),
+                task("work", "work", 3),
+                task("personal-urgent", "personal", 1),
+            ],
+        )
+
+        prompt = DayPlanner(SimpleNamespace())._build_prompt(day_plan, "08:00", "22:00")
+
+        assert prompt.index("personal-urgent") < prompt.index('"id": "work"')
+        assert prompt.index('"id": "work"') < prompt.index("personal-later")
 
 
 @pytest.mark.asyncio
