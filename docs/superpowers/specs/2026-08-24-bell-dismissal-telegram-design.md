@@ -7,7 +7,7 @@ Let a user permanently clear scheduled planning/reflection reminders from the be
 ## Flow
 
 - The bell keeps one chronological feed.
-- A notification card has a compact Dismiss action. Dismissal removes it from the feed and its count; Planner and Journal retain their existing history.
+- A notification card has an accessible × action at its upper-right. It disappears from the feed and count immediately, then uses the existing permanent-dismiss endpoint; a failed request restores it. Planner and Journal retain their existing history.
 - Scheduled notification dispatch sends to enrolled web channels and, when linked, Telegram. Existing suggestion delivery remains unchanged.
 
 ## Boundaries

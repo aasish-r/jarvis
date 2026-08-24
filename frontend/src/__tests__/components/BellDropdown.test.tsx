@@ -218,6 +218,7 @@ describe("BellDropdown", () => {
 
     await waitFor(() => expect(hooks.dismissNotification).toHaveBeenCalledWith("weekly-1"));
     expect(hooks.markRead).not.toHaveBeenCalled();
+    expect(screen.queryByText("Dismiss")).not.toBeInTheDocument();
   });
 
   it("opens a suggestion in a review modal instead of expanding it in the bell", () => {
