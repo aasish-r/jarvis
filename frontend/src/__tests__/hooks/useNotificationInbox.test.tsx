@@ -34,7 +34,7 @@ describe("useNotificationInbox", () => {
     const { result } = renderHook(() => useNotificationInbox(), { wrapper: wrapper(client) });
 
     act(() => { void result.current.dismiss("weekly-1").catch(() => {}); });
-    expect(client.getQueryData(["notificationInbox"])).toEqual([]);
+    await waitFor(() => expect(client.getQueryData(["notificationInbox"])).toEqual([]));
 
     await act(async () => { reject(new Error("offline")); });
     await waitFor(() => expect(client.getQueryData(["notificationInbox"])).toEqual(inbox()));
