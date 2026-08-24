@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { dismiss, listInbox, markRead } from "../api/notifications";
+import { dismiss, listInbox, markRead, type InAppNotification } from "../api/notifications";
 
 export function useNotificationInbox() {
   const queryClient = useQueryClient();
@@ -14,7 +14,18 @@ export function useNotificationInbox() {
   });
   const dismissMutation = useMutation({
     mutationFn: dismiss,
-    onSuccess: () =>
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ["notificationInbox"] });
+      const previous = queryClient.getQueryData<InAppNotification[]>(["notificationInbox"]);
+      queryClient.setQueryData<InAppNotification[]>(["notificationInbox"], (items) =>
+        items?.filter((notification) => notification.id !== id),
+      );
+      return { previous };
+    },
+    onError: (_error, _id, context) => {
+      queryClient.setQueryData(["notificationInbox"], context?.previous);
+    },
+    onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["notificationInbox"] }),
   });
 

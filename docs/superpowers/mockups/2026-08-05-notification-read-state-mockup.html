@@ -8,7 +8,7 @@
       .bar { height: 56px; padding: 0 32px; display: flex; align-items: center; justify-content: flex-end; border-bottom: 1px solid #f0ebe2; }
       .bell { position: relative; font-size: 23px; } .count { position:absolute; top:-5px; right:-9px; width:14px; height:14px; border-radius:50%; background:#c25a3e; color:white; font:9px Inter; text-align:center; line-height:14px; }
       .menu { width: 380px; margin: 8px 48px 0 auto; background: white; border: 1px solid #e4ddd1; border-radius: 8px; box-shadow: 0 6px 20px rgba(45,42,38,.08); }
-      header { padding: 12px 16px; border-bottom: 1px solid #f0ebe2; display:flex; justify-content:space-between; } article { padding: 12px 16px; border-bottom:1px solid #f0ebe2; } label { color:#8a8379; text-transform:uppercase; letter-spacing:.1em; font-size:9px; } h2 { margin:5px 0 0; font-size:14px; } p { margin:5px 0 0; color:#6b655c; font-size:12px; } button { margin-top:10px; padding:5px 8px; border:1px solid #e4ddd1; border-radius:5px; background:white; color:#4a453d; font:12px Inter; }
+      header { padding: 12px 16px; border-bottom: 1px solid #f0ebe2; display:flex; justify-content:space-between; } article { position:relative; padding:12px 44px 12px 16px; border-bottom:1px solid #f0ebe2; } label { color:#8a8379; text-transform:uppercase; letter-spacing:.1em; font-size:9px; } h2 { margin:5px 0 0; font-size:14px; } p { margin:5px 0 0; color:#6b655c; font-size:12px; } .dismiss { position:absolute; top:10px; right:12px; border:0; background:transparent; color:#8a8379; font:20px Inter; line-height:1; cursor:pointer; }
       .note { margin: 24px 48px 0 auto; width:380px; color:#6b655c; font-size:12px; line-height:1.5; }
     </style>
   </head>
@@ -17,13 +17,12 @@
     <main class="menu">
       <header><strong>Notifications</strong><span>2</span></header>
       <article>
-        <label>Weekly reflection</label><h2>Your weekly reflection is ready</h2><p>Look back on your week.</p>
-        <button>Dismiss</button>
+        <button class="dismiss" aria-label="Dismiss weekly reflection">×</button><label>Weekly reflection</label><h2>Your weekly reflection is ready</h2><p>Look back on your week.</p>
       </article>
       <article>
-        <label>Plan tomorrow</label><h2>Your tasks and commitments are ready</h2><p>Open to review the plan suggestions.</p><button>Dismiss</button>
+        <button class="dismiss" aria-label="Dismiss plan tomorrow">×</button><label>Plan tomorrow</label><h2>Your tasks and commitments are ready</h2><p>Open to review the plan suggestions.</p>
       </article>
     </main>
-    <p class="note">Dismiss permanently clears an item from this inbox. Opening a plan item still shows its existing approval review; the Journal and Planner retain the underlying history.</p>
+    <p class="note">The × clears an item from this inbox immediately, then permanently dismisses it in the background. Opening a plan item still shows its existing approval review; the Journal and Planner retain the underlying history.</p>
   </body>
 </html>

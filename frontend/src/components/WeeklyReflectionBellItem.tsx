@@ -8,12 +8,12 @@ interface Props {
 
 export function WeeklyReflectionBellItem({ notification, onOpen, onDismiss }: Props) {
   return (
-    <article className="border-b border-border-subtle">
+    <article className="relative border-b border-border-subtle">
       <button
         type="button"
         onClick={onOpen}
         aria-label={notification.title}
-        className="w-full px-4 py-3 text-left hover:bg-bg-chip"
+        className="w-full px-4 py-3 pr-11 text-left hover:bg-bg-chip"
       >
         <span className="text-[9px] uppercase tracking-[0.1em] text-text-dim">
           {notification.kind === "next_day_plan" ? "Plan tomorrow" : "Weekly reflection"}
@@ -25,11 +25,13 @@ export function WeeklyReflectionBellItem({ notification, onOpen, onDismiss }: Pr
       </button>
       <button
         type="button"
-        onClick={() => void onDismiss(notification.id)}
+        onClick={() => void onDismiss(notification.id).catch(() => {})}
         aria-label={`Dismiss ${notification.kind === "next_day_plan" ? "plan tomorrow" : "weekly reflection"}`}
-        className="mx-4 mb-3 text-xs text-text-dim hover:text-text-primary"
+        className="absolute right-3 top-3 rounded p-1 text-text-dim hover:bg-bg-chip hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-red"
       >
-        Dismiss
+        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+          <path strokeLinecap="round" d="m6 6 12 12M18 6 6 18" />
+        </svg>
       </button>
     </article>
   );
