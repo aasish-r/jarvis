@@ -20,7 +20,7 @@ type BellFeedItem =
 
 export function BellDropdown() {
   const { suggestions, count, approve, dismiss, edit, editPlanning } = useSuggestions();
-  const { notifications, unreadCount, markRead } = useNotificationInbox();
+  const { notifications, unreadCount, markRead, dismiss: dismissNotification } = useNotificationInbox();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [selectedSuggestion, setSelectedSuggestion] = useState<Suggestion | null>(null);
@@ -137,6 +137,7 @@ export function BellDropdown() {
                 <WeeklyReflectionBellItem
                   key={item.notification.id}
                   notification={item.notification}
+                  onDismiss={dismissNotification}
                   onOpen={() => {
                     if (item.notification.kind === "next_day_plan") {
                       setOpen(false);

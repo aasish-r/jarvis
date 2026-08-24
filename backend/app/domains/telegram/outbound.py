@@ -86,3 +86,18 @@ async def notify_new_suggestion(db: AsyncSession, suggestion: Suggestion) -> Non
             suggestion.user_id,
             exc_info=True,
         )
+
+
+async def notify_notification(db: AsyncSession, user_id: str, title: str, body: str) -> bool:
+    client = get_telegram_client()
+    if client is None:
+        return False
+    settings = await db.scalar(select(UserSettings).where(UserSettings.user_id == user_id))
+    if settings is None or not settings.telegram_chat_id:
+        return False
+    try:
+        await client.send_message(chat_id=settings.telegram_chat_id, text=f"{title}\n\n{body}")
+        return True
+    except Exception:
+        logger.warning("Telegram notification failed user=%s", user_id, exc_info=True)
+        return False

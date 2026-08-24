@@ -23,6 +23,7 @@ const hooks = vi.hoisted(() => ({
     read_at: string | null;
   }>,
   markRead: vi.fn().mockResolvedValue(undefined),
+  dismissNotification: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("../../hooks/useSuggestions", () => ({
@@ -41,6 +42,7 @@ vi.mock("../../hooks/useNotificationInbox", () => ({
     unreadCount: hooks.inbox.filter((notification) => !notification.read_at)
       .length,
     markRead: hooks.markRead,
+    dismiss: hooks.dismissNotification,
   }),
 }));
 
@@ -52,6 +54,7 @@ afterEach(() => {
   hooks.suggestions = [];
   hooks.inbox = [];
   hooks.markRead.mockClear();
+  hooks.dismissNotification.mockClear();
 });
 
 function LocationPath() {
@@ -201,6 +204,20 @@ describe("BellDropdown", () => {
       expect(screen.getByText("/journal?date=2026-08-02")).toBeInTheDocument(),
     );
     expect(hooks.markRead).toHaveBeenCalledWith("weekly-1");
+  });
+
+  it("dismisses a notification without opening it", async () => {
+    hooks.inbox = [{
+      id: "weekly-1", kind: "weekly_reflection_ready", title: "Your weekly reflection is ready",
+      body: "Look back on your week.", deep_link: "/journal?date=2026-08-02",
+      created_at: "2026-08-02T16:30:00Z", read_at: null,
+    }];
+    render(<MemoryRouter><BellDropdown /></MemoryRouter>);
+    fireEvent.click(screen.getByLabelText(/Notifications/));
+    fireEvent.click(screen.getByRole("button", { name: /dismiss weekly reflection/i }));
+
+    await waitFor(() => expect(hooks.dismissNotification).toHaveBeenCalledWith("weekly-1"));
+    expect(hooks.markRead).not.toHaveBeenCalled();
   });
 
   it("opens a suggestion in a review modal instead of expanding it in the bell", () => {

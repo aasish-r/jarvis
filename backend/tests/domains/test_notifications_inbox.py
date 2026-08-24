@@ -108,3 +108,29 @@ async def test_mark_read_sets_only_read_at(client, auth_headers, db):
     assert response.status_code == 200, response.text
     assert response.json()["read_at"] is not None
     assert item.status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_dismissed_notification_is_removed_from_its_users_inbox(client, auth_headers, db):
+    from app.domains.notifications.service import create_weekly_ready
+
+    user_id = decode_token(auth_headers["Authorization"].removeprefix("Bearer "))["sub"]
+    item = await create_weekly_ready(db, user_id, date(2026, 7, 27), "summary-id")
+
+    response = await client.post(f"/api/notifications/{item.id}/dismiss", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    assert (await client.get("/api/notifications/inbox", headers=auth_headers)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_dismiss_cannot_remove_another_users_notification(
+    client, auth_headers, db, sample_user
+):
+    from app.domains.notifications.service import create_weekly_ready
+
+    item = await create_weekly_ready(db, sample_user.id, date(2026, 7, 27), "summary-id")
+
+    response = await client.post(f"/api/notifications/{item.id}/dismiss", headers=auth_headers)
+
+    assert response.status_code == 404
