@@ -3,10 +3,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-const dismissMock = vi.fn();
+const { dismissMock, listInboxMock } = vi.hoisted(() => ({
+  dismissMock: vi.fn(),
+  listInboxMock: vi.fn(),
+}));
 vi.mock("../../api/notifications", () => ({
   dismiss: (...args: unknown[]) => dismissMock(...args),
-  listInbox: vi.fn(async () => []),
+  listInbox: (...args: unknown[]) => listInboxMock(...args),
   markRead: vi.fn(),
 }));
 
@@ -29,6 +32,7 @@ describe("useNotificationInbox", () => {
   it("removes a dismissed notification immediately and restores it if the request fails", async () => {
     let reject!: (error: Error) => void;
     dismissMock.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    listInboxMock.mockResolvedValue(inbox());
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     client.setQueryData(["notificationInbox"], inbox());
     const { result } = renderHook(() => useNotificationInbox(), { wrapper: wrapper(client) });
