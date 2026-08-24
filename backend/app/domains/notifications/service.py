@@ -146,6 +146,7 @@ async def list_inbox(db: AsyncSession, user_id: str) -> list[Notification]:
         .where(
             Notification.user_id == user_id,
             Notification.kind.in_(("weekly_reflection_ready", "next_day_plan")),
+            Notification.dismissed_at.is_(None),
         )
         .order_by(Notification.created_at.desc(), Notification.id.desc())
     )
@@ -163,6 +164,22 @@ async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Not
     if notification is None:
         return None
     notification.read_at = datetime.now(UTC)
+    await db.flush()
+    return notification
+
+
+async def dismiss(db: AsyncSession, user_id: str, notification_id: str) -> Notification | None:
+    notification = await db.scalar(
+        select(Notification).where(
+            Notification.id == notification_id,
+            Notification.user_id == user_id,
+            Notification.kind.in_(("weekly_reflection_ready", "next_day_plan")),
+            Notification.dismissed_at.is_(None),
+        )
+    )
+    if notification is None:
+        return None
+    notification.dismissed_at = datetime.now(UTC)
     await db.flush()
     return notification
 

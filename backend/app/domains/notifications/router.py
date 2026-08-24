@@ -14,6 +14,7 @@ from app.domains.notifications.schemas import (
     VapidPublicKeyOut,
 )
 from app.domains.notifications.service import (
+    dismiss,
     enroll_channel,
     list_channels,
     list_inbox,
@@ -51,6 +52,18 @@ async def mark_read_route(
     db: AsyncSession = Depends(get_db),
 ):
     notification = await mark_read(db, current_user.id, notification_id)
+    if notification is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+    return _inbox_item(notification)
+
+
+@router.post("/{notification_id}/dismiss", response_model=InAppNotification)
+async def dismiss_route(
+    notification_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    notification = await dismiss(db, current_user.id, notification_id)
     if notification is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
     return _inbox_item(notification)
