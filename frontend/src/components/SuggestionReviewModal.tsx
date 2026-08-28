@@ -96,7 +96,7 @@ export function SuggestionReviewModal({
         </div>
 
         {isHealth ? (
-          <HealthSuggestionCard suggestion={suggestion} onDismiss={onDismiss} />
+          <HealthSuggestionCard suggestion={suggestion} onDismiss={onDismiss} onConfirmed={onClose} />
         ) : (
           <>
             <label className="block text-[11px] text-text-secondary" htmlFor="suggestion-summary">

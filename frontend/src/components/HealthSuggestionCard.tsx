@@ -4,7 +4,7 @@ import { useConfirmHealthSuggestion } from "../hooks/useSuggestions";
 import type { Suggestion } from "../types/api";
 import type { HealthDomain, HealthSuggestion } from "../types/health";
 
-type Props = { suggestion: Suggestion; onDismiss: () => void };
+type Props = { suggestion: Suggestion; onDismiss: () => void; onConfirmed?: () => void };
 type Values = HealthSuggestion & { domain: HealthDomain };
 const keys = ["duration_text", "severity", "body_area", "impact", "accompanying", "user_context", "things_tried", "reported_response", "note"] as const;
 
@@ -41,7 +41,7 @@ function missing(label: string, value: unknown) {
   return value === null || value === undefined || value === "" ? `${label} not stated` : String(value);
 }
 
-export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
+export function HealthSuggestionCard({ suggestion, onDismiss, onConfirmed }: Props) {
   const [values, setValues] = useState(() => valuesFor(suggestion));
   const [editing, setEditing] = useState(false);
   const [matches, setMatches] = useState<{ id: string; display_name: string }[]>([]);
@@ -62,6 +62,7 @@ export function HealthSuggestionCard({ suggestion, onDismiss }: Props) {
       const payload = { ...values, issue_id: issueId, issue_name: issueId ? undefined : values.issue_name };
       delete payload.source_excerpt;
       await confirm(suggestion.id, payload);
+      onConfirmed?.();
     } catch {
       setError("Couldn’t confirm suggestion");
     }
