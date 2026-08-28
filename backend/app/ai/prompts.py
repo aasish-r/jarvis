@@ -26,7 +26,8 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         '(e.g. "I need to call amma", "finish the report by Friday", '
         '"Add a task to X", "Remind me to X", "Todo: X", "Make a task for X"). '
         "If the message asks for a task to be created or describes any future action, "
-        "set has_tasks=true. Past-tense reflections about work done are NOT tasks.\n"
+        "set has_tasks=true. Explicitly completed actions are also tasks, so they can be "
+        "recorded as done; other past-tense reflections about work done are NOT tasks.\n"
         "- has_goal_progress: when the user reflects on progress, effort, or feelings "
         "about an ongoing goal — positive OR negative "
         '(e.g. "made great progress on X", "struggling with Y lately").\n'
@@ -57,7 +58,8 @@ _TASK_PARSED_DATA_SPEC = (
     "'buy'→30; respect user-stated durations like '~2hr'), "
     "effort_level ('light'|'medium'|'heavy'), effort_category "
     "('deep_work'|'errand'|'admin'|'creative'|'social'|'exercise'), "
-    "life_area ('work'|'personal'), "
+    "life_area ('work'|'personal'), status ('done' only when the entry explicitly says "
+    "the action was completed; otherwise omit), "
     "ai_reasoning (brief explanation of how fields were inferred)}. "
     "Use today's date to resolve relative timing ('tomorrow', 'next week'). "
     "If the entry has a section header like 'Today:', 'Works for today:', or "
@@ -286,8 +288,9 @@ def extraction_prompt(
         "goal id. Otherwise omit. For tasks, also include goal_id inside parsed_data "
         "when it matches a goal.\n\n"
         "Classification guidance:\n"
-        "- task: ONLY future-oriented actionable items the user intends to do. "
-        "Past-tense statements about work completed are NOT tasks.\n"
+        "- task: Future-oriented actionable items the user intends to do, and explicitly "
+        "completed actions to record as done. Other past-tense statements about work completed "
+        "are NOT tasks.\n"
         "- goal_progress: reflections on progress, effort, or feelings about a goal. "
         "If the user mentions working on or making progress on something that matches a goal, "
         "use goal_progress with the matching goal_id.\n\n"
