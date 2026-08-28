@@ -426,6 +426,36 @@ async def test_approve_task_without_scheduled_date_stays_confirmed(client, db):
     assert tasks.json()[0]["scheduled_date"] is None
 
 
+async def test_approve_completed_task_creates_done_task(client, db):
+    res = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "completed-task@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },  # pragma: allowlist secret
+    )
+    headers = {"Authorization": f"Bearer {res.json()['token']}"}
+    user_id = res.json()["user"]["id"]
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Refill pickles",
+        parsed_data={"title": "Refill pickles", "status": "done"},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+
+    assert res.status_code == 200
+    tasks = await client.get("/api/tasks?status=done", headers=headers)
+    assert len(tasks.json()) == 1
+    assert tasks.json()[0]["title"] == "Refill pickles"
+    assert tasks.json()[0]["completed_at"] is not None
+
+
 async def test_create_suggestion_demotes_orphan_goal_progress_to_event(client, db, auth_and_user):
     from app.domains.suggestions.service import create_suggestion
 

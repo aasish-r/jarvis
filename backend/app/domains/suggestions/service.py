@@ -216,7 +216,9 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
     parsed = suggestion.parsed_data or {}
     scheduled_date = _parse_date(parsed.get("scheduled_date"))
     scheduled_time = _parse_time(parsed.get("scheduled_time")) if scheduled_date else None
-    status = "scheduled" if scheduled_date else "confirmed"
+    status = (
+        "done" if parsed.get("status") == "done" else "scheduled" if scheduled_date else "confirmed"
+    )
     title = parsed.get("title") or suggestion.body_text
     task = Task(
         user_id=user_id,
@@ -233,6 +235,7 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
         estimated_minutes=parsed.get("estimated_minutes"),
         effort_level=parsed.get("effort_level"),
         effort_category=parsed.get("effort_category"),
+        completed_at=datetime.now(UTC) if status == "done" else None,
     )
     db.add(task)
     return task
