@@ -91,6 +91,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       </button>
 
       <div className="flex-1 min-w-0">
+        <p className="text-[10px] tracking-wide text-text-dim">#{task.reference_number}</p>
         <p
           className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
         >

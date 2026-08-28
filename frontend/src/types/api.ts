@@ -209,6 +209,7 @@ export type GoalUpdate = Partial<GoalResponse>;
 export interface TaskResponse {
   id: string;
   user_id: string;
+  reference_number: number;
   title: string;
   description: string | null;
   priority: number;

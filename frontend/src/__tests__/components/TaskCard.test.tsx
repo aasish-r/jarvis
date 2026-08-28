@@ -7,6 +7,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
   return {
     id: "t1",
     user_id: "u1",
+    reference_number: 1000,
     title: "x",
     description: null,
     priority: 3,
@@ -32,6 +33,11 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 }
 
 describe("TaskCard comment count chip", () => {
+  it("shows its task reference", () => {
+    render(<TaskCard task={makeTask()} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />);
+    expect(screen.getByText("#1000")).toBeInTheDocument();
+  });
+
   it("shows chip when comment_count > 0", () => {
     const task = makeTask({ comment_count: 3 });
     render(<TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />);

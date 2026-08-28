@@ -8,6 +8,7 @@ function makeTask(overrides: Partial<Task>): Task {
   return {
     id: "t-1",
     user_id: "u1",
+    reference_number: 1000,
     title: "Test task",
     description: null,
     priority: 3,
@@ -48,6 +49,13 @@ function renderCard(props: {
     </DndContext>,
   );
 }
+
+describe("BoardCard task references", () => {
+  it("shows its task reference", () => {
+    renderCard({ task: makeTask({ reference_number: 4827 }) });
+    expect(screen.getByText("#4827")).toBeInTheDocument();
+  });
+});
 
 function findCardWrapper(container: HTMLElement): HTMLElement {
   const node = container.querySelector("[data-task-id]");

@@ -39,6 +39,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
   return {
     id: "task-1",
     user_id: "u1",
+    reference_number: 1000,
     title: "Sample task",
     description: null,
     priority: 3,
@@ -118,6 +119,11 @@ describe("TaskDetailModal click-to-edit", () => {
         isLoading: false,
       } as unknown as ReturnType<typeof useGoals>);
     vi.mocked(updateTask).mockResolvedValue(makeTask());
+  });
+
+  it("shows the task reference", () => {
+    renderModal(makeTask({ reference_number: 4827 }));
+    expect(screen.getByText("#4827")).toBeInTheDocument();
   });
 
   it("clicking the title swaps it for an input; Enter calls updateTask with the new title and modal stays open", async () => {

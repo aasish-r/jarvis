@@ -19,6 +19,7 @@ function toChipTask(task: PlannerTaskSummary): Task {
   return {
     id: task.id,
     user_id: "",
+    reference_number: 0,
     title: task.title,
     description: null,
     priority: task.priority,
