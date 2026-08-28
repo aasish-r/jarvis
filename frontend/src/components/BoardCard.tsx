@@ -78,7 +78,10 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
         }
       }}
     >
-      <p className="text-[13px] leading-snug text-text-primary">{task.title}</p>
+      <div>
+        <p className="text-[10px] tracking-wide text-text-dim">#{task.reference_number}</p>
+        <p className="text-[13px] leading-snug text-text-primary">{task.title}</p>
+      </div>
 
       <div className="flex flex-wrap gap-1.5 mt-1.5">
         <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">

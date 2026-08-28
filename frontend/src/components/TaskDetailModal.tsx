@@ -297,8 +297,10 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-start p-5 border-b border-border-subtle">
-          <h2 className="font-serif text-lg font-normal flex-1">
-            <ClickToEditField<string>
+          <div className="flex-1">
+            <p className="text-[10px] tracking-wide text-text-dim">#{localTask.reference_number}</p>
+            <h2 className="font-serif text-lg font-normal">
+              <ClickToEditField<string>
               value={localTask.title}
               active={editingField === "title"}
               onActivate={() => setEditingField("title")}
@@ -322,8 +324,9 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                   className="w-full bg-bg-edit border border-dashed border-border-focus rounded-sm px-2 py-1 font-serif text-lg text-text-primary outline-none"
                 />
               )}
-            />
-          </h2>
+              />
+            </h2>
+          </div>
           <button
             onClick={onClose}
             className="text-text-dim hover:text-text-primary text-lg"

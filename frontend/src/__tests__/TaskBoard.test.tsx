@@ -14,6 +14,7 @@ function makeTask(overrides: Partial<Task>): Task {
   return {
     id: "t-" + Math.random().toString(36).slice(2),
     user_id: "u1",
+    reference_number: 1000,
     title: "Task",
     description: null,
     priority: 3,

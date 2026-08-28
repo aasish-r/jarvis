@@ -43,6 +43,7 @@ class TaskUpdate(BaseModel):
 class TaskResponse(BaseModel):
     id: str
     user_id: str
+    reference_number: int
     title: str
     description: str | None
     priority: int

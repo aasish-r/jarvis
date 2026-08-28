@@ -15,6 +15,7 @@ async def auth_headers(client):
 async def test_create_task(client, auth_headers):
     res = await client.post("/api/tasks", headers=auth_headers, json={"title": "Write code"})
     assert res.status_code == 200
+    assert res.json()["reference_number"] == 1000
     assert res.json()["title"] == "Write code"
     assert res.json()["priority"] == 3
     # User-created tasks land in "confirmed" (backlog), not "pending_review"
