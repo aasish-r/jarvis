@@ -117,4 +117,13 @@ describe("HealthSuggestionCard", () => {
 
     await waitFor(() => expect(confirmMock).toHaveBeenCalledWith("health-s1", expect.objectContaining({ issue_id: "issue-2", issue_name: undefined })));
   });
+
+  it("closes its review after a successful confirmation", async () => {
+    const onConfirmed = vi.fn();
+    render(<HealthSuggestionCard suggestion={suggestion} onDismiss={vi.fn()} onConfirmed={onConfirmed} />, { wrapper });
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
+  });
 });
