@@ -14,8 +14,18 @@ class SubscriptionExpiredError(Exception):
 SubscriptionExpired = SubscriptionExpiredError
 
 
-async def send(subscription_json: str, *, title: str, body: str, deep_link: str) -> None:
-    payload = json.dumps({"title": title, "body": body, "url": deep_link})
+async def send(
+    subscription_json: str,
+    *,
+    title: str,
+    body: str,
+    deep_link: str,
+    kind: str = "generic",
+    ref_id: str | None = None,
+) -> None:
+    payload = json.dumps(
+        {"title": title, "body": body, "url": deep_link, "kind": kind, "slot_id": ref_id}
+    )
     try:
         webpush(
             subscription_info=json.loads(subscription_json),

@@ -35,6 +35,17 @@ export async function createSessionFeedback(
   return res.data;
 }
 
+export async function createFocusCheckin(
+  blockId: string,
+  payload: SessionFeedbackCreate,
+): Promise<SessionFeedbackOut> {
+  const res = await api.post<SessionFeedbackOut>(
+    `/planner/slots/${blockId}/feedback`,
+    payload,
+  );
+  return res.data;
+}
+
 export async function updateSessionFeedback(
   blockId: string,
   payload: SessionFeedbackUpdate,
