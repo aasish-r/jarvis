@@ -46,7 +46,7 @@ def _fake_summary(active_minutes: int = 80) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_aggregate_day_includes_wellbeing_when_data(db, sample_user):
+async def test_aggregate_day_labels_tracker_minutes_as_attention_not_activity(db, sample_user):
     fake = _fake_summary(active_minutes=80)
     with patch(
         "app.domains.wellbeing.service.summary",
@@ -55,7 +55,8 @@ async def test_aggregate_day_includes_wellbeing_when_data(db, sample_user):
         data = await aggregate_day(db, sample_user.id, date.today())
 
     assert "wellbeing" in data
-    assert data["wellbeing"]["active_minutes"] == 80
+    assert data["wellbeing"]["attention_minutes"] == 80
+    assert "active_minutes" not in data["wellbeing"]
     distractions = data["wellbeing"]["top_distractions"]
     assert distractions[0] == {"domain": "reddit.com", "minutes": 50}
     assert distractions[1] == {"domain": "x.com", "minutes": 30}
@@ -113,10 +114,10 @@ async def test_aggregate_day_uses_task_completion_time_not_open_task_edits(db, s
     assert data["tasks_completed"] == [{"title": "Finished task", "goal_id": None}]
 
 
-def test_daily_reflection_prompt_renders_wellbeing_block():
+def test_daily_reflection_prompt_prohibits_calling_attention_physical_activity():
     today_data = {
         "wellbeing": {
-            "active_minutes": 80,
+            "attention_minutes": 80,
             "top_distractions": [
                 {"domain": "reddit.com", "minutes": 50},
                 {"domain": "x.com", "minutes": 30},
@@ -124,8 +125,6 @@ def test_daily_reflection_prompt_renders_wellbeing_block():
         }
     }
     system, user = daily_reflection_prompt("Test", 3, today_data)
-    # System prompt must invite the model to reference wellbeing.
-    assert "wellbeing" in system.lower()
-    # User block carries the actual numbers for grounding.
+    assert "never describe it as physical activity" in system.lower()
     assert "80" in user
     assert "reddit.com" in user
