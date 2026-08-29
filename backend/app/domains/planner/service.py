@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
-from app.core.time import day_bounds
+from app.core.time import _user_tz, day_bounds
 from app.domains.goals.models import Goal
 from app.domains.learnings.service import create_evidence, create_learning
 from app.domains.notifications.service import cancel_by_ref, schedule
@@ -251,8 +251,18 @@ async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> 
     return list(result.scalars().all())
 
 
+async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) -> None:
+    """Treat offset-free planner inputs as times in the user's timezone."""
+    tz = await _user_tz(db, user_id)
+    for field in ("starts_at", "ends_at"):
+        value = data.get(field)
+        if value is not None and value.tzinfo is None:
+            data[field] = value.replace(tzinfo=tz).astimezone(UTC)
+
+
 async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     """Create a new time slot and mirror scheduled_date to linked tasks (D-14)."""
+    await _normalize_slot_datetimes(db, user_id, data)
     task_ids: list[str] = data.pop("task_ids", [])
     requested_title = data.pop("title", None)
     requested_life_area = data.pop("life_area", None)
@@ -302,6 +312,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
 
 async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
     """Update a slot's fields and/or task links (D-15)."""
+    await _normalize_slot_datetimes(db, user_id, data)
     task_ids: list[str] | None = data.pop("task_ids", None)
     requested_life_area = data.pop("life_area", None) if "life_area" in data else None
 
