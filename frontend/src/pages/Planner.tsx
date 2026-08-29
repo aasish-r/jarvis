@@ -148,7 +148,9 @@ export function Planner() {
       notificationAction === "checkin"
     ) return;
     if (notificationAction !== "snooze" && notificationAction !== "cancel") {
-      setNotificationMessage("This notification action is no longer available.");
+      queueMicrotask(() =>
+        setNotificationMessage("This notification action is no longer available."),
+      );
       return;
     }
     const key = `${notificationSlotId}:${notificationAction}`;
@@ -172,7 +174,7 @@ export function Planner() {
   useEffect(() => {
     if (!notificationSlotId || notificationAction !== "checkin" || !dayPlan) return;
     if (notificationBlock?.block_type === "focus" && notificationBlock.status === "planned") return;
-    setNotificationMessage("This slot was already changed.");
+    queueMicrotask(() => setNotificationMessage("This slot was already changed."));
     const next = new URLSearchParams(searchParams);
     next.delete("action");
     setSearchParams(next, { replace: true });
