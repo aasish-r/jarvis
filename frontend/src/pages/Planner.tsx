@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
+import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
 import { PlanErrorCard } from "../components/PlanErrorCard";
 import { PlanLoadingOverlay } from "../components/PlanLoadingOverlay";
 import { PlannerHeader } from "../components/PlannerHeader";
@@ -17,6 +18,7 @@ import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
+import { cancelSlot, snoozeSlot } from "../api/planner";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { plannerPageStore } from "../stores/plannerPageStore";
 import type {
@@ -131,6 +133,52 @@ export function Planner() {
   >(null);
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
   const [feedbackTarget, setFeedbackTarget] = useState<number | null>(null);
+  const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const handledNotificationAction = useRef<string | null>(null);
+  const notificationSlotId = searchParams.get("slot_id");
+  const notificationAction = searchParams.get("action");
+  const notificationBlock = dayPlan?.scheduled_blocks.find(
+    (block) => block.id === notificationSlotId,
+  );
+
+  useEffect(() => {
+    if (
+      !notificationSlotId ||
+      !notificationAction ||
+      notificationAction === "checkin"
+    ) return;
+    if (notificationAction !== "snooze" && notificationAction !== "cancel") {
+      queueMicrotask(() =>
+        setNotificationMessage("This notification action is no longer available."),
+      );
+      return;
+    }
+    const key = `${notificationSlotId}:${notificationAction}`;
+    if (handledNotificationAction.current === key) return;
+    handledNotificationAction.current = key;
+    const run = notificationAction === "snooze"
+      ? snoozeSlot(notificationSlotId).then((result) =>
+          result.recommend_replan
+            ? "Moved 10 minutes later. Consider cancelling or replanning this slot."
+            : "Moved 10 minutes later.",
+        )
+      : cancelSlot(notificationSlotId).then(() => "Slot cancelled.");
+    run
+      .then((message) => {
+        setNotificationMessage(message);
+        refetch();
+      })
+      .catch(() => setNotificationMessage("This slot was already changed."));
+  }, [notificationAction, notificationSlotId, refetch]);
+
+  useEffect(() => {
+    if (!notificationSlotId || notificationAction !== "checkin" || !dayPlan) return;
+    if (notificationBlock?.block_type === "focus" && notificationBlock.status === "planned") return;
+    queueMicrotask(() => setNotificationMessage("This slot was already changed."));
+    const next = new URLSearchParams(searchParams);
+    next.delete("action");
+    setSearchParams(next, { replace: true });
+  }, [dayPlan, notificationAction, notificationBlock, notificationSlotId, searchParams, setSearchParams]);
 
   // Derive AI plan error from generateError or error response (no effect needed)
   // Hide while generating or dismissed
@@ -416,6 +464,70 @@ export function Planner() {
             setFeedbackTarget(null);
           }}
         />
+      )}
+
+      {notificationMessage && (
+        <div className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-border-default bg-bg-card px-3 py-2 text-sm text-text-primary shadow-lg">
+          {notificationMessage}
+        </div>
+      )}
+
+      {notificationBlock && !notificationAction && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-border-default bg-bg-card p-4 shadow-lg">
+            <p className="text-[10px] uppercase tracking-wider text-text-dim">Scheduled slot</p>
+            <p className="mt-1 text-base font-medium text-text-primary">{notificationBlock.title}</p>
+            <p className="mt-1 text-sm text-text-muted">
+              {notificationBlock.starts_at.slice(11, 16)} – {notificationBlock.ends_at.slice(11, 16)}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set("action", "snooze");
+                  setSearchParams(next, { replace: true });
+                }}
+                className="rounded-md border border-border-default px-3 py-1.5 text-sm text-text-muted"
+              >
+                Snooze
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set("action", "cancel");
+                  setSearchParams(next, { replace: true });
+                }}
+                className="rounded-md bg-bg-button-primary px-3 py-1.5 text-sm text-text-oncard-dark"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {notificationBlock && notificationAction === "checkin" && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
+          <div className="w-full max-w-md">
+            <SessionFeedbackForm
+              blockId={notificationBlock.id}
+              mode="focus_checkin"
+              onSaved={() => {
+                setNotificationMessage("Focus check-in saved.");
+                const next = new URLSearchParams(searchParams);
+                next.delete("action");
+                setSearchParams(next, { replace: true });
+              }}
+              onClose={() => {
+                const next = new URLSearchParams(searchParams);
+                next.delete("action");
+                setSearchParams(next, { replace: true });
+              }}
+            />
+          </div>
+        </div>
       )}
     </div>
   );

@@ -32,6 +32,15 @@ export async function deleteSlot(id: string): Promise<void> {
   await api.delete(`/planner/slots/${id}`);
 }
 
+export async function snoozeSlot(id: string): Promise<{ recommend_replan: boolean }> {
+  const res = await api.post<{ recommend_replan: boolean }>(`/planner/slots/${id}/snooze`);
+  return res.data;
+}
+
+export async function cancelSlot(id: string): Promise<void> {
+  await api.post(`/planner/slots/${id}/cancel`, {});
+}
+
 // ---- AI Day Plan endpoints (Phase 11) ----
 
 export async function generateAiPlan(date: string, planning_answer?: string): Promise<AiPlanResponse> {

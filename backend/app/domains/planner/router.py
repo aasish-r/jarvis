@@ -18,27 +18,35 @@ from app.core.time import today
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.schemas import (
     DayPlan,
+    DeviceTodaySlotOut,
     SessionFeedbackCreate,
     SessionFeedbackOut,
     SessionFeedbackUpdate,
+    SlotCancelRequest,
     SlotCreateRequest,
     SlotUpdateRequest,
+    SnoozeOut,
     TimeBlockOut,
 )
 from app.domains.planner.service import (
     assert_block_accepts_feedback,
     cancel_slot,
+    create_focus_checkin_feedback,
     create_session_feedback,
     create_slot,
     delete_session_feedback,
     extract_and_attach_learning,
     get_session_feedback,
     get_slot,
+    list_slots_for_day,
     mark_session_done,
     mark_session_missed,
+    snooze_slot,
     update_session_feedback,
     update_slot,
 )
+from app.domains.wellbeing.auth import get_device_from_token
+from app.domains.wellbeing.models import WellbeingDevice
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +132,136 @@ async def cancel_slot_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     await cancel_slot(db, current_user.id, block)
     return {"ok": True}
+
+
+async def _snooze_or_raise(db: AsyncSession, user_id: str, slot_id: str) -> SnoozeOut:
+    block = await get_slot(db, user_id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        result = await snooze_slot(db, user_id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
+    return SnoozeOut(
+        slot=TimeBlockOut.model_validate(result.block), recommend_replan=result.recommend_replan
+    )
+
+
+async def _cancel_or_raise(
+    db: AsyncSession, user_id: str, slot_id: str, reason: str | None
+) -> TimeBlockOut:
+    block = await get_slot(db, user_id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    if block.status != "planned":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Slot already changed")
+    return TimeBlockOut.model_validate(await cancel_slot(db, user_id, block, reason=reason))
+
+
+@router.post("/slots/{slot_id}/snooze", response_model=SnoozeOut)
+async def snooze_slot_route(
+    slot_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _snooze_or_raise(db, current_user.id, slot_id)
+
+
+@router.post("/slots/{slot_id}/cancel", response_model=TimeBlockOut)
+async def cancel_slot_action_route(
+    slot_id: str,
+    req: SlotCancelRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await _cancel_or_raise(db, current_user.id, slot_id, req.reason)
+    await db.commit()
+    return result
+
+
+@router.post("/slots/{slot_id}/feedback", response_model=SessionFeedbackOut)
+async def focus_checkin_feedback_route(
+    slot_id: str,
+    req: SessionFeedbackCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, current_user.id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    if await get_session_feedback(db, current_user.id, slot_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Feedback already exists")
+    try:
+        feedback = await create_focus_checkin_feedback(
+            db,
+            current_user.id,
+            block,
+            focus_rating=req.focus_rating,
+            work_rating=req.work_rating,
+            note=req.note,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
+    return SessionFeedbackOut.model_validate(feedback)
+
+
+@router.get("/device/today", response_model=list[DeviceTodaySlotOut])
+async def device_today_route(
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    blocks = await list_slots_for_day(db, device.user_id, await today(db, device.user_id))
+    return [DeviceTodaySlotOut.model_validate(block) for block in blocks]
+
+
+@router.post("/device/slots/{slot_id}/snooze", response_model=SnoozeOut)
+async def device_snooze_route(
+    slot_id: str,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _snooze_or_raise(db, device.user_id, slot_id)
+
+
+@router.post("/device/slots/{slot_id}/cancel", response_model=TimeBlockOut)
+async def device_cancel_route(
+    slot_id: str,
+    req: SlotCancelRequest,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await _cancel_or_raise(db, device.user_id, slot_id, req.reason)
+    await db.commit()
+    return result
+
+
+@router.post("/device/slots/{slot_id}/feedback", response_model=SessionFeedbackOut)
+async def device_focus_feedback_route(
+    slot_id: str,
+    req: SessionFeedbackCreate,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, device.user_id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    if await get_session_feedback(db, device.user_id, slot_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Feedback already exists")
+    try:
+        feedback = await create_focus_checkin_feedback(
+            db,
+            device.user_id,
+            block,
+            focus_rating=req.focus_rating,
+            work_rating=req.work_rating,
+            note=req.note,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
+    return SessionFeedbackOut.model_validate(feedback)
 
 
 def _resolve_feedback_block_or_raise(block) -> None:

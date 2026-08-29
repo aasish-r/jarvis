@@ -19,14 +19,24 @@ def _ensure_initialised() -> None:
     _initialised = True
 
 
-async def send(token: str, *, title: str, body: str, deep_link: str) -> None:
+async def send(
+    token: str,
+    *,
+    title: str,
+    body: str,
+    deep_link: str,
+    kind: str = "generic",
+    ref_id: str | None = None,
+) -> None:
     if not settings.fcm_credentials_json:
         logger.warning("FCM credentials not configured; skipping send")
         return
     _ensure_initialised()
+    data = {"title": title, "body": body, "url": deep_link, "kind": kind}
+    if ref_id:
+        data["slot_id"] = ref_id
     message = messaging.Message(
-        notification=messaging.Notification(title=title, body=body),
-        data={"url": deep_link},
+        data=data,
         token=token,
     )
     messaging.send(message, dry_run=False)

@@ -16,12 +16,34 @@ from app.domains.notifications.models import Notification, NotificationChannel
 logger = logging.getLogger(__name__)
 
 
-async def _send_one(channel: NotificationChannel, *, title: str, body: str, deep_link: str) -> bool:
+async def _send_one(
+    channel: NotificationChannel,
+    *,
+    title: str,
+    body: str,
+    deep_link: str,
+    kind: str,
+    ref_id: str | None,
+) -> bool:
     if channel.kind == "web_push":
-        await web_push.send(channel.token, title=title, body=body, deep_link=deep_link)
+        await web_push.send(
+            channel.token,
+            title=title,
+            body=body,
+            deep_link=deep_link,
+            kind=kind,
+            ref_id=ref_id,
+        )
         return True
     if channel.kind == "fcm":
-        await fcm.send(channel.token, title=title, body=body, deep_link=deep_link)
+        await fcm.send(
+            channel.token,
+            title=title,
+            body=body,
+            deep_link=deep_link,
+            kind=kind,
+            ref_id=ref_id,
+        )
         return True
     logger.warning("Unknown notification channel kind %s", channel.kind)
     return False
@@ -62,6 +84,8 @@ async def dispatch_due(db: AsyncSession) -> None:
                         title=notification.payload["title"],
                         body=notification.payload["body"],
                         deep_link=notification.deep_link or "/",
+                        kind=notification.kind,
+                        ref_id=notification.ref_id,
                     )
                     for channel in channels
                 ],

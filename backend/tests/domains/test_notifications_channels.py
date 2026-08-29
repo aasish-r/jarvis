@@ -43,18 +43,31 @@ async def test_web_push_send_raises_subscription_expired_on_410():
 
 
 @pytest.mark.asyncio
-async def test_fcm_send_builds_message_with_notification_and_url_data():
+async def test_fcm_send_builds_data_only_message_with_slot_action_context():
     from app.config import settings
     from app.domains.notifications.channels import fcm
 
     settings.fcm_credentials_json = "/tmp/fake-fcm.json"
     with patch.object(fcm, "messaging", MagicMock()) as messaging:
         messaging.Message = MagicMock()
-        messaging.Notification = MagicMock()
         messaging.send = MagicMock(return_value="msg-id")
         with patch.object(fcm, "_ensure_initialised", MagicMock()):
-            await fcm.send("device-token", title="t", body="b", deep_link="/planner")
+            await fcm.send(
+                "device-token",
+                title="t",
+                body="b",
+                deep_link="/planner?slot_id=s1",
+                kind="slot_start",
+                ref_id="s1",
+            )
 
     kwargs = messaging.Message.call_args.kwargs
     assert kwargs["token"] == "device-token"
-    assert kwargs["data"] == {"url": "/planner"}
+    assert "notification" not in kwargs
+    assert kwargs["data"] == {
+        "title": "t",
+        "body": "b",
+        "url": "/planner?slot_id=s1",
+        "kind": "slot_start",
+        "slot_id": "s1",
+    }

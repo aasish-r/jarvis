@@ -2,16 +2,19 @@
 
 import logging
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
-from datetime import datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
+from app.core.time import day_bounds
 from app.domains.goals.models import Goal
 from app.domains.learnings.service import create_evidence, create_learning
+from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.planner.models import SessionFeedback, TimeBlock, time_block_tasks
 from app.domains.tasks.models import Task
 from app.domains.tasks.service import schedule_task
@@ -35,6 +38,52 @@ _FEEDBACK_BLOCK_TYPES = ("focus", "task")
 _FEEDBACK_STATUSES = ("done", "missed")
 AUTO_MISS_GRACE_MINUTES = 90
 _AUTO_MISSABLE_TYPES = ("focus", "task")
+_SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin")
+
+
+@dataclass(frozen=True)
+class SnoozeResult:
+    block: TimeBlock
+    recommend_replan: bool
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+async def sync_slot_notifications(
+    db: AsyncSession, block: TimeBlock, *, now: datetime | None = None
+) -> None:
+    """Make pending reminders exactly match the current canonical slot state."""
+    now = now or datetime.now(UTC)
+    if block.status != "planned":
+        for kind in _SLOT_NOTIFICATION_KINDS:
+            await cancel_by_ref(db, block.user_id, kind, block.id)
+        return
+
+    reminders = (
+        ("slot_lead", block.starts_at - timedelta(minutes=10), "Upcoming slot"),
+        ("slot_start", block.starts_at, "Your slot starts now"),
+    )
+    if block.block_type == "focus":
+        reminders += (("focus_checkin", block.ends_at, "How did that focus session go?"),)
+
+    active_kinds = {kind for kind, send_at, _ in reminders if _as_utc(send_at) > now}
+    for kind in _SLOT_NOTIFICATION_KINDS:
+        if kind not in active_kinds:
+            await cancel_by_ref(db, block.user_id, kind, block.id)
+    for kind, send_at, body in reminders:
+        if _as_utc(send_at) > now:
+            await schedule(
+                db,
+                block.user_id,
+                kind=kind,
+                title=block.title,
+                body=body,
+                deep_link=f"/planner?slot_id={block.id}",
+                send_at=send_at,
+                ref_id=block.id,
+            )
 
 
 def _normalize_title(title: str | None) -> str | None:
@@ -187,8 +236,7 @@ async def get_slot(db: AsyncSession, user_id: str, slot_id: str) -> TimeBlock | 
 
 async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> list[TimeBlock]:
     """Return visible day slots whose starts_at falls within the user's local day."""
-    start_local = datetime.combine(day, time.min)
-    end_local = start_local + timedelta(days=1)
+    start_local, end_local = await day_bounds(db, user_id, day)
     result = await db.execute(
         select(TimeBlock)
         .options(selectinload(TimeBlock.feedback))
@@ -234,6 +282,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     block = TimeBlock(id=str(uuid.uuid4()), user_id=user_id, **data)
     db.add(block)
     await db.flush()
+    await sync_slot_notifications(db, block)
 
     if tasks:
         # Validate task ownership and insert junction rows.
@@ -342,18 +391,37 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
         )
 
     await db.flush()
+    await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Slot updated id=%s user=%s", block.id, user_id)
     return block
 
 
-async def cancel_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+async def cancel_slot(
+    db: AsyncSession, user_id: str, block: TimeBlock, *, reason: str | None = None
+) -> TimeBlock:
     """Soft-cancel a slot (D-11/D-16). Does NOT clear linked tasks' scheduled_date."""
     block.status = "cancelled"
+    block.cancellation_reason = reason
     await db.flush()
+    await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Slot cancelled id=%s user=%s", block.id, user_id)
     return block
+
+
+async def snooze_slot(
+    db: AsyncSession, user_id: str, block: TimeBlock, *, now: datetime | None = None
+) -> SnoozeResult:
+    _assert_planned(block, "snoozed")
+    block.starts_at += timedelta(minutes=10)
+    block.ends_at += timedelta(minutes=10)
+    block.snooze_count += 1
+    await db.flush()
+    await sync_slot_notifications(db, block, now=now)
+    await db.refresh(block)
+    logger.info("Slot snoozed id=%s user=%s count=%d", block.id, user_id, block.snooze_count)
+    return SnoozeResult(block=block, recommend_replan=block.snooze_count >= 3)
 
 
 def _assert_planned(block: TimeBlock, target: str) -> None:
@@ -367,6 +435,7 @@ async def mark_session_done(db: AsyncSession, user_id: str, block: TimeBlock) ->
     _assert_planned(block, "done")
     block.status = "done"
     await db.flush()
+    await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Session marked done id=%s user=%s", block.id, user_id)
     return block
@@ -376,6 +445,7 @@ async def mark_session_missed(db: AsyncSession, user_id: str, block: TimeBlock) 
     _assert_planned(block, "missed")
     block.status = "missed"
     await db.flush()
+    await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Session marked missed id=%s user=%s", block.id, user_id)
     return block
@@ -437,6 +507,32 @@ async def create_session_feedback(
     await db.refresh(feedback)
     block.feedback = feedback
     logger.info("Session feedback created block=%s user=%s", block.id, user_id)
+    return feedback
+
+
+async def create_focus_checkin_feedback(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    *,
+    focus_rating: int | None = None,
+    work_rating: int | None = None,
+    note: str | None = None,
+) -> SessionFeedback:
+    if block.block_type != "focus" or block.status != "planned":
+        raise ValueError("Focus check-in is no longer actionable.")
+    feedback = SessionFeedback(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        time_block_id=block.id,
+        focus_rating=focus_rating,
+        work_rating=work_rating,
+        note=note,
+    )
+    db.add(feedback)
+    await db.flush()
+    await db.refresh(feedback)
+    block.feedback = feedback
     return feedback
 
 

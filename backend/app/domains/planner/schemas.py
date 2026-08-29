@@ -73,6 +73,8 @@ class TimeBlockOut(BaseModel):
     life_area: LifeArea
     source: Literal["manual", "ai", "telegram"]
     status: SessionStatus
+    snooze_count: int
+    cancellation_reason: str | None
     effort_category: str | None
     notes: str | None
     goal: GoalSummaryOut | None = None
@@ -148,6 +150,26 @@ class SessionFeedbackUpdate(BaseModel):
     work_rating: int | None = Field(default=None, ge=1, le=5)
     missed_reason: MissedReason | None = None
     note: str | None = Field(default=None, max_length=4000)
+
+
+class SlotCancelRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=4000)
+
+
+class SnoozeOut(BaseModel):
+    slot: TimeBlockOut
+    recommend_replan: bool
+
+
+class DeviceTodaySlotOut(BaseModel):
+    id: str
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+    block_type: Literal["task", "focus", "break", "personal", "meeting"]
+    status: SessionStatus
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Guideline progress schemas (consumed by compute_day in Plan 02) ---
