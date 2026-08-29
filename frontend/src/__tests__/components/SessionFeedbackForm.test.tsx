@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createFocusCheckin,
   createSessionFeedback,
@@ -36,6 +36,8 @@ vi.mock("../../api/sessionFeedback", () => ({
 }));
 
 describe("SessionFeedbackForm", () => {
+  beforeEach(() => vi.clearAllMocks());
+
   it("submits focus + work ratings and optional note", async () => {
     const onSaved = vi.fn();
 
@@ -78,7 +80,7 @@ describe("SessionFeedbackForm", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(markSessionMissed).toHaveBeenCalledWith("b1");
-    expect(createFocusCheckin).toHaveBeenCalledWith("b1", {
+    expect(createSessionFeedback).toHaveBeenCalledWith("b1", {
       missed_reason: "interrupted",
       note: "A call came in.",
     });
@@ -98,7 +100,7 @@ describe("SessionFeedbackForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(createSessionFeedback).toHaveBeenCalledWith("b1", {
+    expect(createFocusCheckin).toHaveBeenCalledWith("b1", {
       focus_rating: null,
       work_rating: null,
       note: null,
