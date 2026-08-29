@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  createFocusCheckin,
   createSessionFeedback,
   markSessionDone,
   markSessionMissed,
@@ -13,6 +14,7 @@ import type {
 interface Props {
   blockId: string;
   blockStatus?: TimeBlockOut["status"];
+  mode?: "resolution" | "focus_checkin";
   onSaved?: (feedback: SessionFeedbackOut) => void;
   onClose?: () => void;
 }
@@ -62,6 +64,7 @@ function RatingRow({
 export function SessionFeedbackForm({
   blockId,
   blockStatus = "planned",
+  mode = "resolution",
   onSaved,
   onClose,
 }: Props) {
@@ -79,27 +82,33 @@ export function SessionFeedbackForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canSubmit =
-    !saving &&
-    outcome !== null &&
-    (outcome === "done"
-      ? focus !== null && work !== null
-      : missedReason !== null);
+  const isFocusCheckin = mode === "focus_checkin";
+  const canSubmit = isFocusCheckin
+    ? !saving
+    : !saving &&
+      outcome !== null &&
+      (outcome === "done" ? focus !== null && work !== null : missedReason !== null);
 
   async function handleSubmit() {
-    if (!canSubmit || outcome === null) return;
+    if (!canSubmit || (!isFocusCheckin && outcome === null)) return;
     setSaving(true);
     setError(null);
     try {
-      if (outcome === "done" && blockStatus === "planned") {
+      if (!isFocusCheckin && outcome === "done" && blockStatus === "planned") {
         await markSessionDone(blockId);
       }
-      if (outcome === "missed" && blockStatus === "planned") {
+      if (!isFocusCheckin && outcome === "missed" && blockStatus === "planned") {
         await markSessionMissed(blockId);
       }
-      const feedback = await createSessionFeedback(
+      const feedback = await (isFocusCheckin ? createFocusCheckin : createSessionFeedback)(
         blockId,
-        outcome === "done"
+        isFocusCheckin
+          ? {
+              focus_rating: focus,
+              work_rating: work,
+              note: note.trim() || null,
+            }
+          : outcome === "done"
           ? {
               focus_rating: focus!,
               work_rating: work!,
@@ -120,7 +129,7 @@ export function SessionFeedbackForm({
 
   return (
     <div className="rounded-2xl border border-border-default bg-bg-card p-4 md:p-5">
-      <div className="flex flex-wrap items-center gap-2">
+      {!isFocusCheckin && <div className="flex flex-wrap items-center gap-2">
         <span className="text-[9px] uppercase tracking-[0.14em] text-text-dim">
           Outcome
         </span>
@@ -145,10 +154,10 @@ export function SessionFeedbackForm({
             </button>
           ))}
         </div>
-      </div>
+      </div>}
 
       <div className="mt-4 space-y-4">
-        {outcome === "done" ? (
+        {isFocusCheckin || outcome === "done" ? (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <RatingRow
@@ -160,7 +169,11 @@ export function SessionFeedbackForm({
             </div>
             <textarea
               className="min-h-[92px] w-full rounded-lg border border-border-default bg-bg-page p-3 text-sm text-text-primary outline-none focus:border-accent-gold"
-              placeholder="Optional note: what helped or blocked you?"
+              placeholder={
+                isFocusCheckin
+                  ? "What helped or blocked you?"
+                  : "Optional note: what helped or blocked you?"
+              }
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />

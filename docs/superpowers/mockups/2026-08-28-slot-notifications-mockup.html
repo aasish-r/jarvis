@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Slot notifications and focus check-in</title>
+  <style>
+    :root { --page:#faf7f2; --rail:#f6f2ea; --card:#fff; --chip:#f0ebe2; --border:#e4ddd1; --text:#2d2a26; --muted:#6b655c; --dim:#8a8379; --gold:#c89b63; --pale:#ece0cc; }
+    * { box-sizing:border-box } body { margin:0; background:var(--page); color:var(--text); font:13px Inter,system-ui,sans-serif; }
+    main { max-width:1050px; margin:0 auto; padding:42px 28px 60px; } h1,h2 { font-family:Fraunces,Georgia,serif; font-weight:400; margin:0; } h1 { font-size:30px } h2 { font-size:21px } .intro { color:var(--muted); max-width:650px; line-height:1.6; }
+    .views { display:grid; grid-template-columns:1.25fr .75fr; gap:28px; margin-top:28px; align-items:start; } .web,.phone { border:1px solid var(--border); background:var(--card); } .web { min-height:540px; padding:18px; } .nav { display:flex; gap:22px; padding-bottom:15px; border-bottom:1px solid var(--border); color:var(--muted); } .nav strong { font-family:Fraunces,Georgia,serif; color:var(--text); font-size:16px; margin-right:auto; } .day { display:grid; grid-template-columns:70px 1fr; margin-top:18px; position:relative; } .times { color:var(--dim); font-size:11px; line-height:70px; } .grid { border-left:1px solid var(--border); background:repeating-linear-gradient(to bottom, transparent 0 69px, var(--border) 70px); height:410px; position:relative; }
+    .slot { position:absolute; left:12px; right:13px; top:90px; min-height:96px; border-left:3px solid var(--gold); background:var(--pale); padding:10px; } .slot small,.eyebrow { color:var(--dim); text-transform:uppercase; letter-spacing:.12em; font-size:9px; } .slot b { display:block; margin-top:5px; } .popover { position:absolute; z-index:2; width:290px; right:22px; top:112px; border:1px solid var(--border); border-radius:8px; background:var(--card); padding:14px; box-shadow:0 6px 20px rgba(45,42,38,.08); } .close { float:right; color:var(--dim); } .rating { display:flex; gap:5px; margin:6px 0 13px; } .rating button { border:1px solid var(--border); background:var(--chip); color:var(--muted); border-radius:5px; width:30px; height:28px; } textarea { width:100%; min-height:65px; border:1px solid var(--border); border-radius:5px; background:var(--page); padding:8px; resize:none; font:12px Inter,system-ui,sans-serif; } .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; } button { cursor:default; } .secondary,.primary { border-radius:5px; padding:7px 10px; font-size:12px; } .secondary { border:1px solid var(--border); background:var(--card); color:var(--muted); } .primary { border:0; background:var(--text); color:var(--page); }
+    .phone { width:330px; justify-self:center; border-radius:22px; padding:13px; background:var(--rail); } .camera { margin:0 auto 14px; width:72px; height:7px; background:var(--text); border-radius:8px; } .phone-inner { background:var(--page); border-radius:14px; padding:18px 15px 20px; min-height:530px; } .phone-head { display:flex; justify-content:space-between; align-items:start; } .phone h2 { margin-top:7px; } .date { color:var(--muted); margin:4px 0 19px; font-size:11px; } .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px; margin-top:9px; } .now { border-left:3px solid var(--gold); } .time { color:var(--dim); font-size:11px; } .title { font-size:14px; margin:4px 0; } .type { color:var(--muted); font-size:11px; } .compact-actions { display:flex; gap:6px; margin-top:9px; } .compact-actions button { flex:1; padding:7px; border-radius:5px; font-size:11px; } .snooze { border:0; background:var(--text); color:var(--page); } .cancel { border:1px solid var(--border); background:var(--card); color:var(--muted); } .quiet { color:var(--muted); font-size:11px; line-height:1.45; margin:15px 2px 0; }
+    @media (max-width:760px) { .views { grid-template-columns:1fr } .phone { justify-self:start } }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Execution loop · approved direction</p>
+    <h1>A gentle nudge, then a small reflection</h1>
+    <p class="intro">Every scheduled slot sends native notifications 10 minutes before and at its start. Both offer Snooze and Cancel. Focus slots quietly ask for a reflection at their end; no response is required.</p>
+    <section class="views">
+      <article class="web">
+        <nav class="nav"><strong>Jarvis</strong><span>Today</span><span>Planner</span><span>⋮</span></nav>
+        <div class="day"><div class="times">9:00<br>10:00<br>11:00<br>12:00<br>1:00<br>2:00</div><div class="grid"><div class="slot"><small>Focus · 10:00–11:30</small><b>Write project outline</b><span class="type">Deep work</span></div></div></div>
+        <section class="popover"><span class="close">×</span><p class="eyebrow">Focus check-in</p><h2>How was that session?</h2><p class="type">Write project outline · 10:00–11:30</p><p class="type">Focus quality</p><div class="rating"><button>1</button><button>2</button><button>3</button><button>4</button><button>5</button></div><p class="type">Work got done</p><div class="rating"><button>1</button><button>2</button><button>3</button><button>4</button><button>5</button></div><textarea placeholder="Anything you want to remember?"></textarea><div class="actions"><button class="secondary">Close</button><button class="primary">Save reflection</button></div></section>
+      </article>
+      <article class="phone"><div class="camera"></div><div class="phone-inner"><div class="phone-head"><div><p class="eyebrow">Jarvis</p><h2>Today</h2></div><span class="time">10:05</span></div><p class="date">Friday, August 28</p><div class="card now"><p class="time">10:00–11:30 · Focus</p><p class="title">Write project outline</p><p class="type">Deep work</p><div class="compact-actions"><button class="snooze">Snooze 10 min</button><button class="cancel">Cancel</button></div></div><div class="card"><p class="time">11:45–12:15 · Break</p><p class="title">Lunch</p></div><div class="card"><p class="time">12:30–1:30 · Task</p><p class="title">Review pull requests</p></div><p class="quiet">Focus check-ins open here after the session.</p></div></article>
+    </section>
+  </main>
+</body>
+</html>
