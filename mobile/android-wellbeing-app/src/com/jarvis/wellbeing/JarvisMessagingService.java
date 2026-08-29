@@ -14,14 +14,29 @@ import com.google.firebase.messaging.RemoteMessage;
 
 public final class JarvisMessagingService extends FirebaseMessagingService {
     private static final String CHANNEL_ID = "jarvis_alerts";
-    private static final int NOTIFICATION_ID = 15016;
+
+    @Override
+    public void onNewToken(final String token) {
+        super.onNewToken(token);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    TodayApi.enrollFcm(
+                            getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE), token
+                    );
+                } catch (Exception ignored) {
+                    // Pairing or a later token refresh will retry enrollment.
+                }
+            }
+        }).start();
+    }
 
     @Override
     public void onMessageReceived(RemoteMessage remoteMessage) {
         RemoteMessage.Notification remoteNotification = remoteMessage.getNotification();
-        String title = remoteNotification != null ? remoteNotification.getTitle() : "Jarvis";
-        String body = remoteNotification != null ? remoteNotification.getBody() : "";
-        String url = remoteMessage.getData().get("url");
+        NotificationAction action = NotificationAction.from(remoteMessage.getData());
+        String title = remoteNotification != null && remoteNotification.getTitle() != null ? remoteNotification.getTitle() : action.title;
+        String body = remoteNotification != null && remoteNotification.getBody() != null ? remoteNotification.getBody() : action.body;
 
         NotificationManager manager =
                 (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -32,25 +47,37 @@ public final class JarvisMessagingService extends FirebaseMessagingService {
 
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        if (url != null && !url.isEmpty()) {
-            intent.setData(Uri.parse(url));
-        }
+        intent.setData(Uri.parse("jarvis://notification/" + Uri.encode(action.notificationTag())));
+        intent.putExtra(TodayActionReceiver.EXTRA_SLOT_ID, action.slotId);
+        intent.putExtra("notification_type", action.type.name());
 
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 this,
-                0,
+                action.requestCode("open"),
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        Notification notification = new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(body)
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle(title == null || title.isEmpty() ? "Jarvis" : title)
+                .setContentText(body == null ? "" : body)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-                .build();
-        manager.notify(NOTIFICATION_ID, notification);
+                .setContentIntent(pendingIntent);
+        if (action.hasActions()) {
+            builder.addAction(android.R.drawable.ic_popup_sync, "Snooze", actionIntent(TodayActionReceiver.ACTION_SNOOZE, action));
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", actionIntent(TodayActionReceiver.ACTION_CANCEL, action));
+        }
+        Notification notification = builder.build();
+        manager.notify(action.notificationTag(), action.notificationId(), notification);
+    }
+
+    private PendingIntent actionIntent(String action, NotificationAction notificationAction) {
+        Intent intent = new Intent(this, TodayActionReceiver.class);
+        intent.setAction(action);
+        intent.setData(Uri.parse("jarvis://notification/" + Uri.encode(notificationAction.notificationTag()) + "/" + action));
+        intent.putExtra(TodayActionReceiver.EXTRA_SLOT_ID, notificationAction.slotId);
+        return PendingIntent.getBroadcast(this, notificationAction.requestCode(action), intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private void ensureChannel(NotificationManager manager) {

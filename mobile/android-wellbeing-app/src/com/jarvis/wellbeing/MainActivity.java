@@ -24,6 +24,7 @@ import android.widget.TextView;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -36,6 +37,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -62,6 +64,8 @@ public final class MainActivity extends Activity {
     private TextView pairStateView;
     private TextView statusView;
     private TextView pendingEventsView;
+    private LinearLayout todaySlots;
+    private LinearLayout checkinView;
 
     public static final class UsageEvent {
         public static final int TYPE_FOREGROUND = 1;
@@ -145,18 +149,30 @@ public final class MainActivity extends Activity {
         statusView.setMovementMethod(new ScrollingMovementMethod());
         statusView.setText("Ready");
 
+        TextView todayTitle = new TextView(this);
+        todayTitle.setText("Today");
+        todayTitle.setTextSize(20f);
+        todaySlots = new LinearLayout(this);
+        todaySlots.setOrientation(LinearLayout.VERTICAL);
+        checkinView = new LinearLayout(this);
+        checkinView.setOrientation(LinearLayout.VERTICAL);
+
         addFullWidth(root, serverUrlInput);
         addFullWidth(root, syncButton);
         addFullWidth(root, pendingEventsView);
         addFullWidth(root, usageAccessButton);
         addFullWidth(root, pairControls);
         addFullWidth(root, pairStateView);
+        addFullWidth(root, todayTitle);
+        addFullWidth(root, todaySlots);
+        addFullWidth(root, checkinView);
         addFullWidth(root, statusView);
 
         scrollView.addView(root);
         setContentView(scrollView);
         refreshUiState();
         refreshPendingEvents();
+        handleNotificationIntent(getIntent());
     }
 
     @Override
@@ -164,6 +180,14 @@ public final class MainActivity extends Activity {
         super.onResume();
         refreshUiState();
         refreshPendingEvents();
+        refreshToday();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleNotificationIntent(intent);
     }
 
     private void pairDevice() {
@@ -241,6 +265,152 @@ public final class MainActivity extends Activity {
             pendingEventsView.setVisibility(View.GONE);
             pendingEventsView.setText("");
         }
+        refreshToday();
+    }
+
+    private void handleNotificationIntent(Intent intent) {
+        String slotId = intent == null ? null : intent.getStringExtra(TodayActionReceiver.EXTRA_SLOT_ID);
+        String type = intent == null ? null : intent.getStringExtra("notification_type");
+        if (slotId != null && "FOCUS_CHECKIN".equals(type)) {
+            showFocusCheckin(slotId);
+        }
+    }
+
+    private void refreshToday() {
+        if (todaySlots == null || !hasStoredToken()) return;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final List<TodaySchedule.Slot> slots = parseTodaySlots(TodayApi.getToday(prefs));
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { renderToday(slots); }
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { todaySlots.removeAllViews(); }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private List<TodaySchedule.Slot> parseTodaySlots(String body) throws Exception {
+        Object parsed = body.trim().startsWith("[") ? new JSONArray(body) : new JSONObject(body).optJSONArray("slots");
+        JSONArray array = parsed instanceof JSONArray ? (JSONArray) parsed : new JSONArray();
+        List<TodaySchedule.Slot> slots = new ArrayList<TodaySchedule.Slot>();
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject slot = array.getJSONObject(i);
+            slots.add(new TodaySchedule.Slot(slot.optString("id"), slot.optString("starts_at"), slot.optString("ends_at"), slot.optString("title"), slot.optString("block_type"), slot.optString("status", "planned")));
+        }
+        SimpleDateFormat now = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+        now.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return TodaySchedule.visibleSlots(slots, now.format(new Date()));
+    }
+
+    private void renderToday(List<TodaySchedule.Slot> slots) {
+        todaySlots.removeAllViews();
+        if (slots.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("No slots today.");
+            todaySlots.addView(empty);
+            return;
+        }
+        for (final TodaySchedule.Slot slot : slots) {
+            TextView line = new TextView(this);
+            line.setText(formatSlotTime(slot.startsAt) + "  " + slot.title + " · " + slot.type);
+            todaySlots.addView(line);
+            if (slot.actionable) {
+                LinearLayout actions = new LinearLayout(this);
+                Button snooze = new Button(this);
+                snooze.setText("Snooze");
+                snooze.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { mutateSlot(slot.id, true); } });
+                Button cancel = new Button(this);
+                cancel.setText("Cancel");
+                cancel.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { mutateSlot(slot.id, false); } });
+                actions.addView(snooze);
+                actions.addView(cancel);
+                todaySlots.addView(actions);
+            }
+        }
+    }
+
+    private String formatSlotTime(String value) {
+        try {
+            return TodaySchedule.formatLocalTime(value, ZoneId.systemDefault());
+        } catch (Exception ignored) {
+            return value;
+        }
+    }
+
+    private void mutateSlot(final String slotId, final boolean snooze) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (snooze) TodayApi.snooze(prefs, slotId); else TodayApi.cancel(prefs, slotId);
+                    refreshToday();
+                } catch (Exception e) { setStatus("Today update failed: " + e.getMessage()); }
+            }
+        }).start();
+    }
+
+    private void showFocusCheckin(final String slotId) {
+        if (checkinView == null) return;
+        checkinView.removeAllViews();
+        final int[] focus = new int[] {0};
+        final int[] work = new int[] {0};
+        TextView title = new TextView(this);
+        title.setText("Focus check-in");
+        checkinView.addView(title);
+        checkinView.addView(ratingRow("Focus quality", focus));
+        checkinView.addView(ratingRow("Work done", work));
+        final EditText note = new EditText(this);
+        note.setHint("Optional note");
+        checkinView.addView(note);
+        LinearLayout controls = new LinearLayout(this);
+        Button save = new Button(this);
+        save.setText("Save");
+        save.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { saveFeedback(slotId, focus[0], work[0], note.getText().toString()); } });
+        Button close = new Button(this);
+        close.setText("Close");
+        close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { checkinView.removeAllViews(); } });
+        controls.addView(save);
+        controls.addView(close);
+        checkinView.addView(controls);
+    }
+
+    private LinearLayout ratingRow(String label, final int[] selected) {
+        LinearLayout row = new LinearLayout(this);
+        TextView title = new TextView(this);
+        title.setText(label + ": ");
+        row.addView(title);
+        for (int i = 1; i <= 5; i++) {
+            final int rating = i;
+            Button button = new Button(this);
+            button.setText(String.valueOf(i));
+            button.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { selected[0] = rating; } });
+            row.addView(button);
+        }
+        return row;
+    }
+
+    private void saveFeedback(final String slotId, int focus, int work, String note) {
+        final String payload;
+        try {
+            JSONObject body = new JSONObject();
+            if (focus > 0) body.put("focus_rating", focus);
+            if (work > 0) body.put("work_rating", work);
+            if (!TextUtils.isEmpty(note.trim())) body.put("note", note.trim());
+            payload = body.toString();
+        } catch (Exception e) { return; }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    TodayApi.feedback(prefs, slotId, payload);
+                    runOnUiThread(new Runnable() { @Override public void run() { checkinView.removeAllViews(); } });
+                } catch (Exception e) { setStatus("Feedback failed: " + e.getMessage()); }
+            }
+        }).start();
     }
 
     private void refreshPendingEvents() {

@@ -21,14 +21,26 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      data: { url: data.url || "/" },
+      data: { url: data.url || "/", kind: data.kind },
+      actions:
+        data.kind === "slot_lead" || data.kind === "slot_start"
+          ? [
+              { action: "snooze", title: "Snooze" },
+              { action: "cancel", title: "Cancel" },
+            ]
+          : [],
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || "/";
+  const baseUrl = event.notification.data?.url || "/";
+  const action = event.action ||
+    (event.notification.data?.kind === "focus_checkin" ? "checkin" : "");
+  const url = action
+    ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}action=${action}`
+    : baseUrl;
   event.waitUntil(
     (async () => {
       const clients = await self.clients.matchAll({

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  createFocusCheckin,
   createSessionFeedback,
   markSessionDone,
   markSessionMissed,
@@ -14,6 +15,15 @@ vi.mock("../../api/sessionFeedback", () => ({
     focus_rating: 4,
     work_rating: 5,
     note: "flowed",
+    missed_reason: null,
+    learning_id: null,
+  })),
+  createFocusCheckin: vi.fn(async () => ({
+    id: "f1",
+    time_block_id: "b1",
+    focus_rating: null,
+    work_rating: null,
+    note: null,
     missed_reason: null,
     learning_id: null,
   })),
@@ -68,9 +78,30 @@ describe("SessionFeedbackForm", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(markSessionMissed).toHaveBeenCalledWith("b1");
-    expect(createSessionFeedback).toHaveBeenCalledWith("b1", {
+    expect(createFocusCheckin).toHaveBeenCalledWith("b1", {
       missed_reason: "interrupted",
       note: "A call came in.",
+    });
+  });
+
+  it("saves blank focus check-in feedback without an outcome", async () => {
+    const onSaved = vi.fn();
+
+    render(
+      <SessionFeedbackForm blockId="b1" mode="focus_checkin" onSaved={onSaved} />,
+    );
+
+    expect(screen.queryByRole("button", { name: /^done$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^missed$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /save/i })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(createSessionFeedback).toHaveBeenCalledWith("b1", {
+      focus_rating: null,
+      work_rating: null,
+      note: null,
     });
   });
 });
