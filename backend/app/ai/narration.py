@@ -96,7 +96,7 @@ async def aggregate_day(db: AsyncSession, user_id: str, day: date) -> dict:
         wellbeing = await wellbeing_summary(db, user_id, day, day)
         if wellbeing["totals"]["active_seconds"] > 0:
             data["wellbeing"] = {
-                "active_minutes": wellbeing["totals"]["active_seconds"] // 60,
+                "attention_minutes": wellbeing["totals"]["active_seconds"] // 60,
                 "top_distractions": [
                     {"domain": item["domain"], "minutes": item["active_seconds"] // 60}
                     for item in wellbeing["by_domain"][:3]

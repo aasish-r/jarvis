@@ -391,8 +391,9 @@ def daily_reflection_prompt(user_name: str, push_level: int, day_data: dict) -> 
         "Return JSON with:\n"
         "- narrative: 2-4 sentences about the day's data, using effort language and no diagnosis\n"
         "- reflection_question: one gentle question for tomorrow\n\n"
-        "If a `wellbeing` block is present, you may gently reference attention patterns without "
-        "judgment. Witness, do not warn."
+        "If a `wellbeing` block is present, it is browser-attention data, not physical activity. "
+        "You may gently reference attention patterns without judgment; never describe it as "
+        "physical activity, movement, exercise, or care for the body. Witness, do not warn."
     )
     return system, f"Day's data:\n{json.dumps(day_data, indent=2, default=str)}"
 
