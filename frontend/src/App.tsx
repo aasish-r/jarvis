@@ -71,8 +71,6 @@ function App() {
               path="/planner/sessions/:blockId"
               element={<SessionResolutionPage />}
             />
-            <Route path="/fitness" element={<Fitness />} />
-            <Route path="/mental-health" element={<MentalHealth />} />
             <Route
               element={
                 <HealthProfileProvider>
@@ -80,6 +78,8 @@ function App() {
                 </HealthProfileProvider>
               }
             >
+              <Route path="/fitness" element={<Fitness />} />
+              <Route path="/mental-health" element={<MentalHealth />} />
               <Route path="/health" element={<WholeHealth />} />
               <Route path="/health/access" element={<HealthAccess />} />
               <Route

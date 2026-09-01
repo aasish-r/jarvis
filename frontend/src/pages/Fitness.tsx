@@ -19,6 +19,7 @@ import { useCapture } from "../hooks/useCapture";
 import { useFitnessDashboard } from "../hooks/useFitnessDashboard";
 import { useMealsByDate } from "../hooks/useMealsByDate";
 import { useProfile } from "../hooks/useProfile";
+import { useHealthProfile } from "../contexts/HealthProfileContext";
 import { useUpdateSuggestion } from "../hooks/useUpdateSuggestion";
 import api from "../api/client";
 import { todayLocalIso } from "../lib/dates";
@@ -36,9 +37,11 @@ export function Fitness() {
   const today = todayIso();
   const [params, setParams] = useSearchParams();
   const { profile } = useProfile();
-  const showPeriod = profile?.sex_at_birth === "female";
+  const { profile: healthProfile, role } = useHealthProfile();
+  const shared = role !== "owner";
+  const showPeriod = !shared && profile?.sex_at_birth === "female";
   const requestedTab = params.get("tab");
-  const selectedTab = requestedTab === "issues" || (requestedTab === "period" && showPeriod) ? requestedTab : "fitness";
+  const selectedTab = shared ? "issues" : requestedTab === "issues" || (requestedTab === "period" && showPeriod) ? requestedTab : "fitness";
 
   const rawDateParam = params.get("date");
   // Defensive: clamp invalid or future dates back to today.
@@ -87,7 +90,7 @@ export function Fitness() {
 
   return (
     <div className="px-6 py-8 max-w-3xl">
-      <FitnessHeader tab={selectedTab} onTabChange={setSelectedTab} showPeriod={showPeriod} />
+      {shared ? <header className="mb-6 border-b border-border-subtle pb-3"><p className="text-xs font-medium uppercase tracking-[0.16em] text-text-muted">{healthProfile?.name}’s health</p><h1 className="mt-2 font-serif text-2xl text-text-primary">Physical</h1></header> : <FitnessHeader tab={selectedTab} onTabChange={setSelectedTab} showPeriod={showPeriod} />}
       {showProfileBanner && selectedTab === "fitness" && <ProfileSetupBanner />}
 
       {selectedTab === "issues" ? <HealthIssuesTab domain="physical" /> : selectedTab === "period" ? <PeriodTab /> : (

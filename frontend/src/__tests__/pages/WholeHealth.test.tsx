@@ -55,7 +55,7 @@ function renderPage() {
 describe("WholeHealth", () => {
   beforeEach(() => {
     useHealthTimelineMock.mockReturnValue({ items: timeline, loading: false });
-    useHealthProfileMock.mockReturnValue({ profiles: [], role: "owner", setProfileUserId: vi.fn() });
+    useHealthProfileMock.mockReturnValue({ profiles: [], role: "owner", canManageBriefs: true, setProfileUserId: vi.fn() });
   });
 
   it("uses the selected shared profile for the timeline request", () => {
@@ -63,6 +63,29 @@ describe("WholeHealth", () => {
     renderPage();
 
     expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.any(Object), "owner-2");
+  });
+
+  it("shows the selected owner and record author on a shared timeline", () => {
+    useHealthProfileMock.mockReturnValue({
+      profiles: [
+        { user_id: "self-1", name: "Aram", role: "owner" },
+        { user_id: "owner-2", name: "Maya", role: "contributor" },
+      ],
+      profile: { user_id: "owner-2", name: "Maya", role: "contributor" },
+      profileUserId: "owner-2",
+      role: "contributor",
+      canManageBriefs: false,
+      setProfileUserId: vi.fn(),
+    });
+    useHealthTimelineMock.mockReturnValue({
+      items: [{ ...timeline[0], recorded_by: { id: "self-1", name: "Aram" } }],
+      loading: false,
+    });
+
+    renderPage();
+
+    expect(screen.getByText("Maya’s recorded week")).toBeVisible();
+    expect(screen.getByText("Added by Aram")).toBeVisible();
   });
 
   it("shows recorded concerns by domain and links to a combined visit brief", () => {

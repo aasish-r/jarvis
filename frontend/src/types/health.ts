@@ -16,7 +16,8 @@ export const HEALTH_CATEGORIES: Record<HealthDomain, readonly string[]> = {
 };
 
 export interface HealthAttachment { id: string; attachment_id: string; caption: string | null; body_area_note: string | null; created_at: string; }
-export interface HealthOccurrence { id: string; issue_id: string; start_date: string; end_date: string | null; time_of_day: string | null; duration_text: string | null; severity: number | null; body_area: string | null; impact: string | null; accompanying: string | null; user_context: string | null; things_tried: string | null; reported_response: string | null; note: string | null; source_type: HealthSourceType; source_journal_id: string | null; source_suggestion_id: string | null; source_excerpt: string | null; attachments: HealthAttachment[]; created_at: string; updated_at: string; }
+export interface HealthRecordAuthor { id: string; name: string; }
+export interface HealthOccurrence { id: string; issue_id: string; start_date: string; end_date: string | null; time_of_day: string | null; duration_text: string | null; severity: number | null; body_area: string | null; impact: string | null; accompanying: string | null; user_context: string | null; things_tried: string | null; reported_response: string | null; note: string | null; source_type: HealthSourceType; source_journal_id: string | null; source_suggestion_id: string | null; source_excerpt: string | null; recorded_by?: HealthRecordAuthor; attachments: HealthAttachment[]; created_at: string; updated_at: string; }
 export interface PeriodOverlap { reported_days: number; overlap_days: number; overlap_dates: string[]; }
 export interface HealthIssue { id: string; domain: HealthDomain; display_name: string; normalized_name: string; primary_category: string; merged_into_id: string | null; status?: HealthIssueStatus; resolved_at?: string | null; created_at: string; updated_at: string; }
 export interface HealthIssueSummary extends HealthIssue { first_reported_date: string | null; latest_reported_date: string | null; reported_day_count: number; observed_runs: [string, string][]; period_overlap: PeriodOverlap | null; }
@@ -31,7 +32,7 @@ export type HealthQuickAddResult = HealthQuickAddReview | HealthQuickAddSaved;
 export type HealthOccurrencePatch = Partial<Omit<HealthOccurrenceCreate, "domain" | "issue_id" | "issue_name" | "category" | "attachment_ids">>;
 export interface HealthIssuePatch { display_name?: string | null; primary_category?: string | null; }
 export interface HealthAttachmentPatch { caption: string | null; body_area_note: string | null; }
-export interface HealthTimelineItem { occurrence_id: string; issue_id: string; issue_name: string; domain: HealthDomain; start_date: string; end_date: string | null; severity: number | null; context: string | null; issue_status: HealthIssueStatus; cycle_timing?: string | null; }
+export interface HealthTimelineItem { occurrence_id: string; issue_id: string; issue_name: string; domain: HealthDomain; start_date: string; end_date: string | null; severity: number | null; context: string | null; issue_status: HealthIssueStatus; recorded_by?: HealthRecordAuthor; cycle_timing?: string | null; }
 export interface HealthMergeRequest { destination_issue_id: string; canonical_name: string; primary_category: string; }
 export interface BleedDay { id: string; date: string; flow: PeriodFlow; note: string | null; created_at: string; updated_at: string; }
 export interface BleedDayUpsert { date: string; flow: PeriodFlow; note?: string | null; }

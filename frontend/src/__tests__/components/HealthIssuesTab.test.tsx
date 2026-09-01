@@ -1,14 +1,26 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const { useHealthIssuesMock } = vi.hoisted(() => ({ useHealthIssuesMock: vi.fn() }));
+const { useHealthIssuesMock, useHealthProfileMock } = vi.hoisted(() => ({ useHealthIssuesMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../hooks/useHealthIssues", () => ({ useHealthIssues: useHealthIssuesMock }));
-vi.mock("../../api/health", () => ({ createHealthOccurrence: vi.fn(), findExactHealthIssue: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../api/health", () => ({ createHealthOccurrence: vi.fn(), extractHealthQuickAdd: vi.fn().mockResolvedValue({}), findExactHealthIssue: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../api/comments", () => ({}));
-vi.mock("../../components/HealthIssueCard", () => ({ HealthIssueCard: ({ issue }: { issue: { display_name: string } }) => <div>{issue.display_name}</div> }));
+vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
+vi.mock("../../components/HealthIssueCard", () => ({ HealthIssueCard: ({ issue, canManageRecords }: { issue: { display_name: string }; canManageRecords?: boolean }) => <>{issue.display_name}{canManageRecords && <button type="button">Mark as resolved</button>}</> }));
 import { HealthIssuesTab } from "../../components/HealthIssuesTab";
 
 describe("HealthIssuesTab", () => {
+  beforeEach(() => {
+    useHealthProfileMock.mockReturnValue({
+      profiles: [],
+      profileUserId: undefined,
+      profile: { user_id: "self-1", name: "Aram", role: "owner" },
+      role: "owner",
+      canAdd: true,
+      canManageRecords: true,
+      canManageBriefs: true,
+    });
+  });
   it("derives category chips from fetched issues and filters them without sending category to the query", async () => {
     useHealthIssuesMock.mockReturnValue({ issues: [
       { id: "migraine", domain: "physical", display_name: "Migraine", primary_category: "Neurological" },
@@ -20,7 +32,7 @@ describe("HealthIssuesTab", () => {
     expect(screen.getByRole("button", { name: "Neurological" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Mobility" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Mobility" }));
-    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { date_from: "2026-01-01" });
+    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { date_from: "2026-01-01" }, true, undefined);
     expect(screen.getByText("Knee pain")).toBeVisible();
     expect(screen.queryByText("Migraine")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mobility" })).toHaveAttribute("aria-pressed", "true");
@@ -39,7 +51,7 @@ describe("HealthIssuesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mobility" }));
     expect(screen.getByRole("link", { name: "Resolved concerns" })).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: "Resolved concerns" }));
-    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { status: "resolved" });
+    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { status: "resolved" }, true, undefined);
     expect(screen.getByText("Resolved migraine")).toBeVisible();
   });
 
@@ -52,5 +64,28 @@ describe("HealthIssuesTab", () => {
     expect(screen.queryByText("No issues in this range.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("hides record-management actions from a contributor", async () => {
+    useHealthProfileMock.mockReturnValue({
+      profiles: [{ user_id: "self-1", name: "Aram", role: "owner" }, { user_id: "owner-2", name: "Maya", role: "contributor" }],
+      profileUserId: "owner-2",
+      profile: { user_id: "owner-2", name: "Maya", role: "contributor" },
+      role: "contributor",
+      canAdd: true,
+      canManageRecords: false,
+      canManageBriefs: false,
+    });
+    useHealthIssuesMock.mockReturnValue({ issues: [
+      { id: "migraine", domain: "physical", display_name: "Migraine", primary_category: "Neurological" },
+    ], loading: false, isError: false, refresh: vi.fn() });
+
+    render(<HealthIssuesTab domain="physical" />);
+
+    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", {}, true, "owner-2");
+    expect(screen.queryByRole("button", { name: /mark as resolved/i })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Headache" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review details" }));
+    expect(await screen.findByRole("button", { name: /save issue/i })).toBeVisible();
   });
 });
