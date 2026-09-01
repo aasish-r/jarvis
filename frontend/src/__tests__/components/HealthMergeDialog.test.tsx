@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { listMergeCandidatesMock, mergeHealthIssueMock, reverseHealthIssueMergeMock } = vi.hoisted(() => ({ listMergeCandidatesMock: vi.fn(), mergeHealthIssueMock: vi.fn(), reverseHealthIssueMergeMock: vi.fn() }));
+const { listMergeCandidatesMock, mergeHealthIssueMock, reverseHealthIssueMergeMock, useHealthProfileMock } = vi.hoisted(() => ({ listMergeCandidatesMock: vi.fn(), mergeHealthIssueMock: vi.fn(), reverseHealthIssueMergeMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../api/health", () => ({
   listMergeCandidates: listMergeCandidatesMock,
   mergeHealthIssue: mergeHealthIssueMock,
   reverseHealthIssueMerge: reverseHealthIssueMergeMock,
 }));
+vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 import { HealthMergeDialog } from "../../components/HealthMergeDialog";
 
 const issue = { id: "source", domain: "mental" as const, display_name: "Stress", normalized_name: "stress", primary_category: "Mood and emotions", merged_into_id: null, created_at: "", updated_at: "", first_reported_date: "2026-01-01", latest_reported_date: "2026-01-04", reported_day_count: 3, observed_runs: [], period_overlap: null };
@@ -14,12 +15,21 @@ const issue = { id: "source", domain: "mental" as const, display_name: "Stress",
 describe("HealthMergeDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useHealthProfileMock.mockReturnValue({ role: "owner" });
     listMergeCandidatesMock.mockResolvedValue([
       { ...issue, id: "mental", display_name: "Anxiety", primary_category: "Anxiety and stress", first_reported_date: "2026-01-02", latest_reported_date: "2026-01-05", reported_day_count: 4, recent_excerpts: ["Could not settle"] },
       { ...issue, id: "physical", domain: "physical", display_name: "Pain", primary_category: "Pain", recent_excerpts: ["Should never render"] },
     ]);
     mergeHealthIssueMock.mockResolvedValue({ id: "merge-1" });
     reverseHealthIssueMergeMock.mockResolvedValue({});
+  });
+
+  it("hides candidate excerpts for a shared manager", async () => {
+    useHealthProfileMock.mockReturnValue({ profile: { user_id: "owner-2", name: "Maya", role: "manager" }, role: "manager" });
+    render(<HealthMergeDialog issue={issue} onClose={() => {}} onChanged={() => {}} />);
+
+    expect(await screen.findByText(/Anxiety.*4 reported days/)).toBeVisible();
+    expect(screen.queryByText("Could not settle")).not.toBeInTheDocument();
   });
 
   it("shows only same-domain candidates and merges with an inferred category", async () => {
