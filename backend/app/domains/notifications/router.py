@@ -21,6 +21,8 @@ from app.domains.notifications.service import (
     mark_read,
     remove_channel,
 )
+from app.domains.wellbeing.auth import get_device_from_token
+from app.domains.wellbeing.models import WellbeingDevice
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
@@ -78,6 +80,27 @@ async def enroll_route(
     channel = await enroll_channel(
         db,
         current_user.id,
+        kind=req.kind,
+        token=req.token,
+        platform=req.platform,
+    )
+    return NotificationChannelOut.model_validate(channel)
+
+
+@router.post("/device/enroll", response_model=NotificationChannelOut)
+async def device_enroll_route(
+    req: EnrollChannelIn,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    if req.kind != "fcm":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Device enrollment supports FCM only",
+        )
+    channel = await enroll_channel(
+        db,
+        device.user_id,
         kind=req.kind,
         token=req.token,
         platform=req.platform,

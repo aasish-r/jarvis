@@ -21,6 +21,9 @@ SECRETS=(
   "GOOGLE_OAUTH_CLIENT_ID:jarvis-google-oauth-client-id"
   "GOOGLE_OAUTH_CLIENT_SECRET:jarvis-google-oauth-client-secret"
   "GOOGLE_OAUTH_REDIRECT_URI:jarvis-google-oauth-redirect-uri"
+  "VAPID_PUBLIC_KEY:jarvis-vapid-public-key"
+  "VAPID_PRIVATE_KEY:jarvis-vapid-private-key"
+  "VAPID_SUBJECT:jarvis-vapid-subject"
 )
 
 mkdir -p "$(dirname "$ENV_FILE")"

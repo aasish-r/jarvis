@@ -39,7 +39,7 @@ final class TodayApi {
         body.put("kind", "fcm");
         body.put("token", token);
         body.put("platform", "android");
-        request(prefs, "POST", "/api/notifications/enroll", body.toString());
+        request(prefs, "POST", "/api/notifications/device/enroll", body.toString());
     }
 
     private static String request(SharedPreferences prefs, String method, String path, String body) throws IOException {

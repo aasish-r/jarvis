@@ -88,3 +88,19 @@ variable "google_oauth_client_secret" {
   type        = string
   sensitive   = true
 }
+
+variable "vapid_public_key" {
+  description = "VAPID public key used by Chrome to create web-push subscriptions."
+  type        = string
+}
+
+variable "vapid_private_key" {
+  description = "VAPID private key used by Jarvis to send web-push notifications."
+  type        = string
+  sensitive   = true
+}
+
+variable "vapid_subject" {
+  description = "Contact URI included in VAPID claims, for example mailto:ops@example.com."
+  type        = string
+}

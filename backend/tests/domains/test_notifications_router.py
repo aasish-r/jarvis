@@ -36,6 +36,35 @@ async def test_enroll_then_list_channels(client):
 
 
 @pytest.mark.asyncio
+async def test_device_token_can_enroll_its_fcm_channel(client, db):
+    import bcrypt
+
+    from app.core.models import User
+    from app.domains.wellbeing.models import WellbeingDevice
+
+    user = User(email="device-notifications@example.com", password_hash="x", name="Device")
+    db.add(user)
+    await db.flush()
+    secret = "device-enroll-secret"  # pragma: allowlist secret
+    device = WellbeingDevice(
+        user_id=user.id,
+        name="Phone",
+        token_hash=bcrypt.hashpw(secret.encode(), bcrypt.gensalt()).decode(),
+    )
+    db.add(device)
+    await db.flush()
+
+    response = await client.post(
+        "/api/notifications/device/enroll",
+        headers={"Authorization": f"Bearer {device.id}.{secret}"},
+        json={"kind": "fcm", "token": "fcm-token", "platform": "android"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "fcm"
+
+
+@pytest.mark.asyncio
 async def test_delete_channel(client):
     headers = await _auth_headers(client)
     channel_id = (
