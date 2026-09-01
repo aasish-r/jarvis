@@ -101,7 +101,7 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
           >
             <div>
               <p className="text-sm font-medium text-text-primary">
-                {grant.member_name ?? grant.member_user_id}
+                {grant.member_name}
               </p>
               <p className="text-xs text-text-muted">
                 {grant.status === "pending"
@@ -111,7 +111,7 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
             </div>
             <div className="flex items-center gap-2">
               <select
-                aria-label={`Access for ${grant.member_name ?? grant.member_user_id}`}
+                aria-label={`Access for ${grant.member_name}`}
                 value={grant.role}
                 onChange={(event) =>
                   void changeRole(
@@ -130,7 +130,7 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
                 onClick={() => void revoke(grant.id)}
                 className="text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary"
               >
-                Revoke {grant.member_name ?? grant.member_user_id}
+                Revoke {grant.member_name}
               </button>
             </div>
           </article>

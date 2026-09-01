@@ -31,7 +31,7 @@ export function WholeHealth() {
   const today = todayLocalIso();
   const [dateFrom, setDateFrom] = useState(() => weekStart(today));
   const [dateTo, setDateTo] = useState(today);
-  const { items, loading, isError } = useHealthTimeline({ date_from: dateFrom, date_to: dateTo });
+  const { items, loading, isError } = useHealthTimeline({ date_from: dateFrom, date_to: dateTo }, role === "owner" ? undefined : profile?.user_id);
   const overlap = sameDayNote(items);
   const cycleTiming = items.find((item) => item.cycle_timing)?.cycle_timing;
 

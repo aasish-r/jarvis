@@ -12,8 +12,8 @@ import {
 } from "../../contexts/HealthProfileContext";
 
 function SelectedProfile() {
-  const { profile } = useHealthProfile();
-  return <p>{profile ? `${profile.name}’s health` : "Loading"}</p>;
+  const { canAdd, canManageBriefs, canManageRecords, profile } = useHealthProfile();
+  return <><p>{profile ? `${profile.name}’s health` : "Loading"}</p><p data-testid="permissions">{`${canAdd}/${canManageRecords}/${canManageBriefs}`}</p></>;
 }
 
 function Location() {
@@ -44,5 +44,24 @@ describe("HealthProfileContext", () => {
     expect(screen.getByTestId("location")).toHaveTextContent(
       "?profile=owner-2",
     );
+  });
+
+  it("exposes contributor and manager permissions from the profile API role", async () => {
+    listProfilesMock.mockResolvedValue([
+      { user_id: "self-1", name: "Aram", role: "owner" },
+      { user_id: "owner-2", name: "Maya", role: "contributor" },
+    ]);
+    const view = renderProfileProvider("/health?profile=owner-2");
+    await screen.findByText("Maya’s health");
+    expect(screen.getByTestId("permissions")).toHaveTextContent("true/false/false");
+    view.unmount();
+
+    listProfilesMock.mockResolvedValue([
+      { user_id: "self-1", name: "Aram", role: "owner" },
+      { user_id: "owner-2", name: "Maya", role: "manager" },
+    ]);
+    renderProfileProvider("/health?profile=owner-2");
+    await screen.findByText("Maya’s health");
+    expect(screen.getByTestId("permissions")).toHaveTextContent("true/true/true");
   });
 });

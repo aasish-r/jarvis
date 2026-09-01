@@ -144,16 +144,21 @@ async def update_health_member_role(
     return grant
 
 
-async def list_accessible_health_profiles(db: AsyncSession, actor_id: str) -> list[User]:
-    owner_ids = (
-        await db.execute(
-            select(HealthProfileAccess.owner_user_id).where(
-                HealthProfileAccess.member_user_id == actor_id,
-                HealthProfileAccess.status == "active",
-                HealthProfileAccess.revoked_at.is_(None),
+async def list_accessible_health_profiles(
+    db: AsyncSession, actor_id: str
+) -> list[tuple[User, str]]:
+    grants = list(
+        (
+            await db.execute(
+                select(HealthProfileAccess).where(
+                    HealthProfileAccess.member_user_id == actor_id,
+                    HealthProfileAccess.status == "active",
+                    HealthProfileAccess.revoked_at.is_(None),
+                )
             )
-        )
-    ).scalars()
-    profiles = [await required_user(db, actor_id)]
-    profiles.extend((await db.execute(select(User).where(User.id.in_(owner_ids)))).scalars())
+        ).scalars()
+    )
+    profiles = [(await required_user(db, actor_id), "owner")]
+    for grant in grants:
+        profiles.append((await required_user(db, grant.owner_user_id), grant.role))
     return profiles

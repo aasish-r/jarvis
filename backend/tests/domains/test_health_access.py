@@ -81,9 +81,29 @@ async def test_owner_invites_existing_user_and_member_accepts(client):
     assert accepted.status_code == 200, accepted.text
     profiles = await client.get("/api/health/profiles", headers=member_headers)
     assert profiles.json() == [
-        {"id": profiles.json()[0]["id"], "name": "Member"},
-        {"id": invite.json()["owner_user_id"], "name": "Owner"},
+        {"id": profiles.json()[0]["id"], "name": "Member", "role": "owner"},
+        {"id": invite.json()["owner_user_id"], "name": "Owner", "role": "manager"},
     ]
+    access = await client.get("/api/health/access", headers=owner_headers)
+    assert access.json()[0]["member_name"] == "Member"
+
+
+async def test_access_profile_reports_contributor_role_and_owner_name(client):
+    owner, owner_headers = await _register(client, "owner@example.com", "Owner")
+    _, member_headers = await _register(client, "member@example.com", "Member")
+    invite = await client.post(
+        "/api/health/access",
+        headers=owner_headers,
+        json={"email": "member@example.com", "role": "contributor"},
+    )
+    pending = await client.get("/api/health/access/invitations", headers=member_headers)
+    assert pending.json()[0]["owner_name"] == "Owner"
+    await client.post(
+        f"/api/health/access/invitations/{invite.json()['id']}/accept", headers=member_headers
+    )
+
+    profiles = await client.get("/api/health/profiles", headers=member_headers)
+    assert profiles.json()[1] == {"id": owner["user"]["id"], "name": "Owner", "role": "contributor"}
 
 
 async def test_unknown_invite_returns_generic_submission(client):

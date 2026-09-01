@@ -7,7 +7,7 @@ export type PeriodFlow = "spotting" | "light" | "medium" | "heavy";
 export type HealthAccessRole = "viewer" | "contributor" | "manager";
 export type HealthProfileRole = "owner" | HealthAccessRole;
 export interface HealthProfile { user_id: string; name: string; role: HealthProfileRole; }
-export interface HealthAccess { id: string; owner_user_id: string; member_user_id: string; member_name?: string; role: HealthAccessRole; status: "pending" | "active"; invited_at: string; accepted_at: string | null; revoked_at: string | null; }
+export interface HealthAccess { id: string; owner_user_id: string; member_user_id: string; owner_name: string; member_name: string; role: HealthAccessRole; status: "pending" | "active"; invited_at: string; accepted_at: string | null; revoked_at: string | null; }
 export interface HealthAccessSubmission { status: "accepted"; }
 
 export const HEALTH_CATEGORIES: Record<HealthDomain, readonly string[]> = {

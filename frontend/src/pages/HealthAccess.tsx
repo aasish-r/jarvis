@@ -37,7 +37,7 @@ export function HealthAccess() {
                 className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3"
               >
                 <p className="text-sm text-text-secondary">
-                  Health profile invitation from {invitation.owner_user_id}
+                  Health profile invitation from {invitation.owner_name}
                 </p>
                 <button
                   type="button"
