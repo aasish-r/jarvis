@@ -43,10 +43,17 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     start_utc, end_utc = await day_bounds(db, user_id, d)
 
     day_blocks = await list_slots_for_day(db, user_id, d)
+    tz = await _user_tz(db, user_id)
     reality_map = await get_reality_overlay(db, user_id, d)
     blocks_out = []
     for block in day_blocks:
         block_out = TimeBlockOut.model_validate(block)
+        block_out = block_out.model_copy(
+            update={
+                "starts_at": block_out.starts_at.astimezone(tz),
+                "ends_at": block_out.ends_at.astimezone(tz),
+            }
+        )
         if block.block_type in {"focus", "task"}:
             reality = reality_map.get(str(block.id))
             if reality and reality["total_opens"] > 0:
@@ -55,7 +62,6 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
 
     gcal_events = await gcal_list_events(db, user_id, d)
     unscheduled_out = await _load_unscheduled_tasks(db, user_id, today=d)
-    tz = await _user_tz(db, user_id)
     guidelines_out = await _evaluate_guidelines(db, user_id, d, day_blocks, gcal_events, tz)
 
     focus_windows = [
