@@ -223,9 +223,13 @@ public final class MainActivity extends Activity {
                             .apply();
                     scheduleAutoSyncIfReady(MainActivity.this, prefs);
                     maybeRegisterFcmToken(serverUrl, payload.getString("token"));
-                    refreshUiState();
-                    refreshPendingEvents();
-                    setStatus("Paired");
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            refreshUiState();
+                            refreshPendingEvents();
+                            setStatus("Paired");
+                        }
+                    });
                 } catch (Exception e) {
                     setStatus("Pairing failed: " + e.getMessage());
                 }
@@ -243,9 +247,13 @@ public final class MainActivity extends Activity {
             public void run() {
                 try {
                     SyncOutcome outcome = performSync(MainActivity.this, serverUrl);
-                    refreshUiState();
-                    refreshPendingEvents();
-                    setStatus(outcome.message);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            refreshUiState();
+                            refreshPendingEvents();
+                            setStatus(outcome.message);
+                        }
+                    });
                 } catch (Exception e) {
                     setStatus("Sync failed: " + e.getMessage());
                 }
