@@ -15,7 +15,10 @@ def _ensure_initialised() -> None:
     global _initialised
     if _initialised:
         return
-    firebase_admin.initialize_app(credentials.Certificate(settings.fcm_credentials_json))
+    if settings.fcm_credentials_json:
+        firebase_admin.initialize_app(credentials.Certificate(settings.fcm_credentials_json))
+    else:
+        firebase_admin.initialize_app()
     _initialised = True
 
 
@@ -28,9 +31,6 @@ async def send(
     kind: str = "generic",
     ref_id: str | None = None,
 ) -> None:
-    if not settings.fcm_credentials_json:
-        logger.warning("FCM credentials not configured; skipping send")
-        return
     _ensure_initialised()
     data = {"title": title, "body": body, "url": deep_link, "kind": kind}
     if ref_id:

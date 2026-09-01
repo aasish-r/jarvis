@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "367922209032",
+    "project_id": "jarvis-495510",
+    "storage_bucket": "jarvis-495510.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:367922209032:android:669eb458a224ccd3deccbd",
+        "android_client_info": {
+          "package_name": "com.jarvis.wellbeing"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "367922209032-hchnnvalt41cnpssjc77j9306997e0k8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCFrdMy_hCF7YYYNiPdUTsDLjKJtYMgUq0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "367922209032-hchnnvalt41cnpssjc77j9306997e0k8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
