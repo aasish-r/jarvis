@@ -2,15 +2,19 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { VisitBriefBuilder } from "../components/VisitBriefBuilder";
 import { VisitBriefPrint } from "../components/VisitBriefPrint";
+import { useHealthProfile } from "../contexts/HealthProfileContext";
 import { useHealthIssues } from "../hooks/useHealthIssues";
 import { useVisitBrief } from "../hooks/useVisitBrief";
 import type { VisitBrief, VisitBriefCreate, VisitBriefScope } from "../types/health";
 
 export function HealthVisitBrief() {
+  const { profile, role, canManageBriefs } = useHealthProfile();
+  const shared = role !== "owner";
+  const profileUserId = shared ? profile?.user_id : undefined;
   const [params] = useSearchParams();
   const domain: VisitBriefScope = params.get("domain") === "combined" ? "combined" : params.get("domain") === "mental" ? "mental" : "physical";
-  const physical = useHealthIssues("physical", {}, domain !== "mental");
-  const mental = useHealthIssues("mental", {}, domain !== "physical");
+  const physical = useHealthIssues("physical", {}, domain !== "mental", profileUserId);
+  const mental = useHealthIssues("mental", {}, domain !== "physical", profileUserId);
   const selected = domain === "mental" ? mental : physical;
   const issues = domain === "combined" ? [...physical.issues, ...mental.issues] : selected.issues;
   const loading = domain === "combined" ? physical.loading || mental.loading : selected.loading;
@@ -40,14 +44,14 @@ export function HealthVisitBrief() {
   return (
     <div className="max-w-3xl px-6 py-8">
       <header className="mb-6 border-b border-border-subtle pb-3">
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-muted">{domainLabel}</p>
+        <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-muted">{shared && profile ? `${profile.name}’s ${domainLabel}` : domainLabel}</p>
         <h1 className="mt-2 font-serif text-2xl text-text-primary">Visit brief</h1>
         <p className="mt-1 text-sm text-text-muted">Prepare the details you want to bring to your appointment.</p>
       </header>
 
-      {loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <p className="text-sm text-text-muted">Couldn&apos;t load open concerns. <button type="button" onClick={() => { if (domain !== "mental") void physical.refetch(); if (domain !== "physical") void mental.refetch(); }} className="underline underline-offset-2 hover:text-text-primary">Retry</button></p> : <div className="space-y-4">
+      {!canManageBriefs ? <p className="text-sm text-text-muted">You don&apos;t have permission to prepare a visit brief for this profile.</p> : loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <p className="text-sm text-text-muted">Couldn&apos;t load open concerns. <button type="button" onClick={() => { if (domain !== "mental") void physical.refetch(); if (domain !== "physical") void mental.refetch(); }} className="underline underline-offset-2 hover:text-text-primary">Retry</button></p> : <div className="space-y-4">
         <div className={brief ? "print:hidden" : undefined}>
-          <VisitBriefBuilder domain={domain} issues={issues} getIssue={getIssue} onSubmit={(payload) => void save(payload)} submitLabel={brief ? "Save changes" : "Create brief"} />
+          <VisitBriefBuilder domain={domain} issues={issues} getIssue={getIssue} onSubmit={(payload) => void save(payload)} submitLabel={brief ? "Save changes" : "Create brief"} allowPeriod={!shared} allowAttachments={!shared} />
         </div>
         {brief && <>
           <div className="print:hidden">
