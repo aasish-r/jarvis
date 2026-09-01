@@ -91,12 +91,27 @@ async def aggregate_day(db: AsyncSession, user_id: str, day: date) -> dict:
         ]
 
     try:
+        from app.domains.planner.service import list_slots_for_day
         from app.domains.wellbeing.service import summary as wellbeing_summary
 
-        wellbeing = await wellbeing_summary(db, user_id, day, day)
+        slots = await list_slots_for_day(db, user_id, day)
+        focus_blocks = [
+            (slot.starts_at, slot.ends_at) for slot in slots if slot.block_type in {"focus", "task"}
+        ]
+        wellbeing = await wellbeing_summary(db, user_id, day, day, focus_blocks=focus_blocks)
         if wellbeing["totals"]["active_seconds"] > 0:
+            digital_entertainment_seconds = sum(
+                item["active_seconds"]
+                for item in wellbeing["by_category"]
+                if item["category"] in {"social", "entertainment"}
+            )
+            digital_distraction_seconds = sum(
+                item.get("distraction_seconds", 0)
+                for item in wellbeing.get("focus_block_compliance", [])
+            )
             data["wellbeing"] = {
-                "attention_minutes": wellbeing["totals"]["active_seconds"] // 60,
+                "digital_entertainment_minutes": digital_entertainment_seconds // 60,
+                "digital_distraction_minutes": digital_distraction_seconds // 60,
                 "top_distractions": [
                     {"domain": item["domain"], "minutes": item["active_seconds"] // 60}
                     for item in wellbeing["by_domain"][:3]

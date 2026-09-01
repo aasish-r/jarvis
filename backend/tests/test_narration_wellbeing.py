@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -37,26 +38,43 @@ def _fake_summary(active_minutes: int = 80) -> dict:
             },
         ],
         "by_category": [
-            {"category": "social", "active_seconds": 80 * 60, "opens": 12},
+            {"category": "social", "active_seconds": 50 * 60, "opens": 6},
+            {"category": "entertainment", "active_seconds": 20 * 60, "opens": 4},
+            {"category": "professional", "active_seconds": 10 * 60, "opens": 2},
         ],
         "by_hour": [{"hour": h, "active_seconds": 0} for h in range(24)],
         "top_distractions": [],
-        "focus_block_compliance": [],
+        "focus_block_compliance": [{"distraction_seconds": 125}],
     }
 
 
 @pytest.mark.asyncio
-async def test_aggregate_day_labels_tracker_minutes_as_attention_not_activity(db, sample_user):
+async def test_aggregate_day_labels_digital_entertainment_and_focus_overlap(db, sample_user):
     fake = _fake_summary(active_minutes=80)
-    with patch(
-        "app.domains.wellbeing.service.summary",
-        new=AsyncMock(return_value=fake),
+    with (
+        patch(
+            "app.domains.wellbeing.service.summary",
+            new=AsyncMock(return_value=fake),
+        ),
+        patch(
+            "app.domains.planner.service.list_slots_for_day",
+            new=AsyncMock(
+                return_value=[
+                    SimpleNamespace(
+                        block_type="focus",
+                        starts_at=datetime(2026, 1, 1, tzinfo=UTC),
+                        ends_at=datetime(2026, 1, 1, 1, tzinfo=UTC),
+                    )
+                ]
+            ),
+        ),
     ):
         data = await aggregate_day(db, sample_user.id, date.today())
 
     assert "wellbeing" in data
-    assert data["wellbeing"]["attention_minutes"] == 80
-    assert "active_minutes" not in data["wellbeing"]
+    assert data["wellbeing"]["digital_entertainment_minutes"] == 70
+    assert data["wellbeing"]["digital_distraction_minutes"] == 2
+    assert "attention_minutes" not in data["wellbeing"]
     distractions = data["wellbeing"]["top_distractions"]
     assert distractions[0] == {"domain": "reddit.com", "minutes": 50}
     assert distractions[1] == {"domain": "x.com", "minutes": 30}
@@ -117,7 +135,8 @@ async def test_aggregate_day_uses_task_completion_time_not_open_task_edits(db, s
 def test_daily_reflection_prompt_prohibits_calling_attention_physical_activity():
     today_data = {
         "wellbeing": {
-            "attention_minutes": 80,
+            "digital_entertainment_minutes": 80,
+            "digital_distraction_minutes": 20,
             "top_distractions": [
                 {"domain": "reddit.com", "minutes": 50},
                 {"domain": "x.com", "minutes": 30},
@@ -125,6 +144,7 @@ def test_daily_reflection_prompt_prohibits_calling_attention_physical_activity()
         }
     }
     system, user = daily_reflection_prompt("Test", 3, today_data)
-    assert "never describe it as physical activity" in system.lower()
+    assert "digital_entertainment_minutes" in system.lower()
+    assert "digital_distraction_minutes" in system.lower()
     assert "80" in user
     assert "reddit.com" in user
