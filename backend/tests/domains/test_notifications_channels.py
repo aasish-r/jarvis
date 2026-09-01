@@ -10,6 +10,18 @@ class _FakeResponse:
         self.status_code = status_code
 
 
+def test_fcm_uses_application_default_credentials_when_no_key_file_is_configured():
+    from app.config import settings
+    from app.domains.notifications.channels import fcm
+
+    settings.fcm_credentials_json = ""
+    fcm._initialised = False
+    with patch.object(fcm.firebase_admin, "initialize_app") as initialise:
+        fcm._ensure_initialised()
+
+    initialise.assert_called_once_with()
+
+
 @pytest.mark.asyncio
 async def test_web_push_send_calls_pywebpush_with_json_payload():
     from app.domains.notifications.channels import web_push

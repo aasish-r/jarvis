@@ -7,6 +7,7 @@ QA_DIR="$BUILD_DIR/qa"
 APK="$BUILD_DIR/jarvis-wellbeing.apk"
 ADB_BIN="${ADB:-adb}"
 SERIAL="${1:-${ADB_SERIAL:-${ANDROID_SERIAL:-}}}"
+ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 
 if [[ ! -x "$ROOT/build.sh" ]]; then
   echo "missing $ROOT/build.sh" >&2
@@ -18,6 +19,13 @@ mkdir -p "$QA_DIR"
 
 if [[ ! -f "$APK" ]]; then
   echo "missing APK: $APK" >&2
+  exit 1
+fi
+
+DEXDUMP="$ANDROID_HOME/build-tools/36.1.0/dexdump"
+"$DEXDUMP" "$ROOT/build/outputs/apk/debug/jarvis-wellbeing-debug.apk" > "$QA_DIR/dexdump.txt"
+if ! grep -q 'JarvisMessagingService' "$QA_DIR/dexdump.txt"; then
+  echo "APK is missing JarvisMessagingService" >&2
   exit 1
 fi
 
