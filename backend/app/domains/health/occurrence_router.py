@@ -9,6 +9,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today
+from app.domains.health.access import resolve_health_profile
 from app.domains.health.attachments import (
     claim_attachments,
     delete_occurrence_attachments,
@@ -36,6 +37,7 @@ from app.domains.health.schemas import (
     HealthOccurrenceUpdate,
     HealthQuickAddExtraction,
     HealthQuickAddExtractionRequest,
+    HealthRecordAuthor,
     HealthTimelineItem,
 )
 from app.domains.health.similarity import extract_health_quick_add
@@ -49,7 +51,7 @@ async def occurrence_response(
     values = {
         field: getattr(occurrence, field)
         for field in HealthOccurrenceResponse.model_fields
-        if field != "attachments"
+        if field not in {"attachments", "recorded_by"}
     }
     attachments = (
         (
@@ -62,7 +64,14 @@ async def occurrence_response(
         .scalars()
         .all()
     )
-    return HealthOccurrenceResponse.model_validate({**values, "attachments": attachments})
+    author = await db.get(User, occurrence.recorded_by_user_id)
+    return HealthOccurrenceResponse.model_validate(
+        {
+            **values,
+            "attachments": attachments,
+            "recorded_by": HealthRecordAuthor.model_validate(author),
+        }
+    )
 
 
 def not_found(detail: str = "Not found"):
@@ -72,12 +81,17 @@ def not_found(detail: str = "Not found"):
 @router.post("/occurrences/extract", response_model=HealthQuickAddExtraction)
 async def extract_occurrence_route(
     payload: HealthQuickAddExtractionRequest,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "add")
+    except LookupError:
+        not_found("Health profile not found")
     extracted = HealthQuickAddExtraction.model_validate(
         await extract_health_quick_add(
-            payload.domain, payload.text, observed_on=await today(db, current_user.id)
+            payload.domain, payload.text, observed_on=await today(db, owner.id)
         )
     )
     if extracted.category not in CATEGORIES_BY_DOMAIN[payload.domain]:
@@ -110,13 +124,22 @@ async def patch_attachment_route(
 @router.post("/occurrences", status_code=status.HTTP_201_CREATED)
 async def create_occurrence_route(
     payload: HealthOccurrenceCreate,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     response: Response = None,
 ):
     try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "add")
+    except LookupError:
+        not_found("Health profile not found")
+    try:
+        if profile_user_id is not None and payload.attachment_ids:
+            not_found("Attachment not found")
         async with db.begin_nested():
-            result = await resolve_quick_add(db, current_user.id, payload)
+            result = await resolve_quick_add(
+                db, owner.id, payload, recorded_by_user_id=current_user.id
+            )
             if result.review_candidate is not None:
                 response.status_code = status.HTTP_200_OK
                 return {
@@ -147,11 +170,16 @@ async def create_occurrence_route(
 async def patch_occurrence_route(
     occurrence_id: str,
     payload: HealthOccurrenceUpdate,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+    except LookupError:
+        not_found("Occurrence not found")
     occurrence = await db.get(HealthOccurrence, occurrence_id)
-    if occurrence is None or occurrence.user_id != current_user.id:
+    if occurrence is None or occurrence.user_id != owner.id:
         not_found("Occurrence not found")
     issue = await db.get(HealthIssue, occurrence.issue_id)
     if issue.merged_into_id:
@@ -175,18 +203,23 @@ async def patch_occurrence_route(
 @router.delete("/occurrences/{occurrence_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_occurrence_route(
     occurrence_id: str,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+    except LookupError:
+        not_found("Occurrence not found")
     occurrence = await db.get(HealthOccurrence, occurrence_id)
-    if occurrence is None or occurrence.user_id != current_user.id:
+    if occurrence is None or occurrence.user_id != owner.id:
         not_found("Occurrence not found")
     issue = await db.get(HealthIssue, occurrence.issue_id)
     if issue.merged_into_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Cannot write through a merged issue"
         )
-    await delete_occurrence_attachments(db, current_user.id, occurrence.id)
+    await delete_occurrence_attachments(db, owner.id, occurrence.id)
     await db.delete(occurrence)
     await db.flush()
 
@@ -195,11 +228,16 @@ async def delete_occurrence_route(
 async def patch_issue_route(
     issue_id: str,
     payload: HealthIssuePatch,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+    except LookupError:
+        not_found("Issue not found")
     issue = await db.get(HealthIssue, issue_id)
-    if issue is None or issue.user_id != current_user.id:
+    if issue is None or issue.user_id != owner.id:
         not_found("Issue not found")
     if issue.merged_into_id:
         raise HTTPException(
@@ -219,6 +257,7 @@ async def patch_issue_route(
 async def match_issues_route(
     domain: str,
     name: str,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -227,7 +266,10 @@ async def match_issues_route(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid health domain"
         )
     try:
-        issue = await find_exact_issue(db, current_user.id, domain, name)
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "view")
+        issue = await find_exact_issue(db, owner.id, domain, name)
+    except LookupError:
+        not_found("Health profile not found")
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -242,6 +284,7 @@ async def list_issues_route(
     date_to: date | None = None,
     category: str | None = None,
     issue_status: Literal["open", "resolved", "all"] = Query(default="open", alias="status"),
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -253,8 +296,12 @@ async def list_issues_route(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "view")
+    except LookupError:
+        not_found("Health profile not found")
     statement = select(HealthIssue).where(
-        HealthIssue.user_id == current_user.id,
+        HealthIssue.user_id == owner.id,
         HealthIssue.domain == domain,
         HealthIssue.merged_into_id.is_(None),
     )
@@ -263,21 +310,21 @@ async def list_issues_route(
     if issue_status != "all":
         statement = statement.where(HealthIssue.status == issue_status)
     issues = (await db.execute(statement)).scalars().all()
-    summaries = [
-        await summarize_issue(db, current_user.id, issue, date_from, date_to) for issue in issues
-    ]
+    summaries = [await summarize_issue(db, owner.id, issue, date_from, date_to) for issue in issues]
     return [summary for summary in summaries if summary.reported_day_count]
 
 
 @router.post("/issues/{issue_id}/resolve", response_model=HealthIssueResponse)
 async def resolve_issue_route(
     issue_id: str,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
         issue = await set_issue_status(
-            db, current_user.id, issue_id, "resolved", await today(db, current_user.id)
+            db, owner.id, issue_id, "resolved", await today(db, owner.id)
         )
     except LookupError:
         not_found("Issue not found")
@@ -289,11 +336,13 @@ async def resolve_issue_route(
 @router.post("/issues/{issue_id}/reopen", response_model=HealthIssueResponse)
 async def reopen_issue_route(
     issue_id: str,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        issue = await set_issue_status(db, current_user.id, issue_id, "open", None)
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+        issue = await set_issue_status(db, owner.id, issue_id, "open", None)
     except LookupError:
         not_found("Issue not found")
     except ValueError as exc:
@@ -305,6 +354,7 @@ async def reopen_issue_route(
 async def timeline_route(
     date_from: date | None = None,
     date_to: date | None = None,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -312,7 +362,11 @@ async def timeline_route(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
-    return await list_timeline(db, current_user.id, date_from, date_to)
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "view")
+    except LookupError:
+        not_found("Health profile not found")
+    return await list_timeline(db, owner.id, date_from, date_to)
 
 
 @router.get("/issues/{issue_id}", response_model=HealthIssueDetail)
@@ -320,23 +374,28 @@ async def get_issue_route(
     issue_id: str,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "view")
+    except LookupError:
+        not_found("Issue not found")
     issue = await db.get(HealthIssue, issue_id)
-    if issue is None or issue.user_id != current_user.id:
+    if issue is None or issue.user_id != owner.id:
         not_found("Issue not found")
     if date_from and date_to and date_to < date_from:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
-    summary = await summarize_issue(db, current_user.id, issue, date_from, date_to)
-    issue_ids = await merged_issue_ids(db, current_user.id, issue.id)
+    summary = await summarize_issue(db, owner.id, issue, date_from, date_to)
+    issue_ids = await merged_issue_ids(db, owner.id, issue.id)
     occurrences = (
         (
             await db.execute(
                 select(HealthOccurrence).where(
-                    HealthOccurrence.user_id == current_user.id,
+                    HealthOccurrence.user_id == owner.id,
                     HealthOccurrence.issue_id.in_(issue_ids),
                 )
             )

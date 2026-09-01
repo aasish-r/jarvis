@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.domains.health.access import resolve_health_profile
 from app.domains.health.merges import list_merge_candidates, merge_issues, reverse_merge
 from app.domains.health.schemas import HealthMergeCandidate, HealthMergeRequest, HealthMergeResponse
 
@@ -22,6 +23,7 @@ async def merge_candidates_route(
     issue_id: str,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -30,7 +32,8 @@ async def merge_candidates_route(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
     try:
-        return await list_merge_candidates(db, current_user.id, issue_id, date_from, date_to)
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+        return await list_merge_candidates(db, owner.id, issue_id, date_from, date_to)
     except (LookupError, ValueError) as exc:
         _error(exc)
 
@@ -39,13 +42,15 @@ async def merge_candidates_route(
 async def merge_issues_route(
     issue_id: str,
     payload: HealthMergeRequest,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
         return await merge_issues(
             db,
-            current_user.id,
+            owner.id,
             issue_id,
             payload.destination_issue_id,
             payload.canonical_name,
@@ -58,10 +63,12 @@ async def merge_issues_route(
 @router.post("/merges/{merge_id}/reverse", response_model=HealthMergeResponse)
 async def reverse_merge_route(
     merge_id: str,
+    profile_user_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        return await reverse_merge(db, current_user.id, merge_id)
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+        return await reverse_merge(db, owner.id, merge_id)
     except (LookupError, ValueError) as exc:
         _error(exc)

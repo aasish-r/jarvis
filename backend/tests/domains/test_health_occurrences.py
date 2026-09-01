@@ -56,6 +56,36 @@ async def test_direct_log_creates_issue_and_occurrence(client, auth_headers):
     assert response.json()["occurrence"]["source_type"] == "direct"
 
 
+async def test_contributor_creates_an_owner_occurrence_with_author_attribution(client):
+    owner = await client.post(
+        "/api/auth/register", json={"email": "owner@example.com", "password": "p", "name": "Owner"}
+    )
+    member = await client.post(
+        "/api/auth/register",
+        json={"email": "member@example.com", "password": "p", "name": "Member"},
+    )
+    owner_headers = {"Authorization": f"Bearer {owner.json()['token']}"}
+    member_headers = {"Authorization": f"Bearer {member.json()['token']}"}
+    invite = await client.post(
+        "/api/health/access",
+        headers=owner_headers,
+        json={"email": "member@example.com", "role": "contributor"},
+    )
+    await client.post(
+        f"/api/health/access/invitations/{invite.json()['id']}/accept", headers=member_headers
+    )
+
+    response = await client.post(
+        "/api/health/occurrences",
+        headers=member_headers,
+        params={"profile_user_id": owner.json()["user"]["id"]},
+        json={"domain": "physical", "issue_name": "Headache", "start_date": "2026-09-01"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["occurrence"]["recorded_by"]["name"] == "Member"
+
+
 def test_health_category_inference_reuses_or_creates_category():
     assert infer_health_category("physical", "Migraine", []) == "Pain"
     assert infer_health_category("mental", "Derealization", []) == "Derealization"
@@ -382,6 +412,7 @@ async def test_timeline_is_owned_and_includes_overlapping_physical_and_mental_re
 
     assert timeline.status_code == 200
     assert {row["domain"] for row in timeline.json()} == {"physical", "mental"}
+    assert timeline.json()[0]["recorded_by"]["name"] == "Health"
     assert timeline.json()[0] == {
         "occurrence_id": physical["occurrence"]["id"],
         "issue_id": physical["issue"]["id"],
@@ -392,6 +423,7 @@ async def test_timeline_is_owned_and_includes_overlapping_physical_and_mental_re
         "severity": 6,
         "context": "after a late night",
         "issue_status": "open",
+        "recorded_by": timeline.json()[0]["recorded_by"],
         "cycle_timing": None,
     }
     assert (
