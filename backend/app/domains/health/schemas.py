@@ -191,7 +191,7 @@ class HealthOccurrenceResponse(BaseModel):
     things_tried: str | None
     reported_response: str | None
     note: str | None
-    source_type: str
+    source_type: str | None
     source_journal_id: str | None
     source_suggestion_id: str | None
     source_excerpt: str | None

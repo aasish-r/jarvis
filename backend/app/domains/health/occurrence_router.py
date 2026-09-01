@@ -9,7 +9,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today
-from app.domains.health.access import resolve_health_profile
+from app.domains.health.access import active_grant, resolve_health_profile
 from app.domains.health.attachments import (
     claim_attachments,
     delete_occurrence_attachments,
@@ -46,7 +46,7 @@ router = APIRouter(prefix="/api/health", tags=["health"])
 
 
 async def occurrence_response(
-    db: AsyncSession, occurrence: HealthOccurrence
+    db: AsyncSession, occurrence: HealthOccurrence, *, shared: bool = False
 ) -> HealthOccurrenceResponse:
     values = {
         field: getattr(occurrence, field)
@@ -54,21 +54,35 @@ async def occurrence_response(
         if field not in {"attachments", "recorded_by"}
     }
     attachments = (
-        (
-            await db.execute(
-                select(HealthOccurrenceAttachment).where(
-                    HealthOccurrenceAttachment.occurrence_id == occurrence.id
+        []
+        if shared
+        else (
+            (
+                await db.execute(
+                    select(HealthOccurrenceAttachment).where(
+                        HealthOccurrenceAttachment.occurrence_id == occurrence.id
+                    )
                 )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
     )
     author = await db.get(User, occurrence.recorded_by_user_id)
     return HealthOccurrenceResponse.model_validate(
         {
             **values,
             "attachments": attachments,
+            **(
+                {
+                    "source_type": None,
+                    "source_journal_id": None,
+                    "source_suggestion_id": None,
+                    "source_excerpt": None,
+                }
+                if shared
+                else {}
+            ),
             "recorded_by": HealthRecordAuthor.model_validate(author),
         }
     )
@@ -81,7 +95,7 @@ def not_found(detail: str = "Not found"):
 @router.post("/occurrences/extract", response_model=HealthQuickAddExtraction)
 async def extract_occurrence_route(
     payload: HealthQuickAddExtractionRequest,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -105,9 +119,12 @@ async def extract_occurrence_route(
 async def patch_attachment_route(
     attachment_link_id: str,
     payload: HealthAttachmentPatch,
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if profile_user_id is not None:
+        not_found("Health profile not found")
     try:
         attachment = await update_attachment_metadata(
             db,
@@ -124,7 +141,7 @@ async def patch_attachment_route(
 @router.post("/occurrences", status_code=status.HTTP_201_CREATED)
 async def create_occurrence_route(
     payload: HealthOccurrenceCreate,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     response: Response = None,
@@ -137,8 +154,14 @@ async def create_occurrence_route(
         if profile_user_id is not None and payload.attachment_ids:
             not_found("Attachment not found")
         async with db.begin_nested():
+            grant = await active_grant(db, owner.id, current_user.id)
             result = await resolve_quick_add(
-                db, owner.id, payload, recorded_by_user_id=current_user.id
+                db,
+                owner.id,
+                payload,
+                recorded_by_user_id=current_user.id,
+                allow_merge=owner.id == current_user.id
+                or (grant is not None and grant.role == "manager"),
             )
             if result.review_candidate is not None:
                 response.status_code = status.HTTP_200_OK
@@ -170,7 +193,7 @@ async def create_occurrence_route(
 async def patch_occurrence_route(
     occurrence_id: str,
     payload: HealthOccurrenceUpdate,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -203,7 +226,7 @@ async def patch_occurrence_route(
 @router.delete("/occurrences/{occurrence_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_occurrence_route(
     occurrence_id: str,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -228,7 +251,7 @@ async def delete_occurrence_route(
 async def patch_issue_route(
     issue_id: str,
     payload: HealthIssuePatch,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -257,7 +280,7 @@ async def patch_issue_route(
 async def match_issues_route(
     domain: str,
     name: str,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -284,7 +307,7 @@ async def list_issues_route(
     date_to: date | None = None,
     category: str | None = None,
     issue_status: Literal["open", "resolved", "all"] = Query(default="open", alias="status"),
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -310,14 +333,24 @@ async def list_issues_route(
     if issue_status != "all":
         statement = statement.where(HealthIssue.status == issue_status)
     issues = (await db.execute(statement)).scalars().all()
-    summaries = [await summarize_issue(db, owner.id, issue, date_from, date_to) for issue in issues]
+    summaries = [
+        await summarize_issue(
+            db,
+            owner.id,
+            issue,
+            date_from,
+            date_to,
+            include_period_overlap=owner.id == current_user.id,
+        )
+        for issue in issues
+    ]
     return [summary for summary in summaries if summary.reported_day_count]
 
 
 @router.post("/issues/{issue_id}/resolve", response_model=HealthIssueResponse)
 async def resolve_issue_route(
     issue_id: str,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -336,7 +369,7 @@ async def resolve_issue_route(
 @router.post("/issues/{issue_id}/reopen", response_model=HealthIssueResponse)
 async def reopen_issue_route(
     issue_id: str,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -354,7 +387,7 @@ async def reopen_issue_route(
 async def timeline_route(
     date_from: date | None = None,
     date_to: date | None = None,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -366,7 +399,13 @@ async def timeline_route(
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "view")
     except LookupError:
         not_found("Health profile not found")
-    return await list_timeline(db, owner.id, date_from, date_to)
+    return await list_timeline(
+        db,
+        owner.id,
+        date_from,
+        date_to,
+        include_cycle_timing=owner.id == current_user.id,
+    )
 
 
 @router.get("/issues/{issue_id}", response_model=HealthIssueDetail)
@@ -374,7 +413,7 @@ async def get_issue_route(
     issue_id: str,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -389,7 +428,10 @@ async def get_issue_route(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
-    summary = await summarize_issue(db, owner.id, issue, date_from, date_to)
+    shared = owner.id != current_user.id
+    summary = await summarize_issue(
+        db, owner.id, issue, date_from, date_to, include_period_overlap=not shared
+    )
     issue_ids = await merged_issue_ids(db, owner.id, issue.id)
     occurrences = (
         (
@@ -404,5 +446,9 @@ async def get_issue_route(
         .all()
     )
     return HealthIssueDetail.model_validate(summary).model_copy(
-        update={"occurrences": [await occurrence_response(db, item) for item in occurrences]}
+        update={
+            "occurrences": [
+                await occurrence_response(db, item, shared=shared) for item in occurrences
+            ]
+        }
     )

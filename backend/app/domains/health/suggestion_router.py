@@ -17,7 +17,12 @@ async def confirm_health_suggestion_route(
     payload: HealthSuggestionConfirmRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    profile_user_id: str | None = None,
 ):
+    if profile_user_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Health profile not found"
+        )
     try:
         occurrence = await confirm_health_suggestion(db, current_user.id, suggestion_id, payload)
     except LookupError as exc:

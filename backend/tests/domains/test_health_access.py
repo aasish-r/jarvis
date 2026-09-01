@@ -128,3 +128,142 @@ async def test_viewer_cannot_write_or_read_after_revocation(client):
             params={"profile_user_id": owner["user"]["id"]},
         )
     ).status_code == 404
+
+
+async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db):
+    from datetime import date
+
+    from app.domains.comments.service import create_telegram_attachment
+    from app.domains.health.attachments import claim_attachments
+    from app.domains.health.models import HealthOccurrence
+    from app.domains.health.periods import upsert_bleed_day
+    from app.domains.health.schemas import BleedDayUpsert
+
+    owner, owner_headers = await _register(client, "owner@example.com", "Owner")
+    _, manager_headers = await _register(client, "manager@example.com", "Manager")
+    invite = await client.post(
+        "/api/health/access",
+        headers=owner_headers,
+        json={"email": "manager@example.com", "role": "manager"},
+    )
+    await client.post(
+        f"/api/health/access/invitations/{invite.json()['id']}/accept", headers=manager_headers
+    )
+    created = await client.post(
+        "/api/health/occurrences",
+        headers=owner_headers,
+        json={"domain": "physical", "issue_name": "Headache", "start_date": "2026-07-20"},
+    )
+    occurrence = await db.get(HealthOccurrence, created.json()["occurrence"]["id"])
+    occurrence.source_type = "journal"
+    occurrence.source_journal_id = "private-journal"
+    occurrence.source_suggestion_id = "private-suggestion"
+    occurrence.source_excerpt = "private journal excerpt"
+    attachment = await create_telegram_attachment(
+        db,
+        owner["user"]["id"],
+        gcs_object="users/owner/private.jpg",
+        mime_type="image/jpeg",
+        size_bytes=1,
+    )
+    link = (await claim_attachments(db, owner["user"]["id"], occurrence.id, [attachment.id]))[0]
+    await upsert_bleed_day(
+        db, owner["user"]["id"], BleedDayUpsert(date=date(2026, 7, 20), flow="light")
+    )
+
+    shared_timeline = await client.get(
+        "/api/health/timeline",
+        headers=manager_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+    )
+    shared_detail = await client.get(
+        f"/api/health/issues/{created.json()['issue']['id']}",
+        headers=manager_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+    )
+    shared_brief = await client.post(
+        "/api/health/briefs",
+        headers=manager_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+        json={
+            "domain": "physical",
+            "date_from": "2026-07-01",
+            "date_to": "2026-07-31",
+            "issue_ids": [created.json()["issue"]["id"]],
+            "include_period_overlap": True,
+            "include_excerpts": True,
+            "excerpt_occurrence_ids": [occurrence.id],
+            "image_attachment_ids": [attachment.id],
+        },
+    )
+    attachment_patch = await client.patch(
+        f"/api/health/occurrence-attachments/{link.id}",
+        headers=owner_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+        json={"caption": "private"},
+    )
+
+    assert shared_timeline.json()[0]["cycle_timing"] is None
+    shared_occurrence = shared_detail.json()["occurrences"][0]
+    assert shared_occurrence["attachments"] == []
+    assert shared_occurrence["source_type"] is None
+    assert shared_occurrence["source_journal_id"] is None
+    assert shared_occurrence["source_suggestion_id"] is None
+    assert shared_occurrence["source_excerpt"] is None
+    assert shared_detail.json()["period_overlap"] is None
+    assert shared_brief.status_code == 201, shared_brief.text
+    assert shared_brief.json()["image_attachment_ids"] == []
+    assert shared_brief.json()["excerpt_occurrence_ids"] == []
+    assert shared_brief.json()["include_period_overlap"] is False
+    assert "private journal excerpt" not in shared_brief.json()["content_text"]
+    assert "Period overlap" not in shared_brief.json()["content_text"]
+    assert attachment_patch.status_code == 404
+
+
+async def test_contributor_cannot_auto_merge_owner_issues(client, monkeypatch):
+    from app.domains.health.schemas import HealthIssueMatchDecision
+
+    owner, owner_headers = await _register(client, "owner@example.com", "Owner")
+    _, contributor_headers = await _register(client, "contributor@example.com", "Contributor")
+    first = await client.post(
+        "/api/health/occurrences",
+        headers=owner_headers,
+        json={"domain": "physical", "issue_name": "Headache", "start_date": "2026-07-20"},
+    )
+    invite = await client.post(
+        "/api/health/access",
+        headers=owner_headers,
+        json={"email": "contributor@example.com", "role": "contributor"},
+    )
+    await client.post(
+        f"/api/health/access/invitations/{invite.json()['id']}/accept", headers=contributor_headers
+    )
+
+    async def auto_merge(*_args):
+        return HealthIssueMatchDecision(
+            action="auto_merge", candidate_issue_id=first.json()["issue"]["id"]
+        )
+
+    monkeypatch.setattr("app.domains.health.occurrences.assess_health_similarity", auto_merge)
+    response = await client.post(
+        "/api/health/occurrences",
+        headers=contributor_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+        json={"domain": "physical", "issue_name": "Tension headache", "start_date": "2026-07-21"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["merge"] is None
+    assert response.json()["issue"]["id"] != first.json()["issue"]["id"]
+
+
+async def test_owner_only_period_route_rejects_shared_profile_query(client):
+    _, headers = await _register(client, "owner@example.com", "Owner")
+
+    response = await client.get(
+        "/api/health/period",
+        headers=headers,
+        params={"date_from": "2026-07-01", "date_to": "2026-07-31", "profile_user_id": "other"},
+    )
+
+    assert response.status_code == 404

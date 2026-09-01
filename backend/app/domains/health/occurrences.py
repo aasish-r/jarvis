@@ -181,7 +181,13 @@ async def resolve_quick_add(
     payload: HealthOccurrenceCreate,
     *,
     recorded_by_user_id: str | None = None,
+    allow_merge: bool = True,
 ) -> QuickAddResult:
+    if not allow_merge:
+        issue, occurrence = await create_occurrence(
+            db, user_id, payload, recorded_by_user_id=recorded_by_user_id
+        )
+        return QuickAddResult(issue, occurrence, None, None)
     if payload.issue_id or payload.merge_resolution == "separate" or not payload.issue_name:
         issue, occurrence = await create_occurrence(
             db, user_id, payload, recorded_by_user_id=recorded_by_user_id
@@ -251,7 +257,12 @@ async def set_issue_status(
 
 
 async def list_timeline(
-    db: AsyncSession, user_id: str, date_from: date | None, date_to: date | None
+    db: AsyncSession,
+    user_id: str,
+    date_from: date | None,
+    date_to: date | None,
+    *,
+    include_cycle_timing: bool = True,
 ) -> list[HealthTimelineItem]:
     statement = (
         select(HealthOccurrence, HealthIssue)
@@ -270,10 +281,12 @@ async def list_timeline(
         )
     )
     items = []
-    from app.domains.health.periods import cycle_context
-
     for occurrence, issue in rows:
-        timing = await cycle_context(db, user_id, occurrence.start_date)
+        timing = None
+        if include_cycle_timing:
+            from app.domains.health.periods import cycle_context
+
+            timing = await cycle_context(db, user_id, occurrence.start_date)
         items.append(
             HealthTimelineItem(
                 occurrence_id=occurrence.id,
@@ -288,7 +301,7 @@ async def list_timeline(
                 recorded_by=HealthRecordAuthor.model_validate(
                     await db.get(User, occurrence.recorded_by_user_id)
                 ),
-                cycle_timing=timing.label,
+                cycle_timing=timing.label if timing else None,
             )
         )
     return items
@@ -300,6 +313,8 @@ async def summarize_issue(
     issue: HealthIssue,
     date_from: date | None = None,
     date_to: date | None = None,
+    *,
+    include_period_overlap: bool = True,
 ) -> HealthIssueSummary:
     issue_ids = await merged_issue_ids(db, user_id, issue.id)
     occurrences = (
@@ -327,6 +342,8 @@ async def summarize_issue(
             "observed_runs": [(run.start_date, run.end_date) for run in observed_runs(list(days))],
         }
     )
+    if not include_period_overlap:
+        return summary
     try:
         from app.domains.health.periods import period_overlap
     except ImportError:

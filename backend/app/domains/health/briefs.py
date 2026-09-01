@@ -98,7 +98,9 @@ def _values(occurrences: list[HealthOccurrence], *fields: str) -> str | None:
     return "; ".join(unique) or None
 
 
-async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) -> str:
+async def assemble_content(
+    db: AsyncSession, user_id: str, brief: VisitBrief, *, include_excluded: bool = True
+) -> str:
     issues = await _issues(db, user_id, brief.domain, brief.issue_ids)
     selected_ids = await _selected_issue_ids(db, user_id, issues)
     occurrences = (
@@ -190,7 +192,7 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
                 lines.append(line)
             elif response:
                 lines.append(f"Reported response: {response}.")
-        if brief.include_period_overlap and days:
+        if include_excluded and brief.include_period_overlap and days:
             timing = []
             for day in sorted(days):
                 label = (await cycle_context(db, user_id, day)).label
@@ -205,7 +207,7 @@ async def assemble_content(db: AsyncSession, user_id: str, brief: VisitBrief) ->
                     f"{overlap.overlap_days} of {overlap.reported_days} reported days "
                     "overlapped with recorded bleeding"
                 )
-        if brief.include_excerpts:
+        if include_excluded and brief.include_excerpts:
             excerpts = [
                 item
                 for item in items

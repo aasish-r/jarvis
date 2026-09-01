@@ -27,6 +27,9 @@ async def list_merge_candidates(
     issue_id: str,
     date_from: date | None = None,
     date_to: date | None = None,
+    *,
+    include_period_overlap: bool = True,
+    include_excerpts: bool = True,
 ) -> list[HealthMergeCandidate]:
     source = await _issue(db, user_id, issue_id)
     candidates = (
@@ -45,25 +48,36 @@ async def list_merge_candidates(
     )
     result = []
     for candidate in candidates:
-        summary = await summarize_issue(db, user_id, candidate, date_from, date_to)
+        summary = await summarize_issue(
+            db,
+            user_id,
+            candidate,
+            date_from,
+            date_to,
+            include_period_overlap=include_period_overlap,
+        )
         candidate_ids = await merged_issue_ids(db, user_id, candidate.id)
         excerpts = (
-            (
-                await db.execute(
-                    select(HealthOccurrence.source_excerpt)
-                    .where(
-                        HealthOccurrence.user_id == user_id,
-                        HealthOccurrence.issue_id.in_(candidate_ids),
-                        HealthOccurrence.source_excerpt.is_not(None),
+            []
+            if not include_excerpts
+            else (
+                (
+                    await db.execute(
+                        select(HealthOccurrence.source_excerpt)
+                        .where(
+                            HealthOccurrence.user_id == user_id,
+                            HealthOccurrence.issue_id.in_(candidate_ids),
+                            HealthOccurrence.source_excerpt.is_not(None),
+                        )
+                        .order_by(
+                            HealthOccurrence.start_date.desc(), HealthOccurrence.created_at.desc()
+                        )
+                        .limit(3)
                     )
-                    .order_by(
-                        HealthOccurrence.start_date.desc(), HealthOccurrence.created_at.desc()
-                    )
-                    .limit(3)
                 )
+                .scalars()
+                .all()
             )
-            .scalars()
-            .all()
         )
         result.append(
             HealthMergeCandidate.model_validate(summary).model_copy(

@@ -23,7 +23,7 @@ async def merge_candidates_route(
     issue_id: str,
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -33,7 +33,15 @@ async def merge_candidates_route(
         )
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
-        return await list_merge_candidates(db, owner.id, issue_id, date_from, date_to)
+        return await list_merge_candidates(
+            db,
+            owner.id,
+            issue_id,
+            date_from,
+            date_to,
+            include_period_overlap=owner.id == current_user.id,
+            include_excerpts=owner.id == current_user.id,
+        )
     except (LookupError, ValueError) as exc:
         _error(exc)
 
@@ -42,7 +50,7 @@ async def merge_candidates_route(
 async def merge_issues_route(
     issue_id: str,
     payload: HealthMergeRequest,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -63,7 +71,7 @@ async def merge_issues_route(
 @router.post("/merges/{merge_id}/reverse", response_model=HealthMergeResponse)
 async def reverse_merge_route(
     merge_id: str,
-    profile_user_id: str | None = Query(default=None),
+    profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
