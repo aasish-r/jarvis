@@ -623,7 +623,7 @@ public final class MainActivity extends Activity {
                                     body.put("token", token);
                                     body.put("platform", "android");
                                     HttpResponse response = postJson(
-                                            serverUrl + "/api/notifications/enroll",
+                                            serverUrl + "/api/notifications/device/enroll",
                                             body.toString(),
                                             bearerToken
                                     );

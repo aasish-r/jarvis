@@ -21,6 +21,9 @@ locals {
     GOOGLE_OAUTH_CLIENT_ID     = var.google_oauth_client_id
     GOOGLE_OAUTH_CLIENT_SECRET = var.google_oauth_client_secret
     GOOGLE_OAUTH_REDIRECT_URI  = "https://jarvis-assist.help/auth/google/callback"
+    VAPID_PUBLIC_KEY           = var.vapid_public_key
+    VAPID_PRIVATE_KEY          = var.vapid_private_key
+    VAPID_SUBJECT              = var.vapid_subject
   }
 }
 
