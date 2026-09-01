@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getHealthIssueMock, patchHealthAttachmentMock, resolveHealthIssueMock, reopenHealthIssueMock } = vi.hoisted(() => ({ getHealthIssueMock: vi.fn(), patchHealthAttachmentMock: vi.fn(), resolveHealthIssueMock: vi.fn(), reopenHealthIssueMock: vi.fn() }));
+const { getHealthIssueMock, patchHealthAttachmentMock, resolveHealthIssueMock, reopenHealthIssueMock, useHealthProfileMock } = vi.hoisted(() => ({ getHealthIssueMock: vi.fn(), patchHealthAttachmentMock: vi.fn(), resolveHealthIssueMock: vi.fn(), reopenHealthIssueMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../api/health", () => ({
   getHealthIssue: getHealthIssueMock,
   patchHealthAttachment: patchHealthAttachmentMock,
@@ -9,6 +9,7 @@ vi.mock("../../api/health", () => ({
   reopenHealthIssue: reopenHealthIssueMock,
 }));
 vi.mock("../../api/comments", () => ({ viewUrl: vi.fn().mockResolvedValue({ url: "https://image" }) }));
+vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 vi.mock("../../components/HealthMergeDialog", () => ({ HealthMergeDialog: () => <div role="dialog" aria-label="Merge health issues" /> }));
 import { HealthIssueCard } from "../../components/HealthIssueCard";
 
@@ -17,8 +18,19 @@ const issue = { id: "1", domain: "physical" as const, display_name: "Pain", norm
 describe("HealthIssueCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useHealthProfileMock.mockReturnValue({ role: "owner", canManageRecords: true });
     getHealthIssueMock.mockResolvedValue({ ...issue, occurrences: [{ id: "occurrence", issue_id: "1", start_date: "2026-01-01", end_date: null, time_of_day: null, duration_text: null, severity: null, body_area: null, impact: null, accompanying: null, user_context: null, things_tried: null, reported_response: null, note: null, source_type: "direct", source_journal_id: null, source_suggestion_id: null, source_excerpt: "Journal excerpt", attachments: [{ id: "link", attachment_id: "attachment", caption: null, body_area_note: null, created_at: "" }], created_at: "", updated_at: "" }] });
     patchHealthAttachmentMock.mockResolvedValue({});
+  });
+
+  it("hides journal excerpts in a shared profile", async () => {
+    useHealthProfileMock.mockReturnValue({ profile: { user_id: "owner-2", name: "Maya", role: "manager" }, role: "manager", canManageRecords: true });
+    render(<HealthIssueCard issue={issue} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Pain/ }));
+
+    expect(await screen.findByText("Body area: not recorded · Impact: not recorded")).toBeVisible();
+    expect(screen.queryByText("Journal excerpt")).not.toBeInTheDocument();
   });
 
   it("expands factual history and saves editable attachment metadata", async () => {
