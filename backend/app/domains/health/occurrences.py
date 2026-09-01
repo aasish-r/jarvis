@@ -6,11 +6,13 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.models import User
 from app.domains.health.constants import infer_health_category, normalize_issue_name
 from app.domains.health.models import HealthIssue, HealthIssueAlias, HealthOccurrence
 from app.domains.health.schemas import (
     HealthIssueSummary,
     HealthOccurrenceCreate,
+    HealthRecordAuthor,
     HealthTimelineItem,
 )
 from app.domains.health.similarity import assess_health_similarity
@@ -91,6 +93,7 @@ async def create_occurrence(
     user_id: str,
     payload: HealthOccurrenceCreate,
     *,
+    recorded_by_user_id: str | None = None,
     source_type: str = "direct",
     source_journal_id: str | None = None,
     source_suggestion_id: str | None = None,
@@ -153,6 +156,7 @@ async def create_occurrence(
     )
     occurrence = HealthOccurrence(
         user_id=user_id,
+        recorded_by_user_id=recorded_by_user_id or user_id,
         issue_id=issue.id,
         source_type=source_type,
         **values,
@@ -172,14 +176,22 @@ async def create_occurrence(
 
 
 async def resolve_quick_add(
-    db: AsyncSession, user_id: str, payload: HealthOccurrenceCreate
+    db: AsyncSession,
+    user_id: str,
+    payload: HealthOccurrenceCreate,
+    *,
+    recorded_by_user_id: str | None = None,
 ) -> QuickAddResult:
     if payload.issue_id or payload.merge_resolution == "separate" or not payload.issue_name:
-        issue, occurrence = await create_occurrence(db, user_id, payload)
+        issue, occurrence = await create_occurrence(
+            db, user_id, payload, recorded_by_user_id=recorded_by_user_id
+        )
         return QuickAddResult(issue, occurrence, None, None)
     exact = await find_exact_issue(db, user_id, payload.domain, payload.issue_name)
     if exact is not None:
-        issue, occurrence = await create_occurrence(db, user_id, payload)
+        issue, occurrence = await create_occurrence(
+            db, user_id, payload, recorded_by_user_id=recorded_by_user_id
+        )
         return QuickAddResult(issue, occurrence, None, None)
     decision = await assess_health_similarity(db, user_id, payload.domain, payload.issue_name)
     candidate = (
@@ -197,7 +209,9 @@ async def resolve_quick_add(
         decision = decision.model_copy(update={"action": "separate", "candidate_issue_id": None})
     if decision.action == "review":
         return QuickAddResult(None, None, None, candidate)
-    issue, occurrence = await create_occurrence(db, user_id, payload)
+    issue, occurrence = await create_occurrence(
+        db, user_id, payload, recorded_by_user_id=recorded_by_user_id
+    )
     if decision.action != "auto_merge":
         return QuickAddResult(issue, occurrence, None, None)
     from app.domains.health.merges import merge_issues
@@ -271,6 +285,9 @@ async def list_timeline(
                 severity=occurrence.severity,
                 context=occurrence.user_context,
                 issue_status=issue.status,
+                recorded_by=HealthRecordAuthor.model_validate(
+                    await db.get(User, occurrence.recorded_by_user_id)
+                ),
                 cycle_timing=timing.label,
             )
         )

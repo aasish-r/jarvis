@@ -129,3 +129,31 @@ async def revoke_health_member(db: AsyncSession, owner_user_id: str, member_user
         raise LookupError("Health profile member not found")
     grant.revoked_at = datetime.now()
     await db.flush()
+
+
+async def update_health_member_role(
+    db: AsyncSession, owner_user_id: str, access_id: str, role: str
+) -> HealthProfileAccess:
+    if role not in ROLE_ACTIONS:
+        raise ValueError("Invalid health access role")
+    grant = await db.get(HealthProfileAccess, access_id)
+    if grant is None or grant.owner_user_id != owner_user_id or grant.revoked_at is not None:
+        raise LookupError("Health profile member not found")
+    grant.role = role
+    await db.flush()
+    return grant
+
+
+async def list_accessible_health_profiles(db: AsyncSession, actor_id: str) -> list[User]:
+    owner_ids = (
+        await db.execute(
+            select(HealthProfileAccess.owner_user_id).where(
+                HealthProfileAccess.member_user_id == actor_id,
+                HealthProfileAccess.status == "active",
+                HealthProfileAccess.revoked_at.is_(None),
+            )
+        )
+    ).scalars()
+    profiles = [await required_user(db, actor_id)]
+    profiles.extend((await db.execute(select(User).where(User.id.in_(owner_ids)))).scalars())
+    return profiles
