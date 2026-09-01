@@ -19,9 +19,9 @@ export function usePeriod(month: Date) {
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["health", "period"] });
   const save = useMutation({ mutationFn: ({ date, payload }: { date: string; payload: BleedDayUpsert }) => putBleedDay(date, payload), onSuccess: refresh });
-  const remove = useMutation({ mutationFn: deleteBleedDay, onSuccess: refresh });
-  const start = useMutation({ mutationFn: startCycle, onSuccess: refresh });
+  const remove = useMutation({ mutationFn: (date: string) => deleteBleedDay(date), onSuccess: refresh });
+  const start = useMutation({ mutationFn: (date: string) => startCycle(date), onSuccess: refresh });
   const end = useMutation({ mutationFn: ({ startDate, endDate }: { startDate: string; endDate: string | null }) => endCycle(startDate, endDate), onSuccess: refresh });
-  const removeCycle = useMutation({ mutationFn: deleteCycle, onSuccess: refresh });
+  const removeCycle = useMutation({ mutationFn: (date: string) => deleteCycle(date), onSuccess: refresh });
   return { days: query.data ?? emptyDays, context: context.data, save, remove, start, end, removeCycle };
 }
