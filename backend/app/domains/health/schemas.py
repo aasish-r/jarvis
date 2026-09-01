@@ -1,7 +1,14 @@
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app.domains.health.constants import (
     BLEED_FLOWS,
@@ -12,6 +19,34 @@ from app.domains.health.constants import (
 
 HealthIssueStatus = Literal["open", "resolved"]
 VisitBriefScope = Literal["physical", "mental", "combined"]
+HealthAccessRole = Literal["viewer", "contributor", "manager"]
+
+
+class HealthRecordAuthor(BaseModel):
+    id: str
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class HealthProfileSummary(BaseModel):
+    id: str
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class HealthAccessResponse(BaseModel):
+    id: str
+    owner_user_id: str
+    member_user_id: str
+    role: HealthAccessRole
+    status: Literal["pending", "active"]
+    invited_at: datetime
+    accepted_at: datetime | None
+    revoked_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class HealthOccurrenceFields(BaseModel):
@@ -160,11 +195,19 @@ class HealthOccurrenceResponse(BaseModel):
     source_journal_id: str | None
     source_suggestion_id: str | None
     source_excerpt: str | None
+    recorded_by: HealthRecordAuthor | None = None
     attachments: list[HealthAttachmentResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_serializer(mode="wrap")
+    def omit_unpopulated_author(self, handler):
+        result = handler(self)
+        if self.recorded_by is None:
+            result.pop("recorded_by", None)
+        return result
 
 
 class HealthIssueResponse(BaseModel):
@@ -209,7 +252,15 @@ class HealthTimelineItem(BaseModel):
     severity: int | None
     context: str | None
     issue_status: HealthIssueStatus
+    recorded_by: HealthRecordAuthor | None = None
     cycle_timing: str | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_unpopulated_author(self, handler):
+        result = handler(self)
+        if self.recorded_by is None:
+            result.pop("recorded_by", None)
+        return result
 
 
 class HealthIssueSummary(HealthIssueResponse):

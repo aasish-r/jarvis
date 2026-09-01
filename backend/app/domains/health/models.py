@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.models import Base
+from app.core.models import Base, User
 
 
 class HealthIssue(Base):
@@ -94,6 +94,11 @@ class HealthOccurrence(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    recorded_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+        default=lambda context: context.get_current_parameters()["user_id"],
+    )
     issue_id: Mapped[str] = mapped_column(ForeignKey("health_issues.id"), nullable=False)
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -121,9 +126,32 @@ class HealthOccurrence(Base):
     )
 
     issue: Mapped[HealthIssue] = relationship(back_populates="occurrences")
+    recorded_by: Mapped["User"] = relationship(foreign_keys=[recorded_by_user_id])
     attachments: Mapped[list["HealthOccurrenceAttachment"]] = relationship(
         back_populates="occurrence", cascade="all, delete-orphan"
     )
+
+
+class HealthProfileAccess(Base):
+    __tablename__ = "health_profile_access"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('viewer', 'contributor', 'manager')", name="ck_health_profile_access_role"
+        ),
+        CheckConstraint("status IN ('pending', 'active')", name="ck_health_profile_access_status"),
+        UniqueConstraint("owner_user_id", "member_user_id", name="uq_health_profile_access_member"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    owner_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    member_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    invited_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now()
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class HealthIssueMerge(Base):
