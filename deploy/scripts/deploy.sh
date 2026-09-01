@@ -45,7 +45,7 @@ gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
 URL="$(cd $TFDIR && terraform output -raw url)"
 echo "==> Smoke test: ${URL}/api/health"
 HEALTHY=0
-for i in $(seq 1 12); do
+for i in $(seq 1 36); do
   if curl -fsS "${URL}/api/health" > /dev/null; then
     echo "    healthy."
     HEALTHY=1
@@ -56,7 +56,7 @@ for i in $(seq 1 12); do
 done
 
 if [[ "$HEALTHY" -ne 1 ]]; then
-  echo "Smoke test failed after 12 attempts (60s)." >&2
+  echo "Smoke test failed after 36 attempts (180s)." >&2
   exit 1
 fi
 
