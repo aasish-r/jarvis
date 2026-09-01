@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,8 +12,8 @@ import {
 } from "../../contexts/HealthProfileContext";
 
 function SelectedProfile() {
-  const { canAdd, canManageBriefs, canManageRecords, profile } = useHealthProfile();
-  return <><p>{profile ? `${profile.name}’s health` : "Loading"}</p><p data-testid="permissions">{`${canAdd}/${canManageRecords}/${canManageBriefs}`}</p></>;
+  const { canAdd, canManageBriefs, canManageRecords, profile, setProfileUserId } = useHealthProfile();
+  return <><p>{profile ? `${profile.name}’s health` : "Loading"}</p><p data-testid="permissions">{`${canAdd}/${canManageRecords}/${canManageBriefs}`}</p><button type="button" onClick={() => setProfileUserId("owner-2")}>Select Maya</button></>;
 }
 
 function Location() {
@@ -44,6 +44,19 @@ describe("HealthProfileContext", () => {
     expect(screen.getByTestId("location")).toHaveTextContent(
       "?profile=owner-2",
     );
+  });
+
+  it("updates the selected health profile from Physical Health", async () => {
+    listProfilesMock.mockResolvedValue([
+      { user_id: "self-1", name: "Aram", role: "owner" },
+      { user_id: "owner-2", name: "Maya", role: "contributor" },
+    ]);
+
+    renderProfileProvider("/fitness");
+    await screen.findByText("Aram’s health");
+    fireEvent.click(screen.getByRole("button", { name: "Select Maya" }));
+
+    expect(screen.getByTestId("location")).toHaveTextContent("?profile=owner-2");
   });
 
   it("exposes contributor and manager permissions from the profile API role", async () => {

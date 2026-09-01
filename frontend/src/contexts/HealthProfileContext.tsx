@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { listHealthProfiles } from "../api/health";
 import type { HealthProfile, HealthProfileRole } from "../types/health";
 
@@ -37,7 +37,6 @@ const HealthProfileContext = createContext<HealthProfileContextValue>(fallback);
 export function HealthProfileProvider({ children }: { children: ReactNode }) {
   const [profiles, setProfiles] = useState<HealthProfile[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
   const refreshProfiles = useCallback(async () => {
     try {
       setProfiles(await listHealthProfiles());
@@ -57,14 +56,13 @@ export function HealthProfileProvider({ children }: { children: ReactNode }) {
   const profile = profiles.find((item) => item.user_id === requestedId) ?? self;
   const setProfileUserId = useCallback(
     (profileUserId?: string) => {
-      if (!location.pathname.startsWith("/health")) return;
       const next = new URLSearchParams(searchParams);
       if (!profileUserId || profileUserId === self?.user_id)
         next.delete("profile");
       else next.set("profile", profileUserId);
       setSearchParams(next);
     },
-    [location.pathname, searchParams, self?.user_id, setSearchParams],
+    [searchParams, self?.user_id, setSearchParams],
   );
   const value = useMemo<HealthProfileContextValue>(() => {
     const role = profile?.role ?? "owner";

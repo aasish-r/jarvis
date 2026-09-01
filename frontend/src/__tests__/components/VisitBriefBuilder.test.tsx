@@ -6,6 +6,16 @@ const issue = { id: "pain", domain: "physical" as const, display_name: "Migraine
 const detail = { ...issue, occurrences: [{ id: "occ-1", issue_id: "pain", start_date: "2026-07-01", end_date: null, time_of_day: null, duration_text: null, severity: null, body_area: null, impact: null, accompanying: null, user_context: null, things_tried: null, reported_response: null, note: null, source_type: "journal" as const, source_journal_id: null, source_suggestion_id: null, source_excerpt: "Light hurt", attachments: [{ id: "link-1", attachment_id: "image-1", caption: "eye", body_area_note: null, created_at: "" }], created_at: "", updated_at: "" }] };
 
 describe("VisitBriefBuilder", () => {
+  it("does not offer journal excerpts for a shared brief", async () => {
+    render(<VisitBriefBuilder domain="physical" issues={[issue]} getIssue={vi.fn().mockResolvedValue(detail)} onSubmit={() => {}} allowExcerpts={false} />);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Migraine" }));
+
+    expect(await screen.findByText("Brief details")).toBeVisible();
+    expect(screen.queryByRole("checkbox", { name: "Include excerpts" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Include excerpt: Light hurt")).not.toBeInTheDocument();
+  });
+
   it("collects only explicitly selected same-domain excerpts and images", async () => {
     const onSubmit = vi.fn();
     render(<VisitBriefBuilder domain="physical" issues={[issue]} getIssue={vi.fn().mockResolvedValue(detail)} onSubmit={onSubmit} />);
