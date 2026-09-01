@@ -32,6 +32,7 @@ class HealthRecordAuthor(BaseModel):
 class HealthProfileSummary(BaseModel):
     id: str
     name: str
+    role: Literal["owner", "viewer", "contributor", "manager"]
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -40,6 +41,8 @@ class HealthAccessResponse(BaseModel):
     id: str
     owner_user_id: str
     member_user_id: str
+    owner_name: str
+    member_name: str
     role: HealthAccessRole
     status: Literal["pending", "active"]
     invited_at: datetime

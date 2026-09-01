@@ -5,9 +5,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { useHealthTimelineMock } = vi.hoisted(() => ({
   useHealthTimelineMock: vi.fn(),
 }));
+const { useHealthProfileMock } = vi.hoisted(() => ({
+  useHealthProfileMock: vi.fn(),
+}));
 
 vi.mock("../../hooks/useHealthTimeline", () => ({
   useHealthTimeline: useHealthTimelineMock,
+}));
+vi.mock("../../contexts/HealthProfileContext", () => ({
+  useHealthProfile: useHealthProfileMock,
 }));
 
 import { WholeHealth } from "../../pages/WholeHealth";
@@ -49,6 +55,14 @@ function renderPage() {
 describe("WholeHealth", () => {
   beforeEach(() => {
     useHealthTimelineMock.mockReturnValue({ items: timeline, loading: false });
+    useHealthProfileMock.mockReturnValue({ profiles: [], role: "owner", setProfileUserId: vi.fn() });
+  });
+
+  it("uses the selected shared profile for the timeline request", () => {
+    useHealthProfileMock.mockReturnValue({ profiles: [{ user_id: "self-1", name: "Aram", role: "owner" }, { user_id: "owner-2", name: "Maya", role: "contributor" }], profile: { user_id: "owner-2", name: "Maya", role: "contributor" }, profileUserId: "owner-2", role: "contributor", setProfileUserId: vi.fn() });
+    renderPage();
+
+    expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.any(Object), "owner-2");
   });
 
   it("shows recorded concerns by domain and links to a combined visit brief", () => {

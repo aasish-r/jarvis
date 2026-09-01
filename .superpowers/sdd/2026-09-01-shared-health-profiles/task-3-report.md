@@ -28,3 +28,10 @@
 ## Concerns
 
 - `/api/health/profiles` only returns `id` and `name`; it does not expose a collaborator's actual role. `/api/health/access` and pending invitations also omit display names. The UI safely falls back to IDs and conservative viewer access, but Task 4 needs backend-enriched profile/access responses to enable contributor/manager actions and owner names.
+
+## Fix round 1
+
+- `useHealthTimeline` now keys and requests by the selected non-owner profile; Whole Health passes the selected profile ID, and the API test proves the outgoing `profile_user_id` parameter.
+- `/api/health/profiles` now returns `owner`, `viewer`, `contributor`, or `manager` directly. The client preserves that role and provider tests cover contributor and manager permissions.
+- Health access responses now include authorized `owner_name` and `member_name`; access/invitation UI renders those names rather than IDs. Backend tests cover profile roles and counterpart names.
+- Verification: `uv run pytest tests/domains/test_health_access.py -q` (10 passed); focused frontend tests (11 passed); frontend lint/build passed; backend Ruff check/format passed (390 files unchanged).
