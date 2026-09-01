@@ -1,12 +1,20 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+} from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
 import { Fitness } from "./pages/Fitness";
 import { HealthVisitBrief } from "./pages/HealthVisitBrief";
+import { HealthAccess } from "./pages/HealthAccess";
 import { WholeHealth } from "./pages/WholeHealth";
+import { HealthProfileProvider } from "./contexts/HealthProfileContext";
 import { Goals } from "./pages/Goals";
 import { MentalHealth } from "./pages/MentalHealth";
 import { Guidelines } from "./pages/Guidelines";
@@ -65,8 +73,20 @@ function App() {
             />
             <Route path="/fitness" element={<Fitness />} />
             <Route path="/mental-health" element={<MentalHealth />} />
-            <Route path="/health" element={<WholeHealth />} />
-            <Route path="/health/visit-brief" element={<HealthVisitBrief />} />
+            <Route
+              element={
+                <HealthProfileProvider>
+                  <Outlet />
+                </HealthProfileProvider>
+              }
+            >
+              <Route path="/health" element={<WholeHealth />} />
+              <Route path="/health/access" element={<HealthAccess />} />
+              <Route
+                path="/health/visit-brief"
+                element={<HealthVisitBrief />}
+              />
+            </Route>
             <Route path="/settings" element={<Settings />} />
           </Route>
         </Routes>

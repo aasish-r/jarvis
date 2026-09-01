@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { HealthProfileSelector } from "../components/HealthProfileSelector";
+import { useHealthProfile } from "../contexts/HealthProfileContext";
 import { useHealthTimeline } from "../hooks/useHealthTimeline";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
 import type { HealthTimelineItem } from "../types/health";
@@ -25,6 +27,7 @@ function sameDayNote(items: HealthTimelineItem[]) {
 }
 
 export function WholeHealth() {
+  const { profile, role } = useHealthProfile();
   const today = todayLocalIso();
   const [dateFrom, setDateFrom] = useState(() => weekStart(today));
   const [dateTo, setDateTo] = useState(today);
@@ -35,7 +38,7 @@ export function WholeHealth() {
   return (
     <div className="max-w-3xl space-y-5">
       <header className="border-b border-border-subtle pb-3">
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-muted">Wholistic Health View</p>
+        <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-muted">{profile ? `${profile.name}’s health` : "Wholistic Health View"}</p>
         <h1 className="mt-2 font-serif text-2xl text-text-primary">Your recorded week</h1>
         <p className="mt-1 text-sm text-text-muted">A factual view of your physical and mental health records.</p>
       </header>
@@ -46,7 +49,7 @@ export function WholeHealth() {
             <label className="text-xs font-medium text-text-muted">From<input aria-label="From" type="date" value={dateFrom} max={dateTo} onChange={(event) => setDateFrom(event.currentTarget.value)} className="mt-1 block rounded border border-border-default bg-bg-page px-2 py-1.5 text-text-primary" /></label>
             <label className="text-xs font-medium text-text-muted">To<input aria-label="To" type="date" value={dateTo} min={dateFrom} max={today} onChange={(event) => setDateTo(event.currentTarget.value)} className="mt-1 block rounded border border-border-default bg-bg-page px-2 py-1.5 text-text-primary" /></label>
           </div>
-          <Link to="/health/visit-brief?domain=combined" className="text-xs font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare a visit brief</Link>
+          <div className="flex items-end gap-3"><HealthProfileSelector /><div className="flex flex-col gap-2"><Link to="/health/visit-brief?domain=combined" className="text-xs font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare a visit brief</Link>{role === "owner" && <Link to="/health/access" className="text-xs font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">Manage access</Link>}</div></div>
         </div>
       </section>
 
