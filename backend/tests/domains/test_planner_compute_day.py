@@ -116,7 +116,8 @@ async def test_compute_day_includes_late_local_slot_on_same_day(
     day_res = await client.get("/api/planner/day?date=2026-07-09", headers=headers)
     assert day_res.status_code == 200, day_res.text
     blocks = day_res.json()["scheduled_blocks"]
-    assert any(block["title"] == "Late local slot" for block in blocks)
+    late_slot = next(block for block in blocks if block["title"] == "Late local slot")
+    assert late_slot["starts_at"] == "2026-07-09T19:00:00+05:30"
 
     next_day_res = await client.get("/api/planner/day?date=2026-07-10", headers=headers)
     assert next_day_res.status_code == 200, next_day_res.text
