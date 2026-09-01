@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const { useHealthIssuesMock, useHealthProfileMock } = vi.hoisted(() => ({ useHealthIssuesMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../hooks/useHealthIssues", () => ({ useHealthIssues: useHealthIssuesMock }));
-vi.mock("../../api/health", () => ({ createHealthOccurrence: vi.fn(), extractHealthQuickAdd: vi.fn().mockResolvedValue({}), findExactHealthIssue: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../api/health", () => ({ createHealthOccurrence: vi.fn(), extractHealthQuickAdd: vi.fn().mockResolvedValue({}), findExactHealthIssue: vi.fn().mockResolvedValue([]), sharedProfileAccessChanged: vi.fn() }));
 vi.mock("../../api/comments", () => ({}));
 vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 vi.mock("../../components/HealthIssueCard", () => ({ HealthIssueCard: ({ issue, canManageRecords }: { issue: { display_name: string }; canManageRecords?: boolean }) => <>{issue.display_name}{canManageRecords && <button type="button">Mark as resolved</button>}</> }));
@@ -38,6 +38,16 @@ describe("HealthIssuesTab", () => {
     expect(screen.getByRole("button", { name: "Mobility" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("link", { name: "Prepare visit brief" })).toHaveAttribute("href", "/health/visit-brief?domain=physical");
+  });
+
+  it("keeps the selected profile when preparing a shared visit brief", () => {
+    useHealthProfileMock.mockReturnValue({
+      profiles: [], profileUserId: "owner-2", profile: { user_id: "owner-2", name: "Maya", role: "manager" }, role: "manager", canAdd: true, canManageRecords: true, canManageBriefs: true,
+    });
+    useHealthIssuesMock.mockReturnValue({ issues: [], loading: false, refresh: vi.fn() });
+    render(<HealthIssuesTab domain="physical" />);
+
+    expect(screen.getByRole("link", { name: "Prepare visit brief" })).toHaveAttribute("href", "/health/visit-brief?domain=physical&profile=owner-2");
   });
 
   it("keeps resolved concerns reachable after clearing a stale category", () => {

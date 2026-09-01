@@ -1,18 +1,20 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createHealthOccurrenceMock, extractHealthQuickAddMock, findExactHealthIssueMock, signUploadMock, uploadFileToGcsMock, finalizeAttachmentMock } = vi.hoisted(() => ({ createHealthOccurrenceMock: vi.fn(), extractHealthQuickAddMock: vi.fn(), findExactHealthIssueMock: vi.fn(), signUploadMock: vi.fn(), uploadFileToGcsMock: vi.fn(), finalizeAttachmentMock: vi.fn() }));
+const { createHealthOccurrenceMock, extractHealthQuickAddMock, findExactHealthIssueMock, signUploadMock, uploadFileToGcsMock, finalizeAttachmentMock, useHealthProfileMock } = vi.hoisted(() => ({ createHealthOccurrenceMock: vi.fn(), extractHealthQuickAddMock: vi.fn(), findExactHealthIssueMock: vi.fn(), signUploadMock: vi.fn(), uploadFileToGcsMock: vi.fn(), finalizeAttachmentMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 
 vi.mock("../../api/health", () => ({
   createHealthOccurrence: createHealthOccurrenceMock,
   extractHealthQuickAdd: extractHealthQuickAddMock,
   findExactHealthIssue: findExactHealthIssueMock,
+  sharedProfileAccessChanged: (error: { response?: { status?: number } }, profileUserId?: string) => Boolean(profileUserId && error.response?.status === 404),
 }));
 vi.mock("../../api/comments", () => ({
   signUpload: signUploadMock,
   uploadFileToGcs: uploadFileToGcsMock,
   finalizeAttachment: finalizeAttachmentMock,
 }));
+vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 
 import { HealthQuickLog } from "../../components/HealthQuickLog";
 
@@ -22,6 +24,7 @@ describe("HealthQuickLog", () => {
     findExactHealthIssueMock.mockResolvedValue([]);
     extractHealthQuickAddMock.mockImplementation(async (_domain, text) => ({ issue_name: text }));
     createHealthOccurrenceMock.mockResolvedValue({});
+    useHealthProfileMock.mockReturnValue({ role: "owner", canAdd: true });
   });
 
   it("asks for a detail review before saving", async () => {
@@ -104,6 +107,20 @@ describe("HealthQuickLog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t save");
+    expect(screen.getByLabelText("What are you noticing?")).toHaveValue("Swollen legs");
+  });
+
+  it("shows access changed and preserves a shared draft after a 404", async () => {
+    useHealthProfileMock.mockReturnValue({ profile: { user_id: "owner-2" }, role: "contributor", canAdd: true });
+    createHealthOccurrenceMock.mockRejectedValue({ response: { status: 404 } });
+    render(<HealthQuickLog domain="physical" />);
+
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Swollen legs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review details" }));
+    await screen.findByRole("button", { name: "Save issue" });
+    fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Access changed. Choose another profile.");
     expect(screen.getByLabelText("What are you noticing?")).toHaveValue("Swollen legs");
   });
 

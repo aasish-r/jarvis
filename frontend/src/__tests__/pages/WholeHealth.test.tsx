@@ -103,6 +103,18 @@ describe("WholeHealth", () => {
     );
   });
 
+  it("keeps the selected profile when preparing a shared visit brief", () => {
+    useHealthProfileMock.mockReturnValue({
+      profiles: [], profile: { user_id: "owner-2", name: "Maya", role: "manager" }, profileUserId: "owner-2", role: "manager", canManageBriefs: true, setProfileUserId: vi.fn(),
+    });
+    renderPage();
+
+    expect(screen.getByRole("link", { name: "Prepare a visit brief" })).toHaveAttribute(
+      "href",
+      "/health/visit-brief?domain=combined&profile=owner-2",
+    );
+  });
+
   it("describes overlapping recorded dates without causal language", () => {
     renderPage();
 

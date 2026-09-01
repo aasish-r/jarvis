@@ -220,7 +220,7 @@ async def patch_occurrence_route(
         setattr(occurrence, key, value)
     await db.flush()
     await db.refresh(occurrence)
-    return await occurrence_response(db, occurrence)
+    return await occurrence_response(db, occurrence, shared=owner.id != current_user.id)
 
 
 @router.delete("/occurrences/{occurrence_id}", status_code=status.HTTP_204_NO_CONTENT)

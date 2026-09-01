@@ -50,7 +50,7 @@ export function WholeHealth() {
             <label className="text-xs font-medium text-text-muted">From<input aria-label="From" type="date" value={dateFrom} max={dateTo} onChange={(event) => setDateFrom(event.currentTarget.value)} className="mt-1 block rounded border border-border-default bg-bg-page px-2 py-1.5 text-text-primary" /></label>
             <label className="text-xs font-medium text-text-muted">To<input aria-label="To" type="date" value={dateTo} min={dateFrom} max={today} onChange={(event) => setDateTo(event.currentTarget.value)} className="mt-1 block rounded border border-border-default bg-bg-page px-2 py-1.5 text-text-primary" /></label>
           </div>
-          <div className="flex items-end gap-3"><HealthProfileSelector /><div className="flex flex-col gap-2">{canManageBriefs && <Link to="/health/visit-brief?domain=combined" className="text-xs font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare a visit brief</Link>}{role === "owner" && <Link to="/health/access" className="text-xs font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">Manage access</Link>}</div></div>
+          <div className="flex items-end gap-3"><HealthProfileSelector /><div className="flex flex-col gap-2">{canManageBriefs && <Link to={`/health/visit-brief?domain=combined${shared && profile ? `&profile=${profile.user_id}` : ""}`} className="text-xs font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare a visit brief</Link>}{role === "owner" && <Link to="/health/access" className="text-xs font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">Manage access</Link>}</div></div>
         </div>
       </section>
 

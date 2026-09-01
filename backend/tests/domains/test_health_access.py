@@ -239,6 +239,19 @@ async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db
     assert "Period overlap" not in shared_brief.json()["content_text"]
     assert attachment_patch.status_code == 404
 
+    updated = await client.patch(
+        f"/api/health/occurrences/{occurrence.id}",
+        headers=manager_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+        json={"note": "manager update"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["attachments"] == []
+    assert updated.json()["source_type"] is None
+    assert updated.json()["source_journal_id"] is None
+    assert updated.json()["source_suggestion_id"] is None
+    assert updated.json()["source_excerpt"] is None
+
 
 async def test_contributor_cannot_auto_merge_owner_issues(client, monkeypatch):
     from app.domains.health.schemas import HealthIssueMatchDecision
