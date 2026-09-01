@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const { createMock, updateMock, regenerateMock, useHealthIssuesMock } = vi.hoisted(() => ({ createMock: vi.fn(), updateMock: vi.fn(), regenerateMock: vi.fn(), useHealthIssuesMock: vi.fn() }));
-vi.mock("../../api/health", () => ({ createVisitBrief: createMock, updateVisitBrief: updateMock, regenerateVisitBrief: regenerateMock, getHealthIssue: vi.fn() }));
+const { createMock, updateMock, regenerateMock, useHealthIssuesMock, listHealthProfilesMock } = vi.hoisted(() => ({ createMock: vi.fn(), updateMock: vi.fn(), regenerateMock: vi.fn(), useHealthIssuesMock: vi.fn(), listHealthProfilesMock: vi.fn() }));
+vi.mock("../../api/health", () => ({ createVisitBrief: createMock, updateVisitBrief: updateMock, regenerateVisitBrief: regenerateMock, getHealthIssue: vi.fn(), listHealthProfiles: listHealthProfilesMock, sharedProfileAccessChanged: (error: { response?: { status?: number } }, profileUserId?: string) => Boolean(profileUserId && error.response?.status === 404) }));
 vi.mock("../../hooks/useHealthIssues", () => ({ useHealthIssues: useHealthIssuesMock }));
+import { HealthProfileProvider } from "../../contexts/HealthProfileContext";
 import { HealthVisitBrief } from "../../pages/HealthVisitBrief";
 
 const brief = { id: "brief", domain: "physical" as const, title: null, appointment_date: null, date_from: "2026-07-01", date_to: "2026-07-25", issue_ids: ["pain"], include_period_overlap: false, include_interventions: false, include_excerpts: false, excerpt_occurrence_ids: [], image_attachment_ids: [], help_note: null, content_text: "Generated", created_at: "", updated_at: "" };
@@ -48,5 +49,34 @@ describe("HealthVisitBrief", () => {
     expect(screen.queryByRole("button", { name: "Create brief" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the selected shared profile in the brief API request", async () => {
+    listHealthProfilesMock.mockResolvedValue([
+      { user_id: "self-1", name: "Aram", role: "owner" },
+      { user_id: "owner-2", name: "Maya", role: "manager" },
+    ]);
+    createMock.mockResolvedValue(brief);
+    render(<MemoryRouter initialEntries={["/health/visit-brief?domain=physical&profile=owner-2"]}><HealthProfileProvider><HealthVisitBrief /></HealthProfileProvider></MemoryRouter>);
+
+    expect(await screen.findByText("Maya’s Physical health")).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Migraine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create brief" }));
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ domain: "physical" }), "owner-2"));
+  });
+
+  it("shows access changed and preserves a shared brief draft after a 404", async () => {
+    listHealthProfilesMock.mockResolvedValue([
+      { user_id: "self-1", name: "Aram", role: "owner" },
+      { user_id: "owner-2", name: "Maya", role: "manager" },
+    ]);
+    createMock.mockRejectedValue({ response: { status: 404 } });
+    render(<MemoryRouter initialEntries={["/health/visit-brief?domain=physical&profile=owner-2"]}><HealthProfileProvider><HealthVisitBrief /></HealthProfileProvider></MemoryRouter>);
+
+    await screen.findByText("Maya’s Physical health");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Migraine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create brief" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Access changed. Choose another profile.");
+    expect(screen.getByRole("checkbox", { name: "Migraine" })).toBeChecked();
   });
 });

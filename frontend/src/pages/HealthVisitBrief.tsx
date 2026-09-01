@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { sharedProfileAccessChanged } from "../api/health";
 import { VisitBriefBuilder } from "../components/VisitBriefBuilder";
 import { VisitBriefPrint } from "../components/VisitBriefPrint";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
@@ -23,21 +24,28 @@ export function HealthVisitBrief() {
   const { create, update, regenerate } = useVisitBrief();
   const [brief, setBrief] = useState<VisitBrief>();
   const [content, setContent] = useState("");
+  const [error, setError] = useState<string>();
   const domainLabel = domain === "combined" ? "Whole health" : domain === "mental" ? "Mental health" : "Physical health";
 
   const save = async (payload: VisitBriefCreate) => {
-    const result = brief ? await update(brief.id, payload) : await create(payload);
-    setBrief(result);
-    if (!brief) setContent(result.content_text);
+    setError(undefined);
+    try {
+      const result = brief ? await update(brief.id, payload) : await create(payload);
+      setBrief(result);
+      if (!brief) setContent(result.content_text);
+    } catch (error) {
+      setError(sharedProfileAccessChanged(error, profileUserId) ? "Access changed. Choose another profile." : "Couldn’t save");
+    }
   };
   const saveContent = async () => {
-    if (brief) await update(brief.id, { content_text: content });
+    if (!brief) return;
+    setError(undefined);
+    try { await update(brief.id, { content_text: content }); } catch (error) { setError(sharedProfileAccessChanged(error, profileUserId) ? "Access changed. Choose another profile." : "Couldn’t save"); }
   };
   const replaceContent = async () => {
     if (brief && window.confirm("Replace your edits with a regenerated brief?")) {
-      const result = await regenerate(brief.id);
-      setBrief(result);
-      setContent(result.content_text);
+      setError(undefined);
+      try { const result = await regenerate(brief.id); setBrief(result); setContent(result.content_text); } catch (error) { setError(sharedProfileAccessChanged(error, profileUserId) ? "Access changed. Choose another profile." : "Couldn’t save"); }
     }
   };
 
@@ -49,6 +57,7 @@ export function HealthVisitBrief() {
         <p className="mt-1 text-sm text-text-muted">Prepare the details you want to bring to your appointment.</p>
       </header>
 
+      {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
       {!canManageBriefs ? <p className="text-sm text-text-muted">You don&apos;t have permission to prepare a visit brief for this profile.</p> : loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <p className="text-sm text-text-muted">Couldn&apos;t load open concerns. <button type="button" onClick={() => { if (domain !== "mental") void physical.refetch(); if (domain !== "physical") void mental.refetch(); }} className="underline underline-offset-2 hover:text-text-primary">Retry</button></p> : <div className="space-y-4">
         <div className={brief ? "print:hidden" : undefined}>
           <VisitBriefBuilder domain={domain} issues={issues} getIssue={getIssue} onSubmit={(payload) => void save(payload)} submitLabel={brief ? "Save changes" : "Create brief"} allowPeriod={!shared} allowAttachments={!shared} allowExcerpts={!shared} />
