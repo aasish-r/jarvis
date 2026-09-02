@@ -37,9 +37,9 @@ export function Fitness() {
   const today = todayIso();
   const [params, setParams] = useSearchParams();
   const { profile } = useProfile();
-  const { profile: healthProfile, role } = useHealthProfile();
+  const { profile: healthProfile, role, canViewPeriod } = useHealthProfile();
   const shared = role !== "owner";
-  const showPeriod = !shared && profile?.sex_at_birth === "female";
+  const showPeriod = canViewPeriod && (!shared ? profile?.sex_at_birth === "female" : true);
   const requestedTab = params.get("tab");
   const selectedTab = shared ? "issues" : requestedTab === "issues" || (requestedTab === "period" && showPeriod) ? requestedTab : "fitness";
 

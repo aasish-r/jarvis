@@ -4,7 +4,11 @@ import { HealthProfileSelector } from "../components/HealthProfileSelector";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
 import { useHealthTimeline } from "../hooks/useHealthTimeline";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
-import type { HealthTimelineItem } from "../types/health";
+import type { HealthOccurrenceTimelineItem, HealthTimelineItem } from "../types/health";
+
+function isOccurrence(item: HealthTimelineItem): item is HealthOccurrenceTimelineItem {
+  return item.item_type !== "period";
+}
 
 function weekStart(today: string) {
   const date = new Date(`${today}T12:00:00`);
@@ -16,6 +20,7 @@ function sameDayNote(items: HealthTimelineItem[]) {
   for (let index = 0; index < items.length; index += 1) {
     for (const other of items.slice(index + 1)) {
       const item = items[index];
+      if (!isOccurrence(item) || !isOccurrence(other)) continue;
       if (item.domain === other.domain) continue;
       const overlapDate = item.start_date > other.start_date ? item.start_date : other.start_date;
       const itemEnd = item.end_date ?? item.start_date;
@@ -34,7 +39,7 @@ export function WholeHealth() {
   const [dateTo, setDateTo] = useState(today);
   const { items, loading, isError } = useHealthTimeline({ date_from: dateFrom, date_to: dateTo }, shared ? profile?.user_id : undefined);
   const overlap = sameDayNote(items);
-  const cycleTiming = items.find((item) => item.cycle_timing)?.cycle_timing;
+  const cycleTiming = items.find(isOccurrence)?.cycle_timing;
 
   return (
     <div className="max-w-3xl space-y-5">
@@ -56,7 +61,7 @@ export function WholeHealth() {
 
       {!shared && cycleTiming && <section className="rounded-2xl border border-border-subtle bg-bg-card p-4"><p className="text-xs font-medium uppercase tracking-[0.14em] text-text-muted">Cycle timing</p><h2 className="mt-1 font-serif text-lg text-text-primary">{cycleTiming}</h2><p className="mt-1 text-sm text-text-muted">Recorded period dates and estimates are shown as context for your own records.</p></section>}
 
-      {loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <section className="rounded-2xl border border-border-subtle bg-bg-card p-5 text-sm text-text-muted">Couldn't load your health timeline. Please try again.</section> : items.length ? <section className="space-y-3">{overlap && <p className="rounded-lg border border-border-subtle bg-bg-card px-4 py-3 text-sm text-text-secondary">{overlap}</p>}{items.map((item) => <article key={item.occurrence_id} className="rounded-2xl border border-border-subtle bg-bg-card p-4"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-[0.14em] text-text-muted">{item.domain === "physical" ? "Physical" : "Mental"}</p><h2 className="mt-1 font-serif text-lg text-text-primary">{item.issue_name}</h2><p className="mt-1 text-sm text-text-secondary">{item.start_date}{item.end_date ? ` – ${item.end_date}` : ""}{item.severity != null ? ` · severity ${item.severity}` : ""}</p>{!shared && item.cycle_timing && <p className="mt-1 text-xs text-text-muted">{item.cycle_timing}</p>}{item.recorded_by && <p className="mt-1 text-xs text-text-muted">Added by {item.recorded_by.name}</p>}</div><span className="text-xs text-text-muted">{item.issue_status}</span></div>{item.context && <p className="mt-3 text-sm text-text-secondary">{item.context}</p>}</article>)}</section> : <section className="rounded-2xl border border-border-subtle bg-bg-card p-5 text-sm text-text-muted">{shared && profile ? `${profile.name} has no records in this range.` : <>No records in this range. Log physical concerns in <Link to="/fitness?tab=issues" className="underline underline-offset-2 hover:text-text-primary">Physical</Link> or mental concerns in <Link to="/mental-health?tab=issues" className="underline underline-offset-2 hover:text-text-primary">Mental</Link>.</>}</section>}
+      {loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <section className="rounded-2xl border border-border-subtle bg-bg-card p-5 text-sm text-text-muted">Couldn't load your health timeline. Please try again.</section> : items.length ? <section className="space-y-3">{overlap && <p className="rounded-lg border border-border-subtle bg-bg-card px-4 py-3 text-sm text-text-secondary">{overlap}</p>}{items.map((item) => isOccurrence(item) ? <article key={item.occurrence_id} className="rounded-2xl border border-border-subtle bg-bg-card p-4"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-[0.14em] text-text-muted">{item.domain === "physical" ? "Physical" : "Mental"}</p><h2 className="mt-1 font-serif text-lg text-text-primary">{item.issue_name}</h2><p className="mt-1 text-sm text-text-secondary">{item.start_date}{item.end_date ? ` – ${item.end_date}` : ""}{item.severity != null ? ` · severity ${item.severity}` : ""}</p>{!shared && item.cycle_timing && <p className="mt-1 text-xs text-text-muted">{item.cycle_timing}</p>}{item.recorded_by && <p className="mt-1 text-xs text-text-muted">Added by {item.recorded_by.name}</p>}</div><span className="text-xs text-text-muted">{item.issue_status}</span></div>{item.context && <p className="mt-3 text-sm text-text-secondary">{item.context}</p>}</article> : <article key={item.period_id} className="rounded-2xl border border-border-subtle bg-bg-card p-4"><p className="text-xs font-medium uppercase tracking-[0.14em] text-text-muted">Period</p><p className="mt-1 text-sm text-text-secondary">{item.start_date}{item.end_date ? ` – ${item.end_date}` : ""}{item.flow_summary ? ` · ${item.flow_summary}` : ""}</p></article>)}</section> : <section className="rounded-2xl border border-border-subtle bg-bg-card p-5 text-sm text-text-muted">{shared && profile ? `${profile.name} has no records in this range.` : <>No records in this range. Log physical concerns in <Link to="/fitness?tab=issues" className="underline underline-offset-2 hover:text-text-primary">Physical</Link> or mental concerns in <Link to="/mental-health?tab=issues" className="underline underline-offset-2 hover:text-text-primary">Mental</Link>.</>}</section>}
     </div>
   );
 }
