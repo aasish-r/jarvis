@@ -6,7 +6,7 @@ export function sharedProfileAccessChanged(error: unknown, profileUserId?: strin
 export async function listHealthProfiles() { const profiles = (await api.get<{ id: string; name: string; role: HealthProfileRole; period_role: PeriodAccessRole }[]>("/health/profiles")).data; return profiles.map((profile): HealthProfile => ({ user_id: profile.id, name: profile.name, role: profile.role, period_role: profile.period_role })); }
 export async function listHealthAccess() { return (await api.get<HealthAccess[]>("/health/access")).data; }
 export async function inviteHealthAccess(email: string, role: HealthAccessRole, periodRole: PeriodAccessRole = "none") { return (await api.post<HealthAccess | HealthAccessSubmission>("/health/access", { email, role, period_role: periodRole })).data; }
-export async function updateHealthAccessRole(id: string, role: HealthAccessRole, periodRole: PeriodAccessRole = "none") { return (await api.patch<HealthAccess>(`/health/access/${id}`, { role, period_role: periodRole })).data; }
+export async function updateHealthAccessRole(id: string, role: HealthAccessRole, periodRole?: PeriodAccessRole) { return (await api.patch<HealthAccess>(`/health/access/${id}`, { role, ...(periodRole === undefined ? {} : { period_role: periodRole }) })).data; }
 export async function revokeHealthAccess(id: string) { await api.delete(`/health/access/${id}`); }
 export async function listHealthInvitations() { return (await api.get<HealthAccess[]>("/health/access/invitations")).data; }
 export async function acceptHealthInvitation(id: string) { return (await api.post<HealthAccess>(`/health/access/invitations/${id}/accept`)).data; }
