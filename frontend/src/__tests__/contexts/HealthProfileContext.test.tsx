@@ -12,8 +12,8 @@ import {
 } from "../../contexts/HealthProfileContext";
 
 function SelectedProfile() {
-  const { canAdd, canManageBriefs, canManageRecords, profile, setProfileUserId } = useHealthProfile();
-  return <><p>{profile ? `${profile.name}’s health` : "Loading"}</p><p data-testid="permissions">{`${canAdd}/${canManageRecords}/${canManageBriefs}`}</p><button type="button" onClick={() => setProfileUserId("owner-2")}>Select Maya</button></>;
+  const { canAdd, canManageBriefs, canManageRecords, canViewPeriod, canAddPeriod, canManagePeriod, profile, setProfileUserId } = useHealthProfile();
+  return <><p>{profile ? `${profile.name}’s health` : "Loading"}</p><p data-testid="permissions">{`${canAdd}/${canManageRecords}/${canManageBriefs}`}</p><p data-testid="period-permissions">{`${canViewPeriod}/${canAddPeriod}/${canManagePeriod}`}</p><button type="button" onClick={() => setProfileUserId("owner-2")}>Select Maya</button></>;
 }
 
 function Location() {
@@ -76,5 +76,23 @@ describe("HealthProfileContext", () => {
     renderProfileProvider("/health?profile=owner-2");
     await screen.findByText("Maya’s health");
     expect(screen.getByTestId("permissions")).toHaveTextContent("true/true/true");
+  });
+
+  it("derives period permissions only from period role", async () => {
+    listProfilesMock.mockResolvedValue([
+      { user_id: "self-1", name: "Aram", role: "owner", period_role: "none" },
+      { user_id: "owner-2", name: "Maya", role: "contributor", period_role: "none" },
+    ]);
+    const view = renderProfileProvider("/health?profile=owner-2");
+    await screen.findByText("Maya’s health");
+    expect(screen.getByTestId("period-permissions")).toHaveTextContent("false/false/false");
+    view.unmount();
+    listProfilesMock.mockResolvedValue([
+      { user_id: "self-1", name: "Aram", role: "owner", period_role: "none" },
+      { user_id: "owner-2", name: "Maya", role: "viewer", period_role: "manager" },
+    ]);
+    renderProfileProvider("/health?profile=owner-2");
+    await screen.findByText("Maya’s health");
+    expect(screen.getByTestId("period-permissions")).toHaveTextContent("true/true/true");
   });
 });

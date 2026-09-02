@@ -1,17 +1,18 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { inviteMock, listAccessMock, revokeMock } = vi.hoisted(() => ({
+const { inviteMock, listAccessMock, revokeMock, updateMock } = vi.hoisted(() => ({
   inviteMock: vi.fn(),
   listAccessMock: vi.fn(),
   revokeMock: vi.fn(),
+  updateMock: vi.fn(),
 }));
 
 vi.mock("../../api/health", () => ({
   inviteHealthAccess: inviteMock,
   listHealthAccess: listAccessMock,
   revokeHealthAccess: revokeMock,
-  updateHealthAccessRole: vi.fn(),
+  updateHealthAccessRole: updateMock,
 }));
 
 import { HealthAccessPanel } from "../../components/HealthAccessPanel";
@@ -25,6 +26,7 @@ describe("HealthAccessPanel", () => {
         member_user_id: "member-1",
         member_name: "Maya",
         role: "viewer",
+        period_role: "none",
         status: "active",
         invited_at: "2026-09-01T00:00:00Z",
         accepted_at: "2026-09-01T00:00:00Z",
@@ -56,8 +58,16 @@ describe("HealthAccessPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Invite" }));
 
     expect(await screen.findByText("Invitation sent")).toBeVisible();
+    expect(inviteMock).toHaveBeenCalledWith("aram@example.com", "contributor", "none");
     fireEvent.click(screen.getByRole("button", { name: "Revoke Maya" }));
     expect(revokeMock).toHaveBeenCalledWith("grant-1");
+  });
+
+  it("updates period access without changing health access", async () => {
+    render(<HealthAccessPanel />);
+    await screen.findByText("Maya");
+    fireEvent.change(screen.getByLabelText("Period access for Maya"), { target: { value: "viewer" } });
+    expect(updateMock).toHaveBeenCalledWith("grant-1", "viewer", "viewer");
   });
 
   it("does not show owner controls to collaborators", () => {

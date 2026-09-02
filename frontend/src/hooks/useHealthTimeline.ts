@@ -3,7 +3,7 @@ import { getHealthTimeline } from "../api/health";
 
 export function useHealthTimeline(filters: { date_from?: string; date_to?: string }, profileUserId?: string) {
   const query = useQuery({
-    queryKey: ["health", "timeline", filters, profileUserId],
+    queryKey: ["health", "timeline", profileUserId, filters],
     queryFn: () => getHealthTimeline(filters, profileUserId),
   });
   return { items: query.data ?? [], loading: query.isLoading, isError: query.isError };
