@@ -39,7 +39,7 @@ def downgrade() -> None:
     grant = bind.execute(
         sa.text(
             "SELECT 1 FROM health_profile_access "
-            "WHERE revoked_at IS NULL AND period_role != 'none' LIMIT 1"
+            "WHERE period_role != 'none' LIMIT 1"
         )
     ).scalar()
     if grant:

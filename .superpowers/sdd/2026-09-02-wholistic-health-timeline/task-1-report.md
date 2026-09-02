@@ -48,3 +48,18 @@ cd frontend && npm run lint
 ## Concerns
 
 The model default for `recorded_by_user_id` is compatibility-only and copies `user_id`; Task 2 must pass the acting user explicitly for shared writes. The existing period routes remain owner-only by design and are Task 2 scope.
+
+## Review fix
+
+The downgrade guard now rejects every non-`none` period grant, including revoked grants. Added migration coverage that marks a non-none grant revoked and proves downgrade still raises the guard error.
+
+Covering checks:
+
+```text
+cd backend && uv run pytest tests/domains/test_health_access.py tests/domains/test_health_migration.py -v
+16 passed in 4.22s
+cd backend && uv run ruff check . && uv run ruff format .
+All checks passed! / 1 file reformatted
+cd frontend && npm run lint
+eslint src/ (passed)
+```
