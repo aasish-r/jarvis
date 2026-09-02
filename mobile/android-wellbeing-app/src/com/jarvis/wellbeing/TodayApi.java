@@ -18,6 +18,15 @@ import org.json.JSONObject;
 final class TodayApi {
     private TodayApi() {}
 
+    static final class HttpStatusException extends IOException {
+        final int statusCode;
+
+        HttpStatusException(int statusCode, String response) {
+            super("HTTP " + statusCode + ": " + response);
+            this.statusCode = statusCode;
+        }
+    }
+
     static String getToday(SharedPreferences prefs) throws IOException {
         return request(prefs, "GET", "/api/planner/device/today", null);
     }
@@ -67,7 +76,7 @@ final class TodayApi {
         String response = readBody(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
         connection.disconnect();
         if (code >= 400) {
-            throw new IOException("HTTP " + code + ": " + response);
+            throw new HttpStatusException(code, response);
         }
         return response;
     }

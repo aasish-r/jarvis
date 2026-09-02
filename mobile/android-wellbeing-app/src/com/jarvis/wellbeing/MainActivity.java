@@ -8,6 +8,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.util.Log;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -54,6 +56,13 @@ public final class MainActivity extends Activity {
     private static final long AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L;
     private static final int AUTO_SYNC_JOB_ID = 15015;
     private static final String DEFAULT_SERVER_URL = "https://jarvis-assist.help";
+    private static final int COLOR_PAGE = 0xfffaf7f2;
+    private static final int COLOR_CARD = 0xffffffff;
+    private static final int COLOR_CHIP = 0xfff0ebe2;
+    private static final int COLOR_BORDER = 0xffe4ddd1;
+    private static final int COLOR_INK = 0xff2d2a26;
+    private static final int COLOR_MUTED = 0xff6b655c;
+    private static final int COLOR_GOLD = 0xffc89b63;
 
     private SharedPreferences prefs;
     private EditText serverUrlInput;
@@ -91,16 +100,31 @@ public final class MainActivity extends Activity {
         ScrollView scrollView = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
+        root.setBackgroundColor(COLOR_PAGE);
+        int pad = dp(20);
         root.setPadding(pad, pad, pad, pad);
+
+        TextView brand = new TextView(this);
+        brand.setText("JARVIS");
+        brand.setTextColor(COLOR_MUTED);
+        brand.setTextSize(10f);
+        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
+        TextView pageTitle = new TextView(this);
+        pageTitle.setText("Today");
+        pageTitle.setTextColor(COLOR_INK);
+        pageTitle.setTextSize(30f);
+        pageTitle.setTypeface(Typeface.SERIF, Typeface.NORMAL);
 
         serverUrlInput = new EditText(this);
         serverUrlInput.setHint("Server URL");
         serverUrlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         serverUrlInput.setText(prefs.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL));
+        styleInput(serverUrlInput);
 
         syncButton = new Button(this);
         syncButton.setText("Sync Now");
+        stylePrimaryButton(syncButton);
         syncButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -119,10 +143,12 @@ public final class MainActivity extends Activity {
         pairingCodeInput = new EditText(this);
         pairingCodeInput.setHint("Pairing code");
         pairingCodeInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        styleInput(pairingCodeInput);
         addFullWidth(pairControls, pairingCodeInput);
 
         pairButton = new Button(this);
         pairButton.setText("Pair");
+        stylePrimaryButton(pairButton);
         pairButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -133,6 +159,7 @@ public final class MainActivity extends Activity {
 
         Button usageAccessButton = new Button(this);
         usageAccessButton.setText("Usage Access");
+        styleQuietButton(usageAccessButton);
         usageAccessButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -144,25 +171,34 @@ public final class MainActivity extends Activity {
         pairStateView.setMovementMethod(new ScrollingMovementMethod());
         pairStateView.setTextSize(14f);
         pairStateView.setText(buildStateSummary(hasStoredToken(), hasUsageAccess(this)));
+        pairStateView.setTextColor(COLOR_MUTED);
 
         statusView = new TextView(this);
         statusView.setMovementMethod(new ScrollingMovementMethod());
         statusView.setText("Ready");
+        statusView.setTextColor(COLOR_MUTED);
+        statusView.setTextSize(12f);
 
         TextView todayTitle = new TextView(this);
-        todayTitle.setText("Today");
-        todayTitle.setTextSize(20f);
+        todayTitle.setText("YOUR SCHEDULE");
+        todayTitle.setTextColor(COLOR_MUTED);
+        todayTitle.setTextSize(10f);
+        todayTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         todaySlots = new LinearLayout(this);
         todaySlots.setOrientation(LinearLayout.VERTICAL);
         checkinView = new LinearLayout(this);
         checkinView.setOrientation(LinearLayout.VERTICAL);
 
-        addFullWidth(root, serverUrlInput);
-        addFullWidth(root, syncButton);
-        addFullWidth(root, pendingEventsView);
-        addFullWidth(root, usageAccessButton);
-        addFullWidth(root, pairControls);
-        addFullWidth(root, pairStateView);
+        addFullWidth(root, brand);
+        addFullWidth(root, pageTitle);
+        LinearLayout connectionCard = cardLayout();
+        addFullWidth(connectionCard, serverUrlInput);
+        addFullWidth(connectionCard, syncButton);
+        addFullWidth(connectionCard, pendingEventsView);
+        addFullWidth(connectionCard, usageAccessButton);
+        addFullWidth(connectionCard, pairControls);
+        addFullWidth(connectionCard, pairStateView);
+        addFullWidth(root, connectionCard);
         addFullWidth(root, todayTitle);
         addFullWidth(root, todaySlots);
         addFullWidth(root, checkinView);
@@ -321,25 +357,40 @@ public final class MainActivity extends Activity {
         if (slots.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText("No slots today.");
+            empty.setTextColor(COLOR_MUTED);
+            empty.setPadding(dp(14), dp(14), dp(14), dp(14));
+            empty.setBackground(cardBackground());
             todaySlots.addView(empty);
             return;
         }
         for (final TodaySchedule.Slot slot : slots) {
+            LinearLayout card = cardLayout();
             TextView line = new TextView(this);
-            line.setText(formatSlotTime(slot.startsAt) + "  " + slot.title + " · " + slot.type);
-            todaySlots.addView(line);
+            line.setText(formatSlotTime(slot.startsAt) + "  " + slot.title);
+            line.setTextColor(COLOR_INK);
+            line.setTextSize(15f);
+            line.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            card.addView(line);
+            TextView meta = new TextView(this);
+            meta.setText(slot.type);
+            meta.setTextColor(COLOR_MUTED);
+            meta.setTextSize(12f);
+            card.addView(meta);
             if (slot.actionable) {
                 LinearLayout actions = new LinearLayout(this);
                 Button snooze = new Button(this);
                 snooze.setText("Snooze");
+                styleQuietButton(snooze);
                 snooze.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { mutateSlot(slot.id, true); } });
                 Button cancel = new Button(this);
                 cancel.setText("Cancel");
+                styleQuietButton(cancel);
                 cancel.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { mutateSlot(slot.id, false); } });
                 actions.addView(snooze);
                 actions.addView(cancel);
-                todaySlots.addView(actions);
+                card.addView(actions);
             }
+            addFullWidth(todaySlots, card);
         }
     }
 
@@ -365,22 +416,31 @@ public final class MainActivity extends Activity {
     private void showFocusCheckin(final String slotId) {
         if (checkinView == null) return;
         checkinView.removeAllViews();
+        checkinView.setPadding(dp(16), dp(16), dp(16), dp(16));
+        checkinView.setBackground(cardBackground());
         final int[] focus = new int[] {0};
         final int[] work = new int[] {0};
         TextView title = new TextView(this);
         title.setText("Focus check-in");
+        title.setTextColor(COLOR_INK);
+        title.setTextSize(22f);
+        title.setTypeface(Typeface.SERIF, Typeface.NORMAL);
         checkinView.addView(title);
         checkinView.addView(ratingRow("Focus quality", focus));
         checkinView.addView(ratingRow("Work done", work));
         final EditText note = new EditText(this);
-        note.setHint("Optional note");
+        note.setHint("A note, if useful");
+        note.setMinHeight(dp(76));
+        styleInput(note);
         checkinView.addView(note);
         LinearLayout controls = new LinearLayout(this);
         Button save = new Button(this);
-        save.setText("Save");
-        save.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { saveFeedback(slotId, focus[0], work[0], note.getText().toString()); } });
+        save.setText("Save check-in");
+        stylePrimaryButton(save);
+        save.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { saveFeedback(slotId, focus[0], work[0], note.getText().toString(), save); } });
         Button close = new Button(this);
         close.setText("Close");
+        styleQuietButton(close);
         close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { checkinView.removeAllViews(); } });
         controls.addView(save);
         controls.addView(close);
@@ -389,20 +449,36 @@ public final class MainActivity extends Activity {
 
     private LinearLayout ratingRow(String label, final int[] selected) {
         LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText(label + ": ");
+        title.setText(label);
+        title.setTextColor(COLOR_INK);
+        title.setTextSize(12f);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         row.addView(title);
-        for (int i = 1; i <= 5; i++) {
+        LinearLayout choices = new LinearLayout(this);
+        final Button[] buttons = new Button[ratingColumns()];
+        for (int i = 1; i <= ratingColumns(); i++) {
             final int rating = i;
             Button button = new Button(this);
             button.setText(String.valueOf(i));
-            button.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { selected[0] = rating; } });
-            row.addView(button);
+            buttons[i - 1] = button;
+            styleRatingButton(button, false);
+            button.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    selected[0] = rating;
+                    for (int index = 0; index < buttons.length; index++) {
+                        styleRatingButton(buttons[index], index + 1 == rating);
+                    }
+                }
+            });
+            choices.addView(button, new LinearLayout.LayoutParams(0, dp(ratingButtonMinHeightDp()), 1f));
         }
+        row.addView(choices);
         return row;
     }
 
-    private void saveFeedback(final String slotId, int focus, int work, String note) {
+    private void saveFeedback(final String slotId, int focus, int work, String note, final Button saveButton) {
         final String payload;
         try {
             JSONObject body = new JSONObject();
@@ -411,12 +487,24 @@ public final class MainActivity extends Activity {
             if (!TextUtils.isEmpty(note.trim())) body.put("note", note.trim());
             payload = body.toString();
         } catch (Exception e) { return; }
+        saveButton.setEnabled(false);
+        setStatus("Saving check-in…");
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
                     TodayApi.feedback(prefs, slotId, payload);
-                    runOnUiThread(new Runnable() { @Override public void run() { checkinView.removeAllViews(); } });
-                } catch (Exception e) { setStatus("Feedback failed: " + e.getMessage()); }
+                    runOnUiThread(new Runnable() { @Override public void run() { checkinView.removeAllViews(); setStatus("Check-in saved."); } });
+                } catch (TodayApi.HttpStatusException e) {
+                    final String message = feedbackResultMessage(e.statusCode);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (message != null) checkinView.removeAllViews(); else saveButton.setEnabled(true);
+                            setStatus(message != null ? message : "Feedback failed. Try again.");
+                        }
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(new Runnable() { @Override public void run() { saveButton.setEnabled(true); setStatus("Feedback failed. Try again."); } });
+                }
             }
         }).start();
     }
@@ -460,6 +548,18 @@ public final class MainActivity extends Activity {
             return "Paired. Grant usage access to sync events.";
         }
         return "Paired. Sync is ready.";
+    }
+
+    public static String feedbackResultMessage(int statusCode) {
+        return statusCode == HttpURLConnection.HTTP_CONFLICT ? "Already saved" : null;
+    }
+
+    public static int ratingColumns() {
+        return 5;
+    }
+
+    public static int ratingButtonMinHeightDp() {
+        return 44;
     }
 
     private boolean hasStoredToken() {
@@ -692,6 +792,64 @@ public final class MainActivity extends Activity {
 
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout cardLayout() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int padding = dp(14);
+        card.setPadding(padding, padding, padding, padding);
+        card.setBackground(cardBackground());
+        return card;
+    }
+
+    private GradientDrawable cardBackground() {
+        GradientDrawable background = roundedBackground(COLOR_CARD);
+        background.setStroke(dp(1), COLOR_BORDER);
+        background.setCornerRadius(dp(8));
+        return background;
+    }
+
+    private GradientDrawable roundedBackground(int color) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(6));
+        return background;
+    }
+
+    private void stylePrimaryButton(Button button) {
+        button.setAllCaps(false);
+        button.setTextColor(COLOR_PAGE);
+        button.setTextSize(12f);
+        button.setMinHeight(dp(44));
+        button.setBackground(roundedBackground(COLOR_INK));
+    }
+
+    private void styleQuietButton(Button button) {
+        button.setAllCaps(false);
+        button.setTextColor(COLOR_INK);
+        button.setTextSize(12f);
+        button.setMinHeight(dp(44));
+        button.setBackground(roundedBackground(COLOR_CHIP));
+    }
+
+    private void styleRatingButton(Button button, boolean selected) {
+        button.setAllCaps(false);
+        button.setTextSize(14f);
+        button.setTextColor(COLOR_INK);
+        button.setMinHeight(dp(ratingButtonMinHeightDp()));
+        GradientDrawable background = roundedBackground(selected ? COLOR_GOLD : COLOR_CHIP);
+        if (selected) background.setStroke(dp(2), COLOR_INK);
+        button.setBackground(background);
+    }
+
+    private void styleInput(EditText input) {
+        input.setTextColor(COLOR_INK);
+        input.setHintTextColor(COLOR_MUTED);
+        GradientDrawable background = roundedBackground(COLOR_CARD);
+        background.setStroke(dp(1), COLOR_BORDER);
+        input.setBackground(background);
+        input.setPadding(dp(10), dp(8), dp(10), dp(8));
     }
 
     private static void addFullWidth(LinearLayout root, View view) {
