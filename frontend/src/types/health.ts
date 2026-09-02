@@ -5,9 +5,10 @@ export type VisitBriefScope = HealthDomain | "combined";
 export type HealthSourceType = "direct" | "journal";
 export type PeriodFlow = "spotting" | "light" | "medium" | "heavy";
 export type HealthAccessRole = "viewer" | "contributor" | "manager";
+export type PeriodAccessRole = "none" | HealthAccessRole;
 export type HealthProfileRole = "owner" | HealthAccessRole;
-export interface HealthProfile { user_id: string; name: string; role: HealthProfileRole; }
-export interface HealthAccess { id: string; owner_user_id: string; member_user_id: string; owner_name: string; member_name: string; role: HealthAccessRole; status: "pending" | "active"; invited_at: string; accepted_at: string | null; revoked_at: string | null; }
+export interface HealthProfile { user_id: string; name: string; role: HealthProfileRole; period_role: PeriodAccessRole; }
+export interface HealthAccess { id: string; owner_user_id: string; member_user_id: string; owner_name: string; member_name: string; role: HealthAccessRole; period_role: PeriodAccessRole; status: "pending" | "active"; invited_at: string; accepted_at: string | null; revoked_at: string | null; }
 export interface HealthAccessSubmission { status: "accepted"; }
 
 export const HEALTH_CATEGORIES: Record<HealthDomain, readonly string[]> = {
@@ -32,7 +33,9 @@ export type HealthQuickAddResult = HealthQuickAddReview | HealthQuickAddSaved;
 export type HealthOccurrencePatch = Partial<Omit<HealthOccurrenceCreate, "domain" | "issue_id" | "issue_name" | "category" | "attachment_ids">>;
 export interface HealthIssuePatch { display_name?: string | null; primary_category?: string | null; }
 export interface HealthAttachmentPatch { caption: string | null; body_area_note: string | null; }
-export interface HealthTimelineItem { occurrence_id: string; issue_id: string; issue_name: string; domain: HealthDomain; start_date: string; end_date: string | null; severity: number | null; context: string | null; issue_status: HealthIssueStatus; recorded_by?: HealthRecordAuthor; cycle_timing?: string | null; }
+export interface HealthOccurrenceTimelineItem { item_type: "occurrence"; occurrence_id: string; issue_id: string; issue_name: string; domain: HealthDomain; start_date: string; end_date: string | null; severity: number | null; context: string | null; issue_status: HealthIssueStatus; recorded_by?: HealthRecordAuthor; cycle_timing?: string | null; }
+export interface HealthPeriodTimelineItem { item_type: "period"; period_id: string; start_date: string; end_date: string | null; flow_summary?: string | null; recorded_by?: HealthRecordAuthor; }
+export type HealthTimelineItem = HealthOccurrenceTimelineItem | HealthPeriodTimelineItem;
 export interface HealthMergeRequest { destination_issue_id: string; canonical_name: string; primary_category: string; }
 export interface BleedDay { id: string; date: string; flow: PeriodFlow; note: string | null; created_at: string; updated_at: string; }
 export interface BleedDayUpsert { date: string; flow: PeriodFlow; note?: string | null; }

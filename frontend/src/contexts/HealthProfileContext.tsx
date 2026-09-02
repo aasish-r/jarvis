@@ -19,6 +19,9 @@ interface HealthProfileContextValue {
   canAdd: boolean;
   canManageRecords: boolean;
   canManageBriefs: boolean;
+  canViewPeriod: boolean;
+  canAddPeriod: boolean;
+  canManagePeriod: boolean;
   setProfileUserId: (profileUserId?: string) => void;
   refreshProfiles: () => Promise<void>;
 }
@@ -29,6 +32,9 @@ const fallback: HealthProfileContextValue = {
   canAdd: true,
   canManageRecords: true,
   canManageBriefs: true,
+  canViewPeriod: true,
+  canAddPeriod: true,
+  canManagePeriod: true,
   setProfileUserId: () => {},
   refreshProfiles: async () => {},
 };
@@ -66,6 +72,8 @@ export function HealthProfileProvider({ children }: { children: ReactNode }) {
   );
   const value = useMemo<HealthProfileContextValue>(() => {
     const role = profile?.role ?? "owner";
+    const periodRole = profile?.period_role ?? "none";
+    const owner = role === "owner";
     return {
       profiles,
       profileUserId: profile?.user_id,
@@ -74,6 +82,9 @@ export function HealthProfileProvider({ children }: { children: ReactNode }) {
       canAdd: role !== "viewer",
       canManageRecords: role === "owner" || role === "manager",
       canManageBriefs: role === "owner" || role === "manager",
+      canViewPeriod: owner || periodRole !== "none",
+      canAddPeriod: owner || periodRole === "contributor" || periodRole === "manager",
+      canManagePeriod: owner || periodRole === "manager",
       setProfileUserId,
       refreshProfiles,
     };
