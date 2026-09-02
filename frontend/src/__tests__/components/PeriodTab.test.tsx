@@ -3,10 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatLocalDate, todayLocalIso } from "../../lib/dates";
 
-const { getBleedDays, putBleedDay, deleteBleedDay, getCycleContext, startCycle, endCycle, deleteCycle } = vi.hoisted(() => ({
-  getBleedDays: vi.fn(), putBleedDay: vi.fn(), deleteBleedDay: vi.fn(), getCycleContext: vi.fn(), startCycle: vi.fn(), endCycle: vi.fn(), deleteCycle: vi.fn(),
+const { getBleedDays, putBleedDay, deleteBleedDay, getCycleContext, startCycle, endCycle, deleteCycle, useHealthProfileMock } = vi.hoisted(() => ({
+  getBleedDays: vi.fn(), putBleedDay: vi.fn(), deleteBleedDay: vi.fn(), getCycleContext: vi.fn(), startCycle: vi.fn(), endCycle: vi.fn(), deleteCycle: vi.fn(), useHealthProfileMock: vi.fn(),
 }));
 vi.mock("../../api/health", () => ({ getBleedDays, putBleedDay, deleteBleedDay, getCycleContext, startCycle, endCycle, deleteCycle, createHealthOccurrence: vi.fn() }));
+vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 import { PeriodTab } from "../../components/PeriodTab";
 
 function renderTab() {
@@ -15,6 +16,7 @@ function renderTab() {
 
 describe("PeriodTab", () => {
   beforeEach(() => {
+    useHealthProfileMock.mockReturnValue({ profile: { user_id: "self-1", name: "Aram", role: "owner" }, canAdd: true, canViewPeriod: true, canAddPeriod: true, canManagePeriod: true });
     getBleedDays.mockResolvedValue([]);
     getCycleContext.mockResolvedValue({ confidence: "building", label: null, estimated_next_start: null, cycles: [] });
     putBleedDay.mockResolvedValue({});
@@ -47,9 +49,9 @@ describe("PeriodTab", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: past.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) }));
     fireEvent.click(screen.getByRole("button", { name: "Spotting" }));
-    await waitFor(() => expect(putBleedDay).toHaveBeenCalledWith(pastDate, { date: pastDate, flow: "spotting", note: null }));
+    await waitFor(() => expect(putBleedDay).toHaveBeenCalledWith(pastDate, { date: pastDate, flow: "spotting", note: null }, "self-1"));
     fireEvent.click(screen.getByRole("button", { name: "Heavy" }));
-    await waitFor(() => expect(putBleedDay).toHaveBeenLastCalledWith(pastDate, { date: pastDate, flow: "heavy", note: null }));
+    await waitFor(() => expect(putBleedDay).toHaveBeenLastCalledWith(pastDate, { date: pastDate, flow: "heavy", note: null }, "self-1"));
     fireEvent.click(screen.getByRole("button", { name: "No bleeding" }));
     await waitFor(() => expect(deleteBleedDay).toHaveBeenCalled());
     expect(deleteBleedDay.mock.calls[0]?.[0]).toBe(pastDate);
@@ -65,6 +67,18 @@ describe("PeriodTab", () => {
     await waitFor(() => expect(screen.getByText(/could not save/i)).toBeInTheDocument());
     expect(screen.getByLabelText("Note")).toHaveValue("Cramps");
     fireEvent.click(screen.getByRole("button", { name: "Light" }));
-    await waitFor(() => expect(putBleedDay).toHaveBeenLastCalledWith(todayLocalIso(), { date: todayLocalIso(), flow: "light", note: "Cramps" }));
+    await waitFor(() => expect(putBleedDay).toHaveBeenLastCalledWith(todayLocalIso(), { date: todayLocalIso(), flow: "light", note: "Cramps" }, "self-1"));
+  });
+
+  it("preserves a shared draft after access changes", async () => {
+    useHealthProfileMock.mockReturnValue({ profile: { user_id: "owner-2", name: "Maya", role: "contributor" }, canAdd: true, canViewPeriod: true, canAddPeriod: true, canManagePeriod: false });
+    putBleedDay.mockRejectedValueOnce({ response: { status: 404 } });
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: new Date(`${todayLocalIso()}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) }));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Shared draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
+    await waitFor(() => expect(screen.getByText("Access changed. Choose another profile.")).toBeInTheDocument());
+    expect(screen.getByLabelText("Note")).toHaveValue("Shared draft");
+    expect(putBleedDay).toHaveBeenCalledWith(todayLocalIso(), expect.any(Object), "owner-2");
   });
 });

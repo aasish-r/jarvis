@@ -5,16 +5,18 @@ import type { BleedDayUpsert } from "../types/health";
 
 const emptyDays: never[] = [];
 
-export function usePeriod(month: Date, profileUserId?: string) {
+export function usePeriod(month: Date, profileUserId?: string, enabled = true) {
   const queryClient = useQueryClient();
   const dateFrom = formatLocalDate(new Date(month.getFullYear(), month.getMonth(), 1));
   const dateTo = formatLocalDate(new Date(month.getFullYear(), month.getMonth() + 1, 0));
   const query = useQuery({
     queryKey: ["health", "period", profileUserId, dateFrom],
+    enabled,
     queryFn: () => getBleedDays(dateFrom, dateTo > todayLocalIso() ? todayLocalIso() : dateTo, profileUserId),
   });
   const context = useQuery({
     queryKey: ["health", "period-context", profileUserId, dateFrom],
+    enabled,
     queryFn: () => getCycleContext(dateFrom, dateTo > todayLocalIso() ? todayLocalIso() : dateTo, profileUserId),
   });
   const refresh = () => Promise.all([

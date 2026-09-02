@@ -188,7 +188,7 @@ describe("Fitness page", () => {
     expect(await screen.findByText(/72.4 kg/)).toBeInTheDocument();
   });
 
-  it("does not show the profile setup banner on non-fitness tabs", async () => {
+  it("keeps the Fitness dashboard for the legacy issues query", async () => {
     vi.mocked(getProfile).mockResolvedValueOnce({
       user_id: "u1", sex_at_birth: "female", birth_year: 1990, height_cm: 178,
       primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: false,
@@ -197,32 +197,26 @@ describe("Fitness page", () => {
     render(wrap("/fitness?tab=issues"));
 
     expect(await screen.findByRole("heading", { name: "Physical" })).toBeInTheDocument();
-    await screen.findByText("No issues in this range.");
-    expect(screen.queryByText(/Set up your profile to see your daily kcal target/i)).not.toBeInTheDocument();
+    expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
   });
 
-  it("shows Period only for female profiles and falls back to Fitness otherwise", async () => {
+  it("keeps the Fitness dashboard for the legacy period query", async () => {
     vi.mocked(getProfile).mockResolvedValueOnce({
       user_id: "u1", sex_at_birth: "female", birth_year: 1990, height_cm: 178,
       primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
     });
-    const { unmount } = render(wrap("/fitness?tab=period"));
-    expect(await screen.findByRole("button", { name: /^period$/i })).toBeInTheDocument();
-    unmount();
-
     render(wrap("/fitness?tab=period"));
     expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^period$/i })).not.toBeInTheDocument();
   });
 
-  it.each(["male", "other", null] as const)("hides Period for %s profiles", async (sex_at_birth) => {
+  it.each(["male", "other", null] as const)("keeps Fitness for %s profiles", async (sex_at_birth) => {
     vi.mocked(getProfile).mockResolvedValueOnce({
       user_id: "u1", sex_at_birth, birth_year: 1990, height_cm: 178,
       primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
     });
     render(wrap("/fitness?tab=period"));
     expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^period$/i })).not.toBeInTheDocument();
   });
 
   it("opens the editor on a portioned meal with the parenthetical and recipe-view ingredients", async () => {
