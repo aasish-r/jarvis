@@ -47,7 +47,7 @@ export function WholeHealth() {
   const [archive, setArchive] = useState(false);
   const [editor, setEditor] = useState<"period" | "concern" | null>(null);
   const profileUserId = shared ? profile?.user_id : undefined;
-  const { items, loading, isError } = useHealthTimeline({ date_from: dateFrom, date_to: dateTo, status: archive ? "resolved" : "open" }, profileUserId);
+  const { items, loading, isError, refetch } = useHealthTimeline({ date_from: dateFrom, date_to: dateTo, status: archive ? "resolved" : "open" }, profileUserId);
   const visibleItems = items.filter((item) => {
     if (item.item_type === "period") return canSeePeriod;
     return item.issue_status === (archive ? "resolved" : "open") && (domain === "all" || item.domain === domain);
@@ -66,6 +66,7 @@ export function WholeHealth() {
           <p className="mt-1 text-sm text-text-muted">Physical, mental, and cycle events in one factual timeline.</p>
         </div>
         <div className="flex items-center gap-2">
+          <HealthProfileSelector />
           {canRecordPeriod && <button type="button" onClick={() => setEditor(editor === "period" ? null : "period")} className="rounded-full border border-border-subtle px-3 py-1.5 text-sm text-text-secondary hover:bg-bg-chip">Record period</button>}
           {canLogConcern && <button type="button" onClick={() => setEditor(editor === "concern" ? null : "concern")} className="rounded-full bg-surface-strong px-3 py-1.5 text-sm text-text-primary">+ Log concern</button>}
         </div>
@@ -77,13 +78,12 @@ export function WholeHealth() {
       </div>
 
       {editor === "period" && <section><div className="mb-3 flex items-center justify-between"><h2 className="font-serif text-lg text-text-primary">Record a period</h2><button type="button" onClick={() => setEditor(null)} className="text-sm text-text-secondary underline">Close</button></div><PeriodTab /></section>}
-      {editor === "concern" && <ConcernEditor onSaved={() => setEditor(null)} />}
+      {editor === "concern" && <ConcernEditor onSaved={() => { setEditor(null); void refetch?.(); }} />}
 
       {loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <section className="rounded-2xl border border-border-subtle bg-bg-card p-5 text-sm text-text-muted">Couldn’t load your health timeline. Please try again.</section> : visibleItems.length ? <section className="space-y-3 border-l-2 border-accent-gold pl-4">{overlap && <p className="rounded-lg border border-border-subtle bg-bg-card px-4 py-3 text-sm text-text-secondary">{overlap}</p>}{visibleItems.map((item) => isOccurrence(item) ? <article key={item.occurrence_id} className="rounded-2xl border border-border-subtle bg-bg-card p-4"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-[0.14em] text-text-muted">{item.domain === "physical" ? "Physical" : "Mental"}</p><h2 className="mt-1 font-serif text-lg text-text-primary">{item.issue_name}</h2><p className="mt-1 text-sm text-text-secondary">{item.start_date}{item.end_date ? ` – ${item.end_date}` : ""}{item.severity != null ? ` · severity ${item.severity}` : ""} · {item.issue_status} concern</p>{item.cycle_timing && <div className="mt-3 rounded-lg bg-bg-chip px-3 py-2 text-sm text-text-secondary"><strong>Cycle at onset</strong><br />{item.cycle_timing}</div>}{item.recorded_by && <p className="mt-1 text-xs text-text-muted">Added by {item.recorded_by.name}</p>}</div></div>{item.context && <p className="mt-3 text-sm text-text-secondary">{item.context}</p>}</article> : <article key={item.period_id} className="rounded-2xl border border-accent-red/30 bg-accent-red/5 p-4"><p className="text-xs font-medium uppercase tracking-[0.14em] text-text-muted">Period</p><p className="mt-1 text-sm text-text-secondary">{item.start_date}{item.end_date ? ` – ${item.end_date}` : ""}{item.flow_summary ? ` · ${item.flow_summary}` : ""}</p>{item.recorded_by && <p className="mt-1 text-xs text-text-muted">Added by {item.recorded_by.name}</p>}</article>)}</section> : <section className="rounded-2xl border border-border-subtle bg-bg-card p-5 text-sm text-text-muted">No records in this range. Use the Log concern action above to add one.</section>}
 
       <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4"><div><h2 className="font-serif text-lg text-text-primary">Archive</h2><p className="text-sm text-text-muted">Resolved concerns remain available here; period spans stay on the timeline.</p></div><a href="#archive" onClick={(event) => { event.preventDefault(); setArchive((current) => !current); }} className="text-sm font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary">{archive ? "View active timeline" : "View archive"}</a></section>
       {canPrepareBrief && <Link to={`/health/visit-brief?domain=combined${shared && profile ? `&profile=${profile.user_id}` : ""}`} className="text-sm text-text-secondary underline underline-offset-2 hover:text-text-primary">Prepare a visit brief</Link>}
-      <HealthProfileSelector />
     </div>
   );
 }

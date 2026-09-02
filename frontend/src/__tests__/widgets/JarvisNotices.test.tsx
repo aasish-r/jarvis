@@ -69,10 +69,9 @@ describe("JarvisNotices widget", () => {
     ).toBeInTheDocument();
   });
 
-  it("hides fitness notices on non-fitness tabs", async () => {
+  it("keeps fitness notices for the legacy issues query", async () => {
     render(wrap(<JarvisNotices />, "/fitness?tab=issues"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByText(/You're 260 kcal under today/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/You're 260 kcal under today/)).toBeInTheDocument();
   });
 
   it("does not duplicate the profile setup banner on the fitness tab", async () => {
