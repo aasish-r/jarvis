@@ -7,5 +7,5 @@ export function useHealthTimeline(filters: { date_from?: string; date_to?: strin
     queryKey: ["health", "timeline", profileUserId, filters],
     queryFn: () => getHealthTimeline(filters, profileUserId),
   });
-  return { items: query.data ?? [], loading: query.isLoading, isError: query.isError };
+  return { items: query.data ?? [], loading: query.isLoading, isError: query.isError, refetch: query.refetch };
 }
