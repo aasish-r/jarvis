@@ -9,7 +9,11 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today
-from app.domains.health.access import active_grant, resolve_health_profile
+from app.domains.health.access import (
+    active_grant,
+    resolve_health_profile,
+    resolve_period_profile,
+)
 from app.domains.health.attachments import (
     claim_attachments,
     delete_occurrence_attachments,
@@ -35,6 +39,7 @@ from app.domains.health.schemas import (
     HealthOccurrenceCreate,
     HealthOccurrenceResponse,
     HealthOccurrenceUpdate,
+    HealthPeriodTimelineItem,
     HealthQuickAddExtraction,
     HealthQuickAddExtractionRequest,
     HealthRecordAuthor,
@@ -86,6 +91,16 @@ async def occurrence_response(
             "recorded_by": HealthRecordAuthor.model_validate(author),
         }
     )
+
+
+async def _can_view_period(db: AsyncSession, actor_id: str, owner_id: str) -> bool:
+    if actor_id == owner_id:
+        return True
+    try:
+        await resolve_period_profile(db, actor_id, owner_id, "view")
+    except LookupError:
+        return False
+    return True
 
 
 def not_found(detail: str = "Not found"):
@@ -333,6 +348,7 @@ async def list_issues_route(
     if issue_status != "all":
         statement = statement.where(HealthIssue.status == issue_status)
     issues = (await db.execute(statement)).scalars().all()
+    include_period_overlap = await _can_view_period(db, current_user.id, owner.id)
     summaries = [
         await summarize_issue(
             db,
@@ -340,7 +356,7 @@ async def list_issues_route(
             issue,
             date_from,
             date_to,
-            include_period_overlap=owner.id == current_user.id,
+            include_period_overlap=include_period_overlap,
         )
         for issue in issues
     ]
@@ -383,10 +399,11 @@ async def reopen_issue_route(
     return HealthIssueResponse.model_validate(issue)
 
 
-@router.get("/timeline", response_model=list[HealthTimelineItem])
+@router.get("/timeline", response_model=list[HealthTimelineItem | HealthPeriodTimelineItem])
 async def timeline_route(
     date_from: date | None = None,
     date_to: date | None = None,
+    issue_status: Literal["open", "resolved"] = Query(default="open", alias="status"),
     profile_user_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -399,12 +416,14 @@ async def timeline_route(
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "view")
     except LookupError:
         not_found("Health profile not found")
+    include_period_data = await _can_view_period(db, current_user.id, owner.id)
     return await list_timeline(
         db,
         owner.id,
         date_from,
         date_to,
-        include_cycle_timing=owner.id == current_user.id,
+        status=issue_status,
+        include_period_data=include_period_data,
     )
 
 
@@ -429,8 +448,9 @@ async def get_issue_route(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
     shared = owner.id != current_user.id
+    include_period_overlap = await _can_view_period(db, current_user.id, owner.id)
     summary = await summarize_issue(
-        db, owner.id, issue, date_from, date_to, include_period_overlap=not shared
+        db, owner.id, issue, date_from, date_to, include_period_overlap=include_period_overlap
     )
     issue_ids = await merged_issue_ids(db, owner.id, issue.id)
     occurrences = (

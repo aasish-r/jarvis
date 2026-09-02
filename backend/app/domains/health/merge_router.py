@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.health.access import resolve_health_profile
+from app.domains.health.access import resolve_health_profile, resolve_period_profile
 from app.domains.health.merges import list_merge_candidates, merge_issues, reverse_merge
 from app.domains.health.schemas import HealthMergeCandidate, HealthMergeRequest, HealthMergeResponse
 
@@ -33,13 +33,19 @@ async def merge_candidates_route(
         )
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+        try:
+            await resolve_period_profile(db, current_user.id, owner.id, "view")
+        except LookupError:
+            include_period_overlap = False
+        else:
+            include_period_overlap = True
         return await list_merge_candidates(
             db,
             owner.id,
             issue_id,
             date_from,
             date_to,
-            include_period_overlap=owner.id == current_user.id,
+            include_period_overlap=include_period_overlap,
             include_excerpts=owner.id == current_user.id,
         )
     except (LookupError, ValueError) as exc:

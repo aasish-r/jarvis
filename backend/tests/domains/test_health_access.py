@@ -313,6 +313,80 @@ async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db
     assert updated.json()["source_excerpt"] is None
 
 
+async def test_period_view_shares_timing_but_not_journal_or_attachments(client, db):
+    from datetime import date
+
+    from app.domains.health.models import HealthOccurrence
+    from app.domains.health.periods import start_cycle, upsert_bleed_day
+    from app.domains.health.schemas import BleedDayUpsert, MenstrualCycleCreate
+
+    owner, owner_headers = await _register(client, "period-view-owner@example.com", "Owner")
+    _, viewer_headers = await _register(client, "period-viewer@example.com", "Viewer")
+    invite = await client.post(
+        "/api/health/access",
+        headers=owner_headers,
+        json={"email": "period-viewer@example.com", "role": "manager", "period_role": "viewer"},
+    )
+    await client.post(
+        f"/api/health/access/invitations/{invite.json()['id']}/accept", headers=viewer_headers
+    )
+    created = await client.post(
+        "/api/health/occurrences",
+        headers=owner_headers,
+        json={"domain": "physical", "issue_name": "Headache", "start_date": "2026-09-01"},
+    )
+    occurrence = await db.get(HealthOccurrence, created.json()["occurrence"]["id"])
+    occurrence.source_excerpt = "private journal text"
+    await start_cycle(db, owner["user"]["id"], MenstrualCycleCreate(start_date=date(2026, 9, 1)))
+    await upsert_bleed_day(
+        db,
+        owner["user"]["id"],
+        BleedDayUpsert(date=date(2026, 9, 1), flow="light"),
+    )
+    await db.flush()
+
+    timeline = await client.get(
+        "/api/health/timeline",
+        headers=viewer_headers,
+        params={
+            "profile_user_id": owner["user"]["id"],
+            "date_from": "2026-09-01",
+            "date_to": "2026-09-30",
+        },
+    )
+    assert timeline.status_code == 200, timeline.text
+    assert {item["item_type"] for item in timeline.json()} == {"occurrence", "period"}
+    occurrence_item = next(item for item in timeline.json() if item["item_type"] == "occurrence")
+    assert occurrence_item["cycle_timing"] == "During your recorded period"
+
+    detail = await client.get(
+        f"/api/health/issues/{created.json()['issue']['id']}",
+        headers=viewer_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+    )
+    assert detail.json()["period_overlap"]["overlap_days"] == 1
+    assert detail.json()["occurrences"][0]["source_excerpt"] is None
+
+    brief = await client.post(
+        "/api/health/briefs",
+        headers=viewer_headers,
+        params={"profile_user_id": owner["user"]["id"]},
+        json={
+            "domain": "physical",
+            "date_from": "2026-09-01",
+            "date_to": "2026-09-30",
+            "issue_ids": [created.json()["issue"]["id"]],
+            "include_period_overlap": True,
+            "include_excerpts": True,
+        },
+    )
+    assert brief.status_code == 201, brief.text
+    assert "Cycle timing" in brief.json()["content_text"]
+    assert "private journal text" not in brief.json()["content_text"]
+    assert brief.json()["include_period_overlap"] is True
+    assert brief.json()["include_excerpts"] is False
+
+
 async def test_contributor_cannot_auto_merge_owner_issues(client, monkeypatch):
     from app.domains.health.schemas import HealthIssueMatchDecision
 

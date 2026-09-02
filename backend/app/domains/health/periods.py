@@ -5,12 +5,16 @@ from statistics import median
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.models import User
 from app.domains.health.models import MenstrualBleedDay, MenstrualCycle
 from app.domains.health.schemas import (
+    BleedDayResponse,
     BleedDayUpsert,
     CycleContext,
     CycleRangeContext,
+    HealthRecordAuthor,
     MenstrualCycleCreate,
+    MenstrualCycleResponse,
     MenstrualCycleUpdate,
     PeriodOverlap,
 )
@@ -31,17 +35,36 @@ async def list_bleed_days(
     return list(result.scalars())
 
 
-async def upsert_bleed_day(
-    db: AsyncSession, user_id: str, data: BleedDayUpsert
-) -> MenstrualBleedDay:
-    result = await db.execute(
+async def get_bleed_day(
+    db: AsyncSession, user_id: str, bleed_date: date
+) -> MenstrualBleedDay | None:
+    return await db.scalar(
         select(MenstrualBleedDay).where(
-            MenstrualBleedDay.user_id == user_id, MenstrualBleedDay.date == data.date
+            MenstrualBleedDay.user_id == user_id, MenstrualBleedDay.date == bleed_date
         )
     )
-    bleed_day = result.scalar_one_or_none()
+
+
+async def bleed_day_response(db: AsyncSession, bleed_day: MenstrualBleedDay) -> BleedDayResponse:
+    author = await db.get(User, bleed_day.recorded_by_user_id)
+    return BleedDayResponse.model_validate(
+        {**bleed_day.__dict__, "recorded_by": HealthRecordAuthor.model_validate(author)}
+    )
+
+
+async def upsert_bleed_day(
+    db: AsyncSession,
+    user_id: str,
+    data: BleedDayUpsert,
+    recorded_by_user_id: str | None = None,
+) -> MenstrualBleedDay:
+    bleed_day = await get_bleed_day(db, user_id, data.date)
     if bleed_day is None:
-        bleed_day = MenstrualBleedDay(user_id=user_id, **data.model_dump())
+        bleed_day = MenstrualBleedDay(
+            user_id=user_id,
+            recorded_by_user_id=recorded_by_user_id or user_id,
+            **data.model_dump(),
+        )
         db.add(bleed_day)
     else:
         bleed_day.flow = data.flow
@@ -91,18 +114,42 @@ async def list_cycles(
     return list(rows.scalars())
 
 
-async def start_cycle(db: AsyncSession, user_id: str, data: MenstrualCycleCreate) -> MenstrualCycle:
+async def start_cycle(
+    db: AsyncSession,
+    user_id: str,
+    data: MenstrualCycleCreate,
+    recorded_by_user_id: str | None = None,
+) -> MenstrualCycle:
     cycle = await db.scalar(
         select(MenstrualCycle).where(
             MenstrualCycle.user_id == user_id, MenstrualCycle.start_date == data.start_date
         )
     )
     if cycle is None:
-        cycle = MenstrualCycle(user_id=user_id, start_date=data.start_date)
+        cycle = MenstrualCycle(
+            user_id=user_id,
+            recorded_by_user_id=recorded_by_user_id or user_id,
+            start_date=data.start_date,
+        )
         db.add(cycle)
     await db.flush()
     await db.refresh(cycle)
     return cycle
+
+
+async def get_cycle(db: AsyncSession, user_id: str, start_date: date) -> MenstrualCycle | None:
+    return await db.scalar(
+        select(MenstrualCycle).where(
+            MenstrualCycle.user_id == user_id, MenstrualCycle.start_date == start_date
+        )
+    )
+
+
+async def cycle_response(db: AsyncSession, cycle: MenstrualCycle) -> MenstrualCycleResponse:
+    author = await db.get(User, cycle.recorded_by_user_id)
+    return MenstrualCycleResponse.model_validate(
+        {**cycle.__dict__, "recorded_by": HealthRecordAuthor.model_validate(author)}
+    )
 
 
 async def update_cycle(
@@ -216,5 +263,9 @@ async def cycle_range_context(
 ) -> CycleRangeContext:
     context = await cycle_context(db, user_id, date_to)
     return CycleRangeContext(
-        **context.model_dump(), cycles=await list_cycles(db, user_id, date_from, date_to)
+        **context.model_dump(),
+        cycles=[
+            await cycle_response(db, cycle)
+            for cycle in await list_cycles(db, user_id, date_from, date_to)
+        ],
     )

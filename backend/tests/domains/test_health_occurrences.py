@@ -414,6 +414,7 @@ async def test_timeline_is_owned_and_includes_overlapping_physical_and_mental_re
     assert {row["domain"] for row in timeline.json()} == {"physical", "mental"}
     assert timeline.json()[0]["recorded_by"]["name"] == "Health"
     assert timeline.json()[0] == {
+        "item_type": "occurrence",
         "occurrence_id": physical["occurrence"]["id"],
         "issue_id": physical["issue"]["id"],
         "issue_name": "Headache",
@@ -433,6 +434,39 @@ async def test_timeline_is_owned_and_includes_overlapping_physical_and_mental_re
             params={"date_from": "2026-07-31", "date_to": "2026-07-01"},
         )
     ).status_code == 422
+
+
+async def test_timeline_defaults_to_open_occurrences_and_period_span(client, auth_headers, db):
+    from app.core.models import User
+    from app.domains.health.periods import start_cycle
+    from app.domains.health.schemas import MenstrualCycleCreate
+
+    owner = await db.scalar(select(User).where(User.email == "health@e.com"))
+    await start_cycle(db, owner.id, MenstrualCycleCreate(start_date=date(2026, 9, 1)))
+    created = await create_direct_issue(client, auth_headers, "Headache", start_date="2026-09-02")
+    resolved = await create_direct_issue(
+        client, auth_headers, "Migraine", start_date="2026-09-03", merge_resolution="separate"
+    )
+    issue = await db.get(HealthIssue, resolved["issue"]["id"])
+    issue.status = "resolved"
+    issue.resolved_at = date(2026, 9, 3)
+    await db.flush()
+
+    timeline = await client.get(
+        "/api/health/timeline",
+        headers=auth_headers,
+        params={"date_from": "2026-09-01", "date_to": "2026-09-30"},
+    )
+
+    assert timeline.status_code == 200, timeline.text
+    assert {item["item_type"] for item in timeline.json()} == {"occurrence", "period"}
+    assert all(
+        item.get("issue_status") != "resolved"
+        for item in timeline.json()
+        if item["item_type"] == "occurrence"
+    )
+    occurrence_items = [item for item in timeline.json() if item["item_type"] == "occurrence"]
+    assert occurrence_items[0]["occurrence_id"] == created["occurrence"]["id"]
 
 
 async def test_blank_exact_match_is_invalid(client, auth_headers):
