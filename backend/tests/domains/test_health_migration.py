@@ -135,6 +135,15 @@ def test_shared_health_migration_backfills_and_blocks_unsafe_downgrade(tmp_path)
         command.downgrade(config, "2026_08_29_slot_notification_state")
 
     with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE health_profile_access SET revoked_at = CURRENT_TIMESTAMP WHERE id = 'grant'"
+            )
+        )
+    with pytest.raises(RuntimeError, match="period access grants"):
+        command.downgrade(config, "2026_08_29_slot_notification_state")
+
+    with engine.begin() as connection:
         connection.execute(text("DELETE FROM health_profile_access WHERE id = 'grant'"))
         connection.execute(
             text(
