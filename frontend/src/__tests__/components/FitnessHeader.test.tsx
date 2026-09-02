@@ -1,22 +1,12 @@
-import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { FitnessHeader } from "../../components/FitnessHeader";
 
 describe("FitnessHeader", () => {
-  it("renders the Physical shell with Fitness and Issues tabs", () => {
-    render(<FitnessHeader tab="fitness" onTabChange={vi.fn()} />);
+  it("renders the Physical shell without legacy tabs", () => {
+    render(<FitnessHeader />);
     expect(screen.getByRole("heading", { name: "Physical" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /^fitness$/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^issues$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^mental$/i })).not.toBeInTheDocument();
-  });
-
-  it("calls onTabChange when Issues clicked", () => {
-    const onTabChange = vi.fn();
-    render(<FitnessHeader tab="fitness" onTabChange={onTabChange} />);
-    fireEvent.click(screen.getByRole("button", { name: /^issues$/i }));
-    expect(onTabChange).toHaveBeenCalledWith("issues");
   });
 });
