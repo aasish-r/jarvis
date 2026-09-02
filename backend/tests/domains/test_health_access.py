@@ -6,6 +6,7 @@ from app.domains.health.access import (
     grant_active_health_access,
     invite_health_member,
     resolve_health_profile,
+    resolve_period_profile,
     revoke_health_member,
 )
 
@@ -58,6 +59,33 @@ async def test_owner_resolves_their_own_profile(db, owner):
     assert (await resolve_health_profile(db, owner.id, None, "manage_access")).id == owner.id
 
 
+async def test_period_role_defaults_to_none_and_denies_shared_view(db, owner, member):
+    grant = await grant_active_health_access(db, owner.id, member.id, "manager")
+    assert grant.period_role == "none"
+    with pytest.raises(LookupError):
+        await resolve_period_profile(db, member.id, owner.id, "view")
+
+
+async def test_period_role_matrix(db, owner, member):
+    from app.domains.health.access import set_period_role
+
+    grant = await grant_active_health_access(db, owner.id, member.id, "viewer")
+    for role, allowed in {
+        "viewer": {"view"},
+        "contributor": {"view", "add"},
+        "manager": {"view", "add", "manage"},
+    }.items():
+        await set_period_role(db, owner.id, grant.id, role)
+        for action in {"view", "add", "manage"}:
+            if action in allowed:
+                assert (
+                    await resolve_period_profile(db, member.id, owner.id, action)
+                ).id == owner.id
+            else:
+                with pytest.raises(LookupError):
+                    await resolve_period_profile(db, member.id, owner.id, action)
+
+
 async def test_owner_invites_existing_user_and_member_accepts(client):
     _, owner_headers = await _register(client, "owner@example.com", "Owner")
     _, member_headers = await _register(client, "member@example.com", "Member")
@@ -81,8 +109,13 @@ async def test_owner_invites_existing_user_and_member_accepts(client):
     assert accepted.status_code == 200, accepted.text
     profiles = await client.get("/api/health/profiles", headers=member_headers)
     assert profiles.json() == [
-        {"id": profiles.json()[0]["id"], "name": "Member", "role": "owner"},
-        {"id": invite.json()["owner_user_id"], "name": "Owner", "role": "manager"},
+        {"id": profiles.json()[0]["id"], "name": "Member", "role": "owner", "period_role": "none"},
+        {
+            "id": invite.json()["owner_user_id"],
+            "name": "Owner",
+            "role": "manager",
+            "period_role": "none",
+        },
     ]
     access = await client.get("/api/health/access", headers=owner_headers)
     assert access.json()[0]["member_name"] == "Member"
@@ -103,7 +136,34 @@ async def test_access_profile_reports_contributor_role_and_owner_name(client):
     )
 
     profiles = await client.get("/api/health/profiles", headers=member_headers)
-    assert profiles.json()[1] == {"id": owner["user"]["id"], "name": "Owner", "role": "contributor"}
+    assert profiles.json()[1] == {
+        "id": owner["user"]["id"],
+        "name": "Owner",
+        "role": "contributor",
+        "period_role": "none",
+    }
+
+
+async def test_period_role_is_exposed_and_updated_over_access_api(client):
+    _, owner_headers = await _register(client, "owner@example.com", "Owner")
+    _, member_headers = await _register(client, "member@example.com", "Member")
+    invite = await client.post(
+        "/api/health/access",
+        headers=owner_headers,
+        json={"email": "member@example.com", "role": "manager"},
+    )
+    assert invite.json()["period_role"] == "none"
+    updated = await client.patch(
+        f"/api/health/access/{invite.json()['id']}",
+        headers=owner_headers,
+        json={"role": "manager", "period_role": "contributor"},
+    )
+    assert updated.json()["period_role"] == "contributor"
+    await client.post(
+        f"/api/health/access/invitations/{invite.json()['id']}/accept", headers=member_headers
+    )
+    profiles = await client.get("/api/health/profiles", headers=member_headers)
+    assert profiles.json()[1]["period_role"] == "contributor"
 
 
 async def test_unknown_invite_returns_generic_submission(client):

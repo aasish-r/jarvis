@@ -24,10 +24,12 @@ router = APIRouter(prefix="/api/health", tags=["health"])
 class HealthAccessInvite(BaseModel):
     email: str
     role: Literal["viewer", "contributor", "manager"]
+    period_role: Literal["none", "viewer", "contributor", "manager"] = "none"
 
 
 class HealthAccessRoleUpdate(BaseModel):
     role: Literal["viewer", "contributor", "manager"]
+    period_role: Literal["none", "viewer", "contributor", "manager"] = "none"
 
 
 class HealthAccessSubmission(BaseModel):
@@ -48,6 +50,7 @@ async def access_response(db: AsyncSession, grant: HealthProfileAccess) -> Healt
         owner_name=owner.name,
         member_name=member.name,
         role=grant.role,
+        period_role=grant.period_role,
         status=grant.status,
         invited_at=grant.invited_at,
         accepted_at=grant.accepted_at,
@@ -83,7 +86,9 @@ async def invite_health_access_route(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        grant = await invite_health_member(db, current_user.id, payload.email, payload.role)
+        grant = await invite_health_member(
+            db, current_user.id, payload.email, payload.role, payload.period_role
+        )
         return await access_response(db, grant)
     except LookupError:
         # Keep unknown accounts indistinguishable from successful invite submissions.
@@ -102,7 +107,13 @@ async def update_health_access_route(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        grant = await update_health_member_role(db, current_user.id, access_id, payload.role)
+        grant = await update_health_member_role(
+            db,
+            current_user.id,
+            access_id,
+            payload.role,
+            payload.period_role if "period_role" in payload.model_fields_set else None,
+        )
         return await access_response(db, grant)
     except LookupError:
         not_found("Health profile member not found")
@@ -162,4 +173,7 @@ async def list_health_profiles_route(
     current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     profiles = await list_accessible_health_profiles(db, current_user.id)
-    return [HealthProfileSummary(id=user.id, name=user.name, role=role) for user, role in profiles]
+    return [
+        HealthProfileSummary(id=user.id, name=user.name, role=role, period_role=period_role)
+        for user, role, period_role in profiles
+    ]

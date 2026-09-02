@@ -78,6 +78,16 @@ def test_shared_health_migration_backfills_and_blocks_unsafe_downgrade(tmp_path)
                 "INSERT INTO health_occurrences (id, user_id, issue_id, start_date, source_type) VALUES ('occurrence', 'owner', 'issue', '2026-09-01', 'direct')"
             )
         )
+        connection.execute(
+            text(
+                "INSERT INTO menstrual_cycles (id, user_id, start_date) VALUES ('cycle', 'owner', '2026-09-01')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO menstrual_bleed_days (id, user_id, date, flow) VALUES ('bleed', 'owner', '2026-09-01', 'light')"
+            )
+        )
 
     command.upgrade(config, "head")
     inspector = inspect(engine)
@@ -98,14 +108,30 @@ def test_shared_health_migration_backfills_and_blocks_unsafe_downgrade(tmp_path)
         foreign_key["constrained_columns"] == ["recorded_by_user_id"]
         for foreign_key in inspector.get_foreign_keys("health_occurrences")
     )
+    for table, row_id in (("menstrual_cycles", "cycle"), ("menstrual_bleed_days", "bleed")):
+        column = next(
+            item for item in inspector.get_columns(table) if item["name"] == "recorded_by_user_id"
+        )
+        assert column["nullable"] is False
+        with engine.connect() as connection:
+            assert (
+                connection.execute(
+                    text(f"SELECT recorded_by_user_id FROM {table} WHERE id = :id"), {"id": row_id}
+                ).scalar_one()
+                == "owner"
+            )
+        assert any(
+            foreign_key["constrained_columns"] == ["recorded_by_user_id"]
+            for foreign_key in inspector.get_foreign_keys(table)
+        )
 
     with engine.begin() as connection:
         connection.execute(
             text(
-                "INSERT INTO health_profile_access (id, owner_user_id, member_user_id, role, status) VALUES ('grant', 'owner', 'owner', 'viewer', 'pending')"
+                "INSERT INTO health_profile_access (id, owner_user_id, member_user_id, role, status, period_role) VALUES ('grant', 'owner', 'owner', 'viewer', 'pending', 'manager')"
             )
         )
-    with pytest.raises(RuntimeError, match="health access grants"):
+    with pytest.raises(RuntimeError, match="period access grants"):
         command.downgrade(config, "2026_08_29_slot_notification_state")
 
     with engine.begin() as connection:
@@ -132,4 +158,10 @@ def test_shared_health_migration_backfills_and_blocks_unsafe_downgrade(tmp_path)
     command.downgrade(config, "2026_08_29_slot_notification_state")
     assert "recorded_by_user_id" not in {
         item["name"] for item in inspect(engine).get_columns("health_occurrences")
+    }
+    assert "recorded_by_user_id" not in {
+        item["name"] for item in inspect(engine).get_columns("menstrual_cycles")
+    }
+    assert "recorded_by_user_id" not in {
+        item["name"] for item in inspect(engine).get_columns("menstrual_bleed_days")
     }
