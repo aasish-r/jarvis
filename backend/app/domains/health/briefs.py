@@ -99,7 +99,12 @@ def _values(occurrences: list[HealthOccurrence], *fields: str) -> str | None:
 
 
 async def assemble_content(
-    db: AsyncSession, user_id: str, brief: VisitBrief, *, include_excluded: bool = True
+    db: AsyncSession,
+    user_id: str,
+    brief: VisitBrief,
+    *,
+    include_period_data: bool = True,
+    include_excluded: bool = True,
 ) -> str:
     issues = await _issues(db, user_id, brief.domain, brief.issue_ids)
     selected_ids = await _selected_issue_ids(db, user_id, issues)
@@ -192,7 +197,7 @@ async def assemble_content(
                 lines.append(line)
             elif response:
                 lines.append(f"Reported response: {response}.")
-        if include_excluded and brief.include_period_overlap and days:
+        if include_period_data and brief.include_period_overlap and days:
             timing = []
             for day in sorted(days):
                 label = (await cycle_context(db, user_id, day)).label

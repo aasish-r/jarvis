@@ -144,3 +144,101 @@ async def test_period_routes_accept_valid_flow_and_reject_mismatched_date(db, fe
     assert exc.value.status_code == 422
 
     assert (await delete_bleed_day_route(date(2026, 7, 21), female_user, db))["ok"] is True
+
+
+async def test_period_contributor_writes_owner_period_and_manager_corrects(client, db):
+    async def register(email: str, name: str):
+        response = await client.post(
+            "/api/auth/register", json={"email": email, "password": "p", "name": name}
+        )
+        return response.json()
+
+    owner = await register("period-owner@example.com", "Owner")
+    contributor = await register("period-contributor@example.com", "Contributor")
+    manager = await register("period-manager@example.com", "Manager")
+    db.add(UserProfile(user_id=owner["user"]["id"], sex_at_birth="female"))
+    await db.flush()
+
+    owner_headers = {"Authorization": f"Bearer {owner['token']}"}
+    contributor_headers = {"Authorization": f"Bearer {contributor['token']}"}
+    manager_headers = {"Authorization": f"Bearer {manager['token']}"}
+    for email, headers, period_role in [
+        ("period-contributor@example.com", contributor_headers, "contributor"),
+        ("period-manager@example.com", manager_headers, "manager"),
+    ]:
+        invite = await client.post(
+            "/api/health/access",
+            headers=owner_headers,
+            json={"email": email, "role": "manager", "period_role": period_role},
+        )
+        assert invite.status_code == 201, invite.text
+        accepted = await client.post(
+            f"/api/health/access/invitations/{invite.json()['id']}/accept", headers=headers
+        )
+        assert accepted.status_code == 200, accepted.text
+
+    started = await client.post(
+        "/api/health/period/cycles",
+        params={"profile_user_id": owner["user"]["id"]},
+        headers=contributor_headers,
+        json={"start_date": "2026-09-01"},
+    )
+    assert started.status_code == 200, started.text
+    bleed = await client.put(
+        "/api/health/period/2026-09-01",
+        params={"profile_user_id": owner["user"]["id"]},
+        headers=contributor_headers,
+        json={"date": "2026-09-01", "flow": "light"},
+    )
+    assert bleed.status_code == 200, bleed.text
+    listed = await client.get(
+        "/api/health/period",
+        params={
+            "profile_user_id": owner["user"]["id"],
+            "date_from": "2026-09-01",
+            "date_to": "2026-09-30",
+        },
+        headers=contributor_headers,
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()[0]["recorded_by"]["name"] == "Contributor"
+    context = await client.get(
+        "/api/health/period/context",
+        params={
+            "profile_user_id": owner["user"]["id"],
+            "date_from": "2026-09-01",
+            "date_to": "2026-09-30",
+        },
+        headers=contributor_headers,
+    )
+    assert context.status_code == 200, context.text
+    assert context.json()["cycles"][0]["recorded_by"]["name"] == "Contributor"
+    ended = await client.put(
+        "/api/health/period/cycles/2026-09-01",
+        params={"profile_user_id": owner["user"]["id"]},
+        headers=contributor_headers,
+        json={"end_date": "2026-09-02"},
+    )
+    assert ended.status_code == 200, ended.text
+    corrected = await client.put(
+        "/api/health/period/cycles/2026-09-01",
+        params={"profile_user_id": owner["user"]["id"]},
+        headers=manager_headers,
+        json={"end_date": "2026-09-01"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["recorded_by"]["name"] == "Contributor"
+    assert (
+        await client.delete(
+            "/api/health/period/cycles/2026-09-01",
+            params={"profile_user_id": owner["user"]["id"]},
+            headers=contributor_headers,
+        )
+    ).status_code == 404
+    assert (
+        await client.delete(
+            "/api/health/period/cycles/2026-09-01",
+            params={"profile_user_id": owner["user"]["id"]},
+            headers=manager_headers,
+        )
+    ).status_code == 200

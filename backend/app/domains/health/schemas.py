@@ -249,6 +249,7 @@ class HealthIssueStatusUpdate(BaseModel):
 
 
 class HealthTimelineItem(BaseModel):
+    item_type: Literal["occurrence"] = "occurrence"
     occurrence_id: str
     issue_id: str
     issue_name: str
@@ -260,6 +261,22 @@ class HealthTimelineItem(BaseModel):
     issue_status: HealthIssueStatus
     recorded_by: HealthRecordAuthor | None = None
     cycle_timing: str | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_unpopulated_author(self, handler):
+        result = handler(self)
+        if self.recorded_by is None:
+            result.pop("recorded_by", None)
+        return result
+
+
+class HealthPeriodTimelineItem(BaseModel):
+    item_type: Literal["period"] = "period"
+    period_id: str
+    start_date: date
+    end_date: date | None
+    flow_summary: str | None = None
+    recorded_by: HealthRecordAuthor | None = None
 
     @model_serializer(mode="wrap")
     def omit_unpopulated_author(self, handler):
@@ -325,6 +342,7 @@ class BleedDayUpsert(BaseModel):
 
 class BleedDayResponse(BleedDayUpsert):
     id: str
+    recorded_by: HealthRecordAuthor | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -349,6 +367,7 @@ class MenstrualCycleResponse(BaseModel):
     id: str
     start_date: date
     end_date: date | None
+    recorded_by: HealthRecordAuthor | None = None
     created_at: datetime
     updated_at: datetime
 

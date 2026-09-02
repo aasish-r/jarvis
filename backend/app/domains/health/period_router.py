@@ -7,10 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.domains.health.access import resolve_period_profile
 from app.domains.health.periods import (
+    bleed_day_response,
     cycle_range_context,
+    cycle_response,
     delete_bleed_day,
     delete_cycle,
+    get_bleed_day,
+    get_cycle,
     list_bleed_days,
     start_cycle,
     update_cycle,
@@ -43,11 +48,20 @@ async def _require_female_profile(db: AsyncSession, user_id: str) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Female profile required")
 
 
-def _reject_shared_profile(profile_user_id: str | None) -> None:
-    if profile_user_id is not None:
+async def _period_owner(db: AsyncSession, actor_id: str, profile_user_id: str | None, action: str):
+    try:
+        return await resolve_period_profile(db, actor_id, profile_user_id, action)
+    except LookupError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Health profile not found"
-        )
+        ) from None
+
+
+async def _require_existing_manage(
+    db: AsyncSession, actor_id: str, profile_user_id: str | None, owner_id: str, exists: bool
+) -> None:
+    if exists and owner_id != actor_id:
+        await _period_owner(db, actor_id, profile_user_id, "manage")
 
 
 @router.get("", response_model=list[BleedDayResponse])
@@ -58,9 +72,12 @@ async def list_bleed_days_route(
     db: AsyncSession = Depends(get_db),
     profile_user_id: str | None = None,
 ):
-    _reject_shared_profile(profile_user_id)
-    await _require_female_profile(db, current_user.id)
-    return await list_bleed_days(db, current_user.id, date_from, date_to)
+    owner = await _period_owner(db, current_user.id, profile_user_id, "view")
+    await _require_female_profile(db, owner.id)
+    return [
+        await bleed_day_response(db, row)
+        for row in await list_bleed_days(db, owner.id, date_from, date_to)
+    ]
 
 
 @router.put("/{bleed_date}", response_model=BleedDayResponse)
@@ -71,14 +88,21 @@ async def upsert_bleed_day_route(
     db: AsyncSession = Depends(get_db),
     profile_user_id: str | None = None,
 ):
-    _reject_shared_profile(profile_user_id)
-    await _require_female_profile(db, current_user.id)
+    owner = await _period_owner(db, current_user.id, profile_user_id, "add")
+    await _require_female_profile(db, owner.id)
     _past_or_today(bleed_date)
     if req.date != bleed_date:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Date mismatch"
         )
-    return await upsert_bleed_day(db, current_user.id, req)
+    existing = await get_bleed_day(db, owner.id, bleed_date)
+    await _require_existing_manage(
+        db, current_user.id, profile_user_id, owner.id, existing is not None
+    )
+    return await bleed_day_response(
+        db,
+        await upsert_bleed_day(db, owner.id, req, recorded_by_user_id=current_user.id),
+    )
 
 
 @router.delete("/{bleed_date}")
@@ -88,9 +112,9 @@ async def delete_bleed_day_route(
     db: AsyncSession = Depends(get_db),
     profile_user_id: str | None = None,
 ):
-    _reject_shared_profile(profile_user_id)
-    await _require_female_profile(db, current_user.id)
-    await delete_bleed_day(db, current_user.id, bleed_date)
+    owner = await _period_owner(db, current_user.id, profile_user_id, "manage")
+    await _require_female_profile(db, owner.id)
+    await delete_bleed_day(db, owner.id, bleed_date)
     return {"ok": True}
 
 
@@ -102,13 +126,13 @@ async def cycle_context_route(
     db: AsyncSession = Depends(get_db),
     profile_user_id: str | None = None,
 ):
-    _reject_shared_profile(profile_user_id)
-    await _require_female_profile(db, current_user.id)
+    owner = await _period_owner(db, current_user.id, profile_user_id, "view")
+    await _require_female_profile(db, owner.id)
     if date_to < date_from:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid date range"
         )
-    return await cycle_range_context(db, current_user.id, date_from, date_to)
+    return await cycle_range_context(db, owner.id, date_from, date_to)
 
 
 @router.post("/cycles", response_model=MenstrualCycleResponse)
@@ -118,10 +142,16 @@ async def start_cycle_route(
     db: AsyncSession = Depends(get_db),
     profile_user_id: str | None = None,
 ):
-    _reject_shared_profile(profile_user_id)
-    await _require_female_profile(db, current_user.id)
+    owner = await _period_owner(db, current_user.id, profile_user_id, "add")
+    await _require_female_profile(db, owner.id)
     _past_or_today(req.start_date)
-    return await start_cycle(db, current_user.id, req)
+    existing = await get_cycle(db, owner.id, req.start_date)
+    await _require_existing_manage(
+        db, current_user.id, profile_user_id, owner.id, existing is not None
+    )
+    return await cycle_response(
+        db, await start_cycle(db, owner.id, req, recorded_by_user_id=current_user.id)
+    )
 
 
 @router.put("/cycles/{start_date}", response_model=MenstrualCycleResponse)
@@ -132,8 +162,8 @@ async def end_cycle_route(
     db: AsyncSession = Depends(get_db),
     profile_user_id: str | None = None,
 ):
-    _reject_shared_profile(profile_user_id)
-    await _require_female_profile(db, current_user.id)
+    owner = await _period_owner(db, current_user.id, profile_user_id, "add")
+    await _require_female_profile(db, owner.id)
     _past_or_today(start_date)
     if req.end_date is not None:
         _past_or_today(req.end_date)
@@ -143,7 +173,12 @@ async def end_cycle_route(
                 detail="End date cannot be before start date",
             )
     try:
-        return await update_cycle(db, current_user.id, start_date, req)
+        cycle = await get_cycle(db, owner.id, start_date)
+        if cycle is None:
+            return await update_cycle(db, owner.id, start_date, req)
+        if cycle.end_date is not None:
+            await _require_existing_manage(db, current_user.id, profile_user_id, owner.id, True)
+        return await cycle_response(db, await update_cycle(db, owner.id, start_date, req))
     except LookupError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Period not found"
@@ -159,8 +194,8 @@ async def delete_cycle_route(
     db: AsyncSession = Depends(get_db),
     profile_user_id: str | None = None,
 ):
-    _reject_shared_profile(profile_user_id)
-    await _require_female_profile(db, current_user.id)
+    owner = await _period_owner(db, current_user.id, profile_user_id, "manage")
+    await _require_female_profile(db, owner.id)
     _past_or_today(start_date)
-    await delete_cycle(db, current_user.id, start_date)
+    await delete_cycle(db, owner.id, start_date)
     return {"ok": True}

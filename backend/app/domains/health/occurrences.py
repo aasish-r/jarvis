@@ -12,6 +12,7 @@ from app.domains.health.models import HealthIssue, HealthIssueAlias, HealthOccur
 from app.domains.health.schemas import (
     HealthIssueSummary,
     HealthOccurrenceCreate,
+    HealthPeriodTimelineItem,
     HealthRecordAuthor,
     HealthTimelineItem,
 )
@@ -262,8 +263,9 @@ async def list_timeline(
     date_from: date | None,
     date_to: date | None,
     *,
-    include_cycle_timing: bool = True,
-) -> list[HealthTimelineItem]:
+    status: str = "open",
+    include_period_data: bool = True,
+) -> list[HealthTimelineItem | HealthPeriodTimelineItem]:
     statement = (
         select(HealthOccurrence, HealthIssue)
         .join(HealthIssue, HealthOccurrence.issue_id == HealthIssue.id)
@@ -275,15 +277,16 @@ async def list_timeline(
         statement = statement.where(
             func.coalesce(HealthOccurrence.end_date, HealthOccurrence.start_date) >= date_from
         )
+    statement = statement.where(HealthIssue.status == status)
     rows = await db.execute(
         statement.order_by(
             HealthOccurrence.start_date, HealthOccurrence.time_of_day, HealthOccurrence.id
         )
     )
-    items = []
+    items: list[HealthTimelineItem | HealthPeriodTimelineItem] = []
     for occurrence, issue in rows:
         timing = None
-        if include_cycle_timing:
+        if include_period_data:
             from app.domains.health.periods import cycle_context
 
             timing = await cycle_context(db, user_id, occurrence.start_date)
@@ -304,6 +307,36 @@ async def list_timeline(
                 cycle_timing=timing.label if timing else None,
             )
         )
+    if include_period_data:
+        from app.domains.health.constants import BLEED_FLOWS
+        from app.domains.health.periods import list_bleed_days, list_cycles
+
+        cycles = await list_cycles(db, user_id, date_from or date.min, date_to or date.max)
+        for cycle in cycles:
+            bleed_days = await list_bleed_days(
+                db,
+                user_id,
+                cycle.start_date,
+                cycle.end_date or date_to or date.max,
+            )
+            flows = list(dict.fromkeys(day.flow for day in bleed_days if day.flow in BLEED_FLOWS))
+            author = await db.get(User, cycle.recorded_by_user_id)
+            items.append(
+                HealthPeriodTimelineItem(
+                    period_id=cycle.id,
+                    start_date=cycle.start_date,
+                    end_date=cycle.end_date,
+                    flow_summary=", ".join(flows) or None,
+                    recorded_by=HealthRecordAuthor.model_validate(author),
+                )
+            )
+    items.sort(
+        key=lambda item: (
+            item.start_date,
+            0 if item.item_type == "period" else 1,
+            item.period_id if item.item_type == "period" else item.occurrence_id,
+        )
+    )
     return items
 
 

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.health.access import resolve_health_profile
+from app.domains.health.access import resolve_health_profile, resolve_period_profile
 from app.domains.health.briefs import (
     assemble_content,
     create_brief,
@@ -26,26 +26,37 @@ def _error(exc: Exception) -> HTTPException:
     )
 
 
-def _shared_payload(payload: VisitBriefCreate | VisitBriefUpdate):
-    return payload.model_copy(
-        update={
-            "include_period_overlap": False,
-            "include_excerpts": False,
-            "excerpt_occurrence_ids": [],
-            "image_attachment_ids": [],
-        }
-    )
+def _shared_payload(payload: VisitBriefCreate | VisitBriefUpdate, *, include_period_data: bool):
+    include_period_overlap = payload.include_period_overlap
+    updates = {
+        "include_excerpts": False,
+        "excerpt_occurrence_ids": [],
+        "image_attachment_ids": [],
+    }
+    if isinstance(payload, VisitBriefCreate) or (
+        "include_period_overlap" in payload.model_fields_set
+    ):
+        updates["include_period_overlap"] = include_period_overlap and include_period_data
+    return payload.model_copy(update=updates)
 
 
-async def _shared_response(db: AsyncSession, owner_id: str, brief) -> VisitBriefResponse:
+async def _shared_response(
+    db: AsyncSession, owner_id: str, brief, *, include_period_data: bool
+) -> VisitBriefResponse:
     response = VisitBriefResponse.model_validate(brief)
     return response.model_copy(
         update={
-            "include_period_overlap": False,
+            "include_period_overlap": brief.include_period_overlap and include_period_data,
             "include_excerpts": False,
             "excerpt_occurrence_ids": [],
             "image_attachment_ids": [],
-            "content_text": await assemble_content(db, owner_id, brief, include_excluded=False),
+            "content_text": await assemble_content(
+                db,
+                owner_id,
+                brief,
+                include_period_data=include_period_data,
+                include_excluded=False,
+            ),
         }
     )
 
@@ -59,10 +70,24 @@ async def create_brief_route(
 ):
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_briefs")
+        try:
+            await resolve_period_profile(db, current_user.id, owner.id, "view")
+        except LookupError:
+            include_period_data = False
+        else:
+            include_period_data = True
         brief = await create_brief(
-            db, owner.id, _shared_payload(payload) if owner.id != current_user.id else payload
+            db,
+            owner.id,
+            _shared_payload(payload, include_period_data=include_period_data)
+            if owner.id != current_user.id
+            else payload,
         )
-        return await _shared_response(db, owner.id, brief) if owner.id != current_user.id else brief
+        return (
+            await _shared_response(db, owner.id, brief, include_period_data=include_period_data)
+            if owner.id != current_user.id
+            else brief
+        )
     except (LookupError, ValueError) as exc:
         raise _error(exc) from exc
 
@@ -78,12 +103,21 @@ async def list_briefs_route(
         raise HTTPException(status_code=422, detail="Invalid health domain")
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_briefs")
+        try:
+            await resolve_period_profile(db, current_user.id, owner.id, "view")
+        except LookupError:
+            include_period_data = False
+        else:
+            include_period_data = True
     except LookupError as exc:
         raise _error(exc) from exc
     briefs = await list_briefs(db, owner.id, domain)
     if owner.id == current_user.id:
         return briefs
-    return [await _shared_response(db, owner.id, brief) for brief in briefs]
+    return [
+        await _shared_response(db, owner.id, brief, include_period_data=include_period_data)
+        for brief in briefs
+    ]
 
 
 @router.get("/{brief_id}", response_model=VisitBriefResponse)
@@ -95,8 +129,18 @@ async def get_brief_route(
 ):
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_briefs")
+        try:
+            await resolve_period_profile(db, current_user.id, owner.id, "view")
+        except LookupError:
+            include_period_data = False
+        else:
+            include_period_data = True
         brief = await get_brief(db, owner.id, brief_id)
-        return await _shared_response(db, owner.id, brief) if owner.id != current_user.id else brief
+        return (
+            await _shared_response(db, owner.id, brief, include_period_data=include_period_data)
+            if owner.id != current_user.id
+            else brief
+        )
     except LookupError as exc:
         raise _error(exc) from exc
 
@@ -111,13 +155,25 @@ async def update_brief_route(
 ):
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_briefs")
+        try:
+            await resolve_period_profile(db, current_user.id, owner.id, "view")
+        except LookupError:
+            include_period_data = False
+        else:
+            include_period_data = True
         brief = await update_brief(
             db,
             owner.id,
             brief_id,
-            _shared_payload(payload) if owner.id != current_user.id else payload,
+            _shared_payload(payload, include_period_data=include_period_data)
+            if owner.id != current_user.id
+            else payload,
         )
-        return await _shared_response(db, owner.id, brief) if owner.id != current_user.id else brief
+        return (
+            await _shared_response(db, owner.id, brief, include_period_data=include_period_data)
+            if owner.id != current_user.id
+            else brief
+        )
     except (LookupError, ValueError) as exc:
         raise _error(exc) from exc
 
@@ -131,9 +187,17 @@ async def regenerate_brief_route(
 ):
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_briefs")
+        try:
+            await resolve_period_profile(db, current_user.id, owner.id, "view")
+        except LookupError:
+            include_period_data = False
+        else:
+            include_period_data = True
         brief = await get_brief(db, owner.id, brief_id)
         if owner.id != current_user.id:
-            return await _shared_response(db, owner.id, brief)
+            return await _shared_response(
+                db, owner.id, brief, include_period_data=include_period_data
+            )
         return await regenerate_brief(db, owner.id, brief_id)
     except LookupError as exc:
         raise _error(exc) from exc
