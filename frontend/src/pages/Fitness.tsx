@@ -41,7 +41,7 @@ export function Fitness() {
   const shared = role !== "owner";
   const showPeriod = canViewPeriod && (!shared ? profile?.sex_at_birth === "female" : true);
   const requestedTab = params.get("tab");
-  const selectedTab = shared ? "issues" : requestedTab === "issues" || (requestedTab === "period" && showPeriod) ? requestedTab : "fitness";
+  const selectedTab = requestedTab === "period" && showPeriod ? "period" : shared ? "issues" : requestedTab === "issues" ? "issues" : "fitness";
 
   const rawDateParam = params.get("date");
   // Defensive: clamp invalid or future dates back to today.
