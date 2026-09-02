@@ -139,6 +139,10 @@ class HealthProfileAccess(Base):
             "role IN ('viewer', 'contributor', 'manager')", name="ck_health_profile_access_role"
         ),
         CheckConstraint("status IN ('pending', 'active')", name="ck_health_profile_access_status"),
+        CheckConstraint(
+            "period_role IN ('none', 'viewer', 'contributor', 'manager')",
+            name="ck_health_profile_access_period_role",
+        ),
         UniqueConstraint("owner_user_id", "member_user_id", name="uq_health_profile_access_member"),
     )
 
@@ -146,6 +150,9 @@ class HealthProfileAccess(Base):
     owner_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     member_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
+    period_role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="none", server_default="none"
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     invited_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now()
@@ -202,6 +209,11 @@ class MenstrualBleedDay(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    recorded_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+        default=lambda context: context.get_current_parameters()["user_id"],
+    )
     date: Mapped[date] = mapped_column(Date, nullable=False)
     flow: Mapped[str] = mapped_column(String(16), nullable=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -223,6 +235,11 @@ class MenstrualCycle(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    recorded_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+        default=lambda context: context.get_current_parameters()["user_id"],
+    )
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

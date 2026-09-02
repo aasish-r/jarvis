@@ -20,6 +20,7 @@ from app.domains.health.constants import (
 HealthIssueStatus = Literal["open", "resolved"]
 VisitBriefScope = Literal["physical", "mental", "combined"]
 HealthAccessRole = Literal["viewer", "contributor", "manager"]
+PeriodAccessRole = Literal["none", "viewer", "contributor", "manager"]
 
 
 class HealthRecordAuthor(BaseModel):
@@ -33,6 +34,7 @@ class HealthProfileSummary(BaseModel):
     id: str
     name: str
     role: Literal["owner", "viewer", "contributor", "manager"]
+    period_role: PeriodAccessRole = "none"
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -44,6 +46,7 @@ class HealthAccessResponse(BaseModel):
     owner_name: str
     member_name: str
     role: HealthAccessRole
+    period_role: PeriodAccessRole = "none"
     status: Literal["pending", "active"]
     invited_at: datetime
     accepted_at: datetime | None
