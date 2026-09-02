@@ -19,6 +19,7 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
   const [role, setRole] = useState<HealthAccessRole>("viewer");
   const [periodRole, setPeriodRole] = useState<PeriodAccessRole>("none");
   const [notice, setNotice] = useState("");
+  const [pendingGrantIds, setPendingGrantIds] = useState<Set<string>>(new Set());
   const refresh = async () => {
     if (isOwner) setGrants(await listHealthAccess());
   };
@@ -36,8 +37,17 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
     await refresh();
   };
   const changeRole = async (grant: HealthAccess, nextRole: HealthAccessRole, nextPeriodRole: PeriodAccessRole) => {
-    await updateHealthAccessRole(grant.id, nextRole, nextPeriodRole);
-    await refresh();
+    setPendingGrantIds((ids) => new Set(ids).add(grant.id));
+    try {
+      await updateHealthAccessRole(grant.id, nextRole, nextPeriodRole);
+      await refresh();
+    } finally {
+      setPendingGrantIds((ids) => {
+        const next = new Set(ids);
+        next.delete(grant.id);
+        return next;
+      });
+    }
   };
   const revoke = async (id: string) => {
     await revokeHealthAccess(id);
@@ -119,6 +129,7 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
             <div className="flex items-center gap-2">
               <select
                 aria-label={`Access for ${grant.member_name}`}
+                disabled={pendingGrantIds.has(grant.id)}
                 value={grant.role}
                 onChange={(event) =>
                   void changeRole(
@@ -135,6 +146,7 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
               </select>
               <select
                 aria-label={`Period access for ${grant.member_name}`}
+                disabled={pendingGrantIds.has(grant.id)}
                 value={grant.period_role}
                 onChange={(event) => void changeRole(grant, grant.role, event.currentTarget.value as PeriodAccessRole)}
                 className="rounded border border-border-default bg-bg-page px-2 py-1 text-xs text-text-primary"

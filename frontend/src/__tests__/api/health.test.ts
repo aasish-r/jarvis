@@ -32,4 +32,12 @@ describe("health API", () => {
     expect(patchMock).toHaveBeenCalledWith("/health/access/grant-1", { role: "manager", period_role: "viewer" });
     expect(putMock).toHaveBeenCalledWith("/health/period/2026-09-01", { date: "2026-09-01", flow: "light" }, { params: { profile_user_id: "owner-2" } });
   });
+
+  it("omits an unspecified period role", async () => {
+    patchMock.mockResolvedValue({ data: {} });
+
+    await updateHealthAccessRole("grant-1", "manager");
+
+    expect(patchMock).toHaveBeenCalledWith("/health/access/grant-1", { role: "manager" });
+  });
 });
