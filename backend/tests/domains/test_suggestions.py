@@ -259,7 +259,8 @@ async def test_unknown_extraction_type_is_not_staged(db, sample_user):
     assert await db.scalar(select(Suggestion)) is None
 
 
-async def test_unmaterializable_high_confidence_item_is_not_staged(db, sample_user):
+@pytest.mark.parametrize("confidence", [0.69, 0.90])
+async def test_unmaterializable_item_is_not_staged(db, sample_user, confidence):
     from app.domains.suggestions.service import materialize_or_stage_extracted_item
 
     source = InputSource(
@@ -279,11 +280,132 @@ async def test_unmaterializable_high_confidence_item_is_not_staged(db, sample_us
                 type="weight",
                 body_text="Weight",
                 parsed_data={},
+                confidence=confidence,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(Suggestion)) is None
+
+
+async def test_incomplete_low_confidence_task_action_is_not_staged(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="telegram",
+        content="Finished it",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="target_task_id"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="task_action",
+                body_text="Finished it",
+                parsed_data={"action": "complete", "target_confidence": 0.69},
+                confidence=0.69,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(Suggestion)) is None
+
+
+async def test_incomplete_tomorrow_candidate_is_not_staged(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="journal",
+        content="Maybe tomorrow",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="prefer_tomorrow"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="tomorrow_candidate",
+                body_text="Maybe tomorrow",
+                parsed_data={},
+                confidence=0.69,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(Suggestion)) is None
+
+
+async def test_foreign_goal_is_not_exposed_by_staged_suggestion(db, sample_user):
+    from app.core.models import User
+    from app.domains.goals.models import Goal
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    other = User(email="foreign-goal@e.com", password_hash="x", name="Other")
+    db.add(other)
+    await db.flush()
+    foreign_goal = Goal(user_id=other.id, name="Private goal", category="personal")
+    source = InputSource(
+        user_id=sample_user.id,
+        type="journal",
+        content="Do the thing",
+        date=date(2026, 9, 3),
+    )
+    db.add_all([foreign_goal, source])
+    await db.flush()
+
+    with pytest.raises(LookupError, match="Goal not found"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="task",
+                body_text="Do the thing",
+                parsed_data={"title": "Do the thing"},
+                goal_id=foreign_goal.id,
+                confidence=0.69,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(Suggestion)) is None
+
+
+async def test_missing_goal_is_not_used_by_direct_materialization(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="journal",
+        content="Do the thing",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    with pytest.raises(LookupError, match="Goal not found"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="task",
+                body_text="Do the thing",
+                parsed_data={"title": "Do the thing"},
+                goal_id="missing-goal",
                 confidence=0.90,
             ),
             source.id,
         )
 
+    assert await db.scalar(select(Task)) is None
     assert await db.scalar(select(Suggestion)) is None
 
 
