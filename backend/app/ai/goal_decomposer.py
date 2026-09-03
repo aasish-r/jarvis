@@ -17,7 +17,7 @@ DECOMPOSE_SYSTEM = (
     "suggest the next step. If a goal has been idle, suggest a re-entry step.\n"
     "- Each task must have: type='task', body_text, parsed_data with "
     "{priority, estimated_minutes, effort_level, effort_category, ai_reasoning}, "
-    "and goal_id.\n"
+    "goal_id, and confidence (a number from 0.0 to 1.0).\n"
     "- effort_level: 'light', 'medium', 'heavy'\n"
     "- effort_category: 'deep_work', 'errand', 'admin', 'creative', 'social', 'exercise'\n"
     "- Suggest 1-3 tasks per goal, fewer if the goal is well-served by existing tasks.\n"

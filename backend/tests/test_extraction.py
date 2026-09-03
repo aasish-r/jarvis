@@ -57,6 +57,7 @@ async def test_extract_returns_items():
                         "ai_reasoning": "Short call",
                     },
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
                 {
                     "type": "workout",
@@ -67,6 +68,7 @@ async def test_extract_returns_items():
                         "duration_minutes": 30,
                     },
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -114,11 +116,13 @@ async def test_full_pipeline():
                         "priority": 3,
                         "effort_category": "social",
                     },
+                    "confidence": 0.9,
                 },
                 {
                     "type": "sleep",
                     "body_text": "Slept at midnight",
                     "parsed_data": {"bed_time": "00:00"},
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -177,6 +181,7 @@ async def test_reparse_single_item():
                 "ai_reasoning": "explicit high priority",
             },
             "goal_id": None,
+            "confidence": 0.9,
         }
     )
 
@@ -227,12 +232,14 @@ async def test_extract_goal_progress_item():
                     "body_text": "Made lovely progress on Jarvis today",
                     "parsed_data": {"sentiment": 5, "note": "Made lovely progress on Jarvis today"},
                     "goal_id": "g1",
+                    "confidence": 0.9,
                 },
                 {
                     "type": "sleep",
                     "body_text": "Sleeping now at 2",
                     "parsed_data": {"bed_time": "02:00"},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -392,12 +399,12 @@ async def test_orchestrator_fans_out_to_meal_and_generic():
     engine.triage = AsyncMock(return_value=TriageResult(has_nutrition=True, has_tasks=True))
     engine.meal_extractor.extract = AsyncMock(
         return_value=FullExtractionResult(
-            items=[ExtractedItem(type="meal", body_text="paneer", parsed_data={})]
+            items=[ExtractedItem(type="meal", body_text="paneer", parsed_data={}, confidence=0.9)]
         )
     )
     engine.generic_extractor.extract = AsyncMock(
         return_value=FullExtractionResult(
-            items=[ExtractedItem(type="task", body_text="call mom", parsed_data={})]
+            items=[ExtractedItem(type="task", body_text="call mom", parsed_data={}, confidence=0.9)]
         )
     )
     result = await engine.run("paneer for lunch and call mom")
@@ -413,7 +420,7 @@ async def test_orchestrator_skips_meal_when_no_nutrition():
     engine.meal_extractor.extract = AsyncMock()
     engine.generic_extractor.extract = AsyncMock(
         return_value=FullExtractionResult(
-            items=[ExtractedItem(type="task", body_text="x", parsed_data={})]
+            items=[ExtractedItem(type="task", body_text="x", parsed_data={}, confidence=0.9)]
         )
     )
     await engine.run("call amma")

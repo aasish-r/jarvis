@@ -34,7 +34,7 @@ async def test_judge_empty_existing_returns_empty():
     client = LiteLLMClient(model="test-model")
     judge = SuggestionJudge(client)
 
-    new_items = [ExtractedItem(type="task", body_text="Call amma", parsed_data={})]
+    new_items = [ExtractedItem(type="task", body_text="Call amma", parsed_data={}, confidence=0.9)]
     decisions = await judge.judge(existing=[], new_items=new_items)
     assert decisions == []
 
@@ -60,7 +60,7 @@ async def test_judge_no_shared_types_returns_empty():
     judge = SuggestionJudge(client)
 
     existing = [_FakeSuggestion("a", "workout", "pending", "Ran 5k")]
-    new_items = [ExtractedItem(type="task", body_text="Call amma", parsed_data={})]
+    new_items = [ExtractedItem(type="task", body_text="Call amma", parsed_data={}, confidence=0.9)]
 
     with patch("app.ai.llm.acompletion") as mock:
         decisions = await judge.judge(existing=existing, new_items=new_items)
@@ -77,7 +77,9 @@ async def test_judge_returns_valid_decision():
 
     existing = [_FakeSuggestion("a", "task", "pending", "Call amma", {"title": "Call amma"})]
     new_items = [
-        ExtractedItem(type="task", body_text="Phone amma", parsed_data={"title": "Phone amma"})
+        ExtractedItem(
+            type="task", body_text="Phone amma", parsed_data={"title": "Phone amma"}, confidence=0.9
+        )
     ]
 
     response = json.dumps(
@@ -98,7 +100,7 @@ async def test_judge_rejects_hallucinated_match_id():
     judge = SuggestionJudge(client)
 
     existing = [_FakeSuggestion("a", "task", "pending", "Call amma")]
-    new_items = [ExtractedItem(type="task", body_text="Phone amma", parsed_data={})]
+    new_items = [ExtractedItem(type="task", body_text="Phone amma", parsed_data={}, confidence=0.9)]
 
     # LLM returns an id that wasn't in existing
     response = json.dumps(
@@ -122,8 +124,8 @@ async def test_judge_fills_missing_new_indices():
 
     existing = [_FakeSuggestion("a", "task", "pending", "Call amma")]
     new_items = [
-        ExtractedItem(type="task", body_text="Phone amma", parsed_data={}),
-        ExtractedItem(type="task", body_text="Email bhabhi", parsed_data={}),
+        ExtractedItem(type="task", body_text="Phone amma", parsed_data={}, confidence=0.9),
+        ExtractedItem(type="task", body_text="Email bhabhi", parsed_data={}, confidence=0.9),
     ]
 
     # LLM only returned a decision for index 0
@@ -153,7 +155,7 @@ async def test_judge_deduplicates_repeated_new_indices():
         _FakeSuggestion("a", "task", "pending", "Call amma"),
         _FakeSuggestion("b", "task", "pending", "Email bhabhi"),
     ]
-    new_items = [ExtractedItem(type="task", body_text="Phone amma", parsed_data={})]
+    new_items = [ExtractedItem(type="task", body_text="Phone amma", parsed_data={}, confidence=0.9)]
 
     response = json.dumps(
         {

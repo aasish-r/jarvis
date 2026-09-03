@@ -28,6 +28,7 @@ async def test_capture_returns_suggestions(client, auth_headers):
                     "ingredients": [],
                     "is_cheat_meal": False,
                 },
+                confidence=0.9,
             ),
         ]
     )
@@ -68,6 +69,7 @@ async def test_capture_suggestion_includes_full_shape(client, auth_headers):
                     "ingredients": [],
                     "is_cheat_meal": False,
                 },
+                confidence=0.9,
             ),
         ]
     )
@@ -128,6 +130,7 @@ async def test_capture_user_declared_meal_kcal_flows_to_suggestion(client, auth_
                     ],
                     "is_cheat_meal": False,
                 },
+                confidence=0.9,
             ),
         ]
     )
@@ -157,6 +160,7 @@ async def test_capture_user_declared_workout_kcal_flows_to_suggestion(client, au
                     "exercise_name": "yoga",
                     "calories_burned_user_declared": 250,
                 },
+                confidence=0.9,
             ),
         ]
     )

@@ -153,6 +153,7 @@ async def test_enrich_fills_macros_and_totals(db, sample_user):
             "ingredients": [{"raw_text": "200g paneer", "name": "paneer", "qty": 200, "unit": "g"}],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -175,6 +176,7 @@ async def test_enrich_flags_unresolved(db, sample_user):
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -216,6 +218,7 @@ async def test_enrich_user_declared_kcal_with_food_match_back_scales_macros(db, 
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -252,6 +255,7 @@ async def test_enrich_user_declared_kcal_with_no_food_match_uses_kcal_only(db, s
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -293,6 +297,7 @@ async def test_enrich_compound_user_declared_kcal_sums_total(db, sample_user):
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -357,6 +362,7 @@ async def test_enrich_meal_kcal_user_declared_scales_ingredient_macros(db, sampl
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -385,6 +391,7 @@ async def test_enrich_meal_kcal_user_declared_with_unresolved_components(db, sam
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -422,6 +429,7 @@ async def test_enrich_ingredient_kcal_user_declared_overrides_meal_kcal(db, samp
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -471,6 +479,7 @@ async def test_enrich_user_unit_conversion_gives_high_confidence(db, sample_user
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -516,6 +525,7 @@ async def test_enrich_user_food_item_gives_high_confidence(db, sample_user):
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -544,6 +554,7 @@ async def test_enrich_unresolved_food_gives_low_confidence(db, sample_user):
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -644,6 +655,7 @@ async def test_enrich_scales_kcal_for_portioned_salad(db, sample_user):
         type="meal",
         body_text="made salad with 200g paneer, 200g sweet corn, 100g broccoli and 6 sprays oil. Had 250g of this salad",
         parsed_data=_salad_parsed_data(consumed_g=250),
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -676,6 +688,7 @@ async def test_enrich_no_portion_unchanged(db, sample_user):
         type="meal",
         body_text="salad",
         parsed_data=_salad_parsed_data(),
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -698,6 +711,7 @@ async def test_enrich_consumed_fraction_resolves_to_consumed_g(db, sample_user):
         type="meal",
         body_text="had half of the salad I made",
         parsed_data=_salad_parsed_data(consumed_fraction=0.5),
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -733,6 +747,7 @@ async def test_enrich_fails_loud_when_prepared_total_zero(db, sample_user):
             "is_cheat_meal": False,
             "consumed_g": 200,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -775,6 +790,7 @@ async def test_enrich_grams_equivalent_unchanged_under_scaling(db, sample_user):
             "is_cheat_meal": False,
             "consumed_g": 100,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -810,6 +826,7 @@ async def test_enrich_piece_with_llm_grams_per_unit_uses_it(db, sample_user):
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -859,6 +876,7 @@ async def test_enrich_piece_llm_food_no_grams_per_unit_marks_low_quality(db, sam
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
@@ -904,6 +922,7 @@ async def test_enrich_piece_seed_food_still_resolves(db, sample_user):
             "ingredients": [{"raw_text": "2 idli", "name": "idli", "qty": 2, "unit": "piece"}],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -947,6 +966,7 @@ async def test_enrich_piece_egg_well_known_resolves(db, sample_user):
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
     pd = enriched[0].parsed_data
@@ -994,6 +1014,7 @@ async def test_enrich_chapati_alias_resolves_to_seed_serving_weight(db, sample_u
             ],
             "is_cheat_meal": False,
         },
+        confidence=0.9,
     )
 
     enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")

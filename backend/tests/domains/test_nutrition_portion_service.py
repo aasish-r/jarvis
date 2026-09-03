@@ -450,6 +450,7 @@ async def test_cardinal_end_to_end_salad_of_paneer(db, sample_user):
                 },
             ],
         },
+        confidence=0.9,
     )
 
     items = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")

@@ -104,7 +104,9 @@ async def test_reparse_suggestion_builds_context_with_why(db, auth_and_user, mon
 
             from app.ai.schemas import ExtractedItem
 
-            return ExtractedItem(type="event", body_text=text, parsed_data={}, goal_id=None)
+            return ExtractedItem(
+                type="event", body_text=text, parsed_data={}, goal_id=None, confidence=0.9
+            )
 
     monkeypatch.setattr("app.domains.suggestions.service.ExtractionEngine", FakeEngine)
 

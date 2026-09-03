@@ -43,6 +43,7 @@ async def test_freeform_high_conf_action_auto_dispatches(client, db, fake_gcs, m
                         "target_confidence": 0.95,
                         "candidate_task_ids": [t.id],
                     },
+                    confidence=0.9,
                 )
             ]
         )

@@ -50,3 +50,29 @@ async def test_complete_raises_after_one_failed_repair(mock_acompletion):
         await client.complete("Weight is 92.6kg", response_model=FullExtractionResult)
 
     assert mock_acompletion.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_complete_repairs_validation_error_with_request_context(mock_acompletion):
+    invalid_weight_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "weight",
+                    "body_text": "92.6kg",
+                    "parsed_data": {"weight_kg": 92.6},
+                    "confidence": 1.1,
+                }
+            ]
+        }
+    )
+    valid_weight_json = invalid_weight_json.replace("1.1", "0.9")
+    mock_acompletion.side_effect = [response(invalid_weight_json), response(valid_weight_json)]
+    client = LiteLLMClient(model="test")
+
+    result = await client.complete("Weight is 92.6kg", response_model=FullExtractionResult)
+
+    repair_prompt = mock_acompletion.await_args_list[1].kwargs["messages"][-1]["content"]
+    assert result.items[0].confidence == 0.9
+    assert "Weight is 92.6kg" in repair_prompt
+    assert "less than or equal to 1" in repair_prompt

@@ -139,6 +139,7 @@ def _stub_llm_for(case: dict):
         type="meal",
         body_text=case["text"],
         parsed_data=parsed_data,
+        confidence=0.9,
     )
     llm = AsyncMock()
     llm.complete = AsyncMock(return_value=FullExtractionResult(items=[item]))

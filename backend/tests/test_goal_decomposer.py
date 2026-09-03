@@ -2,6 +2,7 @@ import json
 from unittest.mock import AsyncMock, patch
 
 from app.ai.goal_decomposer import GoalDecomposer
+from app.ai.schemas import FullExtractionResult
 
 
 def _mock_llm_response(content: str) -> AsyncMock:
@@ -9,6 +10,21 @@ def _mock_llm_response(content: str) -> AsyncMock:
     mock.choices = [AsyncMock()]
     mock.choices[0].message.content = content
     return mock
+
+
+class _CapturingLLM:
+    async def complete(self, prompt, **kwargs):
+        self.prompt = prompt
+        self.system_prompt = kwargs["system_prompt"]
+        return FullExtractionResult(items=[])
+
+
+async def test_decompose_requires_item_confidence():
+    llm = _CapturingLLM()
+
+    await GoalDecomposer(llm).decompose([], [], [])
+
+    assert "confidence" in llm.system_prompt
 
 
 async def test_decompose_generates_suggestions():
@@ -25,6 +41,7 @@ async def test_decompose_generates_suggestions():
                     "ai_reasoning": "First step toward learning music — research options",
                 },
                 "goal_id": "goal-1",
+                "confidence": 0.9,
             },
             {
                 "type": "task",
@@ -37,6 +54,7 @@ async def test_decompose_generates_suggestions():
                     "ai_reasoning": "Quick ask — Rahul mentioned a good school last month",
                 },
                 "goal_id": "goal-2",
+                "confidence": 0.9,
             },
         ]
     }
