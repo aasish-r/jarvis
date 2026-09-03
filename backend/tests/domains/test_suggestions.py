@@ -157,6 +157,15 @@ async def test_list_pending(client, seed_suggestions):
     assert data[0]["body_text"] in ("Call amma at 9pm", "Went for a 5k run")
 
 
+async def test_legacy_suggestion_serializes_null_confidence(client, seed_suggestions):
+    headers, _, _, _, _ = seed_suggestions
+
+    response = await client.get("/api/suggestions", headers=headers)
+
+    assert response.status_code == 200
+    assert all(item["confidence"] is None for item in response.json())
+
+
 async def test_list_pending_includes_linked_goal_name(client, auth_and_user, db):
     headers, user_id = auth_and_user
     goal_res = await client.post(
@@ -221,6 +230,7 @@ async def test_update_body_text(client, seed_suggestions):
             "body_text": "Call amma at 8pm instead",
             "parsed_data": {"priority": 3},
             "goal_id": None,
+            "confidence": 0.9,
         }
     )
 
@@ -357,6 +367,7 @@ async def test_edit_triggers_reparse(client, seed_suggestions):
             "body_text": "Call amma at 8pm, high priority, before Friday",
             "parsed_data": {"priority": 4, "due_date": "2026-05-02"},
             "goal_id": None,
+            "confidence": 0.9,
         }
     )
 

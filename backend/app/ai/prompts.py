@@ -169,6 +169,7 @@ def extraction_prompt(
         f"- type: one of {item_types}\n"
         "- body_text: the natural language description (what the user would see)\n"
         "- parsed_data: structured fields relevant to the type\n"
+        "- confidence: number from 0.0 to 1.0 indicating how confidently the item was extracted\n"
         f"{_TASK_PARSED_DATA_SPEC}"
         "  - task_update: {target_task_id, priority (1-5 optional), "
         "due_date (YYYY-MM-DD optional), estimated_minutes (optional), "
@@ -317,6 +318,7 @@ def reparse_prompt(body_text: str, goals: list[dict], today: date | None = None)
         '"mental", "event", "goal_progress", "fitness_milestone"\n'
         "- body_text: the text as-is\n"
         "- parsed_data: structured fields relevant to the type. Task schema:\n"
+        "- confidence: number from 0.0 to 1.0 indicating how confidently the item was extracted\n"
         f"{_TASK_PARSED_DATA_SPEC}"
         "  For other types, see the extraction prompt schema. In particular: "
         "ingredients support an optional kcal_user_declared field for "
