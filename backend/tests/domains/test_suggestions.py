@@ -3,8 +3,11 @@ from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
+from app.ai.schemas import ExtractedItem
 from app.core.models import InputSource
+from app.domains.fitness.weight_models import WeightLog
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 
@@ -164,6 +167,195 @@ async def test_legacy_suggestion_serializes_null_confidence(client, seed_suggest
 
     assert response.status_code == 200
     assert all(item["confidence"] is None for item in response.json())
+
+
+async def test_high_confidence_weight_saves_without_bell(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="fitness_page",
+        content="Weight is 92.6kg",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    outcome = await materialize_or_stage_extracted_item(
+        db,
+        sample_user.id,
+        ExtractedItem(
+            type="weight",
+            body_text="Weight is 92.6kg",
+            parsed_data={"weight_kg": 92.6},
+            confidence=0.70,
+        ),
+        source.id,
+    )
+
+    assert outcome.saved is True
+    assert outcome.suggestion is None
+    assert outcome.record_summary == {"table": "weight", "id": outcome.record.id}
+    assert await db.get(WeightLog, outcome.record.id) is outcome.record
+
+
+async def test_low_confidence_weight_stages_bell_item(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="fitness_page",
+        content="Maybe 92.6kg",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    outcome = await materialize_or_stage_extracted_item(
+        db,
+        sample_user.id,
+        ExtractedItem(
+            type="weight",
+            body_text="Maybe 92.6kg",
+            parsed_data={"weight_kg": 92.6},
+            confidence=0.69,
+        ),
+        source.id,
+    )
+
+    assert outcome.saved is False
+    assert outcome.record is None
+    assert outcome.record_summary is None
+    assert outcome.suggestion.confidence == 0.69
+    assert outcome.suggestion.input_source_id == source.id
+    assert await db.scalar(select(WeightLog)) is None
+
+
+async def test_unknown_extraction_type_is_not_staged(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="journal",
+        content="Unknown",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="Unknown extraction type"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="unknown",
+                body_text="Unknown",
+                parsed_data={},
+                confidence=0.10,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(Suggestion)) is None
+
+
+async def test_unmaterializable_high_confidence_item_is_not_staged(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="fitness_page",
+        content="Weight",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    with pytest.raises(KeyError, match="weight_kg"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="weight",
+                body_text="Weight",
+                parsed_data={},
+                confidence=0.90,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(Suggestion)) is None
+
+
+async def test_task_action_uses_shared_confidence_threshold(db, sample_user, fake_gcs):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    task = Task(user_id=sample_user.id, title="Finish report", status="confirmed")
+    source = InputSource(
+        user_id=sample_user.id,
+        type="telegram",
+        content="Finished the report",
+        date=date(2026, 9, 3),
+    )
+    db.add_all([task, source])
+    await db.flush()
+
+    outcome = await materialize_or_stage_extracted_item(
+        db,
+        sample_user.id,
+        ExtractedItem(
+            type="task_action",
+            body_text="Finished the report",
+            parsed_data={
+                "action": "complete",
+                "target_task_id": task.id,
+                "target_confidence": 0.70,
+                "candidate_task_ids": [task.id],
+            },
+            confidence=0.70,
+        ),
+        source.id,
+    )
+
+    assert outcome.saved is True
+    assert outcome.record_summary == {"table": "task_action", "id": task.id}
+    assert task.status == "done"
+
+
+async def test_high_confidence_goal_nudge_applies_existing_materializer(db, sample_user):
+    from app.domains.goals.models import Goal
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    goal = Goal(
+        user_id=sample_user.id,
+        name="Write a book",
+        category="projects",
+        status="inactive",
+    )
+    source = InputSource(
+        user_id=sample_user.id,
+        type="journal",
+        content="I want to get back to my book",
+        date=date(2026, 9, 3),
+    )
+    db.add_all([goal, source])
+    await db.flush()
+
+    outcome = await materialize_or_stage_extracted_item(
+        db,
+        sample_user.id,
+        ExtractedItem(
+            type="goal_nudge",
+            body_text="Resume Write a book",
+            parsed_data={"action": "activate", "target_goal_id": goal.id},
+            confidence=0.90,
+        ),
+        source.id,
+    )
+
+    assert outcome.saved is True
+    assert outcome.record_summary == {"table": "goals", "id": goal.id}
+    assert goal.status == "active"
 
 
 async def test_list_pending_includes_linked_goal_name(client, auth_and_user, db):

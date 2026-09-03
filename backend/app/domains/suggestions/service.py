@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
 from pydantic import ValidationError
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.extraction import ExtractionEngine
 from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import LiteLLMClient
+from app.ai.schemas import ExtractedItem
 from app.config import settings
 from app.core.models import InputSource
 from app.core.time import today as user_today
@@ -15,6 +17,10 @@ from app.domains.events.models import GenericEvent
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.goals.service import list_goals
+from app.domains.health.journal import (
+    HEALTH_SUGGESTION_DOMAINS,
+    materialize_health_extracted_item,
+)
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
@@ -23,10 +29,15 @@ from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
 
-# Confidence threshold above which a free-form task action is auto-applied
-# without disambiguation. Below this, we stage a pending action and prompt
-# the user to pick a candidate task.
-TASK_ACTION_AUTO_APPLY_CONFIDENCE = 0.75
+AUTO_MATERIALIZE_CONFIDENCE = 0.70
+
+
+@dataclass(frozen=True)
+class MaterializationOutcome:
+    saved: bool = False
+    suggestion: Suggestion | None = None
+    record: object | None = None
+    record_summary: dict[str, str | None] | None = None
 
 
 async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
@@ -525,21 +536,23 @@ def _materialize_tomorrow_candidate(db: AsyncSession, user_id: str, suggestion: 
     return None
 
 
-async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> None:
+async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> bool:
     parsed = suggestion.parsed_data or {}
     target_goal_id = parsed.get("target_goal_id")
     if not target_goal_id:
-        return
+        return False
     result = await db.execute(
         select(Goal).where(Goal.id == target_goal_id, Goal.user_id == user_id)
     )
     goal = result.scalar_one_or_none()
     if not goal:
-        return
+        return False
     if parsed.get("action") == "activate":
         goal.status = "active"
         goal.finished_at = None
         logger.info("Goal nudge activated goal=%s user=%s", goal.id, user_id)
+        return True
+    return False
 
 
 async def materialize_task_action_high_conf(
@@ -547,7 +560,7 @@ async def materialize_task_action_high_conf(
 ) -> bool:
     """Returns True if dispatched, False if needs disambiguation (caller should stage).
 
-    Threshold: confidence >= TASK_ACTION_AUTO_APPLY_CONFIDENCE AND a single resolved target task.
+    Threshold: confidence >= AUTO_MATERIALIZE_CONFIDENCE AND a single resolved target task.
     """
     from app.domains.tasks.actions import apply_task_action
 
@@ -560,7 +573,7 @@ async def materialize_task_action_high_conf(
     if action is None:
         return False
 
-    if confidence >= TASK_ACTION_AUTO_APPLY_CONFIDENCE and target and len(candidates) <= 1:
+    if confidence >= AUTO_MATERIALIZE_CONFIDENCE and target and len(candidates) <= 1:
         await apply_task_action(
             db,
             user_id,
@@ -602,7 +615,83 @@ MATERIALIZE_MAP = {
     "learning_evidence": ("learning_evidence", _materialize_learning_evidence),
     "task_update": ("tasks", _materialize_task_update),
     "tomorrow_candidate": ("planner_preference", _materialize_tomorrow_candidate),
+    "physical_health_issue": ("health_occurrences", materialize_health_extracted_item),
+    "mental_health_issue": ("health_occurrences", materialize_health_extracted_item),
 }
+
+
+async def materialize_or_stage_extracted_item(
+    db: AsyncSession,
+    user_id: str,
+    item: ExtractedItem,
+    input_source_id: str,
+) -> MaterializationOutcome:
+    entry = MATERIALIZE_MAP.get(item.type)
+    if entry is None:
+        raise ValueError(f"Unknown extraction type: {item.type}")
+
+    source = (
+        await db.execute(
+            select(InputSource).where(
+                InputSource.id == input_source_id,
+                InputSource.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if source is None:
+        raise LookupError("Input source not found")
+    if item.type in HEALTH_SUGGESTION_DOMAINS and source.type != "journal":
+        raise ValueError("Health extraction must come from a journal entry")
+
+    if item.confidence < AUTO_MATERIALIZE_CONFIDENCE:
+        suggestion = await create_suggestion(
+            db,
+            user_id,
+            {
+                "input_source_id": input_source_id,
+                "type": item.type,
+                "body_text": item.body_text,
+                "parsed_data": item.parsed_data or {},
+                "goal_id": item.goal_id,
+                "confidence": item.confidence,
+            },
+        )
+        return MaterializationOutcome(suggestion=suggestion)
+
+    table_name, handler = entry
+    materialization_input = Suggestion(
+        user_id=user_id,
+        input_source_id=input_source_id,
+        type=item.type,
+        body_text=item.body_text,
+        parsed_data=item.parsed_data or {},
+        goal_id=item.goal_id,
+        confidence=item.confidence,
+        status="approved",
+    )
+    if handler == "_async_task_action":
+        if not await materialize_task_action_high_conf(db, user_id, materialization_input):
+            raise ValueError("Task action could not be materialized")
+        record = None
+        record_id = (item.parsed_data or {}).get("target_task_id")
+    else:
+        result = handler(db, user_id, materialization_input)
+        record = await result if hasattr(result, "__await__") else result
+        if record is None:
+            if item.type != "goal_nudge" or not await _apply_goal_nudge(
+                db, user_id, materialization_input
+            ):
+                raise ValueError(f"Extraction type {item.type} could not be materialized")
+            record_id = (item.parsed_data or {}).get("target_goal_id")
+        else:
+            record_id = getattr(record, "id", None)
+
+    await db.flush()
+    return MaterializationOutcome(
+        saved=True,
+        record=record,
+        record_summary={"table": table_name, "id": record_id},
+    )
 
 
 async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
