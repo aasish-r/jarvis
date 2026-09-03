@@ -157,6 +157,27 @@ async def test_list_pending(client, seed_suggestions):
     assert data[0]["body_text"] in ("Call amma at 9pm", "Went for a 5k run")
 
 
+async def test_list_pending_includes_linked_goal_name(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    goal_res = await client.post(
+        "/api/goals", headers=headers, json={"name": "Build Jarvis", "category": "projects"}
+    )
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="goal_progress",
+        body_text="Made progress",
+        parsed_data={"note": "Made progress"},
+        goal_id=goal_res.json()["id"],
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    response = await client.get("/api/suggestions", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()[0]["goal_name"] == "Build Jarvis"
+
+
 async def test_count(client, seed_suggestions):
     headers, _, _, _, _ = seed_suggestions
     res = await client.get("/api/suggestions/count", headers=headers)
@@ -530,6 +551,44 @@ async def test_approve_goal_progress_creates_progress_record(client, db):
     progress = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
     assert len(progress.json()) == 1
     assert progress.json()[0]["sentiment"] == 5
+
+
+@pytest.mark.asyncio
+async def test_approve_goal_progress_uses_journal_date(client, db):
+    res = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "gp-date@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Test",
+        },  # pragma: allowlist secret
+    )
+    headers = {"Authorization": f"Bearer {res.json()['token']}"}
+    user_id = res.json()["user"]["id"]
+    goal_res = await client.post(
+        "/api/goals", headers=headers, json={"name": "Build Jarvis", "category": "projects"}
+    )
+    source = InputSource(
+        user_id=user_id, type="journal", content="Yesterday", date=date(2026, 9, 2)
+    )
+    db.add(source)
+    await db.flush()
+    suggestion = Suggestion(
+        user_id=user_id,
+        input_source_id=source.id,
+        type="goal_progress",
+        body_text="Made progress",
+        parsed_data={"sentiment": 4, "note": "Made progress"},
+        goal_id=goal_res.json()["id"],
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    response = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+
+    assert response.status_code == 200
+    progress = await client.get(f"/api/goals/{goal_res.json()['id']}/progress", headers=headers)
+    assert progress.json()[0]["date"] == "2026-09-02"
 
 
 @pytest.mark.asyncio

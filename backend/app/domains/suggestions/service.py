@@ -31,11 +31,15 @@ TASK_ACTION_AUTO_APPLY_CONFIDENCE = 0.75
 
 async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     result = await db.execute(
-        select(Suggestion)
+        select(Suggestion, Goal.name.label("goal_name"))
+        .outerjoin(Goal, Goal.id == Suggestion.goal_id)
         .where(Suggestion.user_id == user_id, Suggestion.status == "pending")
         .order_by(Suggestion.created_at.desc())
     )
-    suggestions = list(result.scalars().all())
+    suggestions = []
+    for suggestion, goal_name in result.all():
+        suggestion.goal_name = goal_name
+        suggestions.append(suggestion)
     logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(suggestions))
     return suggestions
 
@@ -417,7 +421,7 @@ def _materialize_event(db: AsyncSession, user_id: str, suggestion: Suggestion) -
     return record
 
 
-def _materialize_goal_progress(
+async def _materialize_goal_progress(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> GoalProgress | GenericEvent:
     parsed = suggestion.parsed_data or {}
@@ -440,7 +444,7 @@ def _materialize_goal_progress(
         source_id=suggestion.input_source_id,
         note=parsed.get("note", suggestion.body_text),
         sentiment=parsed.get("sentiment", 3),
-        date=date.today(),
+        date=await _resolve_suggestion_log_date(db, user_id, suggestion),
         status="confirmed",
     )
     db.add(record)

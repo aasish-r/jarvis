@@ -56,14 +56,11 @@ export function Progress() {
     return effectiveParentId;
   }, [effectiveParentId, selectedChildId]);
 
-  // Derive the month to display: prefer user's navigated month,
-  // then the effective goal's creation month, then current month.
+  // Prefer the user's navigated month; otherwise start at the current month.
   const effectiveMonth = useMemo(() => {
     if (visibleMonth != null) return visibleMonth;
-    const targetGoal = activeGoals.find((g) => g.id === effectiveGoalId);
-    if (targetGoal) return targetGoal.created_at.slice(0, 7);
     return currentMonthIso();
-  }, [visibleMonth, activeGoals, effectiveGoalId]);
+  }, [visibleMonth]);
 
   const calendarQ = useQuery({
     queryKey: [
