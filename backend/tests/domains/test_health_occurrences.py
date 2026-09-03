@@ -136,6 +136,35 @@ async def test_health_materialization_rejects_foreign_journal_source(db, sample_
     assert await db.scalar(select(Suggestion)) is None
 
 
+async def test_invalid_low_confidence_health_item_is_not_staged(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="journal",
+        content="Something felt wrong",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="issue_name"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="physical_health_issue",
+                body_text="Something felt wrong",
+                parsed_data={"domain": "physical"},
+                confidence=0.69,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(HealthOccurrence)) is None
+    assert await db.scalar(select(Suggestion)) is None
+
+
 async def test_contributor_creates_an_owner_occurrence_with_author_attribution(client):
     owner = await client.post(
         "/api/auth/register", json={"email": "owner@example.com", "password": "p", "name": "Owner"}

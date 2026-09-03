@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,40 @@ HEALTH_SUGGESTION_DOMAINS = {
     "physical_health_issue": "physical",
     "mental_health_issue": "mental",
 }
+
+
+def validate_health_extracted_item(
+    suggestion: Suggestion, source_date: date
+) -> HealthOccurrenceCreate:
+    domain = HEALTH_SUGGESTION_DOMAINS.get(suggestion.type)
+    if domain is None:
+        raise ValueError(f"Unknown health extraction type: {suggestion.type}")
+
+    parsed = suggestion.parsed_data or {}
+    if parsed.get("domain") != domain:
+        raise ValueError("Health extraction domain does not match its type")
+    values = {
+        key: parsed[key]
+        for key in (
+            "issue_name",
+            "category",
+            "start_date",
+            "end_date",
+            "time_of_day",
+            "duration_text",
+            "severity",
+            "body_area",
+            "impact",
+            "accompanying",
+            "user_context",
+            "things_tried",
+            "reported_response",
+            "note",
+        )
+        if parsed.get(key) is not None
+    }
+    values.update(domain=domain, start_date=parsed.get("start_date") or source_date)
+    return HealthOccurrenceCreate(**values)
 
 
 async def confirm_health_suggestion(
@@ -70,10 +104,6 @@ async def confirm_health_suggestion(
 async def materialize_health_extracted_item(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> HealthOccurrence:
-    domain = HEALTH_SUGGESTION_DOMAINS.get(suggestion.type)
-    if domain is None:
-        raise ValueError(f"Unknown health extraction type: {suggestion.type}")
-
     source = None
     if suggestion.input_source_id:
         source = (
@@ -89,30 +119,7 @@ async def materialize_health_extracted_item(
         raise ValueError("Health extraction must come from a journal entry")
 
     parsed = suggestion.parsed_data or {}
-    if parsed.get("domain") != domain:
-        raise ValueError("Health extraction domain does not match its type")
-    values = {
-        key: parsed[key]
-        for key in (
-            "issue_name",
-            "category",
-            "start_date",
-            "end_date",
-            "time_of_day",
-            "duration_text",
-            "severity",
-            "body_area",
-            "impact",
-            "accompanying",
-            "user_context",
-            "things_tried",
-            "reported_response",
-            "note",
-        )
-        if parsed.get(key) is not None
-    }
-    values.update(domain=domain, start_date=parsed.get("start_date") or source.date)
-    payload = HealthOccurrenceCreate(**values)
+    payload = validate_health_extracted_item(suggestion, source.date)
     _, occurrence = await create_occurrence(
         db,
         user_id,
