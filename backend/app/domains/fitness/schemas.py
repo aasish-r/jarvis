@@ -88,4 +88,5 @@ CaptureSuggestion = SuggestionResponse
 class FitnessCaptureResponse(BaseModel):
     input_source_id: str
     suggestions: list[SuggestionResponse]
+    saved: list[dict[str, str | None]]
     resolution_issues: list[str]

@@ -10,7 +10,10 @@ from app.ai.llm import LiteLLMClient
 from app.config import settings
 from app.core.models import InputSource
 from app.domains.goals.service import list_goals
-from app.domains.suggestions.service import create_suggestion, dismiss_by_input_source
+from app.domains.suggestions.service import (
+    dismiss_by_input_source,
+    materialize_or_stage_extracted_item,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -187,18 +190,9 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         match = next((s for s in existing if s.id == decision.match_id), None)
 
         if match is None:
-            await create_suggestion(
-                db,
-                user_id,
-                {
-                    "input_source_id": entry.id,
-                    "type": item.type,
-                    "body_text": item.body_text,
-                    "parsed_data": item.parsed_data,
-                    "goal_id": item.goal_id,
-                },
-            )
-            counters["new_created"] += 1
+            outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+            if outcome.suggestion:
+                counters["new_created"] += 1
             continue
 
         if match.status == "approved":
@@ -217,6 +211,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
                     "body_text": item.body_text,
                     "parsed_data": item.parsed_data,
                     "goal_id": item.goal_id,
+                    "confidence": item.confidence,
                 },
             )
             counters["updated_in_place"] += 1

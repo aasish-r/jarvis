@@ -28,7 +28,7 @@ async def test_capture_returns_suggestions(client, auth_headers):
                     "ingredients": [],
                     "is_cheat_meal": False,
                 },
-                confidence=0.9,
+                confidence=0.69,
             ),
         ]
     )
@@ -42,6 +42,29 @@ async def test_capture_returns_suggestions(client, auth_headers):
     body = r.json()
     assert body["input_source_id"]
     assert len(body["suggestions"]) == 1
+
+
+async def test_capture_weight_at_threshold_saves_without_suggestion(client, auth_headers):
+    fake = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="weight",
+                body_text="Weight is 92.6kg",
+                parsed_data={"weight_kg": 92.6},
+                confidence=0.70,
+            )
+        ]
+    )
+    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+        response = await client.post(
+            "/api/fitness/capture",
+            headers=auth_headers,
+            json={"text": "Weight is 92.6kg", "source_type": "fitness_page"},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["suggestions"] == []
+    assert response.json()["saved"][0]["table"] == "weight"
 
 
 async def test_capture_validates_empty_text(client, auth_headers):
@@ -69,7 +92,7 @@ async def test_capture_suggestion_includes_full_shape(client, auth_headers):
                     "ingredients": [],
                     "is_cheat_meal": False,
                 },
-                confidence=0.9,
+                confidence=0.69,
             ),
         ]
     )
@@ -130,7 +153,7 @@ async def test_capture_user_declared_meal_kcal_flows_to_suggestion(client, auth_
                     ],
                     "is_cheat_meal": False,
                 },
-                confidence=0.9,
+                confidence=0.69,
             ),
         ]
     )
@@ -160,7 +183,7 @@ async def test_capture_user_declared_workout_kcal_flows_to_suggestion(client, au
                     "exercise_name": "yoga",
                     "calories_burned_user_declared": 250,
                 },
-                confidence=0.9,
+                confidence=0.69,
             ),
         ]
     )

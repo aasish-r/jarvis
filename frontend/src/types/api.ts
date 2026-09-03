@@ -567,6 +567,7 @@ export interface CaptureRequest {
 export interface CaptureResponse {
   input_source_id: string;
   suggestions: Suggestion[];
+  saved: { table: string; id: string | null }[];
   resolution_issues: string[];
 }
 

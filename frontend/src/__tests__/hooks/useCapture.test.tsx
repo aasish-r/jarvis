@@ -18,6 +18,7 @@ vi.mock("../../api/fitness", () => ({
         created_at: "2026-05-11T13:00:00Z",
       },
     ],
+    saved: [],
     resolution_issues: [],
   })),
 }));
