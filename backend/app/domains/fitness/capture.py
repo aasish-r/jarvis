@@ -12,7 +12,7 @@ from app.config import settings
 from app.core.models import InputSource
 from app.domains.fitness.calories import preview_calories_from_parsed
 from app.domains.goals.service import list_goals
-from app.domains.suggestions.service import create_suggestion
+from app.domains.suggestions.service import materialize_or_stage_extracted_item
 
 logger = logging.getLogger(__name__)
 
@@ -60,26 +60,26 @@ async def capture_text(
     )
 
     suggestions = []
+    saved = []
     issues: list[str] = []
     for item in result.items:
         parsed = item.parsed_data or {}
         if item.type == "workout":
             parsed = await preview_calories_from_parsed(db, user_id, parsed)
-        s = await create_suggestion(
-            db,
-            user_id,
-            {
-                "input_source_id": src.id,
-                "type": item.type,
-                "body_text": item.body_text,
-                "parsed_data": parsed,
-                "goal_id": item.goal_id,
-            },
-        )
-        suggestions.append(s)
+            item = item.model_copy(update={"parsed_data": parsed})
+        outcome = await materialize_or_stage_extracted_item(db, user_id, item, src.id)
+        if outcome.suggestion:
+            suggestions.append(outcome.suggestion)
+        if outcome.saved:
+            saved.append(outcome.record_summary)
         for issue in parsed.get("resolution_issues", []) or []:
             issues.append(issue)
 
     src.extraction_status = "extracted"
     await db.flush()
-    return {"input_source": src, "suggestions": suggestions, "resolution_issues": issues}
+    return {
+        "input_source": src,
+        "suggestions": suggestions,
+        "saved": saved,
+        "resolution_issues": issues,
+    }

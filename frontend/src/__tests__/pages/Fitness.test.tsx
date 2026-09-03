@@ -317,6 +317,7 @@ describe("Fitness page", () => {
     vi.mocked(postCapture).mockResolvedValueOnce({
       input_source_id: "src-1",
       suggestions: [],
+      saved: [{ table: "weight", id: "weight-1" }],
       resolution_issues: [],
     });
 
@@ -351,5 +352,6 @@ describe("Fitness page", () => {
       date: "2026-05-20",
     });
     expect(getDashboard).toHaveBeenCalledWith("2026-05-20");
+    expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
   });
 });

@@ -387,9 +387,7 @@ async def test_process_message_extraction_timeout_signals_error_and_preserves_te
     assert "watermelon pulp" in entry.content
 
 
-async def test_process_message_skips_non_callable_materializer(db):
-    """If MATERIALIZE_MAP holds a string sentinel for a type, inbound should
-    skip it gracefully and continue with subsequent items rather than crash."""
+async def test_process_message_unknown_type_is_operational_error(db):
     user = await _create_user(db, "inbound3@test.com")
     settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
     settings = settings_result.scalar_one()
@@ -399,44 +397,20 @@ async def test_process_message_skips_non_callable_materializer(db):
     extracted = FullExtractionResult(
         items=[
             ExtractedItem(
-                type="workout",
-                body_text="Ran 5k",
-                parsed_data={"activity": "run"},
+                type="unknown",
+                body_text="Unknown item",
+                parsed_data={},
                 confidence=0.9,
-            ),
-            ExtractedItem(
-                type="task",
-                body_text="Buy milk",
-                parsed_data={"title": "Buy milk", "priority": 3},
-                confidence=0.9,
-            ),
+            )
         ]
     )
 
-    # Inject a non-callable handler for "workout" — mirrors the "_async_fitness"
-    # string sentinel that approve_suggestion dispatches by name.
-    fake_map = dict(
-        __import__("app.domains.suggestions.service", fromlist=["MATERIALIZE_MAP"]).MATERIALIZE_MAP
-    )
-    fake_map["workout"] = ("fitness", "_async_fitness")
-
-    with (
-        patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls,
-        patch("app.domains.telegram.inbound.MATERIALIZE_MAP", fake_map),
-    ):
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
         mock_engine = mock_engine_cls.return_value
         mock_engine.run = AsyncMock(return_value=extracted)
 
-        # Must not raise — the workout item is skipped, the task item is committed.
-        result = await process_message(
-            db, user.id, "Ran 5k. Also buy milk.", message_id=44, chat_id="55557"
-        )
-
-    # Only the task item should have been committed; the non-callable workout
-    # handler must be skipped.
-    assert result["committed"] == 1
-    types = [item["type"] for item in result["items"]]
-    assert types == ["task"]
+        with pytest.raises(ValueError, match="Unknown extraction type"):
+            await process_message(db, user.id, "Unknown item", message_id=44, chat_id="55557")
 
 
 async def test_process_message_commits_weight_to_fitness_not_journal(db):
@@ -480,6 +454,34 @@ async def test_process_message_commits_weight_to_fitness_not_journal(db):
     assert rows[0].weight_kg == 95.1
 
 
+async def test_process_message_low_confidence_weight_stages_suggestion(db):
+    from app.domains.fitness.weight_models import WeightLog
+
+    user = await _create_user(db, "weightlowtg@test.com")
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="weight",
+                body_text="Maybe my weight is 92.6kg",
+                parsed_data={"weight_kg": 92.6},
+                confidence=0.69,
+            )
+        ]
+    )
+
+    with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
+        mock_engine_cls.return_value.run = AsyncMock(return_value=extracted)
+        result = await process_message(
+            db, user.id, "Maybe my weight is 92.6kg", message_id=78, chat_id="55559"
+        )
+
+    assert result["committed"] == 0
+    assert len(result["pending_suggestions"]) == 1
+    assert result["pending_suggestions"][0]["type"] == "weight"
+    rows = (await db.execute(select(WeightLog).where(WeightLog.user_id == user.id))).scalars().all()
+    assert rows == []
+
+
 # --- Meal extraction quality gate (regression for prod data corruption) ---
 
 
@@ -504,7 +506,7 @@ async def test_process_message_low_quality_meal_gates_to_suggestion(db):
                 body_text="I had a mango",
                 # Mirrors the exact shape we saw in prod logs (2026-05-17).
                 parsed_data={"meal_type": None, "description": "mango", "ingredients": []},
-                confidence=0.9,
+                confidence=0.69,
             )
         ]
     )
@@ -661,8 +663,7 @@ async def test_process_message_meal_skip_creates_skip_log(db):
     assert rows[0].status == "confirmed"
 
 
-async def test_process_message_meal_skip_invalid_meal_type_dropped(db):
-    """A malformed meal_skip (e.g. meal_type='snack') must NOT create a row."""
+async def test_process_message_meal_skip_invalid_meal_type_is_operational_error(db):
     from app.domains.nutrition.models import NutritionLog
 
     user = await _create_user(db, "mealskipbad@test.com")
@@ -685,11 +686,9 @@ async def test_process_message_meal_skip_invalid_meal_type_dropped(db):
     with patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls:
         mock_engine = mock_engine_cls.return_value
         mock_engine.run = AsyncMock(return_value=extracted)
-        result = await process_message(
-            db, user.id, "skipped a snack", message_id=904, chat_id="60005"
-        )
+        with pytest.raises(ValueError, match="Invalid meal_type"):
+            await process_message(db, user.id, "skipped a snack", message_id=904, chat_id="60005")
 
-    assert result["committed"] == 0
     rows = (
         (await db.execute(select(NutritionLog).where(NutritionLog.user_id == user.id)))
         .scalars()
@@ -716,7 +715,7 @@ async def test_process_message_duplicate_webhook_is_no_op(db):
                 type="meal",
                 body_text="I had a mango",
                 parsed_data={"meal_type": None, "description": "mango", "ingredients": []},
-                confidence=0.9,
+                confidence=0.69,
             )
         ]
     )

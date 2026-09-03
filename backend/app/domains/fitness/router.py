@@ -272,6 +272,7 @@ async def capture_route(
     return FitnessCaptureResponse(
         input_source_id=out["input_source"].id,
         suggestions=[CaptureSuggestion.model_validate(s) for s in out["suggestions"]],
+        saved=out["saved"],
         resolution_issues=out["resolution_issues"],
     )
 

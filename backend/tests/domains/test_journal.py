@@ -134,14 +134,14 @@ async def test_extract_creates_suggestions(client, auth_headers):
                     "body_text": "Call amma",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
                 {
                     "type": "workout",
                     "body_text": "Went for a run",
                     "parsed_data": {"log_type": "workout"},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -164,6 +164,58 @@ async def test_extract_creates_suggestions(client, auth_headers):
 
     suggestions = await client.get("/api/suggestions", headers=auth_headers)
     assert len(suggestions.json()) == 2
+
+
+async def test_extract_high_confidence_task_saves_without_suggestion(client, auth_headers, db):
+    from sqlalchemy import select
+
+    from app.core.models import User
+    from app.domains.tasks.models import Task
+
+    await client.put(
+        "/api/journal/2026-05-02",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+    triage_json = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"title": "Call amma", "priority": 3},
+                    "goal_id": None,
+                    "confidence": 0.70,
+                }
+            ]
+        }
+    )
+    call_count = 0
+
+    async def mock_acompletion(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        return _mock_llm_response(triage_json if call_count == 1 else extract_json)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
+        response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json()["suggestion_count"] == 0
+    assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    task = await db.scalar(select(Task).where(Task.user_id == user_id, Task.title == "Call amma"))
+    assert task is not None
 
 
 async def test_extract_without_entry_returns_404(client, auth_headers):
@@ -197,7 +249,7 @@ async def test_re_extract_preserves_existing_pending_via_judge(client, auth_head
                     "body_text": "Call amma",
                     "parsed_data": {"priority": 3, "title": "Call amma"},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -383,14 +435,14 @@ async def test_extraction_routes_reflection_to_goal_progress(client, auth_header
                     "body_text": "Made lovely progress on Jarvis today",
                     "parsed_data": {"sentiment": 5, "note": "Made lovely progress on Jarvis today"},
                     "goal_id": goal_id,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
                 {
                     "type": "sleep",
                     "body_text": "Sleeping now at 2",
                     "parsed_data": {"bed_time": "02:00"},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -450,14 +502,14 @@ async def test_re_extract_no_existing_creates_all_new(client, auth_headers):
                     "body_text": "Buy groceries",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
                 {
                     "type": "task",
                     "body_text": "Drink water",
                     "parsed_data": {"priority": 4},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -511,7 +563,7 @@ async def test_re_extract_skips_duplicate_of_pending(client, auth_headers):
                     "body_text": "Call dentist tomorrow",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -524,7 +576,7 @@ async def test_re_extract_skips_duplicate_of_pending(client, auth_headers):
                     "body_text": "Call dentist tomorrow",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -609,7 +661,7 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
                     "body_text": "Run 3 miles",
                     "parsed_data": {"activity": "running", "distance": 3},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -622,7 +674,7 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
                     "body_text": "Run 5 miles instead",
                     "parsed_data": {"activity": "running", "distance": 5},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -708,7 +760,7 @@ async def test_re_extract_does_not_resurrect_dismissed(client, auth_headers):
                     "body_text": "Take vitamins",
                     "parsed_data": {"priority": 5},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -787,11 +839,11 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
         {
             "items": [
                 {
-                    "type": "meditation",
+                    "type": "mental",
                     "body_text": "Meditate",
-                    "parsed_data": {"duration_minutes": 10},
+                    "parsed_data": {"session_type": "meditation", "duration_minutes": 10},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -800,18 +852,18 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
         {
             "items": [
                 {
-                    "type": "meditation",
+                    "type": "mental",
                     "body_text": "Meditate",
-                    "parsed_data": {"duration_minutes": 10},
+                    "parsed_data": {"session_type": "meditation", "duration_minutes": 10},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
                 {
                     "type": "workout",
                     "body_text": "Walk outside",
                     "parsed_data": {"activity": "walking"},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
@@ -869,7 +921,7 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
         sugs2 = await client.get("/api/suggestions", headers=auth_headers)
         assert len(sugs2.json()) == 2
         types = [s["type"] for s in sugs2.json()]
-        assert "meditation" in types
+        assert "mental" in types
         assert "workout" in types
 
 
@@ -903,7 +955,7 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
                     "body_text": "Call amma",
                     "parsed_data": {"title": "Call amma"},
                     "goal_id": None,
-                    "confidence": 0.9,
+                    "confidence": 0.69,
                 },
             ]
         }
