@@ -5,11 +5,14 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
+from app.ai.schemas import ExtractedItem
+from app.core.models import InputSource, User
 from app.domains.health.constants import infer_health_category
-from app.domains.health.models import HealthIssue
+from app.domains.health.models import HealthIssue, HealthOccurrence
 from app.domains.health.occurrence_router import router
 from app.domains.health.schemas import HealthQuickAddExtraction, VisitBriefCreate
 from app.domains.health.similarity import resolve_relative_duration
+from app.domains.suggestions.models import Suggestion
 from app.main import app
 
 if not any(getattr(route, "path", None) == "/api/health/occurrences" for route in app.routes):
@@ -54,6 +57,83 @@ async def test_direct_log_creates_issue_and_occurrence(client, auth_headers):
     assert response.status_code == 201
     assert response.json()["issue"]["display_name"] == "Swollen legs"
     assert response.json()["occurrence"]["source_type"] == "direct"
+
+
+async def test_high_confidence_health_item_saves_factual_journal_occurrence(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    source = InputSource(
+        user_id=sample_user.id,
+        type="journal",
+        content="My legs were swollen after trekking",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    outcome = await materialize_or_stage_extracted_item(
+        db,
+        sample_user.id,
+        ExtractedItem(
+            type="physical_health_issue",
+            body_text="My legs were swollen after trekking",
+            parsed_data={
+                "domain": "physical",
+                "issue_name": "Swollen legs",
+                "start_date": "2026-09-01",
+                "severity": 6,
+                "user_context": "after trekking",
+                "source_excerpt": "my legs were swollen after trekking",
+                "diagnosis": "DVT",
+            },
+            confidence=0.70,
+        ),
+        source.id,
+    )
+
+    assert outcome.saved is True
+    assert outcome.record_summary == {"table": "health_occurrences", "id": outcome.record.id}
+    occurrence = await db.get(HealthOccurrence, outcome.record.id)
+    assert occurrence.user_id == sample_user.id
+    assert occurrence.recorded_by_user_id == sample_user.id
+    assert occurrence.source_type == "journal"
+    assert occurrence.source_journal_id == source.id
+    assert occurrence.source_suggestion_id is None
+    assert occurrence.source_excerpt == "my legs were swollen after trekking"
+    assert occurrence.user_context == "after trekking"
+    assert await db.scalar(select(Suggestion)) is None
+
+
+async def test_health_materialization_rejects_foreign_journal_source(db, sample_user):
+    from app.domains.suggestions.service import materialize_or_stage_extracted_item
+
+    other = User(email="other-health@e.com", password_hash="x", name="Other")
+    db.add(other)
+    await db.flush()
+    source = InputSource(
+        user_id=other.id,
+        type="journal",
+        content="Headache",
+        date=date(2026, 9, 3),
+    )
+    db.add(source)
+    await db.flush()
+
+    with pytest.raises(LookupError, match="Input source not found"):
+        await materialize_or_stage_extracted_item(
+            db,
+            sample_user.id,
+            ExtractedItem(
+                type="physical_health_issue",
+                body_text="Headache",
+                parsed_data={"domain": "physical", "issue_name": "Headache"},
+                confidence=0.90,
+            ),
+            source.id,
+        )
+
+    assert await db.scalar(select(HealthOccurrence)) is None
+    assert await db.scalar(select(Suggestion)) is None
 
 
 async def test_contributor_creates_an_owner_occurrence_with_author_attribution(client):

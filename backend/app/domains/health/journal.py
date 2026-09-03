@@ -65,3 +65,60 @@ async def confirm_health_suggestion(
         suggestion.resolved_at = datetime.now(UTC)
         await db.flush()
     return occurrence
+
+
+async def materialize_health_extracted_item(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> HealthOccurrence:
+    domain = HEALTH_SUGGESTION_DOMAINS.get(suggestion.type)
+    if domain is None:
+        raise ValueError(f"Unknown health extraction type: {suggestion.type}")
+
+    source = None
+    if suggestion.input_source_id:
+        source = (
+            await db.execute(
+                select(InputSource).where(
+                    InputSource.id == suggestion.input_source_id,
+                    InputSource.user_id == user_id,
+                    InputSource.type == "journal",
+                )
+            )
+        ).scalar_one_or_none()
+    if source is None:
+        raise ValueError("Health extraction must come from a journal entry")
+
+    parsed = suggestion.parsed_data or {}
+    if parsed.get("domain") != domain:
+        raise ValueError("Health extraction domain does not match its type")
+    values = {
+        key: parsed[key]
+        for key in (
+            "issue_name",
+            "category",
+            "start_date",
+            "end_date",
+            "time_of_day",
+            "duration_text",
+            "severity",
+            "body_area",
+            "impact",
+            "accompanying",
+            "user_context",
+            "things_tried",
+            "reported_response",
+            "note",
+        )
+        if parsed.get(key) is not None
+    }
+    values.update(domain=domain, start_date=parsed.get("start_date") or source.date)
+    payload = HealthOccurrenceCreate(**values)
+    _, occurrence = await create_occurrence(
+        db,
+        user_id,
+        payload,
+        source_type="journal",
+        source_journal_id=source.id,
+        source_excerpt=parsed.get("source_excerpt"),
+    )
+    return occurrence
