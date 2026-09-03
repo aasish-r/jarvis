@@ -7,7 +7,7 @@ from typing import TypeVar
 
 import litellm
 from litellm import acompletion
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -89,14 +89,33 @@ class LiteLLMClient:
             try:
                 parsed = json.loads(_strip_json_fences(content))
                 return response_model.model_validate(parsed)
-            except (json.JSONDecodeError, Exception) as exc:
+            except (json.JSONDecodeError, ValidationError) as exc:
                 logger.error(
                     "LLM response parse failed model=%s error=%s content=%.200s",
                     self.model,
                     exc,
                     content,
                 )
-                raise
+                repair_messages = [
+                    *messages,
+                    {
+                        "role": "user",
+                        "content": (
+                            "Your previous response was not valid for the requested JSON "
+                            "structure. "
+                            "Return only corrected JSON for the original request.\n\n"
+                            f"Original request:\n{prompt}\n\n"
+                            f"Validation error:\n{exc}\n\n"
+                            f"Previous response:\n{content}"
+                        ),
+                    },
+                ]
+                repair_response = await _acompletion_with_retry(
+                    **{**kwargs, "messages": repair_messages}
+                )
+                repaired_content = repair_response.choices[0].message.content
+                parsed = json.loads(_strip_json_fences(repaired_content))
+                return response_model.model_validate(parsed)
 
         return content
 

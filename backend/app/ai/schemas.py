@@ -1,7 +1,7 @@
 from datetime import date, time
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 LifeArea = Literal["work", "personal"]
 
@@ -144,6 +144,7 @@ class ExtractedItem(BaseModel):
     body_text: str
     parsed_data: dict = {}
     goal_id: str | None = None
+    confidence: float = Field(ge=0, le=1)
 
 
 class FullExtractionResult(BaseModel):

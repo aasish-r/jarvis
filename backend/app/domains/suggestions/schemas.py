@@ -9,6 +9,7 @@ class SuggestionResponse(BaseModel):
     body_text: str
     parsed_data: dict
     goal_id: str | None = None
+    confidence: float | None = None
     goal_name: str | None = None
     input_source_id: str | None = None
     created_at: datetime
