@@ -50,6 +50,7 @@ async def test_journal_health_suggestions_are_confirmed_once_and_preserved(clien
                         "start_date": "2026-07-20",
                         "source_excerpt": "my legs were swollen after trekking",
                     },
+                    "confidence": 0.9,
                 },
                 {
                     "type": "mental_health_issue",
@@ -60,6 +61,7 @@ async def test_journal_health_suggestions_are_confirmed_once_and_preserved(clien
                         "category": "Other",
                         "source_excerpt": "I have been anxious all week",
                     },
+                    "confidence": 0.9,
                 },
             ]
         }

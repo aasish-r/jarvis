@@ -263,6 +263,7 @@ async def test_update_health_suggestion_rejects_free_text_reparse(client, auth_a
             "body_text": "Create a task instead",
             "parsed_data": {"title": "Create a task instead"},
             "goal_id": None,
+            "confidence": 0.9,
         }
     )
     with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(reparse)):
@@ -500,6 +501,7 @@ async def test_create_suggestion_demotes_orphan_goal_progress_to_event(client, d
             "body_text": "Made progress on something vague",
             "parsed_data": {"sentiment": 4},
             "goal_id": None,
+            "confidence": 0.9,
         },
     )
     assert suggestion.type == "event"

@@ -134,12 +134,14 @@ async def test_extract_creates_suggestions(client, auth_headers):
                     "body_text": "Call amma",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
                 {
                     "type": "workout",
                     "body_text": "Went for a run",
                     "parsed_data": {"log_type": "workout"},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -195,6 +197,7 @@ async def test_re_extract_preserves_existing_pending_via_judge(client, auth_head
                     "body_text": "Call amma",
                     "parsed_data": {"priority": 3, "title": "Call amma"},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -380,12 +383,14 @@ async def test_extraction_routes_reflection_to_goal_progress(client, auth_header
                     "body_text": "Made lovely progress on Jarvis today",
                     "parsed_data": {"sentiment": 5, "note": "Made lovely progress on Jarvis today"},
                     "goal_id": goal_id,
+                    "confidence": 0.9,
                 },
                 {
                     "type": "sleep",
                     "body_text": "Sleeping now at 2",
                     "parsed_data": {"bed_time": "02:00"},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -445,12 +450,14 @@ async def test_re_extract_no_existing_creates_all_new(client, auth_headers):
                     "body_text": "Buy groceries",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
                 {
                     "type": "task",
                     "body_text": "Drink water",
                     "parsed_data": {"priority": 4},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -504,6 +511,7 @@ async def test_re_extract_skips_duplicate_of_pending(client, auth_headers):
                     "body_text": "Call dentist tomorrow",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -516,6 +524,7 @@ async def test_re_extract_skips_duplicate_of_pending(client, auth_headers):
                     "body_text": "Call dentist tomorrow",
                     "parsed_data": {"priority": 3},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -600,6 +609,7 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
                     "body_text": "Run 3 miles",
                     "parsed_data": {"activity": "running", "distance": 3},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -612,6 +622,7 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
                     "body_text": "Run 5 miles instead",
                     "parsed_data": {"activity": "running", "distance": 5},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -697,6 +708,7 @@ async def test_re_extract_does_not_resurrect_dismissed(client, auth_headers):
                     "body_text": "Take vitamins",
                     "parsed_data": {"priority": 5},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -779,6 +791,7 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
                     "body_text": "Meditate",
                     "parsed_data": {"duration_minutes": 10},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -791,12 +804,14 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
                     "body_text": "Meditate",
                     "parsed_data": {"duration_minutes": 10},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
                 {
                     "type": "workout",
                     "body_text": "Walk outside",
                     "parsed_data": {"activity": "walking"},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }
@@ -888,6 +903,7 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
                     "body_text": "Call amma",
                     "parsed_data": {"title": "Call amma"},
                     "goal_id": None,
+                    "confidence": 0.9,
                 },
             ]
         }

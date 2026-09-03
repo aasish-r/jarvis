@@ -254,6 +254,7 @@ async def test_process_message_extracts_task(db):
                 type="task",
                 body_text="Call amma tonight",
                 parsed_data={"title": "Call amma tonight", "priority": 3},
+                confidence=0.9,
             )
         ]
     )
@@ -401,11 +402,13 @@ async def test_process_message_skips_non_callable_materializer(db):
                 type="workout",
                 body_text="Ran 5k",
                 parsed_data={"activity": "run"},
+                confidence=0.9,
             ),
             ExtractedItem(
                 type="task",
                 body_text="Buy milk",
                 parsed_data={"title": "Buy milk", "priority": 3},
+                confidence=0.9,
             ),
         ]
     )
@@ -457,6 +460,7 @@ async def test_process_message_commits_weight_to_fitness_not_journal(db):
                 type="weight",
                 body_text="My weight today is 95.1kg",
                 parsed_data={"weight_kg": 95.1, "date": str(date.today())},
+                confidence=0.9,
             )
         ]
     )
@@ -500,6 +504,7 @@ async def test_process_message_low_quality_meal_gates_to_suggestion(db):
                 body_text="I had a mango",
                 # Mirrors the exact shape we saw in prod logs (2026-05-17).
                 parsed_data={"meal_type": None, "description": "mango", "ingredients": []},
+                confidence=0.9,
             )
         ]
     )
@@ -575,6 +580,7 @@ async def test_process_message_full_meal_auto_commits(db):
                     # Pretend enrichment already produced a kcal — gate looks at this.
                     "total_kcal": 520.0,
                 },
+                confidence=0.9,
             )
         ]
     )
@@ -622,6 +628,7 @@ async def test_process_message_meal_skip_creates_skip_log(db):
                 type="meal_skip",
                 body_text="skipped breakfast",
                 parsed_data={"meal_type": "breakfast"},
+                confidence=0.9,
             )
         ]
     )
@@ -670,6 +677,7 @@ async def test_process_message_meal_skip_invalid_meal_type_dropped(db):
                 type="meal_skip",
                 body_text="skipped a snack",
                 parsed_data={"meal_type": "snack"},
+                confidence=0.9,
             )
         ]
     )
@@ -708,6 +716,7 @@ async def test_process_message_duplicate_webhook_is_no_op(db):
                 type="meal",
                 body_text="I had a mango",
                 parsed_data={"meal_type": None, "description": "mango", "ingredients": []},
+                confidence=0.9,
             )
         ]
     )
@@ -898,6 +907,7 @@ async def test_full_inbound_flow_via_webhook(client, db, monkeypatch):
                         type="task",
                         body_text="Buy milk",
                         parsed_data={"title": "Buy milk", "priority": 2},
+                        confidence=0.9,
                     )
                 ]
             )
