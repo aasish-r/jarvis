@@ -429,6 +429,9 @@ async def test_materialize_fitness_prefers_parsed_date_over_input_source_date(db
 
 
 async def test_capture_workout_includes_calorie_preview(client, auth_headers, db, user_id):
+    from app.ai.schemas import ExtractedItem
+    from app.domains.fitness.models import PhysicalFitnessLog
+
     await seed_met_values(db)
     await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
 
@@ -439,20 +442,16 @@ async def test_capture_workout_includes_calorie_preview(client, auth_headers, db
             (),
             {
                 "items": [
-                    type(
-                        "I",
-                        (),
-                        {
-                            "type": "workout",
-                            "body_text": "ran 30 min",
-                            "parsed_data": {
-                                "log_type": "workout",
-                                "exercise_name": "running",
-                                "duration_minutes": 30,
-                            },
-                            "goal_id": None,
+                    ExtractedItem(
+                        type="workout",
+                        body_text="ran 30 min",
+                        parsed_data={
+                            "log_type": "workout",
+                            "exercise_name": "running",
+                            "duration_minutes": 30,
                         },
-                    )()
+                        confidence=0.9,
+                    )
                 ],
             },
         )()
@@ -464,10 +463,13 @@ async def test_capture_workout_includes_calorie_preview(client, auth_headers, db
             json={"text": "ran 30 min", "source_type": "fitness_page"},
         )
     assert res.status_code == 200
-    workout = next(s for s in res.json()["suggestions"] if s["type"] == "workout")
-    assert workout["parsed_data"]["calories_burned"] == 343.0
-    assert workout["parsed_data"]["met_value"] == 9.8
-    assert workout["parsed_data"]["calorie_source"] == "table"
+    assert res.json()["suggestions"] == []
+    saved = res.json()["saved"]
+    assert saved[0]["table"] == "fitness"
+    workout = await db.get(PhysicalFitnessLog, saved[0]["id"])
+    assert workout.calories_burned == 343.0
+    assert workout.met_value == 9.8
+    assert workout.calorie_source == "table"
 
 
 async def test_preview_calories_short_circuits_on_user_declared(db, user_id):
