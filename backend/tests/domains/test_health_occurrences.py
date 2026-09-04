@@ -547,11 +547,17 @@ async def test_timeline_is_owned_and_includes_overlapping_physical_and_mental_re
 
 async def test_timeline_defaults_to_open_occurrences_and_period_span(client, auth_headers, db):
     from app.core.models import User
-    from app.domains.health.periods import start_cycle
-    from app.domains.health.schemas import MenstrualCycleCreate
+    from app.domains.health.models import MenstrualCycle
 
     owner = await db.scalar(select(User).where(User.email == "health@e.com"))
-    await start_cycle(db, owner.id, MenstrualCycleCreate(start_date=date(2026, 9, 1)))
+    db.add(
+        MenstrualCycle(
+            user_id=owner.id,
+            source_kind="health_connect",
+            source_record_id="period-timeline",
+            start_date=date(2026, 9, 1),
+        )
+    )
     created = await create_direct_issue(client, auth_headers, "Headache", start_date="2026-09-02")
     resolved = await create_direct_issue(
         client, auth_headers, "Migraine", start_date="2026-09-03", merge_resolution="separate"

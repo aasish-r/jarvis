@@ -37,8 +37,6 @@ async def seed_occurrence(db, user_id, issue_id, **values):
 
 async def test_create_brief_uses_only_selected_records_and_optional_sections(db, sample_user):
     from app.domains.health.briefs import create_brief
-    from app.domains.health.periods import upsert_bleed_day
-    from app.domains.health.schemas import BleedDayUpsert
 
     selected = await seed_issue(db, sample_user.id)
     ignored = await seed_issue(db, sample_user.id, name="Nausea")
@@ -66,7 +64,6 @@ async def test_create_brief_uses_only_selected_records_and_optional_sections(db,
     await seed_occurrence(
         db, sample_user.id, ignored.id, severity=8, source_excerpt="Must not appear"
     )
-    await upsert_bleed_day(db, sample_user.id, BleedDayUpsert(date=date(2026, 7, 20), flow="light"))
 
     brief = await create_brief(
         db,
@@ -301,8 +298,7 @@ async def test_create_combined_brief_groups_selected_records_without_inferring_c
 
 async def test_update_keeps_manual_text_and_regenerate_replaces_it(db, sample_user):
     from app.domains.health.briefs import create_brief, regenerate_brief, update_brief
-    from app.domains.health.periods import upsert_bleed_day
-    from app.domains.health.schemas import BleedDayUpsert
+    from app.domains.health.models import MenstrualCycle
 
     issue = await seed_issue(db, sample_user.id)
     await seed_occurrence(db, sample_user.id, issue.id, start_date=date(2026, 7, 20))
@@ -322,9 +318,16 @@ async def test_update_keeps_manual_text_and_regenerate_replaces_it(db, sample_us
     await update_brief(db, sample_user.id, brief.id, VisitBriefUpdate(title="Edited title"))
     assert brief.content_text == "Doctor note"
 
-    await upsert_bleed_day(
-        db, sample_user.id, BleedDayUpsert(date=date(2026, 7, 20), flow="medium")
+    db.add(
+        MenstrualCycle(
+            user_id=sample_user.id,
+            source_kind="health_connect",
+            source_record_id="period-brief",
+            start_date=date(2026, 7, 20),
+            end_date=date(2026, 7, 20),
+        )
     )
+    await db.flush()
     regenerated = await regenerate_brief(db, sample_user.id, brief.id)
     assert "Doctor note" not in regenerated.content_text
     assert (

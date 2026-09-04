@@ -285,11 +285,6 @@ async def list_timeline(
     )
     items: list[HealthTimelineItem | HealthPeriodTimelineItem] = []
     for occurrence, issue in rows:
-        timing = None
-        if include_period_data:
-            from app.domains.health.periods import cycle_context
-
-            timing = await cycle_context(db, user_id, occurrence.start_date)
         items.append(
             HealthTimelineItem(
                 occurrence_id=occurrence.id,
@@ -304,30 +299,21 @@ async def list_timeline(
                 recorded_by=HealthRecordAuthor.model_validate(
                     await db.get(User, occurrence.recorded_by_user_id)
                 ),
-                cycle_timing=timing.label if timing else None,
+                cycle_timing=None,
             )
         )
     if include_period_data:
-        from app.domains.health.constants import BLEED_FLOWS
-        from app.domains.health.periods import list_bleed_days, list_cycles
+        from app.domains.health.periods import list_cycles
 
         cycles = await list_cycles(db, user_id, date_from or date.min, date_to or date.max)
         for cycle in cycles:
-            bleed_days = await list_bleed_days(
-                db,
-                user_id,
-                cycle.start_date,
-                cycle.end_date or date_to or date.max,
-            )
-            flows = list(dict.fromkeys(day.flow for day in bleed_days if day.flow in BLEED_FLOWS))
-            author = await db.get(User, cycle.recorded_by_user_id)
             items.append(
                 HealthPeriodTimelineItem(
                     period_id=cycle.id,
                     start_date=cycle.start_date,
                     end_date=cycle.end_date,
-                    flow_summary=", ".join(flows) or None,
-                    recorded_by=HealthRecordAuthor.model_validate(author),
+                    flow_summary=None,
+                    recorded_by=None,
                 )
             )
     items.sort(
