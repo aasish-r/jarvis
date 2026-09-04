@@ -197,48 +197,24 @@ class HealthOccurrenceAttachment(Base):
     occurrence: Mapped[HealthOccurrence] = relationship(back_populates="attachments")
 
 
-class MenstrualBleedDay(Base):
-    __tablename__ = "menstrual_bleed_days"
-    __table_args__ = (
-        CheckConstraint(
-            "flow IN ('spotting', 'light', 'medium', 'heavy')", name="ck_bleed_days_flow"
-        ),
-        UniqueConstraint("user_id", "date", name="uq_menstrual_bleed_days_user_date"),
-        Index("ix_menstrual_bleed_days_user_date", "user_id", "date"),
-    )
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
-    recorded_by_user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id"),
-        nullable=False,
-        default=lambda context: context.get_current_parameters()["user_id"],
-    )
-    date: Mapped[date] = mapped_column(Date, nullable=False)
-    flow: Mapped[str] = mapped_column(String(16), nullable=False)
-    note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
-
-
 class MenstrualCycle(Base):
     __tablename__ = "menstrual_cycles"
     __table_args__ = (
         CheckConstraint(
             "end_date IS NULL OR end_date >= start_date", name="ck_menstrual_cycles_range"
         ),
-        UniqueConstraint("user_id", "start_date", name="uq_menstrual_cycles_user_start"),
+        CheckConstraint("source_kind = 'health_connect'", name="ck_menstrual_cycles_source_kind"),
+        UniqueConstraint("source_kind", "source_record_id", name="uq_menstrual_cycles_source"),
         Index("ix_menstrual_cycles_user_start", "user_id", "start_date"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
-    recorded_by_user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id"),
-        nullable=False,
-        default=lambda context: context.get_current_parameters()["user_id"],
+    source_kind: Mapped[str] = mapped_column(String(32), nullable=False, default="health_connect")
+    source_record_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now()
     )
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)

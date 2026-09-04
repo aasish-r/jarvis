@@ -87,6 +87,10 @@ async def update_fitness_log_route(
     if not log:
         logger.info("Fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fitness log not found")
+    if log.source_kind == "health_connect":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Imported workouts cannot be edited"
+        )
     updated = await update_fitness_log(db, log, req.model_dump(exclude_unset=True))
     return FitnessResponse.model_validate(updated)
 
@@ -310,5 +314,9 @@ async def delete_fitness_log_route(
     if not log:
         logger.info("Fitness log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fitness log not found")
+    if log.source_kind == "health_connect":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Imported workouts cannot be deleted"
+        )
     await delete_fitness_log(db, log)
     return {"ok": True}

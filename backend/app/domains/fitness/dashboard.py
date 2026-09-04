@@ -12,6 +12,7 @@ from app.ai.tdee import daily_kcal_target
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import compute_ma7, list_weights_in_range
 from app.domains.goals.models import Goal
+from app.domains.health_connect.models import HealthConnectDailyActivity
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.service import MAIN_MEAL_TYPES
 from app.domains.profiles.service import ensure_profile
@@ -22,6 +23,11 @@ logger = logging.getLogger(__name__)
 async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dict:
     profile = await ensure_profile(db, user_id)
     week_start = day - timedelta(days=day.weekday())  # Monday
+    activity = await db.scalar(
+        select(HealthConnectDailyActivity).where(
+            HealthConnectDailyActivity.user_id == user_id, HealthConnectDailyActivity.date == day
+        )
+    )
 
     # weight: latest <= day; ma7 from last 7 confirmed logs
     recent = await list_weights_in_range(db, user_id, day - timedelta(days=30), day)
@@ -166,6 +172,9 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
             "fiber_g": round(fiber_today, 1),
         },
         "workout": workout_block,
+        "activity": (
+            {"steps": activity.steps, "source_label": activity.source_label} if activity else None
+        ),
         "cheat_budget": {
             "meals_used": cheat_meals_used,
             "meals_limit": profile.weekly_cheat_meals_limit,
@@ -197,6 +206,8 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
                 "calories_burned": w.calories_burned,
                 "calorie_source": w.calorie_source,
                 "notes": w.notes,
+                "source_kind": w.source_kind,
+                "source_label": w.source_label,
             }
             for w in today_workouts
         ],
