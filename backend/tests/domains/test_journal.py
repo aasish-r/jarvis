@@ -307,7 +307,7 @@ async def test_manual_weight_takeover_survives_journal_reextraction(client, auth
     ]
 
 
-async def test_reextract_high_confidence_learning_preserves_manual_evidence(
+async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_evidence(
     client, auth_headers, db
 ):
     from sqlalchemy import select
@@ -321,46 +321,57 @@ async def test_reextract_high_confidence_learning_preserves_manual_evidence(
         headers=auth_headers,
         json={"text": "Small batches help me finish work."},
     )
-    extracted = FullExtractionResult(
-        items=[
-            ExtractedItem(
-                type="learning",
-                body_text="Small batches help me finish work",
-                parsed_data={
-                    "title": "Use small batches",
-                    "lesson": "Small batches help me finish work.",
-                },
-                confidence=0.90,
-            )
-        ]
+    small_batches = ExtractedItem(
+        type="learning",
+        body_text="Small batches help me finish work",
+        parsed_data={
+            "title": "Use small batches",
+            "lesson": "Small batches help me finish work.",
+        },
+        confidence=0.90,
     )
+    close_loops = ExtractedItem(
+        type="learning",
+        body_text="Closing loops lowers my stress",
+        parsed_data={
+            "title": "Close loops",
+            "lesson": "Closing loops lowers my stress.",
+        },
+        confidence=0.90,
+    )
+    first_extraction = FullExtractionResult(items=[small_batches, close_loops])
+    second_extraction = FullExtractionResult(items=[close_loops, small_batches])
 
     with patch(
         "app.ai.extraction.ExtractionEngine.run",
-        AsyncMock(return_value=extracted),
+        AsyncMock(side_effect=[first_extraction, second_extraction]),
     ):
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
         user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
-        learning = await db.scalar(select(Learning).where(Learning.user_id == user_id))
+        first_rows = (await db.scalars(select(Learning).where(Learning.user_id == user_id))).all()
+        first_by_title = {row.title: row.id for row in first_rows}
+        close_loops_id = first_by_title["Close loops"]
         evidence_response = await client.post(
-            f"/api/learnings/{learning.id}/evidence",
+            f"/api/learnings/{close_loops_id}/evidence",
             headers=auth_headers,
             json={
                 "occurred_on": "2026-05-05",
                 "polarity": "followed",
-                "summary": "Used two small batches manually.",
+                "summary": "Closed a lingering loop manually.",
             },
         )
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
 
     assert evidence_response.status_code == 200
     rows = (await db.scalars(select(Learning).where(Learning.user_id == user_id))).all()
+    second_by_title = {row.title: row.id for row in rows}
     evidence = (
         await db.scalars(select(LearningEvidence).where(LearningEvidence.user_id == user_id))
     ).all()
-    assert [(row.id, row.title) for row in rows] == [(learning.id, "Use small batches")]
+    assert set(first_by_title) == {"Use small batches", "Close loops"}
+    assert second_by_title == first_by_title
     assert [(row.id, row.learning_id, row.input_source_id) for row in evidence] == [
-        (evidence_response.json()["id"], learning.id, None)
+        (evidence_response.json()["id"], close_loops_id, None)
     ]
 
 
