@@ -9,19 +9,19 @@ Run this workflow by default when the user proposes an enhancement. Do not use i
 
 ## 1. Shape the idea
 
-Read the relevant feature, contracts, existing screens, `AGENTS.md`, and `docs/superpowers/project/PROJECT.md`. Ask one focused question at a time. Identify missing user value, bad assumptions, scope creep, alternatives, and success criteria. Offer 2-3 approaches and recommend the smallest one that meets the intent.
+Read the relevant feature, contracts, existing screens, `AGENTS.md`, and `docs/product/project/PROJECT.md`. Ask one focused question at a time. Identify missing user value, bad assumptions, scope creep, alternatives, and success criteria. Offer 2-3 approaches and recommend the smallest one that meets the intent.
 
 Do not implement until the user approves the proposed design.
 
 ## 2. Make it visible
 
-Use `docs/superpowers/specs/2026-04-29-ui-design-system.md` and the closest shipped screen as the visual source of truth. Create `docs/superpowers/mockups/YYYY-MM-DD-<feature>-mockup.html` for every enhancement: a warm UI mockup for user-facing work, or a warm flow/data diagram for backend-only work. Reuse the documented colors, type, spacing, borders, and card language; do not introduce a competing design system.
+Use `docs/product/specs/2026-04-29-ui-design-system.md` and the closest shipped screen as the visual source of truth. Create `docs/product/mockups/YYYY-MM-DD-<feature>-mockup.html` for every enhancement: a warm UI mockup for user-facing work, or a warm flow/data diagram for backend-only work. Reuse the documented colors, type, spacing, borders, and card language; do not introduce a competing design system.
 
 Iterate on the mockup and the reasoning with the user until approved.
 
 ## 3. Specify and review
 
-Write `docs/superpowers/specs/YYYY-MM-DD-<feature>-design.md`. Include product intent, user flow, non-goals, API/data/migration changes, validation and error handling, and acceptance criteria. Write `docs/superpowers/plans/YYYY-MM-DD-<feature>.md` with exact files, dependencies, tests, browser checks, and commit boundaries.
+Write `docs/product/specs/YYYY-MM-DD-<feature>-design.md`. Include product intent, user flow, non-goals, API/data/migration changes, validation and error handling, and acceptance criteria. Write `docs/product/plans/YYYY-MM-DD-<feature>.md` with exact files, dependencies, tests, browser checks, and commit boundaries.
 
 Review the mockup, spec, and plan against the original intent and existing contracts. Fix ambiguities before implementation. Request a final go-ahead when approval has not already covered the implementation and release.
 

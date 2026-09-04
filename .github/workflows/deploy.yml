@@ -90,7 +90,7 @@ jobs:
       # Pre-pull the new image on the VM BEFORE touching the running container.
       # If a slow/stalled pull happens, this step fails loudly and the old
       # container keeps serving traffic — instead of being torn down with no
-      # replacement coming up. See docs/superpowers/specs/2026-05-17-deploy-hygiene.md
+      # replacement coming up.
       - name: Pre-pull image on VM
         run: |
           gcloud compute ssh ${{ vars.GCP_VM_NAME }} \
@@ -119,7 +119,6 @@ jobs:
 
       # Reclaim disk by deleting all images not in use by a running container.
       # Only runs on smoke-test success — failed deploys leave images alone for forensics.
-      # See docs/superpowers/specs/2026-05-17-deploy-hygiene.md
       - name: Post-deploy prune
         if: success()
         run: |

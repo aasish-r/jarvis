@@ -304,7 +304,6 @@ Phase 7: Hardening
 | 2026-04-29 | paper.design for UI mockups | Design UI before building components |
 | 2026-04-29 | Single container for prod | FastAPI serves React static files — no nginx, simple Cloud Run deploy |
 | 2026-04-29 | No Docker for local dev | Native Makefile commands — faster, simpler for AI agents to run/test |
-| 2026-04-29 | CLAUDE.md hierarchy (root + backend + frontend) | AI agents get full onboarding: how to run, test, add features, conventions |
 | 2026-04-29 | Makefile as command interface | One entry point for setup, dev, test, lint, format, migrate — agents don't memorize commands |
 | 2026-04-29 | ruff + eslint/prettier | Pre-configured linting so AI-written code is always consistent |
 | 2026-04-29 | Domain-based backend structure | Each domain (fitness, nutrition, etc.) owns models/service/router/schemas. Domains can read each other, never write to each other. AI layer sits above all. New domains = new folder. |

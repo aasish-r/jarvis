@@ -1,7 +1,6 @@
 # Jarvis Deployment
 
-One-page operator's reference. See the design spec for rationale:
-`docs/superpowers/specs/2026-05-06-deployment-design.md`
+One-page operator's reference.
 
 ## First time
 
