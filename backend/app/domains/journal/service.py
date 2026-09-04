@@ -110,7 +110,7 @@ async def _clear_direct_records_for_journal_source(
     from app.domains.fitness.weight_models import WeightLog
     from app.domains.goals.models import GoalProgress
     from app.domains.health.models import HealthOccurrence
-    from app.domains.learnings.models import Learning, LearningEvidence
+    from app.domains.learnings.models import LearningEvidence
     from app.domains.mental.models import MentalFitnessLog
     from app.domains.nutrition.models import NutritionLog
     from app.domains.sleep.models import SleepLog
@@ -125,7 +125,6 @@ async def _clear_direct_records_for_journal_source(
         (MentalFitnessLog, MentalFitnessLog.source_id),
         (GenericEvent, GenericEvent.source_id),
         (GoalProgress, GoalProgress.source_id),
-        (Learning, Learning.input_source_id),
         (LearningEvidence, LearningEvidence.input_source_id),
         (HealthOccurrence, HealthOccurrence.source_journal_id),
     )

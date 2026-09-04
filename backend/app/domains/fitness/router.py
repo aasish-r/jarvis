@@ -295,6 +295,7 @@ async def post_weight_route(
         req.weight_kg,
         req.date,
         notes=req.notes,
+        replace_source=True,
     )
     return WeightLogResponse.model_validate(log)
 

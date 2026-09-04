@@ -90,7 +90,12 @@ async def create_learning(db: AsyncSession, user_id: str, data: dict) -> Learnin
     return learning
 
 
-async def materialize_learning_suggestion(db: AsyncSession, user_id: str, data: dict) -> Learning:
+async def materialize_learning_suggestion(
+    db: AsyncSession,
+    user_id: str,
+    data: dict,
+    input_source_id: str | None = None,
+) -> Learning:
     payload = dict(data)
     tags = payload.get("tags")
     if tags is None:
@@ -99,7 +104,18 @@ async def materialize_learning_suggestion(db: AsyncSession, user_id: str, data: 
         stripped = tags.strip()
         payload["tags"] = [stripped] if stripped else []
     validated = LearningCreate.model_validate(payload)
-    return await create_learning(db, user_id, validated.model_dump())
+    validated_data = validated.model_dump()
+    if input_source_id is not None:
+        existing = await db.scalar(
+            select(Learning).where(
+                Learning.user_id == user_id,
+                Learning.input_source_id == input_source_id,
+            )
+        )
+        if existing is not None:
+            return await update_learning(db, existing, validated_data)
+        validated_data["input_source_id"] = input_source_id
+    return await create_learning(db, user_id, validated_data)
 
 
 async def update_learning(db: AsyncSession, learning: Learning, data: dict) -> Learning:

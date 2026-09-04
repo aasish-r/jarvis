@@ -26,6 +26,7 @@ async def upsert_weight(
     date: date_type,
     notes: str | None = None,
     source_id: str | None = None,
+    replace_source: bool = False,
 ) -> WeightLog:
     stmt = select(WeightLog).where(
         WeightLog.user_id == user_id,
@@ -37,7 +38,7 @@ async def upsert_weight(
         existing.weight_kg = weight_kg
         if notes is not None:
             existing.notes = notes
-        if source_id is not None:
+        if source_id is not None or replace_source:
             existing.source_id = source_id
         await db.flush()
         await db.refresh(existing)
