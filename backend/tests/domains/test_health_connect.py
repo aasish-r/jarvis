@@ -173,10 +173,22 @@ async def test_disconnect_rejects_later_device_sync(client, db):
     response = await client.post(
         "/api/health-connect/sync",
         headers={"Authorization": f"Bearer {device.id}.{credential}"},
-        json={"cursor": "after-disconnect"},
+        json={
+            "cursor": "after-disconnect",
+            "periods": [
+                {
+                    "source_id": "rejected-period",
+                    "start_date": "2026-08-01",
+                    "end_date": "2026-08-05",
+                }
+            ],
+        },
     )
 
     assert response.status_code == 409
+    from app.domains.health.models import MenstrualCycle
+
+    assert await db.scalar(select(MenstrualCycle)) is None
 
 
 async def test_rail_estimate_uses_history_outside_requested_range(client, db):

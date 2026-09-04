@@ -13,6 +13,9 @@ async def sync_health_connect(
     db: AsyncSession, user_id: str, data: HealthConnectSyncRequest
 ) -> None:
     """Validate ownership first, then upsert a complete device batch."""
+    sync = await db.get(HealthConnectSync, user_id)
+    if sync and sync.disconnected_at is not None:
+        raise ValueError("Health Connect is disconnected")
     period_ids = [row.source_id for row in data.periods]
     workout_ids = [row.source_id for row in data.workouts]
     if period_ids:
@@ -94,9 +97,6 @@ async def sync_health_connect(
             )
         else:
             record.steps, record.source_label = row.steps, row.source_label
-    sync = await db.get(HealthConnectSync, user_id)
-    if sync and sync.disconnected_at is not None:
-        raise ValueError("Health Connect is disconnected")
     if sync is None:
         sync = HealthConnectSync(user_id=user_id)
         db.add(sync)
