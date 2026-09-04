@@ -101,6 +101,47 @@ async def list_entry_dates(
     return list(result.scalars().all())
 
 
+async def _clear_direct_records_for_journal_source(
+    db: AsyncSession, user_id: str, input_source_id: str
+) -> None:
+    """Replace records derived from this journal source on re-extraction."""
+    from app.domains.events.models import GenericEvent
+    from app.domains.fitness.models import PhysicalFitnessLog
+    from app.domains.fitness.weight_models import WeightLog
+    from app.domains.goals.models import GoalProgress
+    from app.domains.health.models import HealthOccurrence
+    from app.domains.learnings.models import LearningEvidence
+    from app.domains.mental.models import MentalFitnessLog
+    from app.domains.nutrition.models import NutritionLog
+    from app.domains.sleep.models import SleepLog
+    from app.domains.tasks.models import Task
+
+    source_links = (
+        (Task, Task.source_id),
+        (PhysicalFitnessLog, PhysicalFitnessLog.source_id),
+        (WeightLog, WeightLog.source_id),
+        (NutritionLog, NutritionLog.source_id),
+        (SleepLog, SleepLog.source_id),
+        (MentalFitnessLog, MentalFitnessLog.source_id),
+        (GenericEvent, GenericEvent.source_id),
+        (GoalProgress, GoalProgress.source_id),
+        (LearningEvidence, LearningEvidence.input_source_id),
+        (HealthOccurrence, HealthOccurrence.source_journal_id),
+    )
+    for model, source_column in source_links:
+        records = (
+            await db.scalars(
+                select(model).where(
+                    model.user_id == user_id,
+                    source_column == input_source_id,
+                )
+            )
+        ).all()
+        for record in records:
+            await db.delete(record)
+    await db.flush()
+
+
 async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
     logger.info("Extraction triggered entry=%s user=%s", entry.id, user_id)
     entry.extraction_status = "extracting"
@@ -142,6 +183,8 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     result.items = await enrich_meal_extractions(
         db, user_id, result.items, llm=llm, usda_api_key=settings.usda_api_key
     )
+
+    await _clear_direct_records_for_journal_source(db, user_id, entry.id)
 
     # Dedup against existing suggestions for this entry
     from app.ai.schemas import JudgeDecision
