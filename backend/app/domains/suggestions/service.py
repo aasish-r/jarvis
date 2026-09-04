@@ -893,6 +893,7 @@ async def materialize_or_stage_extracted_item(
                 raise ValueError(f"Extraction type {item.type} could not be materialized")
             record_id = (item.parsed_data or {}).get("target_goal_id")
         else:
+            await db.flush()
             record_id = getattr(record, "id", None)
 
     await db.flush()
