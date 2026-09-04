@@ -496,9 +496,12 @@ def _materialize_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
 async def _materialize_learning(db: AsyncSession, user_id: str, suggestion: Suggestion):
     from app.domains.learnings.service import materialize_learning_suggestion
 
-    learning = await materialize_learning_suggestion(db, user_id, suggestion.parsed_data or {})
-    learning.input_source_id = suggestion.input_source_id
-    return learning
+    return await materialize_learning_suggestion(
+        db,
+        user_id,
+        suggestion.parsed_data or {},
+        input_source_id=suggestion.input_source_id,
+    )
 
 
 async def _materialize_learning_evidence(db: AsyncSession, user_id: str, suggestion: Suggestion):

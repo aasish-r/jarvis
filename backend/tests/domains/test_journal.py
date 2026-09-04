@@ -264,14 +264,57 @@ async def test_reextract_journal_weight_preserves_manual_same_day_record(client,
     assert [(row.id, row.weight_kg, row.source_id) for row in rows] == [(manual.id, 80, None)]
 
 
-async def test_reextract_high_confidence_learning_reconciles_source_record(
+async def test_manual_weight_takeover_survives_journal_reextraction(client, auth_headers, db):
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.core.models import User
+    from app.domains.fitness.weight_models import WeightLog
+
+    await client.put(
+        "/api/journal/2026-05-04",
+        headers=auth_headers,
+        json={"text": "Weight was 75kg."},
+    )
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="weight",
+                body_text="Weight was 75kg",
+                parsed_data={"weight_kg": 75},
+                confidence=0.90,
+            )
+        ]
+    )
+
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extracted),
+    ):
+        await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
+        manual_response = await client.post(
+            "/api/fitness/weight",
+            headers=auth_headers,
+            json={"weight_kg": 80, "date": "2026-05-04"},
+        )
+        await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
+
+    assert manual_response.status_code == 200
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    rows = (await db.scalars(select(WeightLog).where(WeightLog.user_id == user_id))).all()
+    assert [(row.id, row.weight_kg, row.source_id) for row in rows] == [
+        (manual_response.json()["id"], 80, None)
+    ]
+
+
+async def test_reextract_high_confidence_learning_preserves_manual_evidence(
     client, auth_headers, db
 ):
     from sqlalchemy import select
 
     from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
-    from app.domains.learnings.models import Learning
+    from app.domains.learnings.models import Learning, LearningEvidence
 
     await client.put(
         "/api/journal/2026-05-04",
@@ -297,11 +340,84 @@ async def test_reextract_high_confidence_learning_reconciles_source_record(
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
+        user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+        learning = await db.scalar(select(Learning).where(Learning.user_id == user_id))
+        evidence_response = await client.post(
+            f"/api/learnings/{learning.id}/evidence",
+            headers=auth_headers,
+            json={
+                "occurred_on": "2026-05-05",
+                "polarity": "followed",
+                "summary": "Used two small batches manually.",
+            },
+        )
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
 
-    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    assert evidence_response.status_code == 200
     rows = (await db.scalars(select(Learning).where(Learning.user_id == user_id))).all()
-    assert [row.title for row in rows] == ["Use small batches"]
+    evidence = (
+        await db.scalars(select(LearningEvidence).where(LearningEvidence.user_id == user_id))
+    ).all()
+    assert [(row.id, row.title) for row in rows] == [(learning.id, "Use small batches")]
+    assert [(row.id, row.learning_id, row.input_source_id) for row in evidence] == [
+        (evidence_response.json()["id"], learning.id, None)
+    ]
+
+
+async def test_reextract_preserves_approved_low_confidence_learning(client, auth_headers, db):
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.core.models import User
+    from app.domains.learnings.models import Learning
+    from app.domains.suggestions.models import Suggestion
+    from app.domains.suggestions.service import approve_suggestion
+
+    await client.put(
+        "/api/journal/2026-05-05",
+        headers=auth_headers,
+        json={"text": "Small starts count."},
+    )
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="learning",
+                body_text="Small starts count",
+                parsed_data={
+                    "title": "Start small",
+                    "lesson": "Small starts count.",
+                },
+                confidence=0.60,
+            )
+        ]
+    )
+
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extracted),
+    ):
+        await client.post("/api/journal/2026-05-05/extract", headers=auth_headers)
+        user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+        suggestion = await db.scalar(select(Suggestion).where(Suggestion.user_id == user_id))
+        approved = await approve_suggestion(db, suggestion)
+        with patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(
+                        new_index=0,
+                        match_id=suggestion.id,
+                        merge_preferred="existing",
+                    )
+                ]
+            ),
+        ):
+            await client.post("/api/journal/2026-05-05/extract", headers=auth_headers)
+
+    learning = await db.scalar(select(Learning).where(Learning.user_id == user_id))
+    assert learning is not None
+    assert learning.id == approved["id"]
+    assert learning.title == "Start small"
 
 
 async def test_extract_without_entry_returns_404(client, auth_headers):
