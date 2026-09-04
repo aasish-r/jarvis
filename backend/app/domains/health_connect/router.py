@@ -29,7 +29,12 @@ async def sync_route(
         await sync_health_connect(db, device.user_id, request)
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=(
+                status.HTTP_409_CONFLICT
+                if str(exc) == "Health Connect is disconnected"
+                else status.HTTP_422_UNPROCESSABLE_ENTITY
+            ),
+            detail=str(exc),
         ) from None
     return {"ok": True, "cursor": request.cursor}
 
@@ -51,6 +56,9 @@ async def disconnect_route(
     current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     sync = await db.get(HealthConnectSync, current_user.id)
+    if sync is None:
+        sync = HealthConnectSync(user_id=current_user.id)
+        db.add(sync)
     if sync:
         from datetime import datetime
 
@@ -73,6 +81,17 @@ async def rail_route(
         owner = await resolve_period_profile(db, current_user.id, profile_user_id, "view")
     except LookupError:
         raise HTTPException(status_code=404, detail="Health profile not found") from None
+    history = (
+        (
+            await db.execute(
+                select(MenstrualCycle)
+                .where(MenstrualCycle.user_id == owner.id)
+                .order_by(MenstrualCycle.start_date)
+            )
+        )
+        .scalars()
+        .all()
+    )
     cycles = (
         (
             await db.execute(
@@ -86,16 +105,19 @@ async def rail_route(
         .all()
     )
     recorded = [{"start_date": row.start_date, "end_date": row.end_date} for row in cycles]
-    starts = [row.start_date for row in cycles]
+    starts = [row.start_date for row in history]
     estimate = None
     if len(starts) >= 2:
+        recent_starts = starts[-7:]
         interval = round(
             median(
                 (later - earlier).days
-                for earlier, later in zip(starts[-7:-1], starts[-6:], strict=True)
+                for earlier, later in zip(recent_starts[:-1], recent_starts[1:], strict=True)
             )
         )
-        durations = [(row.end_date - row.start_date).days + 1 for row in cycles if row.end_date]
+        durations = [
+            (row.end_date - row.start_date).days + 1 for row in history[-7:] if row.end_date
+        ]
         expected = starts[-1] + timedelta(days=interval)
         estimate = {
             "start_date": expected,
