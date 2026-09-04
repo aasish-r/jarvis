@@ -10,7 +10,7 @@ vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHea
 import { WholeHealth } from "../../pages/WholeHealth";
 
 const timeline = [
-  { item_type: "occurrence" as const, occurrence_id: "open-1", issue_id: "headache", issue_name: "Headache", domain: "physical" as const, start_date: "2026-07-20", end_date: "2026-07-22", severity: 2, context: null, issue_status: "open" as const },
+  { item_type: "occurrence" as const, occurrence_id: "open-1", issue_id: "headache", issue_name: "Headache", domain: "physical" as const, start_date: "2026-08-29", end_date: null, severity: 2, context: null, issue_status: "open" as const },
   { item_type: "occurrence" as const, occurrence_id: "resolved-1", issue_id: "resolved", issue_name: "Resolved headache", domain: "physical" as const, start_date: "2026-07-18", end_date: "2026-07-19", severity: 1, context: null, issue_status: "resolved" as const },
 ];
 
@@ -19,17 +19,17 @@ function renderPage() { return render(<MemoryRouter><WholeHealth /></MemoryRoute
 describe("WholeHealth", () => {
   beforeEach(() => {
     useHealthTimelineMock.mockReturnValue({ items: timeline, loading: false });
-    useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [{ start_date: "2026-07-21", end_date: "2026-07-23" }], estimate: { start_date: "2026-08-18", end_date: "2026-08-22", late_days: 2 } }, loading: false, isError: false });
+    useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [{ start_date: "2026-08-30", end_date: "2026-09-01" }], estimate: { start_date: "2026-09-02", end_date: "2026-09-04", late_days: 2 } }, loading: false, isError: false });
     useHealthProfileMock.mockReturnValue({ profiles: [], role: "owner", canAdd: true, canAddPeriod: true, canViewPeriod: true, canManageBriefs: true, setProfileUserId: vi.fn() });
   });
 
   it("shows cycle context only in the rail", () => {
     renderPage();
     expect(screen.getByRole("heading", { name: /cycle context/i })).toBeVisible();
-    expect(screen.getByText("Recorded 2026-07-21 – 2026-07-23")).toBeVisible();
+    expect(screen.getByText("Recorded 2026-08-30 – 2026-09-01")).toBeVisible();
     expect(screen.getByText("Estimated from recorded history")).toBeVisible();
     expect(screen.getByText("Estimated start passed by 2 days")).toBeVisible();
-    expect(screen.getByText("1 days before recorded period")).toBeVisible();
+    expect(screen.getByText("1 day before recorded period")).toBeVisible();
     expect(screen.getByText("Headache")).toBeVisible();
     expect(screen.queryByText("Resolved headache")).not.toBeInTheDocument();
     expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: "open" }), undefined);
@@ -59,9 +59,9 @@ describe("WholeHealth", () => {
   });
 
   it("renders only an expected-start marker when no estimate end is available", () => {
-    useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [], estimate: { start_date: "2026-08-18", end_date: null, late_days: 0 } }, loading: false, isError: false });
+    useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [], estimate: { start_date: "2026-09-03", end_date: null, late_days: 0 } }, loading: false, isError: false });
     renderPage();
-    expect(screen.getByText("Expected start 2026-08-18")).toBeVisible();
+    expect(screen.getByText("Expected start 2026-09-03")).toBeVisible();
   });
 
   it("keeps rail errors factual and retry-safe", () => {
