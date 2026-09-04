@@ -356,12 +356,29 @@ async def _materialize_nutrition_skip(
 
 
 async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: Suggestion):
+    from app.domains.fitness.weight_models import WeightLog
     from app.domains.fitness.weight_service import upsert_weight
 
     parsed = suggestion.parsed_data or {}
     log_date = _parse_date(parsed.get("date")) or await _resolve_suggestion_log_date(
         db, user_id, suggestion
     )
+    source_type = await db.scalar(
+        select(InputSource.type).where(
+            InputSource.id == suggestion.input_source_id,
+            InputSource.user_id == user_id,
+        )
+    )
+    if source_type == "journal":
+        existing = await db.scalar(
+            select(WeightLog).where(
+                WeightLog.user_id == user_id,
+                WeightLog.date == log_date,
+                WeightLog.status == "confirmed",
+            )
+        )
+        if existing is not None and existing.source_id != suggestion.input_source_id:
+            return existing
     return await upsert_weight(
         db,
         user_id,
@@ -479,7 +496,9 @@ def _materialize_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
 async def _materialize_learning(db: AsyncSession, user_id: str, suggestion: Suggestion):
     from app.domains.learnings.service import materialize_learning_suggestion
 
-    return await materialize_learning_suggestion(db, user_id, suggestion.parsed_data or {})
+    learning = await materialize_learning_suggestion(db, user_id, suggestion.parsed_data or {})
+    learning.input_source_id = suggestion.input_source_id
+    return learning
 
 
 async def _materialize_learning_evidence(db: AsyncSession, user_id: str, suggestion: Suggestion):

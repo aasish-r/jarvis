@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -217,6 +218,90 @@ async def test_reextract_high_confidence_task_reconciles_source_record(client, a
     user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
     tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
     assert [task.title for task in tasks] == ["Call appa"]
+
+
+async def test_reextract_journal_weight_preserves_manual_same_day_record(client, auth_headers, db):
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.core.models import User
+    from app.domains.fitness.weight_models import WeightLog
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    manual = WeightLog(
+        user_id=user_id,
+        date=date(2026, 5, 3),
+        weight_kg=80,
+        source_id=None,
+        status="confirmed",
+    )
+    db.add(manual)
+    await db.flush()
+    await client.put(
+        "/api/journal/2026-05-03",
+        headers=auth_headers,
+        json={"text": "Weight was 75kg."},
+    )
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="weight",
+                body_text="Weight was 75kg",
+                parsed_data={"weight_kg": 75},
+                confidence=0.90,
+            )
+        ]
+    )
+
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extracted),
+    ):
+        await client.post("/api/journal/2026-05-03/extract", headers=auth_headers)
+        await client.post("/api/journal/2026-05-03/extract", headers=auth_headers)
+
+    rows = (await db.scalars(select(WeightLog).where(WeightLog.user_id == user_id))).all()
+    assert [(row.id, row.weight_kg, row.source_id) for row in rows] == [(manual.id, 80, None)]
+
+
+async def test_reextract_high_confidence_learning_reconciles_source_record(
+    client, auth_headers, db
+):
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.core.models import User
+    from app.domains.learnings.models import Learning
+
+    await client.put(
+        "/api/journal/2026-05-04",
+        headers=auth_headers,
+        json={"text": "Small batches help me finish work."},
+    )
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="learning",
+                body_text="Small batches help me finish work",
+                parsed_data={
+                    "title": "Use small batches",
+                    "lesson": "Small batches help me finish work.",
+                },
+                confidence=0.90,
+            )
+        ]
+    )
+
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extracted),
+    ):
+        await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
+        await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    rows = (await db.scalars(select(Learning).where(Learning.user_id == user_id))).all()
+    assert [row.title for row in rows] == ["Use small batches"]
 
 
 async def test_extract_without_entry_returns_404(client, auth_headers):
