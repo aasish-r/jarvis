@@ -85,7 +85,7 @@ def get_lsp_references(filepath: str, function_name: str) -> list[str]:
     """Use LSP to find references to a function. Returns list of file paths that reference it.
 
     This is a placeholder for LSP integration - in practice, the /validate skill
-    uses Claude's built-in LSP tool to trace call hierarchies.
+    uses an editor LSP tool to trace call hierarchies.
     """
     # grep-based fallback for when LSP is not available
     try:

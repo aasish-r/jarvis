@@ -40,8 +40,7 @@ db-reset:
 	$(MAKE) db-migrate
 
 # ─────────────────────────── deploy ────────────────────────────
-# Targets added incrementally across the deployment plan.
-# See docs/superpowers/specs/2026-05-06-deployment-design.md
+# Deployment targets.
 
 .PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag caddy-deploy unit-deploy ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt prune-dry prune
 
@@ -124,7 +123,6 @@ db-pull:
 	deploy/scripts/db-pull.sh
 
 # Show what's on the VM disk: docker usage summary + image list.
-# See docs/superpowers/specs/2026-05-17-deploy-hygiene.md
 prune-dry:
 	deploy/scripts/ssh.sh --command='df -h / && echo --- && sudo docker system df && echo --- && sudo docker image ls --format "table {{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}"'
 

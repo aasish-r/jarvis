@@ -47,11 +47,6 @@ coverage/
 .DS_Store
 Thumbs.db
 
-# Brainstorming
-.superpowers/
-.claude/*
-!.claude/commands/
-
 # Worktrees
 .worktrees/
 

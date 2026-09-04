@@ -35,7 +35,7 @@ Screenshots from the prod walkthrough live in `docs/bug-hunt/screenshots/`.
 ```
 POST /api/tasks {"title": "x", "priority": -3}  →  200 OK, persisted as priority=-3
 ```
-The CLAUDE.md spec says priority is 1–5 but `TaskCreate.priority: int = 3` had no bound. The Tasks UI rendered `P-3`, `P0`, `P99`, `P999` on prod from real persisted rows.
+The project specification says priority is 1–5 but `TaskCreate.priority: int = 3` had no bound. The Tasks UI rendered `P-3`, `P0`, `P99`, `P999` on prod from real persisted rows.
 **Fix:** added `Field(ge=1, le=5)` to `TaskCreate.priority` and `TaskUpdate.priority`.
 **Verify:** out-of-range values now 422 with a clear message; `priority=4` happy-path still works.
 
