@@ -21,10 +21,9 @@ from app.domains.telegram.action_messages import format_action_confirmation
 logger = logging.getLogger(__name__)
 
 
-# Wording mirrors the matter-of-fact tone of outbound_messages.py — the user
-# reads this in their chat the moment a low-quality meal is staged.
-LOW_QUALITY_MEAL_NUDGE = (
-    "✓ Logged — but I couldn't confidently estimate calories for this meal. "
+# Wording mirrors the matter-of-fact tone of outbound_messages.py.
+LOW_CONFIDENCE_MEAL_NUDGE = (
+    "✓ Logged — but I wasn't confident enough to save this meal automatically. "
     "Approve or edit it in the bell when you have a moment."
 )
 
@@ -119,26 +118,17 @@ async def process_message(
         await append_entry(db, user_id, resolved_date, text)
         return {"committed": 0, "journal_appended": True, "items": []}
 
-    # Enrich meals (resolve ingredients via FoodLookup → kcal/macros). This is
-    # what the fitness-page suggestion path does, and it's what makes the
-    # quality gate below meaningful. Without enrichment, total_kcal is absent
-    # and we'd never detect "all ingredients unresolved → 0 kcal".
+    # Enrich meals before the confidence boundary. Failed enrichment is an
+    # operational error: never save or stage the unenriched meal.
     meal_items = [it for it in extraction.items if it.type == "meal"]
     if meal_items:
-        try:
-            await enrich_meal_extractions(
-                db,
-                user_id,
-                meal_items,
-                llm=llm,
-                usda_api_key=getattr(app_settings, "usda_api_key", "") or "",
-            )
-        except Exception:
-            logger.warning(
-                "Meal enrichment failed user=%s — continuing with extracted meal data",
-                user_id,
-                exc_info=True,
-            )
+        await enrich_meal_extractions(
+            db,
+            user_id,
+            meal_items,
+            llm=llm,
+            usda_api_key=getattr(app_settings, "usda_api_key", "") or "",
+        )
 
     # Apply the shared confidence decision after source enrichment and idempotency.
     committed_items = []
@@ -190,7 +180,7 @@ async def process_message(
                 "id": s.id,
                 "type": s.type,
                 "body_text": s.body_text,
-                "nudge_text": LOW_QUALITY_MEAL_NUDGE if s.type == "meal" else None,
+                "nudge_text": LOW_CONFIDENCE_MEAL_NUDGE if s.type == "meal" else None,
             }
             for s in pending_suggestions_created
         ],

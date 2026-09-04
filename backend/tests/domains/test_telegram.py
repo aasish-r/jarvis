@@ -482,14 +482,10 @@ async def test_process_message_low_confidence_weight_stages_suggestion(db):
     assert rows == []
 
 
-# --- Meal extraction quality gate (regression for prod data corruption) ---
+# --- Meal confidence routing ---
 
 
-async def test_process_message_low_quality_meal_gates_to_suggestion(db):
-    """A meal extraction with meal_type=None and ingredients=[] (the prod
-    'mango' case) must NOT be auto-committed. It should land as a pending
-    Suggestion in the bell so the user can review/edit it.
-    """
+async def test_process_message_low_confidence_meal_stages_suggestion(db):
     from app.domains.nutrition.models import NutritionLog
     from app.domains.suggestions.models import Suggestion as SuggestionModel
 
@@ -518,7 +514,6 @@ async def test_process_message_low_quality_meal_gates_to_suggestion(db):
             db, user.id, "I had a mango", message_id=900, chat_id="60001"
         )
 
-    # Must NOT auto-commit — would have been an IntegrityError + NULL macros.
     assert result["committed"] == 0
     assert result["journal_appended"] is False
 
@@ -527,7 +522,7 @@ async def test_process_message_low_quality_meal_gates_to_suggestion(db):
         .scalars()
         .all()
     )
-    assert nutrition_rows == [], "Low-quality meal must not write a NutritionLog"
+    assert nutrition_rows == []
 
     sugg_rows = (
         (
@@ -548,6 +543,83 @@ async def test_process_message_low_quality_meal_gates_to_suggestion(db):
     pending_summary = result.get("pending_suggestions") or []
     assert len(pending_summary) == 1
     assert pending_summary[0]["nudge_text"]
+
+
+async def test_process_message_high_confidence_thin_meal_uses_generic_policy(db):
+    from app.domains.nutrition.models import NutritionLog
+
+    user = await _create_user(db, "mealgeneric@test.com")
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal",
+                body_text="I had a mango",
+                parsed_data={"meal_type": None, "description": "mango", "ingredients": []},
+                confidence=0.70,
+            )
+        ]
+    )
+
+    with (
+        patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls,
+        patch(
+            "app.domains.telegram.inbound.enrich_meal_extractions",
+            AsyncMock(return_value=extracted.items),
+        ),
+    ):
+        mock_engine_cls.return_value.run = AsyncMock(return_value=extracted)
+        result = await process_message(
+            db, user.id, "I had a mango", message_id=905, chat_id="60006"
+        )
+
+    assert result["committed"] == 1
+    assert result["pending_suggestions"] == []
+    rows = (await db.scalars(select(NutritionLog).where(NutritionLog.user_id == user.id))).all()
+    assert len(rows) == 1
+    assert rows[0].meal_type == "meal"
+
+
+async def test_process_message_meal_enrichment_failure_is_operational(db):
+    from app.domains.nutrition.models import NutritionLog
+    from app.domains.suggestions.models import Suggestion as SuggestionModel
+
+    user = await _create_user(db, "mealenrichfail@test.com")
+    extracted = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal",
+                body_text="Lunch was paneer",
+                parsed_data={
+                    "meal_type": "lunch",
+                    "description": "paneer",
+                    "ingredients": [
+                        {"raw_text": "paneer", "name": "paneer", "qty": 1, "unit": "serving"}
+                    ],
+                },
+                confidence=0.90,
+            )
+        ]
+    )
+
+    with (
+        patch("app.domains.telegram.inbound.ExtractionEngine") as mock_engine_cls,
+        patch(
+            "app.domains.telegram.inbound.enrich_meal_extractions",
+            AsyncMock(side_effect=RuntimeError("lookup failed")),
+        ),
+    ):
+        mock_engine_cls.return_value.run = AsyncMock(return_value=extracted)
+        with pytest.raises(RuntimeError, match="lookup failed"):
+            await process_message(db, user.id, "Lunch was paneer", message_id=906, chat_id="60007")
+
+    nutrition = (
+        await db.scalars(select(NutritionLog).where(NutritionLog.user_id == user.id))
+    ).all()
+    suggestions = (
+        await db.scalars(select(SuggestionModel).where(SuggestionModel.user_id == user.id))
+    ).all()
+    assert nutrition == []
+    assert suggestions == []
 
 
 async def test_process_message_full_meal_auto_commits(db):

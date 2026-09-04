@@ -166,9 +166,10 @@ async def test_extract_creates_suggestions(client, auth_headers):
     assert len(suggestions.json()) == 2
 
 
-async def test_extract_high_confidence_task_saves_without_suggestion(client, auth_headers, db):
+async def test_reextract_high_confidence_task_reconciles_source_record(client, auth_headers, db):
     from sqlalchemy import select
 
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
     from app.domains.tasks.models import Task
 
@@ -177,45 +178,45 @@ async def test_extract_high_confidence_task_saves_without_suggestion(client, aut
         headers=auth_headers,
         json={"text": "Need to call amma."},
     )
-    triage_json = json.dumps(
-        {
-            "has_tasks": True,
-            "has_fitness": False,
-            "has_nutrition": False,
-            "has_sleep": False,
-            "has_mental": False,
-            "has_events": False,
-        }
+    first = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="task",
+                body_text="Call amma",
+                parsed_data={"title": "Call amma", "priority": 3},
+                confidence=0.70,
+            )
+        ]
     )
-    extract_json = json.dumps(
-        {
-            "items": [
-                {
-                    "type": "task",
-                    "body_text": "Call amma",
-                    "parsed_data": {"title": "Call amma", "priority": 3},
-                    "goal_id": None,
-                    "confidence": 0.70,
-                }
-            ]
-        }
+    second = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="task",
+                body_text="Call appa",
+                parsed_data={"title": "Call appa", "priority": 3},
+                confidence=0.70,
+            )
+        ]
     )
-    call_count = 0
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(side_effect=[first, second]),
+    ):
+        first_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
+        await client.put(
+            "/api/journal/2026-05-02",
+            headers=auth_headers,
+            json={"text": "Need to call appa."},
+        )
+        second_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
 
-    async def mock_acompletion(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        return _mock_llm_response(triage_json if call_count == 1 else extract_json)
-
-    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
-        response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
-
-    assert response.status_code == 200
-    assert response.json()["suggestion_count"] == 0
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+    assert second_response.json()["suggestion_count"] == 0
     assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
     user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
-    task = await db.scalar(select(Task).where(Task.user_id == user_id, Task.title == "Call amma"))
-    assert task is not None
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert [task.title for task in tasks] == ["Call appa"]
 
 
 async def test_extract_without_entry_returns_404(client, auth_headers):
