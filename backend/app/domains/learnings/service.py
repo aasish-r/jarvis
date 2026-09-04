@@ -107,13 +107,14 @@ async def materialize_learning_suggestion(
     validated_data = validated.model_dump()
     if input_source_id is not None:
         existing = await db.scalar(
-            select(Learning).where(
-                Learning.user_id == user_id,
-                Learning.input_source_id == input_source_id,
+            select(Learning).filter_by(
+                user_id=user_id,
+                input_source_id=input_source_id,
+                **validated_data,
             )
         )
         if existing is not None:
-            return await update_learning(db, existing, validated_data)
+            return existing
         validated_data["input_source_id"] = input_source_id
     return await create_learning(db, user_id, validated_data)
 
