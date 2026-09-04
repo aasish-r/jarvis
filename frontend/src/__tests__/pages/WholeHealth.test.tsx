@@ -2,16 +2,16 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { useHealthTimelineMock, useHealthProfileMock } = vi.hoisted(() => ({ useHealthTimelineMock: vi.fn(), useHealthProfileMock: vi.fn() }));
+const { useHealthTimelineMock, useHealthCycleRailMock, useHealthProfileMock } = vi.hoisted(() => ({ useHealthTimelineMock: vi.fn(), useHealthCycleRailMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../hooks/useHealthTimeline", () => ({ useHealthTimeline: useHealthTimelineMock }));
+vi.mock("../../hooks/useHealthCycleRail", () => ({ useHealthCycleRail: useHealthCycleRailMock }));
 vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 
 import { WholeHealth } from "../../pages/WholeHealth";
 
 const timeline = [
-  { item_type: "occurrence" as const, occurrence_id: "open-1", issue_id: "headache", issue_name: "Headache", domain: "physical" as const, start_date: "2026-07-20", end_date: "2026-07-22", severity: 2, context: null, issue_status: "open" as const, cycle_timing: "3 days after your recorded period ended" },
+  { item_type: "occurrence" as const, occurrence_id: "open-1", issue_id: "headache", issue_name: "Headache", domain: "physical" as const, start_date: "2026-07-20", end_date: "2026-07-22", severity: 2, context: null, issue_status: "open" as const },
   { item_type: "occurrence" as const, occurrence_id: "resolved-1", issue_id: "resolved", issue_name: "Resolved headache", domain: "physical" as const, start_date: "2026-07-18", end_date: "2026-07-19", severity: 1, context: null, issue_status: "resolved" as const },
-  { item_type: "period" as const, period_id: "period-1", start_date: "2026-07-21", end_date: "2026-07-23", flow_summary: "medium to light" },
 ];
 
 function renderPage() { return render(<MemoryRouter><WholeHealth /></MemoryRouter>); }
@@ -19,23 +19,28 @@ function renderPage() { return render(<MemoryRouter><WholeHealth /></MemoryRoute
 describe("WholeHealth", () => {
   beforeEach(() => {
     useHealthTimelineMock.mockReturnValue({ items: timeline, loading: false });
+    useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [{ start_date: "2026-07-21", end_date: "2026-07-23" }], estimate: { start_date: "2026-08-18", end_date: "2026-08-22", late_days: 2 } }, loading: false, isError: false });
     useHealthProfileMock.mockReturnValue({ profiles: [], role: "owner", canAdd: true, canAddPeriod: true, canViewPeriod: true, canManageBriefs: true, setProfileUserId: vi.fn() });
   });
 
-  it("shows open concerns and compact period spans by default", () => {
+  it("shows cycle context only in the rail", () => {
     renderPage();
-    expect(screen.getByText("Period")).toBeVisible();
+    expect(screen.getByRole("heading", { name: /cycle context/i })).toBeVisible();
+    expect(screen.getByText("Recorded 2026-07-21 – 2026-07-23")).toBeVisible();
+    expect(screen.getByText("Estimated from recorded history")).toBeVisible();
+    expect(screen.getByText("Estimated start passed by 2 days")).toBeVisible();
+    expect(screen.getByText("1 days before recorded period")).toBeVisible();
     expect(screen.getByText("Headache")).toBeVisible();
     expect(screen.queryByText("Resolved headache")).not.toBeInTheDocument();
     expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: "open" }), undefined);
-    expect(screen.getByText("Cycle at onset")).toBeVisible();
+    expect(screen.queryByText(/cycle at onset/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^period$/i)).not.toBeInTheDocument();
   });
 
-  it("moves resolved concerns to archive without removing periods", async () => {
+  it("moves resolved concerns to archive", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("link", { name: /view archive/i }));
     expect(screen.getByText("Resolved headache")).toBeVisible();
-    expect(screen.getByText("Period")).toBeVisible();
     expect(screen.queryByText("Headache")).not.toBeInTheDocument();
     expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: "resolved" }), undefined);
   });
@@ -47,10 +52,29 @@ describe("WholeHealth", () => {
     expect(screen.getByRole("heading", { name: "Maya’s health record" })).toBeVisible();
   });
 
-  it("only renders cycle timing when it is returned", () => {
-    useHealthTimelineMock.mockReturnValue({ items: timeline.map((item) => item.item_type === "occurrence" ? { ...item, cycle_timing: null } : item), loading: false });
+  it("shows the quiet connection guidance for an authorized empty rail", () => {
+    useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [], estimate: null }, loading: false, isError: false });
     renderPage();
-    expect(screen.queryByText("Cycle at onset")).not.toBeInTheDocument();
+    expect(screen.getByText(/connect health connect for cycle context/i)).toBeVisible();
+  });
+
+  it("renders only an expected-start marker when no estimate end is available", () => {
+    useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [], estimate: { start_date: "2026-08-18", end_date: null, late_days: 0 } }, loading: false, isError: false });
+    renderPage();
+    expect(screen.getByText("Expected start 2026-08-18")).toBeVisible();
+  });
+
+  it("keeps rail errors factual and retry-safe", () => {
+    useHealthCycleRailMock.mockReturnValue({ rail: undefined, loading: false, isError: true });
+    renderPage();
+    expect(screen.getByText(/cycle context could not be refreshed/i)).toBeVisible();
+  });
+
+  it("hides cycle context completely without period access", () => {
+    useHealthProfileMock.mockReturnValue({ profiles: [], role: "viewer", canAdd: false, canViewPeriod: false, canManageBriefs: false, setProfileUserId: vi.fn() });
+    renderPage();
+    expect(screen.queryByRole("heading", { name: /cycle context/i })).not.toBeInTheDocument();
+    expect(useHealthCycleRailMock).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined, false);
   });
 
   it("shows an error instead of the empty state", () => {

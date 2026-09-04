@@ -622,6 +622,14 @@ export interface FitnessWorkoutItem {
   calories_burned: number | null;
   calorie_source: string | null;
   notes: string | null;
+  source_kind?: string;
+  source_label?: string | null;
+  started_at?: string | null;
+}
+
+export interface FitnessActivity {
+  steps: number;
+  source_label: string | null;
 }
 
 export interface FitnessDashboard {
@@ -632,6 +640,7 @@ export interface FitnessDashboard {
   cheat_budget: FitnessCheatBudget;
   meals: FitnessMealSummary[];
   workouts: FitnessWorkoutItem[];
+  activity?: FitnessActivity | null;
 }
 
 export interface FocusHabit {
