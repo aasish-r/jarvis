@@ -4,7 +4,7 @@ const { getMock, postMock, patchMock, putMock } = vi.hoisted(() => ({ getMock: v
 
 vi.mock("../../api/client", () => ({ default: { get: getMock, post: postMock, patch: patchMock, put: putMock } }));
 
-import { getHealthTimeline, inviteHealthAccess, listHealthProfiles, putBleedDay, updateHealthAccessRole } from "../../api/health";
+import { getHealthConnectRail, getHealthTimeline, inviteHealthAccess, listHealthProfiles, updateHealthAccessRole } from "../../api/health";
 
 describe("health API", () => {
   it("sends the selected profile owner with timeline requests", async () => {
@@ -21,16 +21,19 @@ describe("health API", () => {
     await expect(listHealthProfiles()).resolves.toEqual([{ user_id: "self-1", name: "Aram", role: "owner", period_role: "none" }, { user_id: "owner-2", name: "Maya", role: "manager", period_role: "contributor" }]);
   });
 
-  it("sends period roles and selected profile to access and period APIs", async () => {
+  it("sends period roles to access APIs", async () => {
     postMock.mockResolvedValue({ data: {} });
     patchMock.mockResolvedValue({ data: {} });
-    putMock.mockResolvedValue({ data: {} });
     await inviteHealthAccess("maya@example.com", "viewer", "none");
     await updateHealthAccessRole("grant-1", "manager", "viewer");
-    await putBleedDay("2026-09-01", { date: "2026-09-01", flow: "light" }, "owner-2");
     expect(postMock).toHaveBeenCalledWith("/health/access", { email: "maya@example.com", role: "viewer", period_role: "none" });
     expect(patchMock).toHaveBeenCalledWith("/health/access/grant-1", { role: "manager", period_role: "viewer" });
-    expect(putMock).toHaveBeenCalledWith("/health/period/2026-09-01", { date: "2026-09-01", flow: "light" }, { params: { profile_user_id: "owner-2" } });
+  });
+
+  it("queries the cycle rail for the selected profile and date range", async () => {
+    getMock.mockResolvedValue({ data: { recorded: [], estimate: null } });
+    await getHealthConnectRail("2026-09-01", "2026-09-04", "owner-2");
+    expect(getMock).toHaveBeenCalledWith("/health-connect/rail", { params: { date_from: "2026-09-01", date_to: "2026-09-04", profile_user_id: "owner-2" } });
   });
 
   it("omits an unspecified period role", async () => {

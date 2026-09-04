@@ -113,6 +113,7 @@ export function Fitness() {
           ))}
 
           {dashboard && <FitnessStatRow dashboard={dashboard} />}
+          {dashboard?.activity && <p className="-mt-4 mb-6 text-sm text-text-muted">{dashboard.activity.steps.toLocaleString()} steps · {dashboard.activity.source_label ?? "Health Connect"}</p>}
           {dashboard && (
             <DayWorkoutsList
               workouts={dashboard.workouts}

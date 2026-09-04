@@ -12,8 +12,8 @@ import {
 } from "../../contexts/HealthProfileContext";
 
 function SelectedProfile() {
-  const { canAdd, canManageBriefs, canManageRecords, canViewPeriod, canAddPeriod, canManagePeriod, profile, setProfileUserId } = useHealthProfile();
-  return <><p>{profile ? `${profile.name}’s health` : "Loading"}</p><p data-testid="permissions">{`${canAdd}/${canManageRecords}/${canManageBriefs}`}</p><p data-testid="period-permissions">{`${canViewPeriod}/${canAddPeriod}/${canManagePeriod}`}</p><button type="button" onClick={() => setProfileUserId("owner-2")}>Select Maya</button></>;
+  const { canAdd, canManageBriefs, canManageRecords, canViewPeriod, profile, setProfileUserId } = useHealthProfile();
+  return <><p>{profile ? `${profile.name}’s health` : "Loading"}</p><p data-testid="permissions">{`${canAdd}/${canManageRecords}/${canManageBriefs}`}</p><p data-testid="period-permissions">{String(canViewPeriod)}</p><button type="button" onClick={() => setProfileUserId("owner-2")}>Select Maya</button></>;
 }
 
 function Location() {
@@ -85,7 +85,7 @@ describe("HealthProfileContext", () => {
     ]);
     const view = renderProfileProvider("/health?profile=owner-2");
     await screen.findByText("Maya’s health");
-    expect(screen.getByTestId("period-permissions")).toHaveTextContent("false/false/false");
+    expect(screen.getByTestId("period-permissions")).toHaveTextContent("false");
     view.unmount();
     listProfilesMock.mockResolvedValue([
       { user_id: "self-1", name: "Aram", role: "owner", period_role: "none" },
@@ -93,6 +93,6 @@ describe("HealthProfileContext", () => {
     ]);
     renderProfileProvider("/health?profile=owner-2");
     await screen.findByText("Maya’s health");
-    expect(screen.getByTestId("period-permissions")).toHaveTextContent("true/true/true");
+    expect(screen.getByTestId("period-permissions")).toHaveTextContent("true");
   });
 });

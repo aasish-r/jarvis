@@ -151,18 +151,6 @@ vi.mock("../../api/profile", () => ({
   })),
   putProfile: vi.fn(),
 }));
-vi.mock("../../api/health", () => ({
-  listHealthIssues: vi.fn(async () => []),
-  getHealthIssue: vi.fn(),
-  getBleedDays: vi.fn(async () => []),
-  putBleedDay: vi.fn(),
-  deleteBleedDay: vi.fn(),
-  getCycleContext: vi.fn(async () => ({ cycles: [], predicted: [] })),
-  startCycle: vi.fn(),
-  endCycle: vi.fn(),
-  deleteCycle: vi.fn(),
-}));
-
 import { getDashboard, getMeals, postCapture } from "../../api/fitness";
 import { getProfile } from "../../api/profile";
 import { Fitness } from "../../pages/Fitness";
@@ -179,6 +167,16 @@ function wrap(initial = "/fitness") {
 }
 
 describe("Fitness page", () => {
+  it("shows imported daily steps in the Physical dashboard", async () => {
+    vi.mocked(getDashboard).mockResolvedValueOnce({
+      date: "2026-05-11", weight: null,
+      kcal: { consumed: 0, target: null, deficit_today: null, deficit_week_cum: 0, deficit_week_needed: null, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
+      workout: null, cheat_budget: { meals_used: 0, meals_limit: 2, workouts_skipped_used: 0, workouts_skipped_limit: 1, week_start: "2026-05-11" }, meals: [], workouts: [], activity: { steps: 7412, source_label: "Health Connect" },
+    } as never);
+    render(wrap());
+    expect(await screen.findByText("7,412 steps · Health Connect")).toBeVisible();
+  });
+
   it("renders the Fitness tab by default with stat row + capture box", async () => {
     render(wrap());
     expect(await screen.findByRole("heading", { name: "Physical" })).toBeInTheDocument();
