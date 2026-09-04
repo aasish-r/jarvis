@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 import bcrypt
 from sqlalchemy import select
@@ -152,3 +152,85 @@ async def test_dashboard_includes_imported_steps_and_source_label(db, sample_use
     assert dashboard["activity"] == {"steps": 8123, "source_label": "Health Connect"}
     assert dashboard["workouts"][0]["source_kind"] == "health_connect"
     assert dashboard["workouts"][0]["source_label"] == "Health Connect"
+
+
+async def test_disconnect_rejects_later_device_sync(client, db):
+    registration = await client.post(
+        "/api/auth/register",
+        json={"email": "disconnect@e.com", "password": "p", "name": "Disconnect"},
+    )
+    credential = "device-test-value"
+    device = WellbeingDevice(
+        user_id=registration.json()["user"]["id"],
+        name="Pixel",
+        token_hash=bcrypt.hashpw(credential.encode(), bcrypt.gensalt()).decode(),
+    )
+    db.add(device)
+    await db.flush()
+    headers = {"Authorization": f"Bearer {registration.json()['token']}"}
+    assert (await client.post("/api/health-connect/disconnect", headers=headers)).status_code == 200
+
+    response = await client.post(
+        "/api/health-connect/sync",
+        headers={"Authorization": f"Bearer {device.id}.{credential}"},
+        json={"cursor": "after-disconnect"},
+    )
+
+    assert response.status_code == 409
+
+
+async def test_rail_estimate_uses_history_outside_requested_range(client, db):
+    registration = await client.post(
+        "/api/auth/register", json={"email": "rail@e.com", "password": "p", "name": "Rail"}
+    )
+    user_id = registration.json()["user"]["id"]
+    from app.domains.health.models import MenstrualCycle
+
+    db.add_all(
+        [
+            MenstrualCycle(
+                user_id=user_id,
+                source_record_id="old-1",
+                start_date=date(2026, 1, 1),
+                end_date=date(2026, 1, 5),
+            ),
+            MenstrualCycle(
+                user_id=user_id,
+                source_record_id="old-2",
+                start_date=date(2026, 1, 29),
+                end_date=date(2026, 2, 2),
+            ),
+        ]
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/health-connect/rail?date_from=2026-02-20&date_to=2026-02-25",
+        headers={"Authorization": f"Bearer {registration.json()['token']}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recorded"] == []
+    assert response.json()["estimate"]["start_date"] == "2026-02-26"
+
+
+async def test_dashboard_exposes_imported_workout_started_at(db, sample_user):
+    from app.domains.fitness.dashboard import build_dashboard
+    from app.domains.fitness.models import PhysicalFitnessLog
+
+    db.add(
+        PhysicalFitnessLog(
+            user_id=sample_user.id,
+            date=date(2026, 8, 4),
+            log_type="workout",
+            status="confirmed",
+            source_kind="health_connect",
+            source_record_id="workout-started-at",
+            started_at=datetime(2026, 8, 4, 8, 15),
+        )
+    )
+    await db.flush()
+
+    dashboard = await build_dashboard(db, sample_user.id, date(2026, 8, 4))
+
+    assert dashboard["workouts"][0]["started_at"] == "2026-08-04T08:15:00"

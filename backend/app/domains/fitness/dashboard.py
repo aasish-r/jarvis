@@ -208,6 +208,7 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
                 "notes": w.notes,
                 "source_kind": w.source_kind,
                 "source_label": w.source_label,
+                "started_at": w.started_at.isoformat() if w.started_at else None,
             }
             for w in today_workouts
         ],

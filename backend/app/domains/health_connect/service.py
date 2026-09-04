@@ -95,11 +95,12 @@ async def sync_health_connect(
         else:
             record.steps, record.source_label = row.steps, row.source_label
     sync = await db.get(HealthConnectSync, user_id)
+    if sync and sync.disconnected_at is not None:
+        raise ValueError("Health Connect is disconnected")
     if sync is None:
         sync = HealthConnectSync(user_id=user_id)
         db.add(sync)
     sync.connected_at = sync.connected_at or datetime.now()
-    sync.disconnected_at = None
     sync.last_synced_at = datetime.now()
     sync.cursor = data.cursor
     await db.flush()
