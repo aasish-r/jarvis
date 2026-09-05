@@ -15,6 +15,7 @@ import { useAiPlan } from "../hooks/useAiPlan";
 import { useAuth } from "../hooks/useAuth";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
+import { useFocusSession } from "../hooks/useFocusSession";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
@@ -72,6 +73,7 @@ export function Planner() {
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
   const { createSlot, updateSlot, deleteSlot } = usePlannerSlots(selectedDate);
+  const { startFocus, isStarting, startError } = useFocusSession(selectedDate);
   const { settings, update: updateSettings } = useSettings();
   const { user } = useAuth();
   const { data: goals = [] } = useGoals();
@@ -107,6 +109,9 @@ export function Planner() {
         matchesLifeAreaFilter(block.life_area, lifeAreaFilter),
       ),
     [dayPlan?.scheduled_blocks, lifeAreaFilter],
+  );
+  const hasRunningFocus = (dayPlan?.scheduled_blocks ?? []).some(
+    (block) => block.block_type === "focus" && block.status === "in_progress",
   );
   const filteredTaskRailTasks = useMemo(
     () =>
@@ -253,6 +258,7 @@ export function Planner() {
         target.zone === "grid-slot"
       ) {
         const block = source.block as PlannerTimeBlock;
+        if (block.status === "in_progress" || !block.ends_at) return;
         const newStartsAt = target.startsAt as string; // e.g. "11:00"
         const newStartsAtIso = `${selectedDate}T${newStartsAt}:00`;
 
@@ -318,6 +324,10 @@ export function Planner() {
           <PlannerHeader
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
+            onStartFocus={startFocus}
+            hasRunningFocus={hasRunningFocus}
+            isStartingFocus={isStarting}
+            startFocusError={startError}
           />
 
           <div className="border-b border-border-subtle px-4 py-2">
@@ -478,7 +488,7 @@ export function Planner() {
             <p className="text-[10px] uppercase tracking-wider text-text-dim">Scheduled slot</p>
             <p className="mt-1 text-base font-medium text-text-primary">{notificationBlock.title}</p>
             <p className="mt-1 text-sm text-text-muted">
-              {notificationBlock.starts_at.slice(11, 16)} – {notificationBlock.ends_at.slice(11, 16)}
+              {notificationBlock.starts_at.slice(11, 16)} – {notificationBlock.ends_at?.slice(11, 16) ?? "Running"}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button

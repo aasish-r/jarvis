@@ -41,6 +41,18 @@ export async function cancelSlot(id: string): Promise<void> {
   await api.post(`/planner/slots/${id}/cancel`, {});
 }
 
+export async function startFocusSession(): Promise<PlannerTimeBlock> {
+  const res = await api.post<PlannerTimeBlock>("/planner/focus-sessions/start", undefined, {
+    validateStatus: (status) => status === 200 || status === 409,
+  });
+  return res.data;
+}
+
+export async function finishFocusSession(id: string): Promise<PlannerTimeBlock> {
+  const res = await api.post<PlannerTimeBlock>(`/planner/focus-sessions/${id}/finish`);
+  return res.data;
+}
+
 // ---- AI Day Plan endpoints (Phase 11) ----
 
 export async function generateAiPlan(date: string, planning_answer?: string): Promise<AiPlanResponse> {

@@ -4,13 +4,24 @@ import { DateStrip } from "./DateStrip";
 interface Props {
   selectedDate: string;
   onSelectDate: (date: string) => void;
+  onStartFocus?: () => void;
+  hasRunningFocus?: boolean;
+  isStartingFocus?: boolean;
+  startFocusError?: boolean;
 }
 
 function todayDate(): string {
   return todayLocalIso();
 }
 
-export function PlannerHeader({ selectedDate, onSelectDate }: Props) {
+export function PlannerHeader({
+  selectedDate,
+  onSelectDate,
+  onStartFocus,
+  hasRunningFocus = false,
+  isStartingFocus = false,
+  startFocusError = false,
+}: Props) {
   const today = todayDate();
 
   return (
@@ -25,6 +36,24 @@ export function PlannerHeader({ selectedDate, onSelectDate }: Props) {
         onSelect={onSelectDate}
         allNavigable
       />
+
+      {selectedDate === today && !hasRunningFocus && onStartFocus && (
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onStartFocus}
+            disabled={isStartingFocus}
+            className="rounded-md bg-bg-button-primary px-3 py-1.5 text-[11px] font-medium text-text-oncard-dark transition-colors hover:bg-accent-gold disabled:cursor-wait disabled:opacity-60"
+          >
+            {isStartingFocus ? "Starting focus..." : "Start focus"}
+          </button>
+          {startFocusError && (
+            <span className="text-[11px] text-accent-red">
+              Couldn&apos;t start focus. Try again.
+            </span>
+          )}
+        </div>
+      )}
 
       {selectedDate !== today && (
         <button

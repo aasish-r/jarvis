@@ -164,7 +164,7 @@ export function TimeGrid({
       if (document.visibilityState === "visible") handleReturn();
     };
 
-    const interval = window.setInterval(refreshNow, 60_000);
+    const interval = window.setInterval(refreshNow, 1_000);
     window.addEventListener("focus", handleReturn);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
@@ -271,6 +271,7 @@ export function TimeGrid({
             onDelete={onDeleteBlock}
             onResize={onResizeBlock}
             onUpdate={onUpdateBlock}
+            now={now}
           />
         ))}
 

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   createSlot: vi.fn(),
   updateSlot: vi.fn(),
   deleteSlot: vi.fn(),
+  startFocus: vi.fn(),
   generate: vi.fn(),
   acceptBlock: vi.fn(),
   rejectBlock: vi.fn(),
@@ -118,6 +119,14 @@ vi.mock("../../hooks/usePlannerSlots", () => ({
   }),
 }));
 
+vi.mock("../../hooks/useFocusSession", () => ({
+  useFocusSession: () => ({
+    startFocus: mocks.startFocus,
+    isStarting: false,
+    startError: false,
+  }),
+}));
+
 vi.mock("../../hooks/useAiPlan", () => ({
   useAiPlan: () => mocks.aiPlan,
 }));
@@ -151,6 +160,7 @@ beforeEach(() => {
   mocks.createSlot.mockReset();
   mocks.updateSlot.mockReset();
   mocks.deleteSlot.mockReset();
+  mocks.startFocus.mockReset();
   mocks.generate.mockReset();
   mocks.acceptBlock.mockReset();
   mocks.rejectBlock.mockReset();
@@ -272,6 +282,32 @@ beforeEach(() => {
 });
 
 describe("Planner", () => {
+  it("starts focus from the header and hides it for a recovered running block", () => {
+    const { unmount } = renderPlanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    expect(mocks.startFocus).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    mocks.dayPlan.dayPlan?.scheduled_blocks.push({
+      id: "focus-running",
+      title: "Focus session",
+      starts_at: `${todayLocalIso()}T09:00:00Z`,
+      ends_at: null,
+      block_type: "focus",
+      source: "manual",
+      status: "in_progress",
+      life_area: "personal",
+      effort_category: null,
+      notes: null,
+      tasks: [],
+    });
+    renderPlanner();
+
+    expect(screen.queryByRole("button", { name: "Start focus" })).toBeNull();
+  });
+
   it("hydrates the selected day from the URL", () => {
     renderPlanner("/planner?date=2026-05-28");
 
