@@ -8,6 +8,7 @@ from datetime import date as date_type
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,12 +37,14 @@ from app.domains.planner.service import (
     create_slot,
     delete_session_feedback,
     extract_and_attach_learning,
+    finish_focus_session,
     get_session_feedback,
     get_slot,
     list_slots_for_day,
     mark_session_done,
     mark_session_missed,
     snooze_slot,
+    start_focus_session,
     update_session_feedback,
     update_slot,
 )
@@ -88,6 +91,36 @@ async def get_day_plan(
         d = await today(db, current_user.id)
 
     return await compute_day(db, current_user.id, d)
+
+
+@router.post("/focus-sessions/start", response_model=TimeBlockOut)
+async def start_focus_session_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block, created = await start_focus_session(db, current_user.id)
+    await db.commit()
+    payload = TimeBlockOut.model_validate(block).model_dump(mode="json")
+    if not created:
+        return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=payload)
+    return payload
+
+
+@router.post("/focus-sessions/{slot_id}/finish", response_model=TimeBlockOut)
+async def finish_focus_session_route(
+    slot_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, current_user.id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        updated = await finish_focus_session(db, current_user.id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
+    return TimeBlockOut.model_validate(updated)
 
 
 @router.post("/slots", response_model=TimeBlockOut)

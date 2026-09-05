@@ -1,0 +1,108 @@
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import select
+
+_TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
+
+
+@pytest.fixture
+async def auth_and_user(client):
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "focus@example.com", "password": _TEST_PASSWORD, "name": "Focus User"},
+    )
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
+
+
+async def test_start_focus_session_persists_an_active_focus_block(client, auth_and_user):
+    headers, _ = auth_and_user
+
+    response = await client.post("/api/planner/focus-sessions/start", headers=headers)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["title"] == "Focus session"
+    assert body["block_type"] == "focus"
+    assert body["status"] == "in_progress"
+    assert body["ends_at"] is None
+
+
+async def test_duplicate_start_returns_the_existing_active_session(client, auth_and_user):
+    headers, _ = auth_and_user
+    started = await client.post("/api/planner/focus-sessions/start", headers=headers)
+
+    duplicate = await client.post("/api/planner/focus-sessions/start", headers=headers)
+
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["id"] == started.json()["id"]
+    assert duplicate.json()["ends_at"] is None
+
+
+async def test_day_list_includes_the_active_focus_session(client, auth_and_user):
+    headers, _ = auth_and_user
+    started = await client.post("/api/planner/focus-sessions/start", headers=headers)
+
+    listed = await client.get(
+        "/api/planner/day",
+        headers=headers,
+        params={"date": datetime.now(UTC).date().isoformat()},
+    )
+
+    assert listed.status_code == 200, listed.text
+    assert [slot["id"] for slot in listed.json()["scheduled_blocks"]] == [started.json()["id"]]
+
+
+async def test_finish_focus_session_stores_server_end_time_and_allows_checkin(
+    client, auth_and_user
+):
+    headers, _ = auth_and_user
+    started = await client.post("/api/planner/focus-sessions/start", headers=headers)
+
+    finished = await client.post(
+        f"/api/planner/focus-sessions/{started.json()['id']}/finish", headers=headers
+    )
+
+    assert finished.status_code == 200, finished.text
+    assert finished.json()["status"] == "done"
+    assert finished.json()["ends_at"] is not None
+    checkin = await client.post(
+        f"/api/planner/slots/{started.json()['id']}/feedback", headers=headers, json={}
+    )
+    assert checkin.status_code == 200, checkin.text
+
+
+async def test_finish_rejects_unknown_other_users_and_non_running_slots(client, auth_and_user):
+    headers, _ = auth_and_user
+    started = await client.post("/api/planner/focus-sessions/start", headers=headers)
+    slot_id = started.json()["id"]
+
+    unknown = await client.post("/api/planner/focus-sessions/missing/finish", headers=headers)
+    assert unknown.status_code == 404
+    other = await client.post(
+        "/api/auth/register",
+        json={"email": "other-focus@example.com", "password": _TEST_PASSWORD, "name": "Other"},
+    )
+    other_headers = {"Authorization": f"Bearer {other.json()['token']}"}
+    assert (
+        await client.post(f"/api/planner/focus-sessions/{slot_id}/finish", headers=other_headers)
+    ).status_code == 404
+
+    assert (
+        await client.post(f"/api/planner/focus-sessions/{slot_id}/finish", headers=headers)
+    ).status_code == 200
+    assert (
+        await client.post(f"/api/planner/focus-sessions/{slot_id}/finish", headers=headers)
+    ).status_code == 409
+
+
+async def test_in_progress_focus_sessions_do_not_schedule_notifications(client, db, auth_and_user):
+    from app.domains.notifications.models import Notification
+
+    headers, _ = auth_and_user
+    response = await client.post("/api/planner/focus-sessions/start", headers=headers)
+
+    notifications = (await db.execute(select(Notification))).scalars().all()
+    assert response.status_code == 200, response.text
+    assert notifications == []

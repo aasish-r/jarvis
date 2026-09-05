@@ -51,7 +51,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
         block_out = block_out.model_copy(
             update={
                 "starts_at": block_out.starts_at.astimezone(tz),
-                "ends_at": block_out.ends_at.astimezone(tz),
+                "ends_at": block_out.ends_at.astimezone(tz) if block_out.ends_at else None,
             }
         )
         if block.block_type in {"focus", "task"}:
@@ -67,7 +67,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     focus_windows = [
         (block.starts_at, block.ends_at)
         for block in day_blocks
-        if block.block_type in {"focus", "task"}
+        if block.block_type in {"focus", "task"} and block.ends_at is not None
     ]
     dw_payload = await planner_day_wellbeing(db, user_id, d, focus_blocks=focus_windows)
     focus_summary = await get_focus_summary(db, user_id, d)

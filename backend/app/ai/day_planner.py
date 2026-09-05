@@ -125,6 +125,7 @@ def material_tradeoff_question(day_plan, preferences: list[dict]) -> dict | None
     committed_minutes = sum(
         max(0, int((block.ends_at - block.starts_at).total_seconds() // 60))
         for block in day_plan.scheduled_blocks
+        if block.ends_at is not None
     )
     if len(preferred) < 2 or preferred_minutes <= max(0, 14 * 60 - committed_minutes):
         return None

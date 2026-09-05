@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Table, Text, func
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Table, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.models import Base
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from app.domains.tasks.models import Task
 
 LifeArea = Literal["work", "personal"]
-SessionStatus = Literal["planned", "done", "missed", "cancelled"]
+SessionStatus = Literal["planned", "in_progress", "done", "missed", "cancelled"]
 MissedReason = Literal[
     "tired",
     "interrupted",
@@ -44,7 +44,16 @@ time_block_tasks = Table(
 
 class TimeBlock(Base):
     __tablename__ = "time_blocks"
-    __table_args__ = (Index("ix_time_blocks_user_starts", "user_id", "starts_at"),)
+    __table_args__ = (
+        Index("ix_time_blocks_user_starts", "user_id", "starts_at"),
+        Index(
+            "uq_time_blocks_user_in_progress",
+            "user_id",
+            unique=True,
+            sqlite_where=text("status = 'in_progress'"),
+            postgresql_where=text("status = 'in_progress'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -55,7 +64,7 @@ class TimeBlock(Base):
     )
     source: Mapped[str] = mapped_column(String(50), nullable=False)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="planned")
     snooze_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

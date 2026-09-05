@@ -4,7 +4,7 @@ Defines request/response models for slot CRUD (Plan 01) and the DayPlan boundary
 output (consumed by Plan 02's compute_day, Phase 10 UI, Phase 11 LLM, Phase 12 Telegram).
 """
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -17,7 +17,7 @@ MissedReason = Literal[
     "unclear_what_to_do",
     "chose_something_else",
 ]
-SessionStatus = Literal["planned", "done", "missed", "cancelled"]
+SessionStatus = Literal["planned", "in_progress", "done", "missed", "cancelled"]
 
 # --- Response schemas ---
 
@@ -68,7 +68,7 @@ class TimeBlockOut(BaseModel):
     id: str
     title: str
     starts_at: datetime
-    ends_at: datetime
+    ends_at: datetime | None
     block_type: Literal["task", "focus", "break", "personal", "meeting"]
     life_area: LifeArea
     source: Literal["manual", "ai", "telegram"]
@@ -86,10 +86,10 @@ class TimeBlockOut(BaseModel):
 
     @field_validator("starts_at", "ends_at", mode="after")
     @classmethod
-    def ensure_utc(cls, v: datetime) -> datetime:
+    def ensure_utc(cls, v: datetime | None) -> datetime | None:
+        if v is None:
+            return None
         if v.tzinfo is None:
-            from datetime import UTC
-
             return v.replace(tzinfo=UTC)
         return v.astimezone(UTC)
 
@@ -165,7 +165,7 @@ class DeviceTodaySlotOut(BaseModel):
     id: str
     title: str
     starts_at: datetime
-    ends_at: datetime
+    ends_at: datetime | None
     block_type: Literal["task", "focus", "break", "personal", "meeting"]
     status: SessionStatus
 
