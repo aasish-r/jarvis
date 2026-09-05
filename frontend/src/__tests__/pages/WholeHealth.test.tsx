@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { useHealthTimelineMock, useHealthCycleRailMock, useHealthProfileMock } = vi.hoisted(() => ({ useHealthTimelineMock: vi.fn(), useHealthCycleRailMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../hooks/useHealthTimeline", () => ({ useHealthTimeline: useHealthTimelineMock }));
@@ -18,10 +18,14 @@ function renderPage() { return render(<MemoryRouter><WholeHealth /></MemoryRoute
 
 describe("WholeHealth", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-04T12:00:00"));
     useHealthTimelineMock.mockReturnValue({ items: timeline, loading: false });
     useHealthCycleRailMock.mockReturnValue({ rail: { recorded: [{ start_date: "2026-08-30", end_date: "2026-09-01" }], estimate: { start_date: "2026-09-02", end_date: "2026-09-04", late_days: 2 } }, loading: false, isError: false });
     useHealthProfileMock.mockReturnValue({ profiles: [], role: "owner", canAdd: true, canAddPeriod: true, canViewPeriod: true, canManageBriefs: true, setProfileUserId: vi.fn() });
   });
+
+  afterEach(() => vi.useRealTimers());
 
   it("shows cycle context only in the rail", () => {
     renderPage();
