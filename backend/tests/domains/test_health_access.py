@@ -215,9 +215,7 @@ async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db
 
     from app.domains.comments.service import create_telegram_attachment
     from app.domains.health.attachments import claim_attachments
-    from app.domains.health.models import HealthOccurrence
-    from app.domains.health.periods import upsert_bleed_day
-    from app.domains.health.schemas import BleedDayUpsert
+    from app.domains.health.models import HealthOccurrence, MenstrualCycle
 
     owner, owner_headers = await _register(client, "owner@example.com", "Owner")
     _, manager_headers = await _register(client, "manager@example.com", "Manager")
@@ -247,9 +245,15 @@ async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db
         size_bytes=1,
     )
     link = (await claim_attachments(db, owner["user"]["id"], occurrence.id, [attachment.id]))[0]
-    await upsert_bleed_day(
-        db, owner["user"]["id"], BleedDayUpsert(date=date(2026, 7, 20), flow="light")
+    db.add(
+        MenstrualCycle(
+            user_id=owner["user"]["id"],
+            source_record_id="period-private",
+            start_date=date(2026, 7, 20),
+            end_date=date(2026, 7, 20),
+        )
     )
+    await db.flush()
 
     shared_timeline = await client.get(
         "/api/health/timeline",
@@ -316,9 +320,7 @@ async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db
 async def test_period_view_shares_timing_but_not_journal_or_attachments(client, db):
     from datetime import date
 
-    from app.domains.health.models import HealthOccurrence
-    from app.domains.health.periods import start_cycle, upsert_bleed_day
-    from app.domains.health.schemas import BleedDayUpsert, MenstrualCycleCreate
+    from app.domains.health.models import HealthOccurrence, MenstrualCycle
 
     owner, owner_headers = await _register(client, "period-view-owner@example.com", "Owner")
     _, viewer_headers = await _register(client, "period-viewer@example.com", "Viewer")
@@ -337,11 +339,13 @@ async def test_period_view_shares_timing_but_not_journal_or_attachments(client, 
     )
     occurrence = await db.get(HealthOccurrence, created.json()["occurrence"]["id"])
     occurrence.source_excerpt = "private journal text"
-    await start_cycle(db, owner["user"]["id"], MenstrualCycleCreate(start_date=date(2026, 9, 1)))
-    await upsert_bleed_day(
-        db,
-        owner["user"]["id"],
-        BleedDayUpsert(date=date(2026, 9, 1), flow="light"),
+    db.add(
+        MenstrualCycle(
+            user_id=owner["user"]["id"],
+            source_record_id="period-shared",
+            start_date=date(2026, 9, 1),
+            end_date=date(2026, 9, 1),
+        )
     )
     await db.flush()
 
@@ -357,7 +361,7 @@ async def test_period_view_shares_timing_but_not_journal_or_attachments(client, 
     assert timeline.status_code == 200, timeline.text
     assert {item["item_type"] for item in timeline.json()} == {"occurrence", "period"}
     occurrence_item = next(item for item in timeline.json() if item["item_type"] == "occurrence")
-    assert occurrence_item["cycle_timing"] == "During your recorded period"
+    assert occurrence_item["cycle_timing"] is None
 
     detail = await client.get(
         f"/api/health/issues/{created.json()['issue']['id']}",
@@ -381,7 +385,7 @@ async def test_period_view_shares_timing_but_not_journal_or_attachments(client, 
         },
     )
     assert brief.status_code == 201, brief.text
-    assert "Cycle timing" in brief.json()["content_text"]
+    assert "Period overlap" in brief.json()["content_text"]
     assert "private journal text" not in brief.json()["content_text"]
     assert brief.json()["include_period_overlap"] is True
     assert brief.json()["include_excerpts"] is False
