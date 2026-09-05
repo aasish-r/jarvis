@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
     private static final long LOOKBACK_MS = 60L * 60L * 1000L;
     private static final long AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L;
     private static final int AUTO_SYNC_JOB_ID = 15015;
+    private static final int HEALTH_CONNECT_PERMISSION_REQUEST = 915;
     private static final String DEFAULT_SERVER_URL = "https://jarvis-assist.help";
     private static final int COLOR_PAGE = 0xfffaf7f2;
     private static final int COLOR_CARD = 0xffffffff;
@@ -73,6 +74,10 @@ public final class MainActivity extends Activity {
     private TextView pairStateView;
     private TextView statusView;
     private TextView pendingEventsView;
+    private TextView healthConnectStateView;
+    private Button healthConnectButton;
+    private Button healthSyncButton;
+    private Button healthDisconnectButton;
     private LinearLayout todaySlots;
     private LinearLayout checkinView;
 
@@ -173,6 +178,32 @@ public final class MainActivity extends Activity {
         pairStateView.setText(buildStateSummary(hasStoredToken(), hasUsageAccess(this)));
         pairStateView.setTextColor(COLOR_MUTED);
 
+        healthConnectStateView = new TextView(this);
+        healthConnectStateView.setTextSize(13f);
+        healthConnectStateView.setTextColor(COLOR_MUTED);
+        healthConnectButton = new Button(this);
+        healthConnectButton.setText("Connect Health Connect");
+        stylePrimaryButton(healthConnectButton);
+        healthConnectButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { connectHealthConnect(); }
+        });
+        healthSyncButton = new Button(this);
+        healthSyncButton.setText("Sync Health Connect");
+        styleQuietButton(healthSyncButton);
+        healthSyncButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { syncHealthConnect(); }
+        });
+        healthDisconnectButton = new Button(this);
+        healthDisconnectButton.setText("Disconnect Health Connect");
+        styleQuietButton(healthDisconnectButton);
+        healthDisconnectButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                prefs.edit().putBoolean(HealthConnectApi.PREF_DISCONNECTED, true).apply();
+                refreshHealthConnectState();
+                setStatus("Health Connect disconnected. Imported history remains in Jarvis.");
+            }
+        });
+
         statusView = new TextView(this);
         statusView.setMovementMethod(new ScrollingMovementMethod());
         statusView.setText("Ready");
@@ -199,6 +230,18 @@ public final class MainActivity extends Activity {
         addFullWidth(connectionCard, pairControls);
         addFullWidth(connectionCard, pairStateView);
         addFullWidth(root, connectionCard);
+        LinearLayout healthConnectCard = cardLayout();
+        TextView healthConnectTitle = new TextView(this);
+        healthConnectTitle.setText("HEALTH CONNECT");
+        healthConnectTitle.setTextColor(COLOR_MUTED);
+        healthConnectTitle.setTextSize(10f);
+        healthConnectTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        addFullWidth(healthConnectCard, healthConnectTitle);
+        addFullWidth(healthConnectCard, healthConnectStateView);
+        addFullWidth(healthConnectCard, healthConnectButton);
+        addFullWidth(healthConnectCard, healthSyncButton);
+        addFullWidth(healthConnectCard, healthDisconnectButton);
+        addFullWidth(root, healthConnectCard);
         addFullWidth(root, todayTitle);
         addFullWidth(root, todaySlots);
         addFullWidth(root, checkinView);
@@ -217,6 +260,15 @@ public final class MainActivity extends Activity {
         refreshUiState();
         refreshPendingEvents();
         refreshToday();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == HEALTH_CONNECT_PERMISSION_REQUEST) {
+            refreshHealthConnectState();
+            syncHealthConnect();
+        }
     }
 
     @Override
@@ -262,6 +314,7 @@ public final class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             refreshUiState();
+                            connectHealthConnect();
                             refreshPendingEvents();
                             setStatus("Paired");
                         }
@@ -305,11 +358,57 @@ public final class MainActivity extends Activity {
         syncButton.setEnabled(paired);
         syncButton.setAlpha(paired ? 1f : 0.55f);
         pairStateView.setText(buildStateSummary(paired, usageAccess));
+        refreshHealthConnectState();
         if (!paired || !usageAccess) {
             pendingEventsView.setVisibility(View.GONE);
             pendingEventsView.setText("");
         }
         refreshToday();
+    }
+
+    private void connectHealthConnect() {
+        if (!hasStoredToken()) return;
+        if (!HealthConnectApi.isAvailable(this)) {
+            setStatus("Health Connect is unavailable on this device.");
+            return;
+        }
+        prefs.edit().putBoolean(HealthConnectApi.PREF_DISCONNECTED, false).apply();
+        startActivityForResult(HealthConnectApi.permissionIntent(this), HEALTH_CONNECT_PERMISSION_REQUEST);
+    }
+
+    private void syncHealthConnect() {
+        if (!hasStoredToken()) return;
+        final String serverUrl = normalizeServerUrl(serverUrlInput.getText().toString());
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final HealthConnectApi.Result outcome = HealthConnectApi.sync(
+                            MainActivity.this, serverUrl, prefs.getString(PREF_DEVICE_TOKEN, "")
+                    );
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { refreshHealthConnectState(); setStatus(outcome.message); }
+                    });
+                } catch (Exception e) {
+                    setStatus("Health Connect sync will retry: " + e.getMessage());
+                }
+            }
+        }).start();
+    }
+
+    private void refreshHealthConnectState() {
+        if (healthConnectStateView == null) return;
+        boolean paired = hasStoredToken();
+        boolean available = HealthConnectApi.isAvailable(this);
+        boolean disconnected = prefs.getBoolean(HealthConnectApi.PREF_DISCONNECTED, false);
+        String cursor = prefs.getString(HealthConnectApi.PREF_CURSOR, "");
+        healthConnectStateView.setText(!paired ? "Pair Jarvis first."
+                : !available ? "Health Connect unavailable."
+                : disconnected ? "Disconnected. Future uploads are stopped."
+                : "Periods · Steps · Workouts" + (TextUtils.isEmpty(cursor) ? "\nNot synced yet." : "\nLast synced: " + cursor));
+        healthConnectButton.setText(disconnected ? "Reconnect Health Connect" : "Connect Health Connect");
+        healthConnectButton.setVisibility(paired && available && !disconnected ? View.GONE : View.VISIBLE);
+        healthSyncButton.setVisibility(paired && available && !disconnected ? View.VISIBLE : View.GONE);
+        healthDisconnectButton.setVisibility(paired && available && !disconnected ? View.VISIBLE : View.GONE);
     }
 
     private void handleNotificationIntent(Intent intent) {
@@ -671,7 +770,7 @@ public final class MainActivity extends Activity {
         return mode == AppOpsManager.MODE_ALLOWED;
     }
 
-    private static HttpResponse postJson(String targetUrl, String json, String bearerToken) throws IOException {
+    static HttpResponse postJson(String targetUrl, String json, String bearerToken) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(targetUrl).openConnection();
         connection.setConnectTimeout(30000);
         connection.setReadTimeout(30000);
@@ -861,7 +960,7 @@ public final class MainActivity extends Activity {
         root.addView(view, params);
     }
 
-    private static final class HttpResponse {
+    static final class HttpResponse {
         final int code;
         final String body;
 
