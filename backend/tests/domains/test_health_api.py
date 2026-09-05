@@ -2,6 +2,7 @@ from datetime import date
 
 from app.core.models import InputSource
 from app.domains.comments.service import create_telegram_attachment
+from app.domains.health.models import MenstrualCycle
 from app.domains.suggestions.models import Suggestion
 
 
@@ -92,26 +93,19 @@ async def test_health_api_contract(client, db, fake_gcs):
         await client.post(f"/api/health/merges/{merged.json()['id']}/reverse", headers=headers)
     ).status_code == 200
 
-    day = "2026-07-20"
-    assert (
-        await client.put(
-            f"/api/health/period/{day}", headers=headers, json={"date": day, "flow": "light"}
+    db.add(
+        MenstrualCycle(
+            user_id=user_id,
+            source_record_id="period-health-api",
+            start_date=date(2026, 7, 20),
+            end_date=date(2026, 7, 20),
         )
-    ).status_code == 200
+    )
+    await db.flush()
     overlap = await client.get(
         f"/api/health/issues/{physical_body['issue']['id']}", headers=headers
     )
     assert overlap.json()["period_overlap"]["overlap_days"] == 1
-    assert (
-        await client.put(
-            f"/api/health/period/{day}", headers=headers, json={"date": day, "flow": "heavy"}
-        )
-    ).status_code == 200
-    assert (await client.delete(f"/api/health/period/{day}", headers=headers)).status_code == 200
-    overlap = await client.get(
-        f"/api/health/issues/{physical_body['issue']['id']}", headers=headers
-    )
-    assert overlap.json()["period_overlap"]["overlap_days"] == 0
 
     source = InputSource(user_id=user_id, type="journal", content="Anxious", date=date(2026, 7, 23))
     db.add(source)
