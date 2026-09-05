@@ -511,9 +511,9 @@ export function GridBlock({
             otherLinkedIds={otherLinkedIds}
             onUpdate={(id, data) => {
               if (onUpdate) {
-                onUpdate(id, data);
+                return onUpdate(id, data);
               } else if (data.ends_at && onResize) {
-                onResize(id, data.ends_at);
+                return onResize(id, data.ends_at);
               }
             }}
             onDelete={handleDelete}

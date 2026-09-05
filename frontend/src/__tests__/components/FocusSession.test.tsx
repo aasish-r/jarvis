@@ -30,6 +30,14 @@ function runningBlock(): PlannerTimeBlock {
   } as unknown as PlannerTimeBlock;
 }
 
+function completedBlock(): PlannerTimeBlock {
+  return {
+    ...runningBlock(),
+    ends_at: "2026-09-05T09:30:00Z",
+    status: "done",
+  } as PlannerTimeBlock;
+}
+
 describe("focus sessions", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -102,5 +110,28 @@ describe("focus sessions", () => {
 
     expect(screen.getByText("2:00")).toBeInTheDocument();
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("keeps finished details open when their save rejects", async () => {
+    const onUpdate = vi.fn().mockRejectedValue(new Error("offline"));
+    const onFinishedEditorClosed = vi.fn();
+
+    render(
+      <GridBlock
+        block={completedBlock()}
+        type="task"
+        openEditor
+        onUpdate={onUpdate}
+        onFinishedEditorClosed={onFinishedEditorClosed}
+      /> as unknown as React.ReactElement,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(async () => {});
+
+    expect(screen.getByText("Couldn't save slot. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit slot" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Focus check-in" })).toBeNull();
+    expect(onFinishedEditorClosed).not.toHaveBeenCalled();
   });
 });
