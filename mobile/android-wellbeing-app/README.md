@@ -47,6 +47,10 @@ Tap Sync Now to read usage events and post them to Jarvis.
 
 Once paired, the app also schedules an automatic sync every 15 minutes while Android allows the job to run.
 
+## Health Connect
+
+After pairing, the Health Connect card can connect and sync exactly these categories: periods, steps, and workouts. It does not request or import nutrition data. A manual sync runs after permission is granted; periodic Health Connect reads run only when Android grants the separate background-read permission. Disconnect stops later uploads on this device while already imported Jarvis history remains.
+
 ## QA
 
 `qa.sh` builds the APK, installs it on the selected `adb` device, launches `com.jarvis.wellbeing/.MainActivity`, dumps the UI tree, captures a screenshot, and writes logs under `build/qa/`.

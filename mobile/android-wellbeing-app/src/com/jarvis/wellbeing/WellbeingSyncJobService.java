@@ -16,6 +16,15 @@ public final class WellbeingSyncJobService extends JobService {
                     MainActivity.SyncOutcome outcome =
                             MainActivity.performSync(getApplicationContext(), null);
                     Log.i(TAG, outcome.message);
+                    if (HealthConnectApi.canReadInBackground(getApplicationContext())) {
+                        android.content.SharedPreferences prefs = getSharedPreferences("jarvis_wellbeing", MODE_PRIVATE);
+                        HealthConnectApi.Result health = HealthConnectApi.sync(
+                                getApplicationContext(),
+                                prefs.getString("server_url", "https://jarvis-assist.help"),
+                                prefs.getString("device_token", "")
+                        );
+                        Log.i(TAG, health.message);
+                    }
                 } catch (Exception e) {
                     Log.w(TAG, "Auto sync failed", e);
                 } finally {
