@@ -106,3 +106,22 @@ async def test_in_progress_focus_sessions_do_not_schedule_notifications(client, 
     notifications = (await db.execute(select(Notification))).scalars().all()
     assert response.status_code == 200, response.text
     assert notifications == []
+
+
+async def test_slot_update_rejects_a_null_end_time(client, auth_and_user):
+    headers, _ = auth_and_user
+    created = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-09-05T09:00:00",
+            "ends_at": "2026-09-05T10:00:00",
+        },
+    )
+
+    updated = await client.patch(
+        f"/api/planner/slots/{created.json()['id']}", headers=headers, json={"ends_at": None}
+    )
+
+    assert updated.status_code == 400, updated.text

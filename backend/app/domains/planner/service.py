@@ -361,6 +361,8 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
 
 async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
     """Update a slot's fields and/or task links (D-15)."""
+    if data.get("ends_at", _UNSET) is None:
+        raise ValueError("ends_at is required for slot updates")
     await _normalize_slot_datetimes(db, user_id, data)
     task_ids: list[str] | None = data.pop("task_ids", None)
     requested_life_area = data.pop("life_area", None) if "life_area" in data else None
