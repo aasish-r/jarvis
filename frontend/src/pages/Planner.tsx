@@ -27,6 +27,7 @@ import type {
   PlannerTaskSummary,
   PlannerTimeBlock,
   SlotCreateRequest,
+  SlotUpdateRequest,
   LifeArea,
 } from "../types/api";
 
@@ -72,8 +73,8 @@ export function Planner() {
   );
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
-  const { createSlot, updateSlot, deleteSlot } = usePlannerSlots(selectedDate);
-  const { startFocus, isStarting, startError } = useFocusSession(selectedDate);
+  const { createSlot, updateSlot, updateSlotAsync, deleteSlot } = usePlannerSlots(selectedDate);
+  const { startFocus, finishFocus, isStarting, isFinishing, startError, finishError } = useFocusSession(selectedDate);
   const { settings, update: updateSettings } = useSettings();
   const { user } = useAuth();
   const { data: goals = [] } = useGoals();
@@ -139,6 +140,8 @@ export function Planner() {
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
   const [feedbackTarget, setFeedbackTarget] = useState<number | null>(null);
   const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
+  const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(null);
   const handledNotificationAction = useRef<string | null>(null);
   const notificationSlotId = searchParams.get("slot_id");
   const notificationAction = searchParams.get("action");
@@ -306,6 +309,21 @@ export function Planner() {
     updateSettings({ show_planner_setup: false });
   };
 
+  const handleFinishFocus = (id: string) => {
+    finishFocus(id, {
+      onSuccess: (block) => {
+        setFinishedBlockId(block.id);
+        refetch();
+      },
+    });
+  };
+
+  const handleFinishedSlotUpdate = async (id: string, data: SlotUpdateRequest) => {
+    await updateSlotAsync({ id, data });
+    setFinishedBlockId(null);
+    setFocusCheckinBlockId(id);
+  };
+
   return (
     <div className="relative h-[calc(100vh-56px)]">
       {/* Main planner layout */}
@@ -418,6 +436,12 @@ export function Planner() {
                 updateSlot({ id, data: { ends_at: newEndsAt } })
               }
               onUpdateBlock={(id, data) => updateSlot({ id, data })}
+              onFinishFocus={handleFinishFocus}
+              isFinishingFocus={isFinishing}
+              finishFocusError={finishError}
+              finishedBlockId={finishedBlockId}
+              onFinishedEditorClosed={() => setFinishedBlockId(null)}
+              onFinishedSlotUpdate={handleFinishedSlotUpdate}
               proposedBlocks={proposal?.blocks}
               visibleProposedBlockIndices={visibleProposedBlockIndices}
               blockStatuses={blockStatuses}
@@ -535,6 +559,22 @@ export function Planner() {
                 next.delete("action");
                 setSearchParams(next, { replace: true });
               }}
+            />
+          </div>
+        </div>
+      )}
+
+      {focusCheckinBlockId && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
+          <div className="w-full max-w-md">
+            <SessionFeedbackForm
+              blockId={focusCheckinBlockId}
+              mode="focus_checkin"
+              onSaved={() => {
+                setNotificationMessage("Focus check-in saved.");
+                setFocusCheckinBlockId(null);
+              }}
+              onClose={() => setFocusCheckinBlockId(null)}
             />
           </div>
         </div>

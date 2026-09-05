@@ -26,7 +26,13 @@ interface Props {
   onCreateSlot?: (data: SlotCreateRequest) => void;
   onDeleteBlock?: (id: string) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
-  onUpdateBlock?: (id: string, data: SlotUpdateRequest) => void;
+  onUpdateBlock?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
+  onFinishFocus?: (id: string) => void;
+  isFinishingFocus?: boolean;
+  finishFocusError?: boolean;
+  finishedBlockId?: string | null;
+  onFinishedEditorClosed?: () => void;
+  onFinishedSlotUpdate?: (id: string, data: SlotUpdateRequest) => Promise<void>;
   proposedBlocks?: ProposedBlockType[];
   blockStatuses?: Record<number, "pending" | "accepted" | "rejected">;
   onAcceptBlock?: (index: number) => void;
@@ -56,6 +62,12 @@ export function TimeGrid({
   onDeleteBlock,
   onResizeBlock,
   onUpdateBlock,
+  onFinishFocus,
+  isFinishingFocus,
+  finishFocusError,
+  finishedBlockId,
+  onFinishedEditorClosed,
+  onFinishedSlotUpdate,
   proposedBlocks,
   blockStatuses,
   onAcceptBlock,
@@ -270,7 +282,16 @@ export function TimeGrid({
             otherLinkedIds={otherLinkedIds}
             onDelete={onDeleteBlock}
             onResize={onResizeBlock}
-            onUpdate={onUpdateBlock}
+            onUpdate={
+              finishedBlockId === block.id && onFinishedSlotUpdate
+                ? onFinishedSlotUpdate
+                : onUpdateBlock
+            }
+            onFinishFocus={onFinishFocus}
+            isFinishingFocus={isFinishingFocus}
+            finishFocusError={finishFocusError}
+            openEditor={finishedBlockId === block.id}
+            onFinishedEditorClosed={onFinishedEditorClosed}
             now={now}
           />
         ))}
