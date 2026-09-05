@@ -121,7 +121,7 @@ export function SessionResolutionPage() {
           {block.title}
         </h1>
         <p className="mt-2 text-sm text-text-muted">
-          {formatTimeRange(block.starts_at, block.ends_at)} · {block.block_type}
+          {formatTimeRange(block.starts_at, block.ends_at ?? block.starts_at)} · {block.block_type}
           {block.effort_category
             ? ` · ${block.effort_category.replaceAll("_", " ")}`
             : ""}

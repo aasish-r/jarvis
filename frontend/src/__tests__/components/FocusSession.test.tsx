@@ -1,0 +1,106 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GridBlock } from "../../components/GridBlock";
+import { PlannerHeader } from "../../components/PlannerHeader";
+import type { PlannerTimeBlock } from "../../types/api";
+
+vi.mock("@dnd-kit/core", () => ({
+  useDraggable: () => ({
+    attributes: {},
+    listeners: {},
+    setNodeRef: vi.fn(),
+    transform: null,
+    isDragging: false,
+  }),
+}));
+
+function runningBlock(): PlannerTimeBlock {
+  return {
+    id: "focus-1",
+    title: "Focus session",
+    starts_at: "2026-09-05T09:00:00Z",
+    ends_at: null,
+    block_type: "focus",
+    source: "manual",
+    status: "in_progress",
+    life_area: "personal",
+    effort_category: null,
+    notes: null,
+    tasks: [],
+  } as unknown as PlannerTimeBlock;
+}
+
+describe("focus sessions", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-05T09:01:00Z"));
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn().mockReturnValue({ matches: false }),
+    });
+  });
+
+  it("starts focus once and hides the action while a session is running", () => {
+    const onStartFocus = vi.fn();
+    const { rerender } = render(
+      <PlannerHeader
+        selectedDate="2026-09-05"
+        onSelectDate={vi.fn()}
+        onStartFocus={onStartFocus}
+      /> as unknown as React.ReactElement,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    expect(onStartFocus).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <PlannerHeader
+        selectedDate="2026-09-05"
+        onSelectDate={vi.fn()}
+        onStartFocus={onStartFocus}
+        hasRunningFocus
+      /> as unknown as React.ReactElement,
+    );
+
+    expect(screen.queryByRole("button", { name: "Start focus" })).toBeNull();
+  });
+
+  it("renders a recovered running session through the current time", () => {
+    const { container } = render(
+      <GridBlock
+        block={runningBlock()}
+        type="task"
+        now={new Date("2026-09-05T09:01:00Z")}
+      /> as unknown as React.ReactElement,
+    );
+
+    expect(screen.getByText("Focus session")).toBeInTheDocument();
+    expect(screen.getByText("1:00")).toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Remove from schedule"]')).toBeNull();
+  });
+
+  it("updates elapsed time locally without a request callback", () => {
+    const onDelete = vi.fn();
+    const { rerender } = render(
+      <GridBlock
+        block={runningBlock()}
+        type="task"
+        now={new Date("2026-09-05T09:01:00Z")}
+        onDelete={onDelete}
+      /> as unknown as React.ReactElement,
+    );
+
+    act(() => vi.advanceTimersByTime(60_000));
+    rerender(
+      <GridBlock
+        block={runningBlock()}
+        type="task"
+        now={new Date("2026-09-05T09:02:00Z")}
+        onDelete={onDelete}
+      /> as unknown as React.ReactElement,
+    );
+
+    expect(screen.getByText("2:00")).toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+});

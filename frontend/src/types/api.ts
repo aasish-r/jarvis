@@ -962,10 +962,10 @@ export interface TimeBlockOut {
   id: string;
   title: string;
   starts_at: string;
-  ends_at: string;
+  ends_at: string | null;
   block_type: "task" | "focus" | "break" | "personal" | "meeting";
   source: "manual" | "ai" | "telegram";
-  status: "planned" | "done" | "missed" | "cancelled";
+  status: "planned" | "in_progress" | "done" | "missed" | "cancelled";
   effort_category: string | null;
   life_area?: LifeArea;
   notes: string | null;

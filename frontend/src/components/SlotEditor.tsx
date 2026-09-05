@@ -72,7 +72,7 @@ export function SlotEditor({
   const datePart = datePartFromDateTime(block.starts_at);
   const [title, setTitle] = useState(block.title);
   const [startTime, setStartTime] = useState(formatTime(block.starts_at));
-  const [endTime, setEndTime] = useState(formatTime(block.ends_at));
+  const [endTime, setEndTime] = useState(formatTime(block.ends_at ?? block.starts_at));
   const [blockType, setBlockType] = useState(block.block_type);
   const [lifeArea, setLifeArea] = useState<LifeArea>(
     block.life_area ?? "personal",
@@ -254,7 +254,7 @@ export function SlotEditor({
               Edit slot
             </p>
             <p className="text-[10px] text-text-dim">
-              {formatTime(block.starts_at)} - {formatTime(block.ends_at)}
+              {formatTime(block.starts_at)} - {formatTime(block.ends_at ?? block.starts_at)}
             </p>
           </div>
           <button

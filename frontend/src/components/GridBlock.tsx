@@ -24,12 +24,13 @@ interface Props {
   onDelete?: (id: string) => void;
   onResize?: (id: string, newEndsAt: string) => void;
   onUpdate?: (id: string, data: SlotUpdateRequest) => void;
+  now?: Date;
 }
 
 function getBlockTimes(
   block: PlannerTimeBlock | GCalEvent,
   type: "task" | "gcal",
-): { startsAt: string; endsAt: string } {
+): { startsAt: string; endsAt: string | null } {
   if (type === "task") {
     const tb = block as PlannerTimeBlock;
     return { startsAt: tb.starts_at, endsAt: tb.ends_at };
@@ -91,6 +92,11 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${formatTime(startsAt)} - ${formatTime(endsAt)}`;
 }
 
+function formatElapsed(startsAt: string, now: Date): string {
+  const seconds = Math.max(0, Math.floor((now.getTime() - new Date(startsAt).getTime()) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 function formatMinutes(seconds: number): string {
   return `${Math.round(seconds / 60)}m`;
 }
@@ -100,7 +106,7 @@ function RealityOverlay({ block }: { block: PlannerTimeBlock }) {
   if (!reality) return null;
 
   const startMs = new Date(block.starts_at).getTime();
-  const endMs = new Date(block.ends_at).getTime();
+  const endMs = new Date(block.ends_at ?? block.starts_at).getTime();
   const durationMs = Math.max(1, endMs - startMs);
   const positionPercent = (iso: string) =>
     ((new Date(iso).getTime() - startMs) / durationMs) * 100;
@@ -170,8 +176,9 @@ export function GridBlock({
   onDelete,
   onResize,
   onUpdate,
+  now = new Date(),
 }: Props) {
-  const { startsAt, endsAt } = getBlockTimes(block, type);
+  const { startsAt, endsAt: persistedEndsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
   const title = getBlockTitle(block, type);
   const isTask = type === "task";
@@ -184,6 +191,8 @@ export function GridBlock({
   const lifeArea =
     plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
   const status = plannerBlock?.status ?? "planned";
+  const isRunning = status === "in_progress";
+  const endsAt = isRunning ? now.toISOString() : persistedEndsAt ?? startsAt;
   const statusLabel =
     status === "done" ? "Done" : status === "missed" ? "Missed" : null;
   const isResolved =
@@ -218,7 +227,7 @@ export function GridBlock({
     useDraggable({
       id: `block-${blockId}`,
       data: { zone: "grid-block", type: "scheduled", block },
-      disabled: !isTask,
+      disabled: !isTask || isRunning,
     });
 
   const dragStyle = transform
@@ -230,6 +239,7 @@ export function GridBlock({
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const handleDelete = useCallback(() => {
+    if (isRunning) return;
     if (!onDelete) return;
 
     if (prefersReducedMotion) {
@@ -243,7 +253,7 @@ export function GridBlock({
     setTimeout(() => {
       onDelete(blockId);
     }, 200);
-  }, [onDelete, blockId, prefersReducedMotion]);
+  }, [onDelete, blockId, prefersReducedMotion, isRunning]);
 
   const handleResizeUpdate = useCallback(
     (id: string, next: { starts_at?: string; ends_at?: string }) => {
@@ -258,12 +268,13 @@ export function GridBlock({
 
   const dragPointerDown = listeners?.onPointerDown;
   const handlePointerDown = (e: React.PointerEvent) => {
+    if (isRunning) return;
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
     if (dragPointerDown) dragPointerDown(e);
   };
 
   const handleClick = (e: React.MouseEvent) => {
-    if (!isTask) return;
+    if (!isTask || isRunning) return;
     // If drag occurred (pointer moved more than 6px), don't open editor
     if (isDragging) return;
     if (pointerDownPos.current) {
@@ -291,11 +302,11 @@ export function GridBlock({
         (blockRef as React.MutableRefObject<HTMLDivElement | null>).current =
           node;
       }}
-      {...(isTask ? attributes : {})}
+      {...(isTask && !isRunning ? attributes : {})}
       className={`absolute rounded-md overflow-hidden ${
         isTask
           ? `bg-bg-card border border-accent-gold-pale group ${
-              isDragging ? "cursor-grabbing" : "cursor-grab"
+            isRunning ? "cursor-default" : isDragging ? "cursor-grabbing" : "cursor-grab"
             }`
           : "bg-[#f8f8f8] border border-[#e8e8e8] cursor-default"
       } ${isDragging ? "opacity-50" : ""} ${isFlyingBack ? "animate-flyback" : ""}`}
@@ -314,8 +325,8 @@ export function GridBlock({
       aria-label={`${title}, ${formatTimeRange(startsAt, endsAt)}`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      onPointerDown={isTask ? handlePointerDown : undefined}
-      onClick={isTask ? handleClick : undefined}
+      onPointerDown={isTask && !isRunning ? handlePointerDown : undefined}
+      onClick={isTask && !isRunning ? handleClick : undefined}
     >
       {/* Fly-back animation keyframes */}
       <style>{`
@@ -334,6 +345,7 @@ export function GridBlock({
 
       <div className="p-1.5 h-full flex flex-col justify-center relative overflow-hidden">
         {plannerBlock &&
+        !isRunning &&
         (plannerBlock.block_type === "focus" ||
           plannerBlock.block_type === "task") ? (
           <RealityOverlay block={plannerBlock} />
@@ -395,11 +407,11 @@ export function GridBlock({
             </div>
           )}
         <span className="relative z-10 mt-0.5 text-[10px] text-text-dim">
-          {formatTimeRange(startsAt, endsAt)}
+          {isRunning ? formatElapsed(startsAt, now) : formatTimeRange(startsAt, endsAt)}
         </span>
 
         {/* Delete icon — visible on hover, task blocks only */}
-        {isTask && isHovered && !isFlyingBack && (
+        {isTask && !isRunning && isHovered && !isFlyingBack && (
           <button
             type="button"
             onClick={(e) => {
@@ -426,7 +438,7 @@ export function GridBlock({
       </div>
 
       {/* Resize handles — task blocks only */}
-      {isTask && (
+      {isTask && !isRunning && (
         <>
           <ResizeHandle
             blockId={blockId}
@@ -447,6 +459,7 @@ export function GridBlock({
 
       {/* Slot duration editor popover — rendered via portal to escape overflow-hidden */}
       {isTask &&
+        !isRunning &&
         showEditor &&
         editorRect &&
         createPortal(
