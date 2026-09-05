@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -65,7 +66,7 @@ async def sync_slot_notifications(
         ("slot_lead", block.starts_at - timedelta(minutes=10), "Upcoming slot"),
         ("slot_start", block.starts_at, "Your slot starts now"),
     )
-    if block.block_type == "focus":
+    if block.block_type == "focus" and block.ends_at is not None:
         reminders += (("focus_checkin", block.ends_at, "How did that focus session go?"),)
 
     active_kinds = {kind for kind, send_at, _ in reminders if _as_utc(send_at) > now}
@@ -244,11 +245,59 @@ async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> 
             TimeBlock.user_id == user_id,
             TimeBlock.starts_at >= start_local,
             TimeBlock.starts_at < end_local,
-            TimeBlock.status.in_(["planned", "done", "missed"]),
+            TimeBlock.status.in_(["planned", "in_progress", "done", "missed"]),
         )
         .order_by(TimeBlock.starts_at)
     )
     return list(result.scalars().all())
+
+
+async def start_focus_session(db: AsyncSession, user_id: str) -> tuple[TimeBlock, bool]:
+    """Start one focus session, or return the user's existing active session."""
+    active = await db.scalar(
+        select(TimeBlock).where(TimeBlock.user_id == user_id, TimeBlock.status == "in_progress")
+    )
+    if active is not None:
+        return active, False
+
+    now = datetime.now(UTC)
+    block = TimeBlock(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        title="Focus session",
+        block_type="focus",
+        life_area="personal",
+        source="manual",
+        starts_at=now,
+        ends_at=None,
+        status="in_progress",
+    )
+    try:
+        async with db.begin_nested():
+            db.add(block)
+            await db.flush()
+    except IntegrityError:
+        active = await db.scalar(
+            select(TimeBlock).where(TimeBlock.user_id == user_id, TimeBlock.status == "in_progress")
+        )
+        if active is not None:
+            return active, False
+        raise
+    await db.refresh(block)
+    logger.info("Focus session started id=%s user=%s", block.id, user_id)
+    return block, True
+
+
+async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+    if block.status != "in_progress" or block.block_type != "focus":
+        raise ValueError("Focus session is not running")
+    block.ends_at = datetime.now(UTC)
+    block.status = "done"
+    await db.flush()
+    await sync_slot_notifications(db, block)
+    await db.refresh(block)
+    logger.info("Focus session finished id=%s user=%s", block.id, user_id)
+    return block
 
 
 async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) -> None:
@@ -530,7 +579,7 @@ async def create_focus_checkin_feedback(
     work_rating: int | None = None,
     note: str | None = None,
 ) -> SessionFeedback:
-    if block.block_type != "focus" or block.status != "planned":
+    if block.block_type != "focus" or block.status not in ("planned", "done"):
         raise ValueError("Focus check-in is no longer actionable.")
     feedback = SessionFeedback(
         id=str(uuid.uuid4()),
