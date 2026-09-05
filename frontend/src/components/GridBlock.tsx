@@ -1,6 +1,6 @@
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import { LifeAreaChip } from "./LifeAreaChip";
@@ -23,7 +23,12 @@ interface Props {
   otherLinkedIds?: Set<string>;
   onDelete?: (id: string) => void;
   onResize?: (id: string, newEndsAt: string) => void;
-  onUpdate?: (id: string, data: SlotUpdateRequest) => void;
+  onUpdate?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
+  onFinishFocus?: (id: string) => void;
+  isFinishingFocus?: boolean;
+  finishFocusError?: boolean;
+  openEditor?: boolean;
+  onFinishedEditorClosed?: () => void;
   now?: Date;
 }
 
@@ -176,6 +181,11 @@ export function GridBlock({
   onDelete,
   onResize,
   onUpdate,
+  onFinishFocus,
+  isFinishingFocus = false,
+  finishFocusError = false,
+  openEditor = false,
+  onFinishedEditorClosed,
   now = new Date(),
 }: Props) {
   const { startsAt, endsAt: persistedEndsAt } = getBlockTimes(block, type);
@@ -221,6 +231,7 @@ export function GridBlock({
   } | null>(null);
   const blockRef = useRef<HTMLDivElement>(null);
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
+  const autoOpenedRef = useRef(false);
 
   // Only task blocks are draggable
   const { attributes, listeners, setNodeRef, transform, isDragging } =
@@ -294,6 +305,18 @@ export function GridBlock({
       setShowEditor(true);
     }
   };
+
+  useEffect(() => {
+    if (!openEditor) {
+      autoOpenedRef.current = false;
+      return;
+    }
+    if (autoOpenedRef.current || isRunning || !blockRef.current) return;
+    const rect = blockRef.current.getBoundingClientRect();
+    setEditorRect({ top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width });
+    setShowEditor(true);
+    autoOpenedRef.current = true;
+  }, [isRunning, openEditor]);
 
   return (
     <div
@@ -410,6 +433,23 @@ export function GridBlock({
           {isRunning ? formatElapsed(startsAt, now) : formatTimeRange(startsAt, endsAt)}
         </span>
 
+        {isRunning && onFinishFocus && (
+          <div className="relative z-10 mt-1 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onFinishFocus(blockId);
+              }}
+              disabled={isFinishingFocus}
+              className="rounded border border-accent-gold bg-bg-card px-1.5 py-0.5 text-[9px] font-medium text-text-primary disabled:cursor-wait disabled:opacity-60"
+            >
+              {isFinishingFocus ? "Ending..." : "End focus"}
+            </button>
+            {finishFocusError && <span className="text-[9px] text-accent-red">Couldn&apos;t end focus. Try again.</span>}
+          </div>
+        )}
+
         {/* Delete icon — visible on hover, task blocks only */}
         {isTask && !isRunning && isHovered && !isFlyingBack && (
           <button
@@ -477,7 +517,10 @@ export function GridBlock({
               }
             }}
             onDelete={handleDelete}
-            onClose={() => setShowEditor(false)}
+            onClose={() => {
+              setShowEditor(false);
+              if (openEditor) onFinishedEditorClosed?.();
+            }}
           />,
           document.body,
         )}

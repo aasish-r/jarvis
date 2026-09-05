@@ -28,7 +28,7 @@ interface SlotEditorProps {
   tasks: PlannerTaskSummary[];
   goals: Goal[];
   otherLinkedIds?: Set<string>;
-  onUpdate: (id: string, data: SlotUpdateRequest) => void;
+  onUpdate: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
   onDelete: (id: string) => void;
   onClose: () => void;
 }
@@ -211,7 +211,7 @@ export function SlotEditor({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const normalizedTitle = normalizeSlotTitle(title);
     if (!normalizedTitle) {
@@ -223,20 +223,24 @@ export function SlotEditor({
       return;
     }
 
-    onUpdate(block.id, {
-      title: normalizedTitle,
-      starts_at: buildDateTime(datePart, startTime),
-      ends_at: buildDateTime(datePart, endTime),
-      block_type: blockType,
-      life_area: resolvedLifeArea,
-      task_ids: selectedTaskIds,
-      goal_id: effectiveGoalId,
-      effort_category:
-        blockType === "task"
-          ? (derivedEffortCategory as SlotUpdateRequest["effort_category"])
-          : null,
-    });
-    onClose();
+    try {
+      await onUpdate(block.id, {
+        title: normalizedTitle,
+        starts_at: buildDateTime(datePart, startTime),
+        ends_at: buildDateTime(datePart, endTime),
+        block_type: blockType,
+        life_area: resolvedLifeArea,
+        task_ids: selectedTaskIds,
+        goal_id: effectiveGoalId,
+        effort_category:
+          blockType === "task"
+            ? (derivedEffortCategory as SlotUpdateRequest["effort_category"])
+            : null,
+      });
+      onClose();
+    } catch {
+      setError("Couldn't save slot. Try again.");
+    }
   };
 
   return (

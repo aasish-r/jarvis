@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { todayLocalIso } from "../../lib/dates";
 import { plannerPageStore } from "../../stores/plannerPageStore";
-import type { AiPlanResponse, DayPlan } from "../../types/api";
+import type { AiPlanResponse, DayPlan, PlannerTimeBlock } from "../../types/api";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   updateSlot: vi.fn(),
   deleteSlot: vi.fn(),
   startFocus: vi.fn(),
+  finishFocus: vi.fn(),
   generate: vi.fn(),
   acceptBlock: vi.fn(),
   rejectBlock: vi.fn(),
@@ -68,10 +69,18 @@ vi.mock("../../components/TimeGrid", () => ({
     scheduledBlocks,
     proposedBlocks,
     visibleProposedBlockIndices,
+    onFinishFocus,
+    finishedBlockId,
+    onFinishedEditorClosed,
+    onFinishedSlotUpdate,
   }: {
-    scheduledBlocks: Array<unknown>;
+    scheduledBlocks: Array<{ id: string; title: string; status: string; block_type: string }>;
     proposedBlocks?: Array<unknown>;
     visibleProposedBlockIndices?: number[];
+    onFinishFocus?: (id: string) => void;
+    finishedBlockId?: string | null;
+    onFinishedEditorClosed?: () => void;
+    onFinishedSlotUpdate?: (id: string) => Promise<void>;
   }) => (
     <div
       data-testid="time-grid"
@@ -80,7 +89,34 @@ vi.mock("../../components/TimeGrid", () => ({
       data-visible-proposed={
         visibleProposedBlockIndices?.length ?? proposedBlocks?.length ?? 0
       }
-    />
+    >
+      {scheduledBlocks.map((block) =>
+        block.status === "in_progress" && block.block_type === "focus" ? (
+          <button key={block.id} type="button" onClick={() => onFinishFocus?.(block.id)}>
+            End focus
+          </button>
+        ) : (
+          <span key={block.id}>{block.title}</span>
+        ),
+      )}
+      {finishedBlockId && (
+        <div role="dialog" aria-label="Edit slot">
+          <button type="button" onClick={() => onFinishedSlotUpdate?.(finishedBlockId)}>
+            Save changes
+          </button>
+          <button type="button" onClick={onFinishedEditorClosed}>Close slot editor</button>
+        </div>
+      )}
+    </div>
+  ),
+}));
+
+vi.mock("../../components/SessionFeedbackForm", () => ({
+  SessionFeedbackForm: ({ mode, onClose }: { mode: string; onClose: () => void }) => (
+    <div role="dialog" aria-label="Focus check-in">
+      <span>{mode}</span>
+      <button type="button" onClick={onClose}>Close check-in</button>
+    </div>
   ),
 }));
 
@@ -115,6 +151,7 @@ vi.mock("../../hooks/usePlannerSlots", () => ({
   usePlannerSlots: () => ({
     createSlot: mocks.createSlot,
     updateSlot: mocks.updateSlot,
+    updateSlotAsync: mocks.updateSlot,
     deleteSlot: mocks.deleteSlot,
   }),
 }));
@@ -122,8 +159,11 @@ vi.mock("../../hooks/usePlannerSlots", () => ({
 vi.mock("../../hooks/useFocusSession", () => ({
   useFocusSession: () => ({
     startFocus: mocks.startFocus,
+    finishFocus: mocks.finishFocus,
     isStarting: false,
+    isFinishing: false,
     startError: false,
+    finishError: false,
   }),
 }));
 
@@ -161,6 +201,7 @@ beforeEach(() => {
   mocks.updateSlot.mockReset();
   mocks.deleteSlot.mockReset();
   mocks.startFocus.mockReset();
+  mocks.finishFocus.mockReset();
   mocks.generate.mockReset();
   mocks.acceptBlock.mockReset();
   mocks.rejectBlock.mockReset();
@@ -282,6 +323,59 @@ beforeEach(() => {
 });
 
 describe("Planner", () => {
+  it("finishes focus, opens its details, then opens the optional check-in after saving", async () => {
+    const completedFocus: PlannerTimeBlock = {
+      id: "focus-running",
+      title: "Focus session",
+      starts_at: `${todayLocalIso()}T09:00:00`,
+      ends_at: `${todayLocalIso()}T09:30:00`,
+      block_type: "focus",
+      source: "manual",
+      status: "done",
+      life_area: "personal",
+      effort_category: null,
+      notes: null,
+      tasks: [],
+    };
+    mocks.dayPlan.dayPlan?.scheduled_blocks.push({ ...completedFocus, status: "in_progress", ends_at: null });
+    mocks.finishFocus.mockImplementation((_id, options) => options.onSuccess(completedFocus));
+    mocks.updateSlot.mockResolvedValue(undefined);
+
+    renderPlanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "End focus" }));
+    expect(mocks.finishFocus).toHaveBeenCalledWith("focus-running", expect.any(Object));
+    expect(await screen.findByRole("dialog", { name: "Edit slot" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("dialog", { name: "Focus check-in" })).toHaveTextContent("focus_checkin");
+  });
+
+  it("closing finished details or its check-in does not remove the completed block", async () => {
+    const completedFocus: PlannerTimeBlock = {
+      id: "focus-running",
+      title: "Focus session",
+      starts_at: `${todayLocalIso()}T09:00:00`,
+      ends_at: `${todayLocalIso()}T09:30:00`,
+      block_type: "focus",
+      source: "manual",
+      status: "done",
+      life_area: "personal",
+      effort_category: null,
+      notes: null,
+      tasks: [],
+    };
+    mocks.dayPlan.dayPlan?.scheduled_blocks.push({ ...completedFocus, status: "in_progress", ends_at: null });
+    mocks.finishFocus.mockImplementation((_id, options) => options.onSuccess(completedFocus));
+
+    renderPlanner();
+    fireEvent.click(screen.getByRole("button", { name: "End focus" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close slot editor" }));
+
+    expect(mocks.deleteSlot).not.toHaveBeenCalled();
+    expect(mocks.dayPlan.refetch).toHaveBeenCalled();
+  });
+
   it("starts focus from the header and hides it for a recovered running block", () => {
     const { unmount } = renderPlanner();
 

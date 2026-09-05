@@ -162,6 +162,7 @@ export function usePlannerSlots(date: string) {
   return {
     createSlot: create.mutate,
     updateSlot: update.mutate,
+    updateSlotAsync: update.mutateAsync,
     deleteSlot: remove.mutate,
     isCreating: create.isPending,
     isUpdating: update.isPending,
