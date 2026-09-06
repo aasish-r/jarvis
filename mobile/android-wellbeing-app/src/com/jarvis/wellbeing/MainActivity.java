@@ -12,6 +12,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.Log;
 import android.os.Bundle;
+import android.os.Build;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -373,7 +374,17 @@ public final class MainActivity extends Activity {
             return;
         }
         prefs.edit().putBoolean(HealthConnectApi.PREF_DISCONNECTED, false).apply();
-        startActivityForResult(HealthConnectApi.permissionIntent(this), HEALTH_CONNECT_PERMISSION_REQUEST);
+        if (Build.VERSION.SDK_INT >= 34) {
+            requestPermissions(HealthConnectApi.permissions().toArray(new String[0]), HEALTH_CONNECT_PERMISSION_REQUEST);
+        } else {
+            startActivityForResult(HealthConnectApi.permissionIntent(this), HEALTH_CONNECT_PERMISSION_REQUEST);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == HEALTH_CONNECT_PERMISSION_REQUEST) refreshHealthConnectState();
     }
 
     private void syncHealthConnect() {
