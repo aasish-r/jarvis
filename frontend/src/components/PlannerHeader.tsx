@@ -8,6 +8,10 @@ interface Props {
   hasRunningFocus?: boolean;
   isStartingFocus?: boolean;
   startFocusError?: boolean;
+  runningFocusId?: string;
+  onFinishFocus?: (id: string) => void;
+  isFinishingFocus?: boolean;
+  finishFocusError?: boolean;
 }
 
 function todayDate(): string {
@@ -21,6 +25,10 @@ export function PlannerHeader({
   hasRunningFocus = false,
   isStartingFocus = false,
   startFocusError = false,
+  runningFocusId,
+  onFinishFocus,
+  isFinishingFocus = false,
+  finishFocusError = false,
 }: Props) {
   const today = todayDate();
 
@@ -50,6 +58,24 @@ export function PlannerHeader({
           {startFocusError && (
             <span className="text-[11px] text-accent-red">
               Couldn&apos;t start focus. Try again.
+            </span>
+          )}
+        </div>
+      )}
+
+      {selectedDate === today && runningFocusId && onFinishFocus && (
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onFinishFocus(runningFocusId)}
+            disabled={isFinishingFocus}
+            className="rounded-md border border-accent-gold bg-bg-card px-3 py-1.5 text-[11px] font-medium text-text-primary transition-colors hover:bg-bg-chip disabled:cursor-wait disabled:opacity-60"
+          >
+            {isFinishingFocus ? "Ending..." : "End focus"}
+          </button>
+          {finishFocusError && (
+            <span className="text-[11px] text-accent-red">
+              Couldn&apos;t end focus. Try again.
             </span>
           )}
         </div>
