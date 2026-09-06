@@ -111,9 +111,10 @@ export function Planner() {
       ),
     [dayPlan?.scheduled_blocks, lifeAreaFilter],
   );
-  const hasRunningFocus = (dayPlan?.scheduled_blocks ?? []).some(
+  const runningFocus = (dayPlan?.scheduled_blocks ?? []).find(
     (block) => block.block_type === "focus" && block.status === "in_progress",
   );
+  const hasRunningFocus = Boolean(runningFocus);
   const filteredTaskRailTasks = useMemo(
     () =>
       (dayPlan?.unscheduled_tasks ?? []).filter((task) =>
@@ -346,6 +347,10 @@ export function Planner() {
             hasRunningFocus={hasRunningFocus}
             isStartingFocus={isStarting}
             startFocusError={startError}
+            runningFocusId={runningFocus?.id}
+            onFinishFocus={handleFinishFocus}
+            isFinishingFocus={isFinishing}
+            finishFocusError={finishError}
           />
 
           <div className="border-b border-border-subtle px-4 py-2">
@@ -436,9 +441,6 @@ export function Planner() {
                 updateSlot({ id, data: { ends_at: newEndsAt } })
               }
               onUpdateBlock={(id, data) => updateSlot({ id, data })}
-              onFinishFocus={handleFinishFocus}
-              isFinishingFocus={isFinishing}
-              finishFocusError={finishError}
               finishedBlockId={finishedBlockId}
               onFinishedEditorClosed={() => setFinishedBlockId(null)}
               onFinishedSlotUpdate={handleFinishedSlotUpdate}

@@ -69,7 +69,6 @@ vi.mock("../../components/TimeGrid", () => ({
     scheduledBlocks,
     proposedBlocks,
     visibleProposedBlockIndices,
-    onFinishFocus,
     finishedBlockId,
     onFinishedEditorClosed,
     onFinishedSlotUpdate,
@@ -77,7 +76,6 @@ vi.mock("../../components/TimeGrid", () => ({
     scheduledBlocks: Array<{ id: string; title: string; status: string; block_type: string }>;
     proposedBlocks?: Array<unknown>;
     visibleProposedBlockIndices?: number[];
-    onFinishFocus?: (id: string) => void;
     finishedBlockId?: string | null;
     onFinishedEditorClosed?: () => void;
     onFinishedSlotUpdate?: (id: string) => Promise<void>;
@@ -90,15 +88,7 @@ vi.mock("../../components/TimeGrid", () => ({
         visibleProposedBlockIndices?.length ?? proposedBlocks?.length ?? 0
       }
     >
-      {scheduledBlocks.map((block) =>
-        block.status === "in_progress" && block.block_type === "focus" ? (
-          <button key={block.id} type="button" onClick={() => onFinishFocus?.(block.id)}>
-            End focus
-          </button>
-        ) : (
-          <span key={block.id}>{block.title}</span>
-        ),
-      )}
+      {scheduledBlocks.map((block) => <span key={block.id}>{block.title}</span>)}
       {finishedBlockId && (
         <div role="dialog" aria-label="Edit slot">
           <button type="button" onClick={() => onFinishedSlotUpdate?.(finishedBlockId)}>

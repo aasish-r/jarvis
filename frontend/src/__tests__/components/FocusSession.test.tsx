@@ -73,6 +73,22 @@ describe("focus sessions", () => {
     expect(screen.queryByRole("button", { name: "Start focus" })).toBeNull();
   });
 
+  it("keeps the end action visible in the planner header while focus is running", () => {
+    const onFinishFocus = vi.fn();
+
+    render(
+      <PlannerHeader
+        selectedDate="2026-09-05"
+        onSelectDate={vi.fn()}
+        runningFocusId="focus-1"
+        onFinishFocus={onFinishFocus}
+      /> as unknown as React.ReactElement,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "End focus" }));
+    expect(onFinishFocus).toHaveBeenCalledWith("focus-1");
+  });
+
   it("renders a recovered running session through the current time", () => {
     const { container } = render(
       <GridBlock
