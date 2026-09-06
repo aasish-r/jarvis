@@ -37,7 +37,7 @@ describe("buildDeficitSummary", () => {
       summary({ from_diet: 540, from_workouts: 670 }),
     );
     expect(r.fromDiet).toBe("540 from eating less");
-    expect(r.fromWorkouts).toBe("670 from workouts");
+    expect(r.fromWorkouts).toBe("670 from activity");
   });
 
   it("flags empty when nothing logged", () => {

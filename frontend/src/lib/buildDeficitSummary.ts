@@ -26,7 +26,7 @@ export function buildDeficitSummary(s: DeficitSummary): DeficitDisplay {
     hero: magnitude.toLocaleString(),
     subtitle,
     fromDiet: `${Math.round(s.from_diet).toLocaleString()} from eating less`,
-    fromWorkouts: `${Math.round(s.from_workouts).toLocaleString()} from workouts`,
+    fromWorkouts: `${Math.round(s.from_workouts).toLocaleString()} from activity`,
     empty,
   };
 }

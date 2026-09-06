@@ -37,6 +37,7 @@ class WorkoutImport(BaseModel):
 class DailyActivityImport(BaseModel):
     date: date
     steps: int = Field(ge=0, le=200000)
+    active_calories_burned: float | None = Field(default=None, ge=0, le=20000)
     source_label: str | None = Field(default=None, max_length=255)
 
 

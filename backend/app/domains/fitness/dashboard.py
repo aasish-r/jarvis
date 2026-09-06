@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.tdee import daily_kcal_target
+from app.domains.fitness.calories import credited_activity_burn
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import compute_ma7, list_weights_in_range
 from app.domains.goals.models import Goal
@@ -91,6 +92,8 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
     )
     workout_block = None
     workout_burn = sum((w.calories_burned or 0) for w in today_workouts)
+    active_calories = activity.active_calories_burned if activity else None
+    activity_burn = credited_activity_burn(active_calories, today_workouts)
     if today_workouts:
         workout_block = {
             "minutes_today": sum((w.duration_minutes or 0) for w in today_workouts),
@@ -109,7 +112,7 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
     main_meals_today = {m.meal_type for m in today_meals if m.meal_type in MAIN_MEAL_TYPES}
     has_all_main_meals_today = MAIN_MEAL_TYPES.issubset(main_meals_today)
     deficit_today = (
-        (target + workout_burn - consumed)
+        (target + activity_burn - consumed)
         if (target is not None and has_all_main_meals_today)
         else None
     )
@@ -172,8 +175,17 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
             "fiber_g": round(fiber_today, 1),
         },
         "workout": workout_block,
+        "activity_burn": (
+            round(activity_burn, 1) if active_calories is not None or today_workouts else None
+        ),
         "activity": (
-            {"steps": activity.steps, "source_label": activity.source_label} if activity else None
+            {
+                "steps": activity.steps,
+                "active_calories_burned": activity.active_calories_burned,
+                "source_label": activity.source_label,
+            }
+            if activity
+            else None
         ),
         "cheat_budget": {
             "meals_used": cheat_meals_used,

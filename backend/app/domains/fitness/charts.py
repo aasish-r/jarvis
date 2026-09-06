@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.tdee import daily_kcal_target
-from app.domains.fitness.calories import _derived_duration_from_steps
+from app.domains.fitness.calories import _derived_duration_from_steps, credited_activity_burn
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import (
     compute_ma7,
@@ -16,6 +16,7 @@ from app.domains.fitness.weight_service import (
     list_weights_in_range,
 )
 from app.domains.goals.models import Goal
+from app.domains.health_connect.models import HealthConnectDailyActivity
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.service import MAIN_MEAL_TYPES
 from app.domains.profiles.service import ensure_profile
@@ -164,8 +165,9 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
     For each day in the window, returns:
       diet_savings = max(0, target - eaten)
       diet_surplus = max(0, eaten - target)
-      workout_burn = sum(calories_burned for confirmed workouts) + NEAT bonus (if any input)
-      net_deficit  = diet_savings - diet_surplus + workout_burn
+      activity_burn = Health Connect active calories + Jarvis-only workout calories
+      (or confirmed workout calories + NEAT bonus without Health Connect calories)
+      net_deficit  = diet_savings - diet_surplus + activity_burn
       is_empty_day = at least one of breakfast/lunch/dinner is neither
                      logged nor explicitly skipped for that day. Workouts
                      alone do not make a day "tracked".
@@ -174,7 +176,7 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
       total_kcal     = sum(net_deficit) over non-empty days
       fat_kg         = total_kcal / 7700, or None when |total_kcal| < 1000
       from_diet      = sum(diet_savings - diet_surplus)
-      from_workouts  = sum(workout_burn)
+      from_workouts  = sum(activity_burn)
     """
     days = WINDOW_DAYS[window]
     start = today - timedelta(days=days)
@@ -227,10 +229,28 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
         .scalars()
         .all()
     )
-    burn_by_date: dict[date_type, float] = {}
+    workouts_by_date: dict[date_type, list[PhysicalFitnessLog]] = {}
     for w in workouts:
-        if w.calories_burned:
-            burn_by_date[w.date] = burn_by_date.get(w.date, 0) + w.calories_burned
+        workouts_by_date.setdefault(w.date, []).append(w)
+
+    activity_rows = (
+        (
+            await db.execute(
+                select(HealthConnectDailyActivity).where(
+                    HealthConnectDailyActivity.user_id == user_id,
+                    HealthConnectDailyActivity.date >= start,
+                    HealthConnectDailyActivity.date <= today,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    active_calories_by_date = {
+        row.date: row.active_calories_burned
+        for row in activity_rows
+        if row.active_calories_burned is not None
+    }
 
     points: list[dict] = []
     total_kcal = 0
@@ -254,10 +274,11 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
             goal_weight_kg=goal_weight,
         )
         eaten = eaten_by_date.get(cur, 0)
-        logged_burn = burn_by_date.get(cur, 0)
+        active_calories = active_calories_by_date.get(cur)
+        logged_burn = credited_activity_burn(active_calories, workouts_by_date.get(cur, []))
         has_all_main_meals = MAIN_MEAL_TYPES.issubset(main_meals_by_date.get(cur, set()))
         is_empty_day = not has_all_main_meals
-        neat_bonus = 0 if is_empty_day else NEAT_BONUS_KCAL
+        neat_bonus = 0 if is_empty_day or active_calories is not None else NEAT_BONUS_KCAL
         workout_burn = round(logged_burn + neat_bonus)
 
         if target is None or is_empty_day:

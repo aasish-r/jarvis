@@ -8,6 +8,7 @@ import androidx.health.connect.client.HealthConnectClient;
 import androidx.health.connect.client.PermissionController;
 import androidx.health.connect.client.aggregate.AggregateMetric;
 import androidx.health.connect.client.aggregate.AggregationResultGroupedByPeriod;
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord;
 import androidx.health.connect.client.records.ExerciseSessionRecord;
 import androidx.health.connect.client.records.MenstruationPeriodRecord;
 import androidx.health.connect.client.records.StepsRecord;
@@ -48,7 +49,8 @@ final class HealthConnectApi {
         return new HashSet<String>(Arrays.asList(
                 "android.permission.health.READ_MENSTRUATION",
                 "android.permission.health.READ_STEPS",
-                "android.permission.health.READ_EXERCISE"
+                "android.permission.health.READ_EXERCISE",
+                "android.permission.health.READ_ACTIVE_CALORIES_BURNED"
         ));
     }
 
@@ -142,7 +144,9 @@ final class HealthConnectApi {
         ZoneId zone = ZoneId.systemDefault();
         LocalDateTime localStart = start.atZone(zone).toLocalDate().atStartOfDay();
         LocalDateTime localEnd = end.atZone(zone).toLocalDate().plusDays(1).atStartOfDay();
-        Set<AggregateMetric<?>> metrics = Collections.<AggregateMetric<?>>singleton(StepsRecord.COUNT_TOTAL);
+        Set<AggregateMetric<?>> metrics = new HashSet<AggregateMetric<?>>();
+        metrics.add(StepsRecord.COUNT_TOTAL);
+        metrics.add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL);
         AggregateGroupByPeriodRequest request = new AggregateGroupByPeriodRequest(
                 metrics, TimeRangeFilter.between(localStart, localEnd), Period.ofDays(1), Collections.emptySet()
         );
@@ -150,10 +154,15 @@ final class HealthConnectApi {
         List<AggregationResultGroupedByPeriod> groups = await(client.aggregateGroupByPeriod(request, continuation), continuation);
         for (AggregationResultGroupedByPeriod group : groups) {
             Long steps = group.getResult().get(StepsRecord.COUNT_TOTAL);
-            if (steps == null) continue;
+            androidx.health.connect.client.units.Energy activeCalories =
+                    group.getResult().get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL);
+            if (steps == null && activeCalories == null) continue;
             JSONObject row = new JSONObject();
             row.put("date", group.getStartTime().toLocalDate().toString());
-            row.put("steps", steps);
+            row.put("steps", steps == null ? 0 : steps);
+            if (activeCalories != null) {
+                row.put("active_calories_burned", activeCalories.getKilocalories());
+            }
             row.put("source_label", "Health Connect");
             out.put(row);
         }

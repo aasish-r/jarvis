@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
     private Button healthConnectButton;
     private Button healthSyncButton;
     private Button healthDisconnectButton;
+    private boolean healthConnectPermissionsGranted;
     private LinearLayout todaySlots;
     private LinearLayout checkinView;
 
@@ -251,6 +252,7 @@ public final class MainActivity extends Activity {
         scrollView.addView(root);
         setContentView(scrollView);
         refreshUiState();
+        refreshHealthConnectPermissionState(false);
         refreshPendingEvents();
         handleNotificationIntent(getIntent());
     }
@@ -259,6 +261,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshUiState();
+        refreshHealthConnectPermissionState(false);
         refreshPendingEvents();
         refreshToday();
     }
@@ -267,8 +270,7 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == HEALTH_CONNECT_PERMISSION_REQUEST) {
-            refreshHealthConnectState();
-            syncHealthConnect();
+            refreshHealthConnectPermissionState(true);
         }
     }
 
@@ -374,6 +376,11 @@ public final class MainActivity extends Activity {
             return;
         }
         prefs.edit().putBoolean(HealthConnectApi.PREF_DISCONNECTED, false).apply();
+        if (healthConnectPermissionsGranted) {
+            refreshHealthConnectState();
+            syncHealthConnect();
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 34) {
             requestPermissions(HealthConnectApi.permissions().toArray(new String[0]), HEALTH_CONNECT_PERMISSION_REQUEST);
         } else {
@@ -384,7 +391,25 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == HEALTH_CONNECT_PERMISSION_REQUEST) refreshHealthConnectState();
+        if (requestCode == HEALTH_CONNECT_PERMISSION_REQUEST) {
+            refreshHealthConnectPermissionState(true);
+        }
+    }
+
+    private void refreshHealthConnectPermissionState(final boolean syncWhenGranted) {
+        if (!hasStoredToken() || !HealthConnectApi.isAvailable(this)) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final boolean granted = HealthConnectApi.hasReadPermissions(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        healthConnectPermissionsGranted = granted;
+                        refreshHealthConnectState();
+                        if (granted && syncWhenGranted) syncHealthConnect();
+                    }
+                });
+            }
+        }).start();
     }
 
     private void syncHealthConnect() {
@@ -415,11 +440,12 @@ public final class MainActivity extends Activity {
         healthConnectStateView.setText(!paired ? "Pair Jarvis first."
                 : !available ? "Health Connect unavailable."
                 : disconnected ? "Disconnected. Future uploads are stopped."
-                : "Periods · Steps · Workouts" + (TextUtils.isEmpty(cursor) ? "\nNot synced yet." : "\nLast synced: " + cursor));
+                : !healthConnectPermissionsGranted ? "Grant Health Connect permissions to sync."
+                : "Periods · Steps · Workouts · Active calories" + (TextUtils.isEmpty(cursor) ? "\nNot synced yet." : "\nLast synced: " + cursor));
         healthConnectButton.setText(disconnected ? "Reconnect Health Connect" : "Connect Health Connect");
-        healthConnectButton.setVisibility(paired && available && !disconnected ? View.VISIBLE : View.GONE);
-        healthSyncButton.setVisibility(paired && available && !disconnected ? View.VISIBLE : View.GONE);
-        healthDisconnectButton.setVisibility(paired && available && !disconnected ? View.VISIBLE : View.GONE);
+        healthConnectButton.setVisibility(paired && available && (disconnected || !healthConnectPermissionsGranted) ? View.VISIBLE : View.GONE);
+        healthSyncButton.setVisibility(paired && available && !disconnected && healthConnectPermissionsGranted ? View.VISIBLE : View.GONE);
+        healthDisconnectButton.setVisibility(paired && available && !disconnected && healthConnectPermissionsGranted ? View.VISIBLE : View.GONE);
     }
 
     private void handleNotificationIntent(Intent intent) {

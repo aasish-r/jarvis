@@ -41,9 +41,12 @@ export function FitnessStatRow({ dashboard }: Props) {
           <span>Fiber {kcal.fiber_g}g</span>
         </div>
       </Card>
-      <Card label="Workout">
+      <Card label="Activity burn">
         <span className="text-lg text-text-primary">
-          {dash(workout, (w) => `${w.calories_burned} kcal`)}
+          {dash(
+            dashboard.activity_burn ?? workout?.calories_burned,
+            (burn) => `${burn} kcal`,
+          )}
         </span>
         {workout && workout.minutes_today > 0 && (
           <span className="text-xs text-text-muted">
