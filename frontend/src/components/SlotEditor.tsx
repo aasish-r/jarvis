@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from "react";
 import {
+  addMinutesToTime,
   buildDateTime,
   compareTimes,
   normalizeSlotTitle,
@@ -72,7 +73,11 @@ export function SlotEditor({
   const datePart = datePartFromDateTime(block.starts_at);
   const [title, setTitle] = useState(block.title);
   const [startTime, setStartTime] = useState(formatTime(block.starts_at));
-  const [endTime, setEndTime] = useState(formatTime(block.ends_at ?? block.starts_at));
+  const [endTime, setEndTime] = useState(() => {
+    const start = formatTime(block.starts_at);
+    const end = formatTime(block.ends_at ?? block.starts_at);
+    return compareTimes(start, end) >= 0 ? addMinutesToTime(start, 1) : end;
+  });
   const [blockType, setBlockType] = useState(block.block_type);
   const [lifeArea, setLifeArea] = useState<LifeArea>(
     block.life_area ?? "personal",

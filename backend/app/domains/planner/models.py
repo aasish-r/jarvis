@@ -4,7 +4,19 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Table, Text, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.models import Base
@@ -45,6 +57,10 @@ time_block_tasks = Table(
 class TimeBlock(Base):
     __tablename__ = "time_blocks"
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('planned', 'in_progress', 'done', 'missed', 'cancelled')",
+            name="ck_time_blocks_status",
+        ),
         Index("ix_time_blocks_user_starts", "user_id", "starts_at"),
         Index(
             "uq_time_blocks_user_in_progress",

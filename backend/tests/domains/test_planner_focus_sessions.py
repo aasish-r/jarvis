@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 _TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
@@ -27,6 +28,35 @@ async def test_start_focus_session_persists_an_active_focus_block(client, auth_a
     assert body["block_type"] == "focus"
     assert body["status"] == "in_progress"
     assert body["ends_at"] is None
+
+
+async def test_time_block_status_allows_an_active_focus_session(db, sample_user):
+    from app.domains.planner.models import TimeBlock
+
+    db.add(
+        TimeBlock(
+            user_id=sample_user.id,
+            title="Focus session",
+            block_type="focus",
+            source="manual",
+            starts_at=datetime.now(UTC),
+            status="in_progress",
+        )
+    )
+    await db.flush()
+
+    db.add(
+        TimeBlock(
+            user_id=sample_user.id,
+            title="Invalid session",
+            block_type="focus",
+            source="manual",
+            starts_at=datetime.now(UTC),
+            status="not_a_status",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        await db.flush()
 
 
 async def test_duplicate_start_returns_the_existing_active_session(client, auth_and_user):
