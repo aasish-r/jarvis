@@ -39,7 +39,9 @@ async def test_device_sync_imports_health_connect_records(client, db, sample_use
                     "calories_burned": 240,
                 }
             ],
-            "daily_activity": [{"date": "2026-08-04", "steps": 8123}],
+            "daily_activity": [
+                {"date": "2026-08-04", "steps": 8123, "active_calories_burned": 456.7}
+            ],
         },
     )
 
@@ -58,7 +60,11 @@ async def test_device_sync_imports_health_connect_records(client, db, sample_use
         30,
     )
     activity = await db.scalar(select(HealthConnectDailyActivity))
-    assert (activity.date, activity.steps) == (date(2026, 8, 4), 8123)
+    assert (activity.date, activity.steps, activity.active_calories_burned) == (
+        date(2026, 8, 4),
+        8123,
+        456.7,
+    )
 
 
 async def test_sync_rejects_bad_batch_without_partial_writes(client, db, sample_user):
@@ -149,9 +155,57 @@ async def test_dashboard_includes_imported_steps_and_source_label(db, sample_use
 
     dashboard = await build_dashboard(db, sample_user.id, date(2026, 8, 4))
 
-    assert dashboard["activity"] == {"steps": 8123, "source_label": "Health Connect"}
+    assert dashboard["activity"] == {
+        "steps": 8123,
+        "active_calories_burned": None,
+        "source_label": "Health Connect",
+    }
     assert dashboard["workouts"][0]["source_kind"] == "health_connect"
     assert dashboard["workouts"][0]["source_label"] == "Health Connect"
+
+
+async def test_dashboard_credits_health_connect_activity_plus_jarvis_only_workouts(db, sample_user):
+    from app.domains.fitness.dashboard import build_dashboard
+    from app.domains.fitness.models import PhysicalFitnessLog
+    from app.domains.health_connect.models import HealthConnectDailyActivity
+
+    day = date(2026, 8, 4)
+    db.add(
+        HealthConnectDailyActivity(
+            user_id=sample_user.id,
+            date=day,
+            steps=8123,
+            active_calories_burned=300,
+            source_label="Health Connect",
+        )
+    )
+    db.add_all(
+        [
+            PhysicalFitnessLog(
+                user_id=sample_user.id,
+                date=day,
+                log_type="swimming",
+                calories_burned=450,
+                status="confirmed",
+            ),
+            PhysicalFitnessLog(
+                user_id=sample_user.id,
+                date=day,
+                log_type="workout",
+                calories_burned=200,
+                status="confirmed",
+                source_kind="health_connect",
+                source_record_id="already-in-active-calories",
+            ),
+        ]
+    )
+    await db.flush()
+
+    dashboard = await build_dashboard(db, sample_user.id, day)
+
+    assert dashboard["activity_burn"] == 750
+    assert dashboard["workout"]["calories_burned"] == 650
+    assert dashboard["activity"]["active_calories_burned"] == 300
 
 
 async def test_disconnect_rejects_later_device_sync(client, db):

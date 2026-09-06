@@ -629,6 +629,7 @@ export interface FitnessWorkoutItem {
 
 export interface FitnessActivity {
   steps: number;
+  active_calories_burned?: number | null;
   source_label: string | null;
 }
 
@@ -637,6 +638,7 @@ export interface FitnessDashboard {
   weight: FitnessWeightStat | null;
   kcal: FitnessKcalStat;
   workout: FitnessWorkoutStat | null;
+  activity_burn?: number | null;
   cheat_budget: FitnessCheatBudget;
   meals: FitnessMealSummary[];
   workouts: FitnessWorkoutItem[];

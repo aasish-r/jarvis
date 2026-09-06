@@ -23,7 +23,7 @@ const baseBudget: FitnessDashboard["cheat_budget"] = {
 };
 
 describe("FitnessStatRow", () => {
-  it("renders weight, calories (net), all macros, and workout kcal", () => {
+  it("renders weight, calories (net), all macros, and activity burn", () => {
     render(
       <FitnessStatRow
         dashboard={{
@@ -35,6 +35,7 @@ describe("FitnessStatRow", () => {
             calories_burned: 312,
             exercise_names: ["row"],
           },
+          activity_burn: 512,
           cheat_budget: baseBudget,
           meals: [],
           workouts: [],
@@ -49,7 +50,8 @@ describe("FitnessStatRow", () => {
     expect(screen.getByText("Carbs 110g")).toBeInTheDocument();
     expect(screen.getByText("Fat 38g")).toBeInTheDocument();
     expect(screen.getByText("Fiber 12g")).toBeInTheDocument();
-    expect(screen.getByText("312 kcal")).toBeInTheDocument();
+    expect(screen.getByText("Activity burn")).toBeInTheDocument();
+    expect(screen.getByText("512 kcal")).toBeInTheDocument();
     expect(screen.getByText(/45 min · row/)).toBeInTheDocument();
   });
 
@@ -61,6 +63,7 @@ describe("FitnessStatRow", () => {
           weight: null,
           kcal: { ...baseKcal, target: null, deficit_today: null },
           workout: null,
+          activity_burn: null,
           cheat_budget: baseBudget,
           meals: [],
           workouts: [],

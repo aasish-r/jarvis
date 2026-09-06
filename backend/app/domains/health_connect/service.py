@@ -92,11 +92,17 @@ async def sync_health_connect(
         if record is None:
             db.add(
                 HealthConnectDailyActivity(
-                    user_id=user_id, date=row.date, steps=row.steps, source_label=row.source_label
+                    user_id=user_id,
+                    date=row.date,
+                    steps=row.steps,
+                    active_calories_burned=row.active_calories_burned,
+                    source_label=row.source_label,
                 )
             )
         else:
             record.steps, record.source_label = row.steps, row.source_label
+            if row.active_calories_burned is not None:
+                record.active_calories_burned = row.active_calories_burned
     if sync is None:
         sync = HealthConnectSync(user_id=user_id)
         db.add(sync)

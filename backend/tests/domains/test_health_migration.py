@@ -54,6 +54,9 @@ def test_health_migration_upgrades_temporary_database(tmp_path):
         constraint["column_names"] == ["source_suggestion_id"]
         for constraint in inspector.get_unique_constraints("health_occurrences")
     )
+    assert "active_calories_burned" in {
+        item["name"] for item in inspector.get_columns("health_connect_daily_activity")
+    }
     assert len(ScriptDirectory.from_config(config).get_heads()) == 1
 
 

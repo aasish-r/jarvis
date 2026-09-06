@@ -52,7 +52,7 @@ describe("DeficitChart", () => {
     render(wrap(<DeficitChart />));
     expect(await screen.findByText("1,210")).toBeInTheDocument();
     expect(screen.getByText(/540 from eating less/)).toBeInTheDocument();
-    expect(screen.getByText(/670 from workouts/)).toBeInTheDocument();
+    expect(screen.getByText(/670 from activity/)).toBeInTheDocument();
     expect(screen.getByText(/0\.16 kg of fat/)).toBeInTheDocument();
   });
 

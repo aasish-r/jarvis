@@ -164,7 +164,7 @@ export function DeficitChart() {
 
       {display.empty ? (
         <p className="font-serif italic text-sm text-text-muted py-6">
-          Your deficit shows up here once you start logging meals or workouts.
+          Your deficit shows up here once you start logging meals or activity.
         </p>
       ) : (
         <>
@@ -426,7 +426,7 @@ export function DeficitChart() {
                         Math.round(tooltipBody(active).diet),
                       ).toLocaleString()}
                       {" · "}
-                      Workouts: +
+                      Activity: +
                       {Math.round(
                         tooltipBody(active).workouts,
                       ).toLocaleString()}

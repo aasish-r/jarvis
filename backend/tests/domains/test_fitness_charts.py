@@ -190,6 +190,37 @@ async def test_deficit_chart_savings_day_with_workout(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_deficit_chart_credits_health_connect_activity_plus_manual_workout(db, sample_user):
+    from app.domains.health_connect.models import HealthConnectDailyActivity
+
+    today = date(2026, 5, 15)
+    day = today - timedelta(days=1)
+    await _seed_profile(db, sample_user.id)
+    await _seed_meal(db, sample_user.id, day, kcal=1300)
+    await _seed_skip(db, sample_user.id, day, "breakfast")
+    await _seed_skip(db, sample_user.id, day, "dinner")
+    await _seed_workout(db, sample_user.id, day, calories_burned=450)
+    imported = await _seed_workout(db, sample_user.id, day, calories_burned=200)
+    imported.source_kind = "health_connect"
+    imported.source_record_id = "already-in-active-calories"
+    db.add(
+        HealthConnectDailyActivity(
+            user_id=sample_user.id,
+            date=day,
+            steps=8123,
+            active_calories_burned=300,
+            source_label="Health Connect",
+        )
+    )
+    await db.flush()
+
+    result = await deficit_chart(db, sample_user.id, "7d", today)
+    point = next(p for p in result["points"] if p["date"] == day.isoformat())
+
+    assert point["workout_burn"] == 750
+
+
+@pytest.mark.asyncio
 async def test_deficit_chart_pure_surplus_day_no_workout(db, sample_user):
     today = date(2026, 5, 15)
     await _seed_profile(db, sample_user.id)

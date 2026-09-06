@@ -6,6 +6,7 @@ time — never recomputed for unrelated edits.
 """
 
 import logging
+from collections.abc import Iterable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,18 @@ logger = logging.getLogger(__name__)
 WALKING_STEPS_PER_MINUTE = 100
 
 _STEP_UNITS = {"steps", "step"}
+
+
+def credited_activity_burn(
+    active_calories_burned: float | None,
+    workouts: Iterable[PhysicalFitnessLog],
+) -> float:
+    """Use Health Connect's daily total, adding only Jarvis-only workouts."""
+    return (active_calories_burned or 0) + sum(
+        (workout.calories_burned or 0)
+        for workout in workouts
+        if active_calories_burned is None or workout.source_kind != "health_connect"
+    )
 
 
 def _derived_duration_from_steps(
