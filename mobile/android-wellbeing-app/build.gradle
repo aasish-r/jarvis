@@ -1,5 +1,5 @@
 plugins {
-    id 'com.android.application' version '8.7.3'
+    id 'com.android.application' version '8.9.1'
     id 'com.google.gms.google-services' version '4.4.2'
 }
 
@@ -30,7 +30,7 @@ android {
 }
 
 dependencies {
-    implementation 'androidx.health.connect:connect-client:1.0.0-alpha11'
+    implementation 'androidx.health.connect:connect-client:1.1.0'
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-messaging'
 }

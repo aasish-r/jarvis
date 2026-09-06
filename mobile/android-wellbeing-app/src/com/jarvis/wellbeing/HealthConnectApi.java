@@ -53,7 +53,7 @@ final class HealthConnectApi {
     }
 
     static boolean isAvailable(Context context) {
-        return HealthConnectClient.sdkStatus(context) == HealthConnectClient.SDK_AVAILABLE;
+        return HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE;
     }
 
     static Intent permissionIntent(Context context) {

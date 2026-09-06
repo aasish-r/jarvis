@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-GRADLE_VERSION=8.10.2
+GRADLE_VERSION=8.11.1
 GRADLE_HOME="$ROOT_DIR/.gradle/gradle-$GRADLE_VERSION"
 
 if [[ ! -x "$GRADLE_HOME/bin/gradle" ]]; then
