@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Planner focus timer</title>
+  <style>
+    :root { --page:#faf7f2; --card:#fff; --rail:#f6f2ea; --chip:#f0ebe2; --line:#e4ddd1; --text:#2d2a26; --muted:#6b655c; --dim:#8a8379; --gold:#c89b63; --pale:#ece0cc; }
+    * { box-sizing:border-box } body { margin:0; background:var(--page); color:var(--text); font:13px Inter,system-ui,sans-serif; }
+    main { max-width:1120px; margin:auto; padding:36px 28px 64px; } h1,h2 { font-family:Fraunces,Georgia,serif; font-weight:400; margin:0; } h1 { font-size:32px; } h2 { font-size:21px; }
+    .eyebrow { color:var(--dim); font-size:10px; letter-spacing:.11em; text-transform:uppercase; } .intro { max-width:680px; color:var(--muted); line-height:1.55; }
+    .modes { display:flex; gap:8px; margin:22px 0; } button { font:inherit; cursor:pointer; } .mode,.secondary { border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--muted); padding:7px 10px; } .mode.active { border-color:var(--gold); background:var(--pale); color:var(--text); } .primary { border:0; border-radius:5px; background:var(--text); color:var(--page); padding:8px 12px; font-weight:600; } .gold { background:var(--gold); color:#fff; }
+    .planner { border:1px solid var(--line); background:var(--card); } .top { display:flex; justify-content:space-between; align-items:center; padding:16px 18px 12px; border-bottom:1px solid var(--line); } .top h2 { font-size:23px; } .date { color:var(--muted); font-size:11px; margin-top:4px; }
+    .date-strip { display:flex; gap:15px; padding:10px 18px; border-bottom:1px solid var(--line); color:var(--muted); font-size:11px; } .date-strip strong { color:var(--text); background:var(--pale); border-radius:5px; padding:4px 7px; margin-top:-4px; }
+    .body { display:grid; grid-template-columns:1fr 250px; min-height:590px; } .grid-wrap { padding:16px 18px 24px; position:relative; } .grid-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; } .grid-head h2 { font-size:19px; } .timer { display:none; align-items:center; gap:8px; } .timer.visible { display:flex; } .pulse { width:7px; height:7px; border-radius:50%; background:var(--gold); display:inline-block; } .time { font-variant-numeric:tabular-nums; }
+    .calendar { position:relative; height:490px; margin-left:56px; border-left:1px solid var(--line); background:repeating-linear-gradient(to bottom, transparent 0 47px, var(--line) 48px); } .labels { position:absolute; left:-55px; top:0; width:45px; color:var(--dim); font-size:10px; line-height:48px; } .labels span { display:block; height:48px; }
+    .now { position:absolute; left:-10px; right:0; top:166px; border-top:1px solid var(--gold); } .now label { position:absolute; top:-9px; left:-48px; color:var(--gold); background:var(--card); font-size:10px; padding-right:4px; }
+    .block { position:absolute; left:12px; right:14px; top:96px; height:70px; border-left:3px solid var(--gold); border-radius:5px 5px 0 0; background:var(--pale); padding:9px 11px; } .block small { color:var(--muted); } .block strong { display:block; margin-top:4px; } .block .elapsed { position:absolute; right:12px; bottom:10px; color:var(--text); font-variant-numeric:tabular-nums; }
+    .inside-end { position:absolute; right:11px; top:9px; } .rail { background:var(--rail); border-left:1px solid var(--line); padding:18px; } .rail h2 { font-size:19px; } .task { border-top:1px solid var(--line); padding:12px 0; color:var(--muted); font-size:12px; }
+    .floating { position:absolute; z-index:2; right:24px; top:235px; width:292px; border:1px solid var(--line); border-radius:8px; background:var(--card); padding:14px; box-shadow:0 6px 20px rgba(45,42,38,.08); } .floating[hidden] { display:none; } label { display:block; color:var(--muted); font-size:10px; margin:10px 0 4px; } input,textarea,select { width:100%; border:1px solid var(--line); border-radius:5px; background:var(--page); color:var(--text); padding:8px; font:12px Inter,system-ui,sans-serif; } textarea { height:58px; resize:none; } .times { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:13px; }
+    .checkin { text-align:left; } .ratings { display:flex; gap:5px; margin-top:5px; } .rating { width:30px; height:28px; border:1px solid var(--line); border-radius:5px; background:var(--chip); color:var(--muted); } .checkin .actions { margin-top:16px; }
+    @media (max-width:700px) { main { padding:20px 14px; } .body { grid-template-columns:1fr; } .rail { display:none; } .floating { left:72px; right:auto; max-width:calc(100% - 88px); } .date-strip { overflow:hidden; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Planner focus timer · interactive mock</p>
+    <h1>Start first. Name it later.</h1>
+    <p class="intro">A single running focus block grows with the real clock. Ending it asks for the work details, then uses the existing optional focus check-in.</p>
+    <div class="modes" aria-label="Timer placement">
+      <button class="mode active" data-mode="header">1 · Planner header</button>
+      <button class="mode" data-mode="global">2 · Global header</button>
+      <button class="mode" data-mode="grid">3 · Calendar control</button>
+    </div>
+    <section class="planner">
+      <header class="top"><div><h2>Planner</h2><p class="date">Friday, September 5</p></div><div id="headerTimer" class="timer"><span class="pulse"></span><span class="time">32:14</span><button class="primary end">End focus</button></div><button id="start" class="primary gold">Start focus</button></header>
+      <nav class="date-strip"><span>Mon 1</span><span>Tue 2</span><span>Wed 3</span><span>Thu 4</span><strong>Fri 5</strong><span>Sat 6</span><span>Sun 7</span></nav>
+      <div class="body"><div class="grid-wrap"><div class="grid-head"><h2>Friday, September 5</h2><div id="gridTimer" class="timer"><span class="pulse"></span><span class="time">Focus 32:14</span><button class="primary end">End</button></div></div><div class="calendar"><div class="labels"><span>9 AM</span><span>10 AM</span><span>11 AM</span><span>12 PM</span><span>1 PM</span><span>2 PM</span><span>3 PM</span><span>4 PM</span><span>5 PM</span><span>6 PM</span></div><div id="block" class="block" hidden><small>● Focus session</small><strong>Focus session</strong><span class="elapsed">32:14</span><button class="primary inside-end end">End</button></div><div class="now"><label>10:47</label></div></div><div id="detail" class="floating" hidden><p class="eyebrow">Session details</p><h2>What did you work on?</h2><label>Title<input placeholder="Write project outline" /></label><div class="times"><label>Started<input value="10:15" /></label><label>Ended<input value="10:47" /></label></div><label>Link task (optional)<select><option>Choose a task</option><option>Write project outline</option></select></label><label>Notes (optional)<textarea placeholder="Anything to remember?"></textarea></label><div class="actions"><button id="saveDetails" class="primary gold">Save details</button></div></div><div id="checkin" class="floating checkin" hidden><p class="eyebrow">Focus check-in</p><h2>How was that session?</h2><label>Focus quality</label><div class="ratings"><button class="rating">1</button><button class="rating">2</button><button class="rating">3</button><button class="rating">4</button><button class="rating">5</button></div><label>Work completion</label><div class="ratings"><button class="rating">1</button><button class="rating">2</button><button class="rating">3</button><button class="rating">4</button><button class="rating">5</button></div><label>Anything else? (optional)<textarea></textarea></label><div class="actions"><button class="secondary">Skip</button><button class="primary gold">Save check-in</button></div></div></div><aside class="rail"><h2>Tasks</h2><div class="task">Write project outline</div><div class="task">Review pull requests</div><div class="task">Plan tomorrow</div></aside></div>
+    </section>
+  </main>
+  <script>
+    const start = document.querySelector('#start'), block = document.querySelector('#block'), detail = document.querySelector('#detail'), checkin = document.querySelector('#checkin');
+    const timers = { header: document.querySelector('#headerTimer'), grid: document.querySelector('#gridTimer') };
+    function setMode(mode) { document.querySelectorAll('.mode').forEach(b => b.classList.toggle('active', b.dataset.mode === mode)); timers.header.classList.toggle('visible', mode === 'global'); timers.grid.classList.toggle('visible', mode === 'grid'); document.querySelector('.inside-end').style.display = mode === 'header' ? 'block' : 'none'; }
+    document.querySelectorAll('.mode').forEach(button => button.addEventListener('click', () => setMode(button.dataset.mode)));
+    start.addEventListener('click', () => { start.hidden = true; block.hidden = false; setMode('header'); });
+    document.querySelectorAll('.end').forEach(button => button.addEventListener('click', () => { detail.hidden = false; }));
+    document.querySelector('#saveDetails').addEventListener('click', () => { detail.hidden = true; checkin.hidden = false; });
+    document.querySelectorAll('.rating').forEach(button => button.addEventListener('click', () => { button.style.borderColor = '#c89b63'; button.style.background = '#ece0cc'; }));
+  </script>
+</body>
+</html>
