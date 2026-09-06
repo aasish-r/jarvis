@@ -400,14 +400,16 @@ public final class MainActivity extends Activity {
         boolean paired = hasStoredToken();
         boolean available = HealthConnectApi.isAvailable(this);
         boolean disconnected = prefs.getBoolean(HealthConnectApi.PREF_DISCONNECTED, false);
+        boolean hasReadPermissions = HealthConnectApi.hasReadPermissions(this);
         String cursor = prefs.getString(HealthConnectApi.PREF_CURSOR, "");
         healthConnectStateView.setText(!paired ? "Pair Jarvis first."
                 : !available ? "Health Connect unavailable."
                 : disconnected ? "Disconnected. Future uploads are stopped."
+                : !hasReadPermissions ? "Grant Health Connect permissions to sync."
                 : "Periods · Steps · Workouts" + (TextUtils.isEmpty(cursor) ? "\nNot synced yet." : "\nLast synced: " + cursor));
         healthConnectButton.setText(disconnected ? "Reconnect Health Connect" : "Connect Health Connect");
-        healthConnectButton.setVisibility(paired && available && !disconnected ? View.GONE : View.VISIBLE);
-        healthSyncButton.setVisibility(paired && available && !disconnected ? View.VISIBLE : View.GONE);
+        healthConnectButton.setVisibility(paired && available && !disconnected && hasReadPermissions ? View.GONE : View.VISIBLE);
+        healthSyncButton.setVisibility(paired && available && !disconnected && hasReadPermissions ? View.VISIBLE : View.GONE);
         healthDisconnectButton.setVisibility(paired && available && !disconnected ? View.VISIBLE : View.GONE);
     }
 

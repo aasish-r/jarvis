@@ -1,6 +1,7 @@
 import com.jarvis.wellbeing.HealthConnectSync;
 
 import java.util.Arrays;
+import java.util.HashSet;
 
 public final class HealthConnectSyncTest {
     public static void main(String[] args) {
@@ -19,6 +20,10 @@ public final class HealthConnectSyncTest {
         assertTrue(HealthConnectSync.shouldScheduleBackgroundSync(true, true, true));
         assertTrue(!HealthConnectSync.shouldScheduleBackgroundSync(true, true, false));
         assertTrue(!HealthConnectSync.shouldScheduleBackgroundSync(true, false, true));
+        assertTrue(!HealthConnectSync.hasReadPermissions(new HashSet<String>()));
+        assertTrue(HealthConnectSync.hasReadPermissions(new HashSet<String>(
+                HealthConnectSync.requestedPermissions()
+        )));
     }
 
     private static void assertEquals(Object expected, Object actual) {
