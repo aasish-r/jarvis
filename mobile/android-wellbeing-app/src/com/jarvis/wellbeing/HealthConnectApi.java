@@ -65,11 +65,18 @@ final class HealthConnectApi {
         return granted(context).contains("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND");
     }
 
+    static boolean hasReadPermissions(Context context) {
+        return HealthConnectSync.hasReadPermissions(granted(context));
+    }
+
     static Result sync(Context context, String serverUrl, String token) throws Exception {
         SharedPreferences prefs = context.getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE);
         if (prefs.getBoolean(PREF_DISCONNECTED, false)) return Result.retry("Health Connect is disconnected.");
         if (!isAvailable(context)) return Result.retry("Health Connect is unavailable on this device.");
         Set<String> granted = granted(context);
+        if (!hasReadPermissions(context)) {
+            return Result.retry("Grant Health Connect permissions before syncing.");
+        }
         Instant end = Instant.now();
         Instant start = cursorStart(prefs.getString(PREF_CURSOR, ""), end);
         JSONObject body = new JSONObject();

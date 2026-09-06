@@ -2,6 +2,7 @@ package com.jarvis.wellbeing;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 public final class HealthConnectSync {
     private HealthConnectSync() {}
@@ -22,6 +23,10 @@ public final class HealthConnectSync {
             boolean paired, boolean backgroundFeatureAvailable, boolean backgroundPermissionGranted
     ) {
         return paired && backgroundFeatureAvailable && backgroundPermissionGranted;
+    }
+
+    public static boolean hasReadPermissions(Set<String> grantedPermissions) {
+        return grantedPermissions.containsAll(requestedPermissions());
     }
 
     public static String afterUpload(String previousCursor, String uploadedCursor, boolean succeeded) {
