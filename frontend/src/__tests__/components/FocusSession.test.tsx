@@ -134,4 +134,16 @@ describe("focus sessions", () => {
     expect(screen.queryByRole("dialog", { name: "Focus check-in" })).toBeNull();
     expect(onFinishedEditorClosed).not.toHaveBeenCalled();
   });
+
+  it("gives an immediately finished session a valid default end time", () => {
+    render(
+      <GridBlock
+        block={{ ...completedBlock(), ends_at: "2026-09-05T09:00:30Z" }}
+        type="task"
+        openEditor
+      /> as unknown as React.ReactElement,
+    );
+
+    expect(screen.getByLabelText("End time")).toHaveValue("09:01");
+  });
 });
