@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.core.time import today
+from app.core.time import _user_tz, today
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.schemas import (
     DayPlan,
@@ -72,6 +72,17 @@ class AiPlanFeedbackRequest(BaseModel):
 router = APIRouter(prefix="/api/planner", tags=["planner"])
 
 
+async def _slot_out(db: AsyncSession, user_id: str, block) -> TimeBlockOut:
+    slot = TimeBlockOut.model_validate(block)
+    tz = await _user_tz(db, user_id)
+    return slot.model_copy(
+        update={
+            "starts_at": slot.starts_at.astimezone(tz),
+            "ends_at": slot.ends_at.astimezone(tz) if slot.ends_at else None,
+        }
+    )
+
+
 @router.get("/day", response_model=DayPlan)
 async def get_day_plan(
     date: str | None = Query(default=None, description="YYYY-MM-DD format"),
@@ -100,7 +111,7 @@ async def start_focus_session_route(
 ):
     block, created = await start_focus_session(db, current_user.id)
     await db.commit()
-    payload = TimeBlockOut.model_validate(block).model_dump(mode="json")
+    payload = (await _slot_out(db, current_user.id, block)).model_dump(mode="json")
     if not created:
         return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=payload)
     return payload
@@ -120,7 +131,7 @@ async def finish_focus_session_route(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     await db.commit()
-    return TimeBlockOut.model_validate(updated)
+    return await _slot_out(db, current_user.id, updated)
 
 
 @router.post("/slots", response_model=TimeBlockOut)
@@ -133,7 +144,7 @@ async def create_slot_route(
         block = await create_slot(db, current_user.id, req.model_dump())
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    return TimeBlockOut.model_validate(block)
+    return await _slot_out(db, current_user.id, block)
 
 
 @router.patch("/slots/{slot_id}", response_model=TimeBlockOut)
@@ -151,7 +162,7 @@ async def update_slot_route(
         updated = await update_slot(db, current_user.id, block, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    return TimeBlockOut.model_validate(updated)
+    return await _slot_out(db, current_user.id, updated)
 
 
 @router.delete("/slots/{slot_id}")
@@ -177,7 +188,7 @@ async def _snooze_or_raise(db: AsyncSession, user_id: str, slot_id: str) -> Snoo
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     await db.commit()
     return SnoozeOut(
-        slot=TimeBlockOut.model_validate(result.block), recommend_replan=result.recommend_replan
+        slot=await _slot_out(db, user_id, result.block), recommend_replan=result.recommend_replan
     )
 
 
@@ -189,7 +200,7 @@ async def _cancel_or_raise(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     if block.status != "planned":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Slot already changed")
-    return TimeBlockOut.model_validate(await cancel_slot(db, user_id, block, reason=reason))
+    return await _slot_out(db, user_id, await cancel_slot(db, user_id, block, reason=reason))
 
 
 @router.post("/slots/{slot_id}/snooze", response_model=SnoozeOut)
@@ -318,7 +329,7 @@ async def mark_done_route(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     await db.commit()
-    return TimeBlockOut.model_validate(updated)
+    return await _slot_out(db, current_user.id, updated)
 
 
 @router.post("/sessions/{block_id}/missed", response_model=TimeBlockOut)
@@ -335,7 +346,7 @@ async def mark_missed_route(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     await db.commit()
-    return TimeBlockOut.model_validate(updated)
+    return await _slot_out(db, current_user.id, updated)
 
 
 @router.post("/sessions/{block_id}/feedback", response_model=SessionFeedbackOut)
