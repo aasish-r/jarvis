@@ -78,10 +78,22 @@ async def test_compute_day_scheduled_blocks(client, auth_and_user, mock_gcal_emp
         },
     )
 
+    created = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "break",
+            "starts_at": "2026-05-26T11:00:00",
+            "ends_at": "2026-05-26T11:30:00",
+        },
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["starts_at"] == "2026-05-26T11:00:00+05:30"
+
     res = await client.get("/api/planner/day?date=2026-05-26", headers=headers)
     assert res.status_code == 200, res.text
     body = res.json()
-    assert len(body["scheduled_blocks"]) == 2
+    assert len(body["scheduled_blocks"]) == 3
     # Verify TimeBlockOut shape
     block = body["scheduled_blocks"][0]
     assert "id" in block
