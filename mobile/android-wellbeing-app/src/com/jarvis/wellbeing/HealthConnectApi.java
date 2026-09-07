@@ -127,8 +127,8 @@ final class HealthConnectApi {
             JSONObject row = new JSONObject();
             row.put("source_id", record.getMetadata().getId());
             row.put("date", record.getStartTime().atZone(ZoneId.systemDefault()).toLocalDate().toString());
-            row.put("start_time", record.getStartTime().toString());
-            row.put("end_time", record.getEndTime().toString());
+            row.put("start_time", record.getStartTime().atZone(ZoneId.systemDefault()).toOffsetDateTime().toString());
+            row.put("end_time", record.getEndTime().atZone(ZoneId.systemDefault()).toOffsetDateTime().toString());
             String type = ExerciseSessionRecord.EXERCISE_TYPE_INT_TO_STRING_MAP.get(record.getExerciseType());
             row.put("workout_type", type == null ? "other_workout" : type);
             row.put("source_label", "Health Connect");

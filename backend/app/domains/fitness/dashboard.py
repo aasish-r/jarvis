@@ -93,7 +93,9 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
     workout_block = None
     workout_burn = sum((w.calories_burned or 0) for w in today_workouts)
     active_calories = activity.active_calories_burned if activity else None
-    activity_burn = credited_activity_burn(active_calories, today_workouts)
+    activity_burn = credited_activity_burn(
+        active_calories, today_workouts, steps=activity.steps if activity else None
+    )
     if today_workouts:
         workout_block = {
             "minutes_today": sum((w.duration_minutes or 0) for w in today_workouts),
@@ -175,9 +177,7 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
             "fiber_g": round(fiber_today, 1),
         },
         "workout": workout_block,
-        "activity_burn": (
-            round(activity_burn, 1) if active_calories is not None or today_workouts else None
-        ),
+        "activity_burn": (round(activity_burn, 1) if activity or today_workouts else None),
         "activity": (
             {
                 "steps": activity.steps,
@@ -220,7 +220,13 @@ async def build_dashboard(db: AsyncSession, user_id: str, day: date_type) -> dic
                 "notes": w.notes,
                 "source_kind": w.source_kind,
                 "source_label": w.source_label,
-                "started_at": w.started_at.isoformat() if w.started_at else None,
+                "started_at": (
+                    f"{w.started_at.isoformat()}Z"
+                    if w.started_at and w.source_kind == "health_connect"
+                    else w.started_at.isoformat()
+                    if w.started_at
+                    else None
+                ),
             }
             for w in today_workouts
         ],

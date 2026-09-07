@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,7 +75,8 @@ async def sync_health_connect(
             "source_record_id": row.source_id,
             "source_label": row.source_label,
             "imported_at": datetime.now(),
-            "started_at": row.start_time,
+            # DB timestamps are timezone-less; normalize all Health Connect instants to UTC.
+            "started_at": row.start_time.astimezone(UTC).replace(tzinfo=None),
         }
         if record is None:
             db.add(PhysicalFitnessLog(user_id=user_id, **values))
