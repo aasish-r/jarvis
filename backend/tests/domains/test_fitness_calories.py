@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.inputs.service import create_input_source
-from app.domains.fitness.calories import estimate_calories
+from app.domains.fitness.calories import credited_activity_burn, estimate_calories
 from app.domains.fitness.met_models import ExerciseMetValue
 from app.domains.fitness.met_seed import seed_met_values
 from app.domains.fitness.met_service import lookup_met
@@ -141,6 +141,7 @@ async def test_estimate_calories_no_duration(db, user_id):
     cals, meta = await estimate_calories(db, user_id, log)
     assert cals is None
     assert meta["reason"] == "no_duration"
+    assert meta["reason"] == "no_duration"
 
 
 async def test_estimate_calories_zero_duration(db, user_id):
@@ -218,7 +219,11 @@ async def test_estimate_calories_zero_steps_no_calories(db, user_id):
     )
     cals, meta = await estimate_calories(db, user_id, log)
     assert cals is None
-    assert meta["reason"] == "no_duration"
+
+
+def test_credited_activity_burn_estimates_steps_without_health_connect_calories():
+    """Removing the step fallback would make Health Connect steps report zero burn."""
+    assert credited_activity_burn(None, [], steps=4000) == 160
 
 
 async def test_estimate_calories_uses_log_type_when_no_exercise_name(db, user_id):

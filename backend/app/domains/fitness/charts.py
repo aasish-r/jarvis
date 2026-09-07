@@ -246,11 +246,7 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
         .scalars()
         .all()
     )
-    active_calories_by_date = {
-        row.date: row.active_calories_burned
-        for row in activity_rows
-        if row.active_calories_burned is not None
-    }
+    activity_by_date = {row.date: row for row in activity_rows}
 
     points: list[dict] = []
     total_kcal = 0
@@ -274,11 +270,16 @@ async def deficit_chart(db: AsyncSession, user_id: str, window: str, today: date
             goal_weight_kg=goal_weight,
         )
         eaten = eaten_by_date.get(cur, 0)
-        active_calories = active_calories_by_date.get(cur)
-        logged_burn = credited_activity_burn(active_calories, workouts_by_date.get(cur, []))
+        activity = activity_by_date.get(cur)
+        active_calories = activity.active_calories_burned if activity else None
+        logged_burn = credited_activity_burn(
+            active_calories,
+            workouts_by_date.get(cur, []),
+            steps=activity.steps if activity else None,
+        )
         has_all_main_meals = MAIN_MEAL_TYPES.issubset(main_meals_by_date.get(cur, set()))
         is_empty_day = not has_all_main_meals
-        neat_bonus = 0 if is_empty_day or active_calories is not None else NEAT_BONUS_KCAL
+        neat_bonus = 0 if is_empty_day or activity else NEAT_BONUS_KCAL
         workout_burn = round(logged_burn + neat_bonus)
 
         if target is None or is_empty_day:

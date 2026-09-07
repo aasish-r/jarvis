@@ -33,8 +33,8 @@ async def test_device_sync_imports_health_connect_records(client, db, sample_use
                 {
                     "source_id": "workout-1",
                     "date": "2026-08-04",
-                    "start_time": "2026-08-04T08:00:00",
-                    "end_time": "2026-08-04T08:30:00",
+                    "start_time": "2026-08-04T08:00:00+05:30",
+                    "end_time": "2026-08-04T08:30:00+05:30",
                     "workout_type": "running",
                     "calories_burned": 240,
                 }
@@ -59,6 +59,8 @@ async def test_device_sync_imports_health_connect_records(client, db, sample_use
         "workout-1",
         30,
     )
+    # UTC storage plus a `Z` API value lets the browser render the phone's local time.
+    assert workout.started_at == datetime(2026, 8, 4, 2, 30)
     activity = await db.scalar(select(HealthConnectDailyActivity))
     assert (activity.date, activity.steps, activity.active_calories_burned) == (
         date(2026, 8, 4),
@@ -160,6 +162,7 @@ async def test_dashboard_includes_imported_steps_and_source_label(db, sample_use
         "active_calories_burned": None,
         "source_label": "Health Connect",
     }
+    assert dashboard["activity_burn"] == 324.9
     assert dashboard["workouts"][0]["source_kind"] == "health_connect"
     assert dashboard["workouts"][0]["source_label"] == "Health Connect"
 
@@ -299,4 +302,4 @@ async def test_dashboard_exposes_imported_workout_started_at(db, sample_user):
 
     dashboard = await build_dashboard(db, sample_user.id, date(2026, 8, 4))
 
-    assert dashboard["workouts"][0]["started_at"] == "2026-08-04T08:15:00"
+    assert dashboard["workouts"][0]["started_at"] == "2026-08-04T08:15:00Z"

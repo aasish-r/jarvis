@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 # Tudor-Locke 100 spm threshold for moderate-intensity walking.
 WALKING_STEPS_PER_MINUTE = 100
+STEP_CALORIES_KCAL = 0.04
 
 _STEP_UNITS = {"steps", "step"}
 
@@ -25,9 +26,15 @@ _STEP_UNITS = {"steps", "step"}
 def credited_activity_burn(
     active_calories_burned: float | None,
     workouts: Iterable[PhysicalFitnessLog],
+    steps: int | None = None,
 ) -> float:
-    """Use Health Connect's daily total, adding only Jarvis-only workouts."""
-    return (active_calories_burned or 0) + sum(
+    """Use Health Connect's total, or its step estimate, plus Jarvis-only workouts."""
+    health_connect_burn = (
+        active_calories_burned
+        if active_calories_burned is not None
+        else (steps or 0) * STEP_CALORIES_KCAL
+    )
+    return health_connect_burn + sum(
         (workout.calories_burned or 0)
         for workout in workouts
         if active_calories_burned is None or workout.source_kind != "health_connect"
