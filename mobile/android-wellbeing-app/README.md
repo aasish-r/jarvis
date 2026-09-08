@@ -1,4 +1,4 @@
-# Jarvis Android Wellbeing App
+# Jarvis Assist Android App
 
 Native Android client for Jarvis wellbeing sync. It pairs with Jarvis, requests Usage Access, reads foreground app events, and posts them to the existing wellbeing API.
 
@@ -12,6 +12,19 @@ Native Android client for Jarvis wellbeing sync. It pairs with Jarvis, requests 
 ```
 
 The APK is written to `build/jarvis-wellbeing.apk`.
+
+## Play release
+
+Builds for Google Play are signed Android App Bundles. Copy `release.properties.example` to ignored
+`release.properties`, set the upload-keystore values, then run:
+
+```bash
+./build-release.sh
+```
+
+The upload artifact is `build/outputs/bundle/release/jarvis-wellbeing-release.aab`. Enroll the app in
+Play App Signing on its first upload; retain the local upload key securely because every later upload
+must use it.
 
 ## Install
 

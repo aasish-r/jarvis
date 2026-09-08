@@ -3,6 +3,16 @@ plugins {
     id 'com.google.gms.google-services' version '4.4.2'
 }
 
+def releaseProperties = new Properties()
+def releasePropertiesFile = rootProject.file('release.properties')
+if (releasePropertiesFile.exists()) {
+    releasePropertiesFile.withInputStream { releaseProperties.load(it) }
+}
+def releaseStoreFile = releaseProperties.getProperty('storeFile') ?: System.getenv('JARVIS_RELEASE_STORE_FILE')
+def releaseStorePassword = releaseProperties.getProperty('storePassword') ?: System.getenv('JARVIS_RELEASE_STORE_PASSWORD')
+def releaseKeyAlias = releaseProperties.getProperty('keyAlias') ?: System.getenv('JARVIS_RELEASE_KEY_ALIAS')
+def releaseKeyPassword = releaseProperties.getProperty('keyPassword') ?: System.getenv('JARVIS_RELEASE_KEY_PASSWORD')
+
 android {
     namespace 'com.jarvis.wellbeing'
     compileSdk 36
@@ -26,6 +36,23 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    signingConfigs {
+        release {
+            if (releaseStoreFile) {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+        }
     }
 }
 

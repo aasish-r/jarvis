@@ -1,0 +1,5 @@
+# Copy to release.properties and fill locally, or set the matching JARVIS_RELEASE_* variables.
+storeFile=/absolute/path/to/jarvis-assist-upload.jks
+storePassword=
+keyAlias=jarvis-assist-upload
+keyPassword=

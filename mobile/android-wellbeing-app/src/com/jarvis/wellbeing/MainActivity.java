@@ -112,7 +112,7 @@ public final class MainActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView brand = new TextView(this);
-        brand.setText("JARVIS");
+        brand.setText("JARVIS ASSIST");
         brand.setTextColor(COLOR_MUTED);
         brand.setTextSize(10f);
         brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
