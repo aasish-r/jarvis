@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const subscribeMock = vi.fn();
+const getSubscriptionMock = vi.fn();
 const requestPermission = vi.fn();
 const apiMocks = vi.hoisted(() => ({
   enrollChannel: vi.fn().mockResolvedValue({ id: "c1" }),
@@ -22,6 +23,7 @@ function wrap(queryClient: QueryClient) {
 
 beforeEach(() => {
   subscribeMock.mockReset();
+  getSubscriptionMock.mockReset();
   requestPermission.mockReset();
   apiMocks.enrollChannel.mockClear();
   apiMocks.getVapidPublicKey.mockClear();
@@ -34,6 +36,7 @@ beforeEach(() => {
       keys: { p256dh: "p", auth: "a" },
     }),
   });
+  getSubscriptionMock.mockResolvedValue(null);
   requestPermission.mockResolvedValue("granted");
 
   Object.defineProperty(globalThis, "Notification", {
@@ -43,7 +46,12 @@ beforeEach(() => {
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
     value: {
-      ready: Promise.resolve({ pushManager: { subscribe: subscribeMock } }),
+      ready: Promise.resolve({
+        pushManager: {
+          getSubscription: getSubscriptionMock,
+          subscribe: subscribeMock,
+        },
+      }),
     },
   });
 });
@@ -81,5 +89,25 @@ describe("useWebPush", () => {
 
     expect(subscribeMock).not.toHaveBeenCalled();
     expect(result.current.status).toBe("denied");
+  });
+
+  it("replaces a cached push subscription before enrolling", async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    getSubscriptionMock.mockResolvedValueOnce({ unsubscribe });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { result } = renderHook(() => useWebPush(), {
+      wrapper: wrap(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.enable();
+    });
+
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(unsubscribe.mock.invocationCallOrder[0]).toBeLessThan(
+      subscribeMock.mock.invocationCallOrder[0],
+    );
   });
 });
