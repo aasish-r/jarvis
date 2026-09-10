@@ -70,14 +70,17 @@ async def test_duplicate_start_returns_the_existing_active_session(client, auth_
     assert duplicate.json()["ends_at"] is None
 
 
-async def test_day_list_includes_the_active_focus_session(client, auth_and_user):
-    headers, _ = auth_and_user
+async def test_day_list_includes_the_active_focus_session(client, db, auth_and_user):
+    from app.core.time import today as today_helper
+
+    headers, user_id = auth_and_user
     started = await client.post("/api/planner/focus-sessions/start", headers=headers)
+    local_day = await today_helper(db, user_id)
 
     listed = await client.get(
         "/api/planner/day",
         headers=headers,
-        params={"date": datetime.now(UTC).date().isoformat()},
+        params={"date": local_day.isoformat()},
     )
 
     assert listed.status_code == 200, listed.text
