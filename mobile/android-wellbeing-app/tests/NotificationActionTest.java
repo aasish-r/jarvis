@@ -29,6 +29,32 @@ public final class NotificationActionTest {
         checkin.put("slot_id", "focus-123");
         assertEquals(NotificationAction.Type.FOCUS_CHECKIN, NotificationAction.from(checkin).type);
         assertTrue(!NotificationAction.from(checkin).hasActions());
+
+        Map<String, String> taskReminder = new HashMap<String, String>();
+        taskReminder.put("kind", "task_reminder");
+        taskReminder.put("slot_id", "task-123");
+        taskReminder.put("title", "Task starts soon");
+        taskReminder.put("body", "Start the report");
+        NotificationAction reminder = NotificationAction.from(taskReminder);
+        assertEquals(NotificationAction.Type.GENERIC, reminder.type);
+        assertEquals("task_reminder", reminder.kind);
+        assertEquals("task-123", reminder.slotId);
+        assertEquals("Task starts soon", reminder.title);
+        assertEquals("Start the report", reminder.body);
+        assertTrue(!reminder.hasActions());
+
+        Map<String, String> taskDue = new HashMap<String, String>();
+        taskDue.put("kind", "task_due");
+        taskDue.put("slot_id", "task-456");
+        taskDue.put("title", "Task due today");
+        taskDue.put("body", "Finish the report");
+        NotificationAction due = NotificationAction.from(taskDue);
+        assertEquals(NotificationAction.Type.GENERIC, due.type);
+        assertEquals("task_due", due.kind);
+        assertEquals("task-456", due.slotId);
+        assertEquals("Task due today", due.title);
+        assertEquals("Finish the report", due.body);
+        assertTrue(!due.hasActions());
     }
 
     private static void assertEquals(Object expected, Object actual) {
