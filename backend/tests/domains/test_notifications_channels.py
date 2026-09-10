@@ -37,6 +37,8 @@ async def test_web_push_send_calls_pywebpush_with_json_payload():
     sent = mocked.call_args.kwargs["data"]
     assert '"title": "t"' in sent
     assert '"url": "/planner"' in sent
+    assert mocked.call_args.kwargs["ttl"] == 300
+    assert mocked.call_args.kwargs["timeout"] == 15
 
 
 @pytest.mark.asyncio
@@ -83,3 +85,4 @@ async def test_fcm_send_builds_data_only_message_with_slot_action_context():
         "kind": "slot_start",
         "slot_id": "s1",
     }
+    messaging.AndroidConfig.assert_called_once_with(priority="high")

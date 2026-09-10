@@ -38,5 +38,6 @@ async def send(
     message = messaging.Message(
         data=data,
         token=token,
+        android=messaging.AndroidConfig(priority="high"),
     )
     messaging.send(message, dry_run=False)
