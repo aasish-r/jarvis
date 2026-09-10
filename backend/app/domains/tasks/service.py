@@ -5,10 +5,11 @@ from sqlalchemy import func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import day_bounds
+from app.core.time import _user_tz, day_bounds
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
 from app.domains.goals.models import Goal
+from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
@@ -17,6 +18,14 @@ logger = logging.getLogger(__name__)
 
 RANK_STRIDE = 1024
 RANK_REBALANCE_THRESHOLD = 1
+
+TASK_REMINDER_KINDS = ("task_reminder", "task_due")
+DUE_REMINDER_HOUR = 9
+_TASK_REMINDER_INACTIVE_STATUSES = frozenset({"done", "skipped", "pending_review"})
+_TASK_REMINDER_BODIES = {
+    "task_reminder": "Your scheduled task starts now.",
+    "task_due": "This task is due today.",
+}
 
 
 async def assign_initial_rank(db: AsyncSession, user_id: str, priority: int) -> int:
@@ -120,6 +129,7 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
     await db.flush()
     logger.info("Task created id=%s user=%s rank=%d", task.id, user_id, task.sort_rank)
     await db.refresh(task)
+    await sync_task_notifications(db, task)
     return task
 
 
@@ -150,13 +160,59 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     await db.flush()
     await db.refresh(task)
     logger.info("Task updated id=%s user=%s", task.id, task.user_id)
+    await sync_task_notifications(db, task)
     return task
 
 
 async def delete_task(db: AsyncSession, task: Task) -> None:
     logger.info("Task deleted id=%s user=%s", task.id, task.user_id)
+    for kind in TASK_REMINDER_KINDS:
+        await cancel_by_ref(db, task.user_id, kind, task.id)
     await db.delete(task)
     await db.flush()
+
+
+async def _task_reminder_targets(db: AsyncSession, task: Task) -> dict[str, datetime]:
+    """Return the notification kind -> UTC send time the task currently warrants.
+
+    A task with an explicit ``scheduled_time`` gets one start reminder; otherwise a
+    task with a ``due_date`` gets a single morning nudge. Non-actionable tasks get none.
+    """
+    if task.status in _TASK_REMINDER_INACTIVE_STATUSES:
+        return {}
+    if task.scheduled_date and task.scheduled_time:
+        tz = await _user_tz(db, task.user_id)
+        local = datetime.combine(task.scheduled_date, task.scheduled_time, tzinfo=tz)
+        return {"task_reminder": local.astimezone(UTC)}
+    if task.due_date:
+        tz = await _user_tz(db, task.user_id)
+        local = datetime.combine(task.due_date, time(DUE_REMINDER_HOUR, 0), tzinfo=tz)
+        return {"task_due": local.astimezone(UTC)}
+    return {}
+
+
+async def sync_task_notifications(
+    db: AsyncSession, task: Task, *, now: datetime | None = None
+) -> None:
+    """Make pending task reminders exactly match the task's current schedule/due state."""
+    now = now or datetime.now(UTC)
+    targets = await _task_reminder_targets(db, task)
+    active = {kind for kind, send_at in targets.items() if send_at > now}
+    for kind in TASK_REMINDER_KINDS:
+        if kind not in active:
+            await cancel_by_ref(db, task.user_id, kind, task.id)
+    for kind, send_at in targets.items():
+        if kind in active:
+            await schedule(
+                db,
+                task.user_id,
+                kind=kind,
+                title=task.title,
+                body=_TASK_REMINDER_BODIES[kind],
+                deep_link=f"/tasks?task_id={task.id}",
+                send_at=send_at,
+                ref_id=task.id,
+            )
 
 
 async def schedule_task(
@@ -169,6 +225,7 @@ async def schedule_task(
     await db.flush()
     await log_event(db, task.id, task.user_id, old_status, "scheduled")
     await db.refresh(task)
+    await sync_task_notifications(db, task)
     logger.info("Task scheduled id=%s date=%s user=%s", task.id, scheduled_date, task.user_id)
     return task
 
@@ -179,6 +236,7 @@ async def start_task(db: AsyncSession, task: Task) -> Task:
     await db.flush()
     await log_event(db, task.id, task.user_id, old_status, "in_progress")
     await db.refresh(task)
+    await sync_task_notifications(db, task)
     logger.info("Task started id=%s user=%s", task.id, task.user_id)
     return task
 
@@ -190,6 +248,7 @@ async def complete_task(db: AsyncSession, task: Task) -> Task:
     await db.flush()
     await log_event(db, task.id, task.user_id, old_status, "done")
     await db.refresh(task)
+    await sync_task_notifications(db, task)
     logger.info("Task completed id=%s user=%s", task.id, task.user_id)
     return task
 
@@ -200,6 +259,7 @@ async def skip_task(db: AsyncSession, task: Task, reason: str | None = None) -> 
     await db.flush()
     await log_event(db, task.id, task.user_id, old_status, "skipped", reason=reason)
     await db.refresh(task)
+    await sync_task_notifications(db, task)
     logger.info("Task skipped id=%s user=%s", task.id, task.user_id)
     return task
 
@@ -228,6 +288,7 @@ async def defer_task(
         metadata={"original_date": original_date} if original_date else None,
     )
     await db.refresh(task)
+    await sync_task_notifications(db, task)
     logger.info("Task deferred id=%s count=%d user=%s", task.id, task.deferred_count, task.user_id)
     return task
 

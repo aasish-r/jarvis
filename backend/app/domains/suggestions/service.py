@@ -237,7 +237,9 @@ async def _resolve_suggestion_log_date(
     return await user_today(db, user_id)
 
 
-def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) -> Task:
+async def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) -> Task:
+    from app.domains.tasks.service import sync_task_notifications
+
     parsed = suggestion.parsed_data or {}
     scheduled_date = _parse_date(parsed.get("scheduled_date"))
     scheduled_time = _parse_time(parsed.get("scheduled_time")) if scheduled_date else None
@@ -263,6 +265,8 @@ def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) ->
         completed_at=datetime.now(UTC) if status == "done" else None,
     )
     db.add(task)
+    await db.flush()
+    await sync_task_notifications(db, task)
     return task
 
 
