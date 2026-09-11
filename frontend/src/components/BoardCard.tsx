@@ -79,21 +79,21 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
       }}
     >
       <div>
-        <p className="text-[10px] tracking-wide text-text-dim">#{task.reference_number}</p>
-        <p className="text-[13px] leading-snug text-text-primary">{task.title}</p>
+        <p className="text-tiny tracking-wide text-text-dim">#{task.reference_number}</p>
+        <p className="text-body-sm leading-snug text-text-primary">{task.title}</p>
       </div>
 
       <div className="flex flex-wrap gap-1.5 mt-1.5">
-        <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+        <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
           P{task.priority}
         </span>
         {task.estimated_minutes && (
-          <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+          <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
             ~{task.estimated_minutes}m
           </span>
         )}
         {task.goal_id && (
-          <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
+          <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
             ↳ goal
           </span>
         )}
@@ -102,7 +102,7 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
 
       {column === "scheduled" && task.scheduled_date && (
         <p
-          className={`text-[10px] mt-1.5 ${
+          className={`text-tiny mt-1.5 ${
             isOverdue ? "text-accent-red font-medium" : "text-text-dim"
           }`}
         >
@@ -112,7 +112,7 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
       )}
 
       {task.due_date && column !== "scheduled" && (
-        <p className="text-[10px] text-text-dim mt-1.5">
+        <p className="text-tiny text-text-dim mt-1.5">
           due {formatDate(task.due_date)}
         </p>
       )}

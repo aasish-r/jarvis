@@ -301,7 +301,7 @@ export function Planner() {
   if (loading || !dayPlan) {
     return (
       <div className="flex h-[calc(100vh-56px)] items-center justify-center">
-        <p className="text-[11px] text-text-muted">Loading planner...</p>
+        <p className="text-label text-text-muted">Loading planner...</p>
       </div>
     );
   }
@@ -355,7 +355,7 @@ export function Planner() {
 
           <div className="border-b border-border-subtle px-4 py-2">
             <div className="flex items-center gap-2">
-              <span className="text-[9px] uppercase tracking-wider text-text-dim">
+              <span className="text-micro uppercase tracking-wider text-text-dim">
                 View
               </span>
               {LIFE_AREA_FILTERS.map((filter) => (
@@ -363,7 +363,7 @@ export function Planner() {
                   key={filter.value}
                   type="button"
                   onClick={() => setLifeAreaFilter(filter.value)}
-                  className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                  className={`rounded-full border px-3 py-1 text-label transition-colors ${
                     lifeAreaFilter === filter.value
                       ? "border-accent-gold bg-bg-card text-text-primary shadow-sm"
                       : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
@@ -379,7 +379,7 @@ export function Planner() {
           {/* Loading state */}
           {loading && (
             <div className="flex-1 flex items-center justify-center">
-              <p className="text-[11px] text-text-muted">Loading...</p>
+              <p className="text-label text-text-muted">Loading...</p>
             </div>
           )}
 
@@ -503,15 +503,15 @@ export function Planner() {
       )}
 
       {notificationMessage && (
-        <div className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-border-default bg-bg-card px-3 py-2 text-sm text-text-primary shadow-lg">
+        <div className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-border-default bg-bg-card px-3 py-2 text-sm text-text-primary shadow-floating">
           {notificationMessage}
         </div>
       )}
 
       {notificationBlock && !notificationAction && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-border-default bg-bg-card p-4 shadow-lg">
-            <p className="text-[10px] uppercase tracking-wider text-text-dim">Scheduled slot</p>
+          <div className="w-full max-w-sm rounded-lg border border-border-default bg-bg-card p-4 shadow-floating">
+            <p className="text-tiny uppercase tracking-wider text-text-dim">Scheduled slot</p>
             <p className="mt-1 text-base font-medium text-text-primary">{notificationBlock.title}</p>
             <p className="mt-1 text-sm text-text-muted">
               {notificationBlock.starts_at.slice(11, 16)} – {notificationBlock.ends_at?.slice(11, 16) ?? "Running"}

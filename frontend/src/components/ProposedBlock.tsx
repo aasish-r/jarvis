@@ -192,7 +192,7 @@ export function ProposedBlock({
       {/* AI badge or accepted checkmark */}
       {isAccepted ? (
         <div
-          className="absolute top-1 right-1 text-[11px] font-medium tracking-wider bg-[#22c55e] text-white rounded-sm px-1 leading-tight"
+          className="absolute top-1 right-1 text-label font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
           style={{
             boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
           }}
@@ -201,7 +201,7 @@ export function ProposedBlock({
         </div>
       ) : (
         <div
-          className="absolute top-1 right-1 text-[11px] font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
+          className="absolute top-1 right-1 text-label font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
           style={{
             boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
           }}
@@ -212,18 +212,18 @@ export function ProposedBlock({
 
       {/* Content */}
       <div className="p-1.5 h-full flex flex-col justify-center relative pr-8">
-        <span className="text-[11px] font-medium text-text-primary leading-tight truncate">
+        <span className="text-label font-medium text-text-primary leading-tight truncate">
           {title}
         </span>
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
+          <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-micro font-medium uppercase tracking-wide text-text-muted">
             {block.block_type.replace(/_/g, " ")}
           </span>
           <div className="min-w-0">
             <LifeAreaChip lifeArea={lifeArea} />
           </div>
         </div>
-        <span className="text-[10px] text-text-dim mt-0.5">{timeRange}</span>
+        <span className="text-tiny text-text-dim mt-0.5">{timeRange}</span>
       </div>
 
       {/* Accept/Reject controls — only for pending blocks */}

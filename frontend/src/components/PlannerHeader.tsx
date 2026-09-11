@@ -34,7 +34,7 @@ export function PlannerHeader({
 
   return (
     <div className="sticky top-0 z-10 bg-bg-page px-4 py-3 border-b border-border-subtle">
-      <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-2">
+      <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-2">
         Planner
       </h1>
 
@@ -51,12 +51,12 @@ export function PlannerHeader({
             type="button"
             onClick={onStartFocus}
             disabled={isStartingFocus}
-            className="rounded-md bg-bg-button-primary px-3 py-1.5 text-[11px] font-medium text-text-oncard-dark transition-colors hover:bg-accent-gold disabled:cursor-wait disabled:opacity-60"
+            className="rounded-md bg-bg-button-primary px-3 py-1.5 text-label font-medium text-text-oncard-dark transition-colors hover:bg-accent-gold disabled:cursor-wait disabled:opacity-60"
           >
             {isStartingFocus ? "Starting focus..." : "Start focus"}
           </button>
           {startFocusError && (
-            <span className="text-[11px] text-accent-red">
+            <span className="text-label text-accent-red">
               Couldn&apos;t start focus. Try again.
             </span>
           )}
@@ -69,12 +69,12 @@ export function PlannerHeader({
             type="button"
             onClick={() => onFinishFocus(runningFocusId)}
             disabled={isFinishingFocus}
-            className="rounded-md border border-accent-gold bg-bg-card px-3 py-1.5 text-[11px] font-medium text-text-primary transition-colors hover:bg-bg-chip disabled:cursor-wait disabled:opacity-60"
+            className="rounded-md border border-accent-gold bg-bg-card px-3 py-1.5 text-label font-medium text-text-primary transition-colors hover:bg-bg-chip disabled:cursor-wait disabled:opacity-60"
           >
             {isFinishingFocus ? "Ending..." : "End focus"}
           </button>
           {finishFocusError && (
-            <span className="text-[11px] text-accent-red">
+            <span className="text-label text-accent-red">
               Couldn&apos;t end focus. Try again.
             </span>
           )}
@@ -84,7 +84,7 @@ export function PlannerHeader({
       {selectedDate !== today && (
         <button
           onClick={() => onSelectDate(today)}
-          className="text-[11px] text-accent-gold font-medium hover:underline"
+          className="text-label text-accent-gold font-medium hover:underline"
         >
           &larr; Back to today
         </button>
