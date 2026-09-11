@@ -13,6 +13,7 @@ from app.core.logging import RequestIDMiddleware, configure_logging, get_request
 from app.core.scheduler import lifespan as scheduler_lifespan
 from app.domains.audit.router import router as audit_router
 from app.domains.comments.router import router as comments_router
+from app.domains.conversation.router import router as conversation_router
 from app.domains.daily_reflections.router import router as daily_reflections_router
 from app.domains.events.router import router as events_router
 from app.domains.fitness.router import router as fitness_router
@@ -63,6 +64,7 @@ app.include_router(health_router)
 app.include_router(health_connect_router)
 app.include_router(tasks_router)
 app.include_router(comments_router)
+app.include_router(conversation_router)
 app.include_router(daily_reflections_router)
 app.include_router(monthly_reflections_router)
 app.include_router(fitness_router)

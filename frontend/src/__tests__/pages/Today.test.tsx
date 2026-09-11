@@ -1,14 +1,25 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import api from "../../api/client";
-import { Today } from "../../pages/Today";
 
-vi.mock("../../api/client", () => ({
-  default: { get: vi.fn() },
-}));
 vi.mock("../../hooks/useGCalConnection", () => ({
   useGCalConnection: () => ({ data: undefined }),
 }));
+
+vi.mock("../../hooks/useConversation", () => ({
+  useConversation: () => ({
+    conversation: { id: "c1", status: "active", messages: [] },
+    loading: false,
+    pendingUser: null,
+    streamingText: "",
+    thinking: false,
+    error: null,
+    isStreaming: false,
+    send: vi.fn(),
+    clear: vi.fn(),
+  }),
+}));
+
+import { Today } from "../../pages/Today";
 
 describe("Today", () => {
   beforeEach(() => {
@@ -20,10 +31,11 @@ describe("Today", () => {
     vi.useRealTimers();
   });
 
-  it("renders Today without requesting narration", () => {
+  it("renders the date and the Assistant Conversation as the entry point", () => {
     render(<Today />);
 
     expect(screen.getByText(/Monday/i)).toBeInTheDocument();
-    expect(api.get).not.toHaveBeenCalled();
+    expect(screen.getByTestId("conversation-transcript")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
   });
 });

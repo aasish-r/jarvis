@@ -1,0 +1,43 @@
+import type { ConversationEvent } from "../types/api";
+
+/**
+ * Parse a single Server-Sent Events frame (the text between blank lines) into a
+ * Conversation event. Returns null for unknown or malformed frames.
+ */
+export function parseSseFrame(frame: string): ConversationEvent | null {
+  let eventName = "";
+  const dataLines: string[] = [];
+  for (const line of frame.split("\n")) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice("event:".length).trim();
+    } else if (line.startsWith("data:")) {
+      // Per the SSE spec, multiple data lines join with newlines; strip a single
+      // leading space after the colon.
+      dataLines.push(line.slice("data:".length).replace(/^\s/, ""));
+    }
+  }
+  if (!eventName) return null;
+
+  let payload: Record<string, unknown> = {};
+  const dataLine = dataLines.join("\n");
+  if (dataLine) {
+    try {
+      payload = JSON.parse(dataLine) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+
+  switch (eventName) {
+    case "thinking":
+      return { type: "thinking" };
+    case "token":
+      return { type: "token", text: String(payload.text ?? "") };
+    case "done":
+      return { type: "done", message_id: String(payload.message_id ?? "") };
+    case "error":
+      return { type: "error", message: String(payload.message ?? "") };
+    default:
+      return null;
+  }
+}

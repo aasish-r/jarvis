@@ -124,15 +124,25 @@ class LiteLLMClient:
         prompt: str,
         system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
+        messages = [{"role": "user", "content": prompt}]
+        async for delta in self.stream_chat(messages, system_prompt=system_prompt):
+            yield delta
 
-        logger.info("LLM stream model=%s prompt_len=%d", self.model, len(prompt))
+    async def stream_chat(
+        self,
+        messages: list[dict],
+        system_prompt: str | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream a multi-turn chat completion, yielding text deltas."""
+        full_messages: list[dict] = []
+        if system_prompt:
+            full_messages.append({"role": "system", "content": system_prompt})
+        full_messages.extend(messages)
+
+        logger.info("LLM stream model=%s messages=%d", self.model, len(full_messages))
         response = await acompletion(
             model=self.model,
-            messages=messages,
+            messages=full_messages,
             api_key=self.api_key if self.api_key else None,
             stream=True,
             timeout=DEFAULT_TIMEOUT_SECONDS,
