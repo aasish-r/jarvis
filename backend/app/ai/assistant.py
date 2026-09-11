@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai import trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import ViewReference
+from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.llm import LiteLLMClient, ToolCall
 from app.config import settings
 from app.domains.conversation.models import Message
@@ -126,8 +127,10 @@ async def stream_turn(
     message: str,
     llm,
     registry: CapabilityRegistry | None = None,
+    router: CapabilityRouter | None = None,
 ) -> AsyncIterator[AssistantEvent]:
     registry = registry or build_default_registry()
+    router = router or CapabilityRouter()
     conversation = await get_or_create_active(db, user_id)
     await append_message(db, conversation.id, "user", message)
     yield AssistantEvent("thinking")
@@ -137,7 +140,10 @@ async def stream_turn(
 
     history = await list_messages(db, conversation.id)
     chat_messages = _to_chat_messages(history)
-    tools = registry.tool_definitions()
+    # Route the turn to the Capability namespaces the message is about and expose
+    # only their tools, so the active tool set stays small as the catalog grows.
+    decision = router.route(message, registry)
+    tools = [capability.tool_definition() for capability in decision.capabilities]
 
     text_parts: list[str] = []
     views: list[ViewReference] = []
@@ -268,10 +274,11 @@ async def run_turn(
     message: str,
     llm,
     registry: CapabilityRegistry | None = None,
+    router: CapabilityRouter | None = None,
 ) -> Message | None:
     """Run a full turn and return the persisted assistant message."""
     assistant_message: Message | None = None
-    async for event in stream_turn(db, user_id, message, llm, registry):
+    async for event in stream_turn(db, user_id, message, llm, registry, router):
         if event.type == "done":
             assistant_message = event.message
     return assistant_message

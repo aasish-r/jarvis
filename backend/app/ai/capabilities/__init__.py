@@ -39,6 +39,7 @@ from app.ai.capabilities.nutrition import (
     nutrition_log_capability,
 )
 from app.ai.capabilities.planner import plan_day_capability
+from app.ai.capabilities.routing import CapabilityRouter, RoutingDecision
 from app.ai.capabilities.settings import (
     read_settings_capability,
     update_impactful_settings_capability,
@@ -69,8 +70,10 @@ __all__ = [
     "CapabilityContext",
     "CapabilityRegistry",
     "CapabilityResult",
+    "CapabilityRouter",
     "ModelTier",
     "PermissionScope",
+    "RoutingDecision",
     "UndoSpec",
     "ViewReference",
     "build_default_registry",

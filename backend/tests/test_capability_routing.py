@@ -1,0 +1,209 @@
+"""Seam 1: deterministic Capability routing (ticket #32).
+
+Each turn routes the user's message to one or more Capability namespaces and
+exposes only those namespaces' tools to the model. These tests drive the turn
+with a scripted model and inspect the tool set actually handed to
+`stream_chat`, so they assert the external seam rather than router internals.
+The namespaces are derived from the registry at call time, so a sibling branch
+that registers a new domain is covered without editing this file.
+"""
+
+import pytest
+from pydantic import BaseModel
+
+from app.ai.assistant import stream_turn
+from app.ai.capabilities import build_default_registry
+from app.ai.capabilities.contract import (
+    Capability,
+    CapabilityRegistry,
+    CapabilityResult,
+    ModelTier,
+    PermissionScope,
+)
+from app.ai.capabilities.routing import CapabilityRouter
+from app.ai.llm import ChatChunk, ToolCall
+
+
+class _NoopInput(BaseModel):
+    value: str | None = None
+
+
+async def _noop_run(context, params):
+    return CapabilityResult(output={"ok": True})
+
+
+def _stub_capability(name: str, description: str) -> Capability:
+    return Capability(
+        name=name,
+        description=description,
+        input_schema=_NoopInput,
+        permission_scope=PermissionScope.read,
+        model_tier=ModelTier.fast,
+        run=_noop_run,
+    )
+
+
+def _registry_with(*extra: Capability) -> CapabilityRegistry:
+    return CapabilityRegistry([*build_default_registry().all(), *extra])
+
+
+SLEEP = _stub_capability("sleep.log", "Log the user's sleep duration and quality each night.")
+FITNESS = _stub_capability("fitness.log", "Log a workout or fitness activity for the user.")
+
+
+class RecordingToolLLM:
+    """Scripted model that records the tool set it was offered on each step."""
+
+    def __init__(self, tool_name: str | None = None, arguments: dict | None = None):
+        self.tool_name = tool_name
+        self.arguments = arguments or {}
+        self.tools_seen: list[list[dict]] = []
+        self.messages_seen: list[list[dict]] = []
+        self._step = 0
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.tools_seen.append(tools or [])
+        self.messages_seen.append(messages)
+        self._step += 1
+        if self.tool_name is not None and self._step == 1:
+            yield ChatChunk(
+                tool_call=ToolCall(id="call_1", name=self.tool_name, arguments=self.arguments)
+            )
+        else:
+            yield ChatChunk(text="All done.")
+
+
+def _tool_names(tools: list[dict]) -> set[str]:
+    return {tool["function"]["name"] for tool in tools}
+
+
+def test_router_narrows_to_the_matching_namespace():
+    registry = _registry_with(SLEEP, FITNESS)
+
+    decision = CapabilityRouter().route("show my tasks", registry)
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert "tasks" in decision.namespaces
+    assert decision.matched is True
+    assert "tasks.list" in exposed
+    assert "sleep.log" not in exposed
+    assert "fitness.log" not in exposed
+
+
+def test_router_matches_multiple_namespaces_in_one_turn():
+    registry = _registry_with(SLEEP, FITNESS)
+
+    decision = CapabilityRouter().route("log my sleep and my fitness workout", registry)
+
+    assert {"sleep", "fitness"} <= set(decision.namespaces)
+    exposed = {capability.name for capability in decision.capabilities}
+    assert {"sleep.log", "fitness.log"} <= exposed
+
+
+def test_router_falls_back_to_the_full_catalog_when_nothing_matches():
+    registry = _registry_with(SLEEP, FITNESS)
+
+    decision = CapabilityRouter().route("hello there", registry)
+
+    assert decision.matched is False
+    assert {capability.name for capability in decision.capabilities} == {
+        capability.name for capability in registry.all()
+    }
+
+
+def test_router_discovers_namespaces_from_the_registry():
+    zebra = _stub_capability("zebra.track", "Track the user's zebra sightings.")
+    registry = _registry_with(zebra)
+
+    decision = CapabilityRouter().route("any zebra sightings today?", registry)
+
+    assert "zebra" in decision.namespaces
+    assert {c.name for c in decision.capabilities if c.name.startswith("zebra.")} == {"zebra.track"}
+
+
+def test_router_keeps_cross_cutting_capabilities_available_when_routing():
+    registry = _registry_with(SLEEP, FITNESS)
+
+    decision = CapabilityRouter().route("show my tasks", registry)
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert "assistant.report_limitation" in exposed
+    assert "view.show" in exposed
+
+
+def test_every_registered_namespace_is_reachable():
+    registry = build_default_registry()
+
+    for capability in registry.all():
+        namespace = capability.name.split(".", 1)[0]
+        decision = CapabilityRouter().route(f"please show me {namespace} information", registry)
+        exposed = {c.name for c in decision.capabilities}
+        assert capability.name in exposed, f"{capability.name} is unreachable"
+
+
+@pytest.mark.asyncio
+async def test_turn_narrows_the_exposed_tools_for_a_domain_request(db, sample_user):
+    registry = _registry_with(SLEEP, FITNESS)
+    llm = RecordingToolLLM("tasks__list", {"status": "open"})
+
+    events = [
+        event async for event in stream_turn(db, sample_user.id, "show my tasks", llm, registry)
+    ]
+
+    assert events[-1].type == "done"
+    offered = _tool_names(llm.tools_seen[0])
+    assert "tasks__list" in offered
+    assert "sleep__log" not in offered
+    assert "fitness__log" not in offered
+
+
+@pytest.mark.asyncio
+async def test_general_request_falls_back_to_all_tools_and_reaches_a_capability(db, sample_user):
+    from app.domains.tasks.models import Task
+
+    db.add(Task(user_id=sample_user.id, title="Regression task", status="confirmed"))
+    await db.flush()
+    registry = _registry_with(SLEEP, FITNESS)
+    llm = RecordingToolLLM("tasks__list", {"status": "open"})
+
+    events = [
+        event async for event in stream_turn(db, sample_user.id, "hello there", llm, registry)
+    ]
+
+    assert _tool_names(llm.tools_seen[0]) == _tool_names(
+        [capability.tool_definition() for capability in registry.all()]
+    )
+    view_events = [event for event in events if event.type == "view"]
+    assert [event.view.component_id for event in view_events] == ["tasks.list"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("capability_name", "message", "arguments"),
+    [
+        ("tasks.list", "show my tasks", {"status": "open"}),
+        ("view.show", "show me a view", {"component_id": "tasks.list"}),
+        (
+            "assistant.report_limitation",
+            "help me with something new",
+            {"intent": "do a new thing"},
+        ),
+    ],
+)
+async def test_assistant_still_resolves_a_request_in_each_namespace(
+    db, sample_user, capability_name, message, arguments
+):
+    registry = build_default_registry()
+    capability = registry.get(capability_name)
+    assert capability is not None
+    llm = RecordingToolLLM(capability.tool_name, arguments)
+
+    events = [event async for event in stream_turn(db, sample_user.id, message, llm, registry)]
+
+    assert events[-1].type == "done"
+    assert capability.tool_name in _tool_names(llm.tools_seen[0])
+    tool_feedback = [
+        message for call in llm.messages_seen for message in call if message.get("role") == "tool"
+    ]
+    assert tool_feedback
+    assert all("Unknown capability" not in m["content"] for m in tool_feedback)
