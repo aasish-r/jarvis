@@ -8,6 +8,7 @@ import { WeeklyReflection } from "../components/WeeklyReflection";
 import { getDailyReflection, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummary } from "../api/journal";
 import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
 import { useJournal } from "../hooks/useJournal";
+import { Heading, SectionLabel } from "../ui";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
 
 function todayDate(): string {
@@ -143,9 +144,9 @@ export function Journal() {
           monthlyDates={monthlyDates}
           onSelect={setSelectedDate}
         />
-        <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-6">
+        <SectionLabel as="p" className="mb-6">
           {dateLabel}
-        </p>
+        </SectionLabel>
         <p className="text-text-dim text-sm italic">Loading…</p>
       </div>
     );
@@ -160,14 +161,14 @@ export function Journal() {
         onSelect={setSelectedDate}
       />
 
-      <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-6">
+      <SectionLabel as="p" className="mb-6">
         {dateLabel}
-      </p>
+      </SectionLabel>
 
       <div className="flex items-center gap-2 mb-8">
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
+        <Heading variant="hero" as="h1" className="font-normal">
           {isToday ? "How was today?" : "How was that day?"}
-        </h1>
+        </Heading>
       </div>
 
       <textarea
@@ -175,11 +176,11 @@ export function Journal() {
         value={text}
         onChange={(e) => handleChange(e.target.value)}
         placeholder="Start writing…"
-        className="w-full min-h-[280px] bg-transparent font-serif text-[15px] text-text-secondary leading-[1.7] placeholder:text-text-dim placeholder:italic resize-y focus:outline-none"
+        className="w-full min-h-[280px] bg-transparent font-serif text-prose text-text-secondary placeholder:text-text-dim placeholder:italic resize-y focus:outline-none"
       />
 
       <div className="border-t border-border-default mt-4 pt-4 flex items-center justify-between">
-        <p className="text-[11px] text-text-dim">{statusText()}</p>
+        <p className="text-label text-text-dim">{statusText()}</p>
         {canManuallyExtract && (
           <button
             onClick={extract}
@@ -192,7 +193,7 @@ export function Journal() {
       </div>
 
       {!isToday && (
-        <p className="mt-3 text-[11px] text-text-dim">{extractionLabel()}</p>
+        <p className="mt-3 text-label text-text-dim">{extractionLabel()}</p>
       )}
 
       {reflections?.daily && (

@@ -79,7 +79,7 @@ function DateStripWeek({
     const isClickable = allNavigable || isToday || hasEntry;
 
     const base =
-      "w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] transition-colors duration-120";
+      "w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-full flex items-center justify-center text-label transition-colors duration-120";
 
     if (isSelected && isToday) {
       return `${base} bg-bg-button-primary text-text-oncard-dark font-semibold cursor-pointer`;
@@ -159,7 +159,7 @@ function DateStripWeek({
       {selectedDate !== today && (
         <button
           onClick={() => onSelect(today)}
-          className="ml-auto text-[11px] text-accent-gold font-medium hover:underline"
+          className="ml-auto text-label text-accent-gold font-medium hover:underline"
         >
           &larr; Back to today
         </button>

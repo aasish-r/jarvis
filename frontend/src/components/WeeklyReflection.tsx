@@ -1,4 +1,5 @@
 import type { WeeklySummary } from "../types/api";
+import { SectionLabel, Text } from "../ui";
 
 export function WeeklyReflection({
   reflection,
@@ -7,15 +8,15 @@ export function WeeklyReflection({
 }) {
   return (
     <section className="border-t border-border-default mt-7 pt-6">
-      <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim">Your week</p>
-      <p className="mt-2 font-serif text-[15px] leading-[1.7] text-text-secondary">
+      <SectionLabel as="p">Your week</SectionLabel>
+      <Text variant="prose" as="p" className="mt-2">
         {reflection.narrative}
-      </p>
+      </Text>
 
       {(reflection.patterns.length > 0 ||
         (reflection.wins?.length ?? 0) > 0 ||
         reflection.promises.length > 0) && (
-        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-[1.6] text-text-secondary">
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-text-secondary">
           {reflection.patterns.map((pattern, index) => (
             <li key={`pattern-${index}`}>{pattern.observation}</li>
           ))}
@@ -29,7 +30,7 @@ export function WeeklyReflection({
       )}
 
       {reflection.wellbeing_week && (
-        <div className="mt-4 text-xs leading-[1.6] text-text-dim">
+        <div className="mt-4 text-xs leading-relaxed text-text-dim">
           {reflection.wellbeing_week.by_category.length > 0 && (
             <p>
               {reflection.wellbeing_week.by_category.map((category) => (
@@ -57,9 +58,9 @@ export function WeeklyReflection({
         </div>
       )}
 
-      <p className="mt-3 font-serif text-[15px] italic leading-[1.7] text-text-secondary">
+      <Text variant="prose" as="p" className="mt-3 italic">
         {reflection.reflection_question}
-      </p>
+      </Text>
     </section>
   );
 }

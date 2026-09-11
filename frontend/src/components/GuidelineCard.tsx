@@ -49,9 +49,9 @@ export function GuidelineCard({
     : cardBase;
 
   const pillBase =
-    "h-[22px] px-2 rounded-full text-[11px] tracking-[0.02em] inline-flex items-center";
-  const hardPillCls = `${pillBase} bg-[rgba(194,90,62,0.10)] text-accent-red border border-accent-red`;
-  const softPillCls = `${pillBase} bg-bg-chip text-text-muted hover:bg-[rgba(194,90,62,0.10)]`;
+    "h-[22px] px-2 rounded-full text-label tracking-label inline-flex items-center";
+  const hardPillCls = `${pillBase} bg-accent-red/10 text-accent-red border border-accent-red`;
+  const softPillCls = `${pillBase} bg-bg-chip text-text-muted hover:bg-accent-red/10`;
 
   const pillTitle = guideline.is_hard
     ? "Soften to warning — AI plans that violate it will surface a warning, not a block."

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLimitations } from "../hooks/useLimitations";
+import { Heading } from "../ui";
 import type { Limitation } from "../types/api";
 
 function formatDay(value: string) {
@@ -22,7 +23,9 @@ export function Limitations() {
   if (isError) {
     return (
       <div className="max-w-[880px] mx-auto">
-        <h1 className="font-serif text-[22px] text-text-primary">Limitations</h1>
+        <Heading variant="hero" as="h1">
+          Limitations
+        </Heading>
         <p className="text-sm text-text-muted mt-2">
           Could not load limitations.
         </p>
@@ -39,9 +42,9 @@ export function Limitations() {
   return (
     <div className="max-w-[880px] mx-auto">
       <div className="mb-6">
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
+        <Heading variant="hero" as="h1" className="font-normal">
           Limitations
-        </h1>
+        </Heading>
         <p className="text-sm text-text-muted mt-2">
           Requests the Assistant could not fulfil, grouped by how often they
           come up.
@@ -50,7 +53,7 @@ export function Limitations() {
 
       {limitations.length === 0 ? (
         <div className="bg-bg-edit border-2 border-dashed border-border-default rounded-md p-8 text-center">
-          <h2 className="font-serif text-[18px] font-normal text-text-primary mb-2">
+          <h2 className="font-serif text-lg font-normal text-text-primary mb-2">
             No open limitations
           </h2>
           <p className="text-sm text-text-muted">
@@ -95,17 +98,17 @@ function LimitationRow({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="rounded-full bg-accent-gold-pale/50 px-2 py-0.5 text-[11px] font-medium text-accent-gold-dark">
+            <span className="rounded-full bg-accent-gold-pale/50 px-2 py-0.5 text-label font-medium text-accent-gold-dark">
               {limitation.count}×
             </span>
             {limitation.capability_key ? (
-              <code className="text-[11px] text-text-dim">
+              <code className="text-label text-text-dim">
                 {limitation.capability_key}
               </code>
             ) : null}
           </div>
           <p className="mt-2 text-sm text-text-primary">{limitation.intent}</p>
-          <p className="mt-1 text-[11px] text-text-dim">
+          <p className="mt-1 text-label text-text-dim">
             First seen {formatDay(limitation.first_seen_at)} · Last seen{" "}
             {formatDay(limitation.last_seen_at)}
           </p>
