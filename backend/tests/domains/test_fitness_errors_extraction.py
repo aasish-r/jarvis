@@ -40,6 +40,41 @@ async def test_triage_failure_returns_500_but_source_persists(client, auth_heade
     assert any(s.extraction_status == "failed" for s in rows)
 
 
+# Scenario: provider outage 500s the request AND get_db rolls the session back.
+# The failed source must be committed before re-raising so the input survives.
+async def test_failed_capture_source_survives_request_rollback(client, auth_headers, db):
+    from sqlalchemy import select
+
+    from app.core.models import InputSource
+    from tests.conftest import test_session
+
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(side_effect=RuntimeError("DeepseekException: Insufficient Balance")),
+    ):
+        r = await client.post(
+            "/api/fitness/capture",
+            headers=auth_headers,
+            json={"text": "Dinner: 2 rotis and dal", "source_type": "fitness_page"},
+        )
+    assert r.status_code == 500
+    assert r.json()["error"] == "extraction_failed"
+
+    # Reproduce get_db's production rollback. In tests the client shares the
+    # `db` session and never rolls back, so this explicitly discards anything
+    # only flushed. With the fix the source was committed and survives; without
+    # it, the user's text is lost.
+    await db.rollback()
+
+    async with test_session() as fresh:
+        rows = (
+            (await fresh.execute(select(InputSource).where(InputSource.type == "fitness_page")))
+            .scalars()
+            .all()
+        )
+    assert any(s.extraction_status == "failed" for s in rows)
+
+
 # Scenario: Extraction returns no items → empty suggestions, resolution_issues
 async def test_extraction_no_items_returns_empty(client, auth_headers):
     with patch(

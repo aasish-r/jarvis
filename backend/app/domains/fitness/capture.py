@@ -48,7 +48,13 @@ async def capture_text(
     except Exception:
         logger.exception("Capture extraction failed source=%s user=%s", src.id, user_id)
         src.extraction_status = "failed"
-        await db.flush()
+        # Commit before re-raising: get_db() rolls the request session back on
+        # any exception, which would silently discard the user's text and leave
+        # nothing to retry. Mirrors the journal path (which keeps the failed
+        # entry) and the fitness-errors contract "source still created". Prod
+        # 2026-09-11: a DeepSeek 402 (Insufficient Balance) 500'd every capture
+        # and the user had to retype their meal from scratch.
+        await db.commit()
         raise
 
     result.items = await enrich_meal_extractions(
