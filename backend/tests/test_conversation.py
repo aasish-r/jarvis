@@ -1,4 +1,7 @@
+from datetime import date
+
 import pytest
+from sqlalchemy import select
 
 from app.ai.assistant import get_assistant_llm, run_turn, stream_turn
 from app.ai.capabilities import build_default_registry
@@ -148,6 +151,67 @@ async def test_turn_composes_multiple_view_references_in_one_answer(db, sample_u
     conversation = await get_or_create_active(db, sample_user.id)
     messages = await list_messages(db, conversation.id)
     assert [v["title"] for v in messages[-1].view_references] == ["Task list", "Open work"]
+
+
+@pytest.mark.asyncio
+async def test_turn_resolves_a_health_statement_and_logs_it(db, sample_user):
+    from app.domains.nutrition.models import NutritionLog
+
+    llm = ToolCallingLLM(
+        "nutrition__log_meal",
+        {"description": "Chicken salad", "meal_type": "lunch", "total_kcal": 450},
+    )
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "I had a chicken salad for lunch", llm, build_default_registry()
+        )
+    ]
+
+    logs = (
+        (await db.execute(select(NutritionLog).where(NutritionLog.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert [log.description for log in logs] == ["Chicken salad"]
+
+    view_events = [e for e in events if e.type == "view"]
+    assert [e.view.component_id for e in view_events] == ["nutrition.log"]
+    assert view_events[0].view.params["meals"][0]["total_kcal"] == 450
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert messages[-1].role == "assistant"
+    assert messages[-1].view_references == [view_events[0].view.to_dict()]
+
+
+@pytest.mark.asyncio
+async def test_turn_renders_a_health_view_from_real_data(db, sample_user):
+    from app.domains.fitness.weight_models import WeightLog
+
+    db.add(
+        WeightLog(
+            user_id=sample_user.id,
+            date=date.today(),
+            weight_kg=81.0,
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    llm = ToolCallingLLM("fitness__weight_trend", {})
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "show my weight trend", llm, build_default_registry()
+        )
+    ]
+
+    view_events = [e for e in events if e.type == "view"]
+    assert [e.view.component_id for e in view_events] == ["fitness.weight_trend"]
+    assert view_events[0].view.params["points"][0]["weight_kg"] == 81.0
 
 
 @pytest.mark.asyncio

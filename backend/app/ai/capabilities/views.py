@@ -34,6 +34,26 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Task list",
         description="A list of the user's tasks with status and scheduling.",
     ),
+    ViewComponentSpec(
+        id="fitness.weight_trend",
+        title="Weight trend",
+        description="The user's weight over time, with a 7-day moving average.",
+    ),
+    ViewComponentSpec(
+        id="nutrition.log",
+        title="Nutrition log",
+        description="The user's meals for a day with calorie totals.",
+    ),
+    ViewComponentSpec(
+        id="sleep.summary",
+        title="Sleep",
+        description="The user's recent sleep with quality and naps.",
+    ),
+    ViewComponentSpec(
+        id="mental.mood",
+        title="Mood",
+        description="The user's recent mood and mental fitness sessions.",
+    ),
 )
 
 _VIEWS_BY_ID = {spec.id: spec for spec in VIEW_COMPONENTS}
