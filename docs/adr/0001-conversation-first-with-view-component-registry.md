@@ -1,0 +1,3 @@
+# Conversation as the primary product interface
+
+Jarvis's primary surface becomes a Conversation with an assistant that both answers questions and performs actions across every module, replacing the Companion Rail and, later, Telegram. Answers render as **View Components** chosen from a fixed registry (hybrid: the assistant selects and parameterizes known components, composes several per answer, and falls back to text) rather than free-form generative UI. We chose the registry over free-form because it keeps Jarvis's warm styling consistent, stays testable, and bounds what the model can author.
