@@ -1182,3 +1182,22 @@ export interface AiPlanFeedback {
   reason?: string;
   date: string;
 }
+
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  status: string;
+  messages: ConversationMessage[];
+}
+
+export type ConversationEvent =
+  | { type: "thinking" }
+  | { type: "token"; text: string }
+  | { type: "done"; message_id: string }
+  | { type: "error"; message: string };

@@ -1,0 +1,71 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import {
+  clearConversation,
+  getConversation,
+  streamTurn,
+} from "../api/conversation";
+
+export function useConversation() {
+  const queryClient = useQueryClient();
+  const { data: conversation = null, isLoading: loading } = useQuery({
+    queryKey: ["conversation"],
+    queryFn: getConversation,
+  });
+
+  const [pendingUser, setPendingUser] = useState<string | null>(null);
+  const [streamingText, setStreamingText] = useState("");
+  const [thinking, setThinking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
+
+  const send = useCallback(
+    async (message: string) => {
+      setError(null);
+      setPendingUser(message);
+      setThinking(true);
+      setStreamingText("");
+      setIsStreaming(true);
+      try {
+        await streamTurn(message, (event) => {
+          if (event.type === "thinking") {
+            setThinking(true);
+          } else if (event.type === "token") {
+            setThinking(false);
+            setStreamingText((prev) => prev + event.text);
+          } else if (event.type === "error") {
+            setError(event.message);
+          }
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Something went wrong");
+      } finally {
+        // Refresh the transcript before clearing local streaming state, so the
+        // streamed reply stays visible until the persisted messages land.
+        await queryClient.invalidateQueries({ queryKey: ["conversation"] });
+        setPendingUser(null);
+        setStreamingText("");
+        setThinking(false);
+        setIsStreaming(false);
+      }
+    },
+    [queryClient],
+  );
+
+  const clear = useCallback(async () => {
+    const fresh = await clearConversation();
+    queryClient.setQueryData(["conversation"], fresh);
+  }, [queryClient]);
+
+  return {
+    conversation,
+    loading,
+    pendingUser,
+    streamingText,
+    thinking,
+    error,
+    isStreaming,
+    send,
+    clear,
+  };
+}
