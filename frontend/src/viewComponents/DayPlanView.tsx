@@ -99,11 +99,11 @@ export function DayPlanView({ payload }: ViewComponentProps<DayPlanViewPayload>)
                 <p className="text-sm text-text-primary">
                   <BlockLabel block={block} taskTitles={taskTitles} />
                 </p>
-                <span className="shrink-0 text-[11px] text-text-dim">
+                <span className="shrink-0 text-label text-text-dim">
                   {block.starts_at}–{block.ends_at}
                 </span>
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-text-dim">
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-label text-text-dim">
                 <span className="rounded-pill bg-bg-chip px-2 py-0.5">
                   {humanize(block.block_type)}
                 </span>
@@ -138,7 +138,7 @@ export function DayPlanView({ payload }: ViewComponentProps<DayPlanViewPayload>)
                     </button>
                   </>
                 ) : (
-                  <span className="text-[11px] text-text-dim">
+                  <span className="text-label text-text-dim">
                     {status === "accepted" ? "Accepted" : "Rejected"}
                   </span>
                 )}

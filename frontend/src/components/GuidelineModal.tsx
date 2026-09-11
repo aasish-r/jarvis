@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/api";
+import { Button, Modal } from "../ui";
 import { DowChipPicker } from "./DowChipPicker";
 
 interface Props {
@@ -30,18 +31,11 @@ function GuidelineModalInner({ mode, initial, onClose, onSave }: Props) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [onClose]);
-
   function validate(): Record<string, string> {
     const errs: Record<string, string> = {};
     if (!text.trim()) errs.text = "Write the guideline text.";
-    if (!dowMask.split("").some((c) => c !== "-")) errs.dow = "Pick at least one day.";
+    if (!dowMask.split("").some((c) => c !== "-"))
+      errs.dow = "Pick at least one day.";
     return errs;
   }
 
@@ -70,116 +64,91 @@ function GuidelineModalInner({ mode, initial, onClose, onSave }: Props) {
   }
 
   const hasErrors = Object.keys(errors).length > 0;
-  const saveLabel = saving ? "Saving…" : mode === "create" ? "Add guideline" : "Save changes";
+  const saveLabel = mode === "create" ? "Add guideline" : "Save changes";
 
   return (
-    <div
-      className="fixed inset-0 bg-black/35 flex items-center justify-center z-50 px-4"
-      onClick={onClose}
+    <Modal
+      open
+      onClose={onClose}
+      title={modalTitle(mode)}
+      size="lg"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} loading={saving}>
+            {saveLabel}
+          </Button>
+        </>
+      }
     >
-      <div
-        className="bg-bg-card border border-border-default rounded-lg shadow-lg p-5 w-full max-w-[560px]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-serif text-[18px] font-normal text-text-primary leading-[1.2]">
-            {modalTitle(mode)}
-          </h2>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="text-text-dim hover:text-text-primary text-lg"
+      <div className="space-y-4">
+        <div>
+          <label
+            htmlFor="gm-generic-text"
+            className="mb-1 block text-xs text-text-secondary"
           >
-            ×
-          </button>
+            Guideline text
+          </label>
+          <textarea
+            id="gm-generic-text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="e.g. No social media before 6pm, or Keep lunch block under 45 minutes"
+            rows={3}
+            className={
+              hasErrors && errors.text
+                ? "w-full resize-y rounded border border-accent-red bg-bg-page px-3 py-1.5 text-body-sm focus:border-accent-red focus:outline-none"
+                : "w-full resize-y rounded border border-border-default bg-bg-page px-3 py-1.5 text-body-sm focus:border-border-focus focus:outline-none"
+            }
+          />
+          {errors.text && (
+            <p className="mt-1 text-label text-accent-red">{errors.text}</p>
+          )}
         </div>
 
-        <div className="space-y-4">
-          <div>
-            <label
-              htmlFor="gm-generic-text"
-              className="block text-[12px] text-text-secondary mb-1"
-            >
-              Guideline text
-            </label>
-            <textarea
-              id="gm-generic-text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="e.g. No social media before 6pm, or Keep lunch block under 45 minutes"
-              rows={3}
-              className={
-                hasErrors && errors.text
-                  ? "border border-accent-red rounded px-3 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-accent-red w-full resize-y"
-                  : "border border-border-default rounded px-3 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus w-full resize-y"
-              }
-            />
-            {errors.text && (
-              <p className="text-[11px] text-accent-red mt-1">{errors.text}</p>
-            )}
-          </div>
+        <div>
+          <span className="mb-1 block text-xs text-text-secondary">
+            Days this applies
+          </span>
+          <DowChipPicker mask={dowMask} onChange={setDowMask} size="lg" />
+          {errors.dow && (
+            <p className="mt-1 text-label text-accent-red">{errors.dow}</p>
+          )}
+        </div>
 
+        <div className="flex items-center justify-between gap-3 rounded-md border border-border-subtle bg-bg-edit p-3">
           <div>
-            <span className="block text-[12px] text-text-secondary mb-1">
-              Days this applies
-            </span>
-            <DowChipPicker mask={dowMask} onChange={setDowMask} size="lg" />
-            {errors.dow && (
-              <p className="text-[11px] text-accent-red mt-1">{errors.dow}</p>
-            )}
+            <p className="text-body-sm font-medium text-text-primary">
+              Make this a hard rule
+            </p>
+            <p className="mt-0.5 text-xs text-text-muted">
+              AI plans that violate it will be rejected (vs warned).
+            </p>
           </div>
-
-          <div className="bg-bg-edit border border-border-subtle rounded-md p-3 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-[13px] font-medium text-text-primary">
-                Make this a hard rule
-              </p>
-              <p className="text-[12px] text-text-muted mt-0.5">
-                AI plans that violate it will be rejected (vs warned).
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isHard}
-              aria-label="Make this a hard rule"
-              onClick={() => setIsHard((v) => !v)}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isHard}
+            aria-label="Make this a hard rule"
+            onClick={() => setIsHard((v) => !v)}
+            className={
+              isHard
+                ? "relative h-6 w-10 rounded-full bg-accent-red/20 transition-colors"
+                : "relative h-6 w-10 rounded-full bg-bg-chip transition-colors"
+            }
+          >
+            <span
               className={
                 isHard
-                  ? "relative w-10 h-6 rounded-full transition-colors bg-accent-red/20"
-                  : "relative w-10 h-6 rounded-full transition-colors bg-bg-chip"
+                  ? "absolute left-4 top-0.5 h-5 w-5 rounded-full bg-bg-card shadow-sm transition-transform"
+                  : "absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-bg-card shadow-sm transition-transform"
               }
-            >
-              <span
-                className={
-                  isHard
-                    ? "absolute top-0.5 left-4 w-5 h-5 rounded-full bg-bg-card shadow-sm transition-transform"
-                    : "absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-bg-card shadow-sm transition-transform"
-                }
-              />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2 mt-6 pt-3 border-t border-border-subtle">
-          <button
-            type="button"
-            onClick={onClose}
-            className="bg-transparent text-text-muted px-4 py-2 text-[12px] hover:text-text-primary"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="bg-bg-button-primary text-text-oncard-dark px-4 py-2 rounded-md text-[12px] font-medium disabled:opacity-70 hover:bg-bg-button-primary-hover"
-          >
-            {saveLabel}
+            />
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

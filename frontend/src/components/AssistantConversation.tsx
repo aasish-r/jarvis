@@ -178,7 +178,7 @@ function ActionList({
             Undo {action.label.toLowerCase()}
           </button>
         ) : (
-          <span key={action.id} className="text-[11px] text-text-dim">
+          <span key={action.id} className="text-label text-text-dim">
             {action.status === "undone"
               ? `${action.label} undone`
               : `${action.label} applied`}

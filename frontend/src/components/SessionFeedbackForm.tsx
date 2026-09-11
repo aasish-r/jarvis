@@ -128,9 +128,9 @@ export function SessionFeedbackForm({
   }
 
   return (
-    <div className="rounded-2xl border border-border-default bg-bg-card p-4 md:p-5">
+    <div className="rounded-lg border border-border-default bg-bg-card p-4 md:p-5">
       {!isFocusCheckin && <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[9px] uppercase tracking-[0.14em] text-text-dim">
+        <span className="text-micro uppercase tracking-label text-text-dim">
           Outcome
         </span>
         <div className="flex gap-2">
@@ -144,7 +144,7 @@ export function SessionFeedbackForm({
                 setOutcome(choice);
                 setError(null);
               }}
-              className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                    className={`rounded-full border px-3 py-1 text-label transition-colors ${
                 outcome === choice
                   ? "border-accent-gold bg-accent-gold-pale text-text-primary"
                   : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
@@ -193,7 +193,7 @@ export function SessionFeedbackForm({
                       setMissedReason(reason.value);
                       setError(null);
                     }}
-                    className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+              className={`rounded-full border px-3 py-1 text-label transition-colors ${
                       missedReason === reason.value
                         ? "border-accent-gold bg-accent-gold-pale text-text-primary"
                         : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"

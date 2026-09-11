@@ -109,3 +109,27 @@ Replace every bespoke overlay with primitives and delete the old code:
 ## Rollback
 
 Each phase is a standalone revertible commit. `git revert <phase>` restores the prior implementation without touching the primitives or guardrails.
+
+---
+
+## Overlay consolidation status (2026-09-11)
+
+**Done** (commits `b097e8b`, `3fc538f`, `ed544af`, `8278b1d`):
+
+- **Modals → `Modal`**: `GuidelineModal`, `HealthMergeDialog`, `FeedbackModal`, `QuickAddModal`, `SuggestionReviewModal`, `NextDayPlanningReviewModal`, and the Wellbeing wipe confirm.
+- **Floating toasts → `useToast`**: `OAuthCallbackToast` and the `GoogleCalendarPanel` toast (with undo/Reconnect).
+- **Menus/popovers → `Popover`/`MenuItem`**: `StatusMenu`, `GoalFilterBar`, `GuidelineCard` actions, `SelectPill`, `GoalSelectPill`, `TopNav` verb dropdowns and user menu, the `BellDropdown` notification center, plus the cursor-anchored `SkipReasonPopover` and `DatePickerPopover` (via `Popover` coordinate mode).
+- **Drawer**: `ViewPanel` now renders through `Drawer`.
+- `Popover` gained coordinate mode, `panelRef`, `padded`, and hover passthrough; `Drawer` gained `testId`; `MenuItem` gained `selected`.
+
+**Remaining specialized overlays** (token-clean, lint-passing; deliberately not on the primitives because they are not anchored menus/dialogs):
+
+- `TaskDetailModal` — its header is an inline-editable field; `Modal`'s document-level Escape would fight the field's Escape-to-cancel.
+- `SlotEditor` — takes an `anchorRect` (not an element) and owns a portal + flip; `ManualSlotPopover` — positions `absolute` within the time grid, not the viewport.
+- Chart tooltips (`WeightChart`, `DietChart`, `DeficitChart`, `WorkoutHeatmap`) — follow data points, not an anchor.
+- `IngredientEditor` autocomplete — an inline combobox list.
+
+The `Modal`, `Popover`/`Menu`, `Drawer`, `Banner`, and `useToast` primitives are available and demonstrated at `/design-system`.
+
+
+

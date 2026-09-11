@@ -42,7 +42,7 @@ export function GuidelineListView({
           }`}
         >
           <p className="text-sm text-text-primary">{guideline.text}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-text-dim">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-label text-text-dim">
             {guideline.dow_mask && <span>Applies {dowLabel(guideline.dow_mask)}</span>}
             {guideline.status && (
               <span className="rounded-pill bg-bg-chip px-2 py-0.5">

@@ -22,7 +22,7 @@ export function PlanLoadingOverlay({ visible }: Props) {
       <div
         className="bg-bg-card rounded-lg p-6 max-w-[280px] flex flex-col items-center gap-3"
         style={{
-          boxShadow: "var(--shadow-lg, 0 8px 24px rgba(45, 42, 38, 0.12))",
+          boxShadow: "var(--shadow-floating)",
         }}
         role="alert"
       >
@@ -36,10 +36,10 @@ export function PlanLoadingOverlay({ visible }: Props) {
           }}
         />
         <div className="text-center">
-          <p className="text-[13px] font-medium text-text-primary">
+          <p className="text-body-sm font-medium text-text-primary">
             Planning your day...
           </p>
-          <p className="text-[11px] text-text-muted mt-1">
+          <p className="text-label text-text-muted mt-1">
             Analyzing tasks, calendar, and guidelines
           </p>
         </div>

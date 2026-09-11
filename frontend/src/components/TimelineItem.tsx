@@ -26,7 +26,7 @@ export function TimelineItem({
     }
   }, [isHighlighted]);
 
-  const dotColor = status === "accepted" ? "bg-[#22c55e]" : "bg-accent-gold";
+  const dotColor = status === "accepted" ? "bg-accent-gold" : "bg-accent-gold";
 
   const isRejected = status === "rejected";
 
@@ -54,14 +54,14 @@ export function TimelineItem({
       {/* Content */}
       <div className="min-w-0 flex-1 pr-1">
         <div
-          className={`text-[11px] font-medium text-text-primary truncate ${isRejected ? "line-through" : ""}`}
+          className={`text-label font-medium text-text-primary truncate ${isRejected ? "line-through" : ""}`}
         >
           {taskTitle}
         </div>
-        <div className="text-[11px] font-normal text-text-dim">
+        <div className="text-label font-normal text-text-dim">
           {block.starts_at} - {block.ends_at}
         </div>
-        <div className="text-[11px] font-normal text-text-muted mt-1">
+        <div className="text-label font-normal text-text-muted mt-1">
           {block.reasoning}
         </div>
       </div>

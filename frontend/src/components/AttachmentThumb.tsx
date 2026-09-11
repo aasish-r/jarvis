@@ -21,14 +21,14 @@ export function AttachmentThumb({ attachment, onClick }: Props) {
   }, [attachment.id]);
 
   if (!url) {
-    return <div className="w-20 h-20 bg-gray-200 animate-pulse rounded" />;
+    return <div className="w-20 h-20 bg-bg-chip animate-pulse rounded" />;
   }
   return (
     <button
       type="button"
       aria-label="Open attachment"
       onClick={onClick}
-      className="w-20 h-20 rounded overflow-hidden border border-gray-200 hover:border-gray-400"
+      className="w-20 h-20 rounded overflow-hidden border border-border-subtle hover:border-border-default"
     >
       <img src={url} alt="attachment" className="w-full h-full object-cover" />
     </button>

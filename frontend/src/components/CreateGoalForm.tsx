@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "../ui";
 import type { Goal, LifeArea } from "../types/api";
 
 interface Props {
@@ -62,7 +63,7 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
         className="w-full bg-transparent font-serif text-sm text-text-muted leading-relaxed placeholder:text-text-dim placeholder:italic resize-none focus:outline-none mt-2 border-t border-border-subtle pt-2"
       />
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="block text-[10px] font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
           Life area
           <select
             aria-label="Life area"
@@ -71,13 +72,13 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
               setLifeArea(e.target.value as LifeArea);
               setLifeAreaTouched(true);
             }}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           >
             <option value="personal">Personal</option>
             <option value="work">Work</option>
           </select>
         </label>
-        <label className="block text-[10px] font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
           Parent goal
           <select
             aria-label="Parent goal"
@@ -85,7 +86,7 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
             onChange={(e) => {
               setParentGoalId(e.target.value || null);
             }}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           >
             <option value="">None</option>
             {parentGoals.map((goal) => (
@@ -97,13 +98,9 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
         </label>
       </div>
       <div className="flex items-center gap-2 mt-2">
-        <button
-          onClick={submit}
-          disabled={!name.trim()}
-          className="px-3 py-1.5 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover disabled:opacity-50"
-        >
+        <Button size="sm" onClick={submit} disabled={!name.trim()}>
           Create goal
-        </button>
+        </Button>
         <button
           onClick={onCancel}
           className="px-3 py-1.5 text-xs text-text-muted hover:text-text-primary"

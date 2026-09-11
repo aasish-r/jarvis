@@ -1,4 +1,5 @@
 import type { MonthlyReflection as MonthlyReflectionData } from "../types/api";
+import { SectionLabel, Text } from "../ui";
 
 export function MonthlyReflection({
   reflection,
@@ -7,13 +8,13 @@ export function MonthlyReflection({
 }) {
   return (
     <section className="border-t border-border-default mt-7 pt-6">
-      <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim">Your month</p>
-      <p className="mt-2 font-serif text-[15px] leading-[1.7] text-text-secondary">
+      <SectionLabel as="p">Your month</SectionLabel>
+      <Text variant="prose" as="p" className="mt-2">
         {reflection.narrative}
-      </p>
-      <p className="mt-3 font-serif text-[15px] italic leading-[1.7] text-text-secondary">
+      </Text>
+      <Text variant="prose" as="p" className="mt-3 italic">
         {reflection.reflection_question}
-      </p>
+      </Text>
     </section>
   );
 }

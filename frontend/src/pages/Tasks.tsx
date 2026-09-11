@@ -238,7 +238,7 @@ export default function Tasks() {
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => setView(v)}
-                className={`font-serif text-[22px] font-normal tracking-tight px-1 transition-colors ${
+                className={`font-serif text-hero font-normal tracking-tight px-1 transition-colors ${
                   view === v
                     ? "text-text-primary"
                     : "text-text-disabled hover:text-text-muted"
@@ -249,12 +249,12 @@ export default function Tasks() {
             ))}
           </div>
           {isBoard && (
-            <span className="text-[12px] text-text-dim">by status</span>
+            <span className="text-xs text-text-dim">by status</span>
           )}
         </div>
         <button
           onClick={() => setShowQuickAdd(true)}
-          className="bg-text-primary text-bg-page px-4 py-2 rounded-[5px] text-xs font-medium"
+          className="bg-text-primary text-bg-page px-4 py-2 rounded-md text-xs font-medium"
         >
           + Add
         </button>
@@ -268,7 +268,7 @@ export default function Tasks() {
               key={area ?? "all"}
               type="button"
               onClick={() => setLifeAreaFilter(area)}
-              className={`px-3 py-1.5 rounded-full text-[11px] border transition-colors ${
+              className={`px-3 py-1.5 rounded-full text-label border transition-colors ${
                 active
                   ? "bg-accent-gold-pale border-accent-gold text-text-primary"
                   : "bg-bg-chip border-transparent text-text-muted hover:bg-border-subtle"

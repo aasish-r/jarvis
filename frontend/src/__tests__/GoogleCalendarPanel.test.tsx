@@ -26,6 +26,7 @@ import {
 } from "../api/gcal";
 import { GoogleCalendarPanel } from "../components/GoogleCalendarPanel";
 import { OAuthCallbackToast } from "../components/OAuthCallbackToast";
+import { ToastProvider } from "../ui";
 
 function renderPanel() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -34,7 +35,9 @@ function renderPanel() {
     ...render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <GoogleCalendarPanel />
+          <ToastProvider>
+            <GoogleCalendarPanel />
+          </ToastProvider>
         </MemoryRouter>
       </QueryClientProvider>,
     ),
@@ -311,7 +314,9 @@ describe("OAuthCallbackToast", () => {
   function renderToast(initialEntry: string) {
     return render(
       <MemoryRouter initialEntries={[initialEntry]}>
-        <OAuthCallbackToast />
+        <ToastProvider>
+          <OAuthCallbackToast />
+        </ToastProvider>
       </MemoryRouter>,
     );
   }

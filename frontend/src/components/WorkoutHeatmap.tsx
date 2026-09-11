@@ -280,14 +280,14 @@ export function WorkoutHeatmap() {
       </div>
 
       {/* Legend */}
-      <div className="mt-2 flex items-center gap-1.5 text-[10px] text-text-dim">
+      <div className="mt-2 flex items-center gap-1.5 text-tiny text-text-dim">
         <span className="mr-1">Less</span>
         {([0, 1, 2, 3] as Bucket[]).map((b) => (
           <span
             key={b}
             aria-label={BUCKET_LABEL[b]}
             title={BUCKET_LABEL[b]}
-            className="inline-block rounded-[2px] border border-border-subtle"
+            className="inline-block rounded-sm border border-border-subtle"
             style={{
               width: 10,
               height: 10,

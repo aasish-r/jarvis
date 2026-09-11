@@ -184,7 +184,7 @@ export function WeightChart() {
                     x={PL - 6}
                     y={yFor(t) + 3}
                     textAnchor="end"
-                    className="fill-text-dim text-[10px]"
+                    className="fill-text-dim text-tiny"
                   >
                     {t.toFixed(1)}
                   </text>
@@ -259,7 +259,7 @@ export function WeightChart() {
                     x={xs[i]}
                     y={HEIGHT - PB + 14}
                     textAnchor="middle"
-                    className="fill-text-dim text-[10px]"
+                    className="fill-text-dim text-tiny"
                   >
                     {xLabelFor(p.date, window)}
                   </text>

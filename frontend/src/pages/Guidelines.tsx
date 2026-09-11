@@ -2,6 +2,7 @@ import { useState } from "react";
 import { GuidelineCard } from "../components/GuidelineCard";
 import { GuidelineModal } from "../components/GuidelineModal";
 import { useGuidelines } from "../hooks/useGuidelines";
+import { Heading } from "../ui";
 import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/api";
 
 const ARCHIVE_PROMPT =
@@ -74,22 +75,22 @@ export function Guidelines() {
     <div className="max-w-[640px] mx-auto">
       <div className="flex items-end justify-between gap-4 mb-2">
         <div>
-          <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
+          <Heading variant="hero" as="h1" className="font-normal">
             My Guidelines
-          </h1>
+          </Heading>
           <p className="text-sm text-text-muted mt-1">
             Your coaching contracts with Jarvis. AI uses these to plan and
             evaluate your day.
           </p>
         </div>
-        <div className="text-[11px] text-text-dim whitespace-nowrap">
+        <div className="text-label text-text-dim whitespace-nowrap">
           {guidelines.length} active
         </div>
       </div>
 
       <div className="bg-bg-card border border-border-default rounded-lg p-3 mb-5">
         <div className="flex items-start gap-2">
-          <span className="mt-1 text-[14px]">✨</span>
+          <span className="mt-1 text-sm">✨</span>
           <div className="flex-1">
             <input
               type="text"
@@ -107,15 +108,15 @@ export function Guidelines() {
               placeholder="Add a guideline… e.g. sleep by midnight"
               className={
                 draftError
-                  ? "w-full border border-accent-red rounded-md px-3 py-2 text-[13px] bg-bg-page focus:outline-none focus:border-accent-red"
-                  : "w-full border border-border-default rounded-md px-3 py-2 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus"
+                  ? "w-full border border-accent-red rounded-md px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-accent-red"
+                  : "w-full border border-border-default rounded-md px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
               }
             />
-            <p className="text-[11px] text-text-dim mt-1 ml-0.5">
+            <p className="text-label text-text-dim mt-1 ml-0.5">
               AI will help interpret and refine it after you save.
             </p>
             {draftError && (
-              <p className="text-[11px] text-accent-red mt-1 ml-0.5">
+              <p className="text-label text-accent-red mt-1 ml-0.5">
                 {draftError}
               </p>
             )}
@@ -124,7 +125,7 @@ export function Guidelines() {
             type="button"
             onClick={() => void handleQuickAdd()}
             disabled={submitting}
-            className="text-[12px] font-medium bg-bg-button-primary text-text-oncard-dark rounded-md px-3 py-2 disabled:opacity-70"
+            className="text-xs font-medium bg-bg-button-primary text-text-oncard-dark rounded-md px-3 py-2 disabled:opacity-70"
           >
             {submitting ? "Creating…" : "+ Add guideline"}
           </button>
@@ -154,7 +155,7 @@ export function Guidelines() {
 
       {!loading && !isError && guidelines.length === 0 && (
         <div className="bg-bg-edit border-2 border-dashed border-border-default rounded-md p-8 text-center">
-          <h2 className="font-serif text-[18px] font-normal text-text-primary mb-2">
+          <h2 className="font-serif text-lg font-normal text-text-primary mb-2">
             No guidelines yet
           </h2>
           <p className="text-sm text-text-muted">

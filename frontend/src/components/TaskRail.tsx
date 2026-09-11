@@ -89,13 +89,13 @@ export function TaskRail({
       <div className="w-[240px] shrink-0 border-r border-border-subtle bg-bg-rail flex flex-col h-full">
         <div className="flex-1 flex items-center justify-center px-4">
           <div className="text-center">
-            <p className="text-[11px] text-text-dim italic mb-2">
+            <p className="text-label text-text-dim italic mb-2">
               No tasks yet. Add some tasks and they&apos;ll appear here for
               scheduling.
             </p>
             <Link
               to="/tasks"
-              className="text-[11px] text-accent-gold hover:underline"
+              className="text-label text-accent-gold hover:underline"
             >
               + Add a task
             </Link>

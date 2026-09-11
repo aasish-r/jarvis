@@ -25,7 +25,7 @@ export function AcceptRejectControls({ onAccept, onReject, visible }: Props) {
           e.stopPropagation();
           onAccept();
         }}
-        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-[#22c55e] hover:bg-[#dcfce7] transition-all"
+        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-gold hover:bg-accent-gold-pale transition-all"
         style={{
           transition: prefersReducedMotion
             ? "none"
@@ -62,7 +62,7 @@ export function AcceptRejectControls({ onAccept, onReject, visible }: Props) {
           e.stopPropagation();
           onReject();
         }}
-        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-red hover:bg-[#fef2f2] transition-all"
+        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-red hover:bg-danger-bg transition-all"
         style={{
           transition: prefersReducedMotion
             ? "none"

@@ -74,7 +74,7 @@ export function WeightTrendView({
           className="text-text-secondary"
         />
       </svg>
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-dim">
+      <div className="flex flex-wrap items-center gap-2 text-label text-text-dim">
         <span>
           {delta <= 0 ? "Down" : "Up"} {Math.abs(delta).toFixed(1)} kg across{" "}
           {points.length} {points.length === 1 ? "entry" : "entries"}
@@ -90,7 +90,7 @@ export function WeightTrendView({
             <span className="text-text-primary">
               {point.weight_kg.toFixed(1)} kg
             </span>
-            <span className="text-[11px] text-text-dim">
+            <span className="text-label text-text-dim">
               {localDate(point.date)}
               {typeof point.ma7 === "number"
                 ? ` · avg ${point.ma7.toFixed(1)}`

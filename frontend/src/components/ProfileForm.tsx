@@ -165,10 +165,10 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
             {status === "saving" ? "Saving..." : "Save profile"}
           </button>
           {status === "saved" && (
-            <span className="text-xs text-green-600">Saved</span>
+            <span className="text-xs text-text-muted">Saved</span>
           )}
           {status === "error" && (
-            <span className="text-xs text-red-600">
+            <span className="text-xs text-accent-red">
               Couldn't save — check the values and try again.
             </span>
           )}

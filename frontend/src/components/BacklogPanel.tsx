@@ -35,7 +35,7 @@ export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
           <>
             {overdue.length > 0 && (
               <>
-                <p className="text-[9px] uppercase tracking-wider text-text-dim mb-2">
+                <p className="text-micro uppercase tracking-wider text-text-dim mb-2">
                   Overdue ({overdue.length})
                 </p>
                 {overdue.map((t) => (
@@ -45,7 +45,7 @@ export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
                     className="w-full text-left p-2.5 border border-border-default border-l-[3px] border-l-accent-red rounded-md mb-1.5 hover:border-border-focus transition-colors"
                   >
                     <p className="text-xs text-text-primary">{t.title}</p>
-                    <p className="text-[9px] text-accent-red mt-0.5">
+                    <p className="text-micro text-accent-red mt-0.5">
                       due {t.scheduled_date}
                     </p>
                   </button>
@@ -55,7 +55,7 @@ export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
 
             {unscheduled.length > 0 && (
               <>
-                <p className="text-[9px] uppercase tracking-wider text-text-dim mb-2 mt-4">
+                <p className="text-micro uppercase tracking-wider text-text-dim mb-2 mt-4">
                   Unscheduled ({unscheduled.length})
                 </p>
                 {unscheduled.map((t) => (
@@ -67,11 +67,11 @@ export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {
                     <p className="text-xs text-text-primary">{t.title}</p>
                     <div className="flex gap-1.5 mt-1">
                       {t.goal_id && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
+                        <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
                           ↳ goal
                         </span>
                       )}
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+                      <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
                         P{t.priority}
                       </span>
                     </div>

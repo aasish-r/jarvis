@@ -15,7 +15,7 @@ export function WeeklyReflectionBellItem({ notification, onOpen, onDismiss }: Pr
         aria-label={notification.title}
         className="w-full px-4 py-3 pr-11 text-left hover:bg-bg-chip"
       >
-        <span className="text-[9px] uppercase tracking-[0.1em] text-text-dim">
+        <span className="text-micro uppercase tracking-label text-text-dim">
           {notification.kind === "next_day_plan" ? "Plan tomorrow" : "Weekly reflection"}
         </span>
         <p className="mt-1 text-sm font-medium text-text-primary">

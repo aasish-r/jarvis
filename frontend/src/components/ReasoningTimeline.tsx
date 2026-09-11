@@ -32,7 +32,7 @@ export function ReasoningTimeline({
 
   return (
     <div className="flex flex-col">
-      <div className="text-[11px] uppercase tracking-wider text-accent-gold font-medium mb-3">
+      <div className="text-label uppercase tracking-wider text-accent-gold font-medium mb-3">
         Schedule reasoning
       </div>
       <div className="overflow-y-auto flex-1">
