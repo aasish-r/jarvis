@@ -94,6 +94,10 @@ class Capability:
     output_schema: type[BaseModel] | None = None
     hidden: bool = False
     summarize: CapabilitySummarizer | None = None
+    always_available: bool = False
+    """Cross-cutting capabilities (e.g. limitation capture, generic views) that
+    survive per-turn namespace subsetting. Routing ignores their descriptions so
+    they never pull themselves into a turn's namespace match."""
 
     @property
     def tool_name(self) -> str:
