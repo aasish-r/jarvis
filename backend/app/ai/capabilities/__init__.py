@@ -15,6 +15,18 @@ from app.ai.capabilities.fitness import (
     log_workout_capability,
     weight_trend_capability,
 )
+from app.ai.capabilities.goals import (
+    create_goal_capability,
+    delete_goal_capability,
+    list_goals_capability,
+    update_goal_capability,
+)
+from app.ai.capabilities.guidelines import (
+    archive_guideline_capability,
+    create_guideline_capability,
+    list_guidelines_capability,
+    update_guideline_capability,
+)
 from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.mental import (
     delete_mental_log_capability,
@@ -76,6 +88,14 @@ def build_default_registry() -> CapabilityRegistry:
             delete_task_capability,
             restore_task_capability,
             plan_day_capability,
+            list_goals_capability,
+            create_goal_capability,
+            update_goal_capability,
+            delete_goal_capability,
+            list_guidelines_capability,
+            create_guideline_capability,
+            update_guideline_capability,
+            archive_guideline_capability,
             show_view_capability,
             report_limitation_capability,
             log_workout_capability,
