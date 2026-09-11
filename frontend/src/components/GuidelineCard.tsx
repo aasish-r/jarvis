@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Guideline } from "../types/api";
+import { MenuItem, Popover } from "../ui";
 import { DowChipPicker } from "./DowChipPicker";
 
 function dowLabel(mask: string): string {
@@ -29,18 +30,7 @@ export function GuidelineCard({
   onArchive,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function close(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [menuOpen]);
+  const anchorRef = useRef<HTMLButtonElement>(null);
 
   const cardBase =
     "bg-bg-card border border-border-default rounded-md p-4 cursor-pointer hover:border-accent-gold-soft transition-colors";
@@ -84,8 +74,9 @@ export function GuidelineCard({
           >
             {guideline.is_hard ? "hard" : "soft"}
           </button>
-          <div ref={menuRef} className="relative">
+          <div>
             <button
+              ref={anchorRef}
               type="button"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -94,40 +85,34 @@ export function GuidelineCard({
                 e.stopPropagation();
                 setMenuOpen((o) => !o);
               }}
-              className="text-text-muted hover:text-text-primary px-1 text-base leading-none"
+              className="px-1 text-base leading-none text-text-muted hover:text-text-primary"
             >
               ⋯
             </button>
-            {menuOpen && (
-              <div
-                role="menu"
-                className="absolute top-full right-0 mt-1 bg-bg-card border border-border-default rounded-md shadow-floating z-10 py-1 min-w-[120px]"
-                onClick={(e) => e.stopPropagation()}
+            <Popover
+              open={menuOpen}
+              onClose={() => setMenuOpen(false)}
+              anchorRef={anchorRef}
+              align="end"
+              width={140}
+            >
+              <MenuItem
+                onClick={() => {
+                  setMenuOpen(false);
+                  onEdit();
+                }}
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onEdit();
-                  }}
-                  className="block w-full text-left px-3 py-1.5 text-xs text-text-muted hover:bg-bg-chip"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onArchive();
-                  }}
-                  className="block w-full text-left px-3 py-1.5 text-xs text-text-muted hover:bg-bg-chip"
-                >
-                  Archive
-                </button>
-              </div>
-            )}
+                Edit
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setMenuOpen(false);
+                  onArchive();
+                }}
+              >
+                Archive
+              </MenuItem>
+            </Popover>
           </div>
         </div>
       </div>

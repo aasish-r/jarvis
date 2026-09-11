@@ -98,10 +98,12 @@ export function Popover({
 
 interface MenuItemProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   danger?: boolean;
+  active?: boolean;
 }
 
 export function MenuItem({
   danger = false,
+  active = false,
   className,
   children,
   type = "button",
@@ -113,7 +115,11 @@ export function MenuItem({
       role="menuitem"
       className={cn(
         "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-bg-chip disabled:cursor-not-allowed disabled:opacity-50",
-        danger ? "text-accent-red" : "text-text-secondary",
+        danger
+          ? "text-accent-red"
+          : active
+            ? "font-medium text-text-primary"
+            : "text-text-secondary",
         className,
       )}
       {...rest}
