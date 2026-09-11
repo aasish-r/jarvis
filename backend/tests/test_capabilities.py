@@ -5,6 +5,8 @@ the domain effect (or the View Reference it surfaces). These are wiring tests â€
 the underlying domain services already have their own suites.
 """
 
+from datetime import date, time, timedelta
+
 import pytest
 
 from app.ai.capabilities import build_default_registry
@@ -15,13 +17,19 @@ from app.ai.capabilities.contract import (
     ViewReference,
 )
 from app.ai.capabilities.tasks import (
+    CompleteTaskInput,
     CreateTaskInput,
+    DeferTaskInput,
     DeleteTaskInput,
     ListTasksInput,
+    ReorderTaskInput,
+    RescheduleTaskInput,
+    SkipTaskInput,
+    UpdateTaskInput,
 )
 from app.ai.capabilities.views import ShowViewInput
 from app.domains.tasks.models import Task
-from app.domains.tasks.service import get_task, list_tasks
+from app.domains.tasks.service import create_task, get_task, list_tasks
 
 
 def test_registry_resolves_capabilities_by_namespaced_name():
@@ -170,3 +178,237 @@ async def test_delete_task_capability_removes_the_task(db, sample_user):
 
     assert await get_task(db, sample_user.id, task.id) is None
     assert result.output["task_id"] == task.id
+
+
+def _context(db, sample_user) -> CapabilityContext:
+    return CapabilityContext(db=db, user_id=sample_user.id)
+
+
+async def _apply_undo(db, sample_user, result):
+    """Run the undo Capability a write returned, as the undo route would."""
+    registry = build_default_registry()
+    undo = registry.get(result.undo.capability)
+    params = undo.input_schema.model_validate(result.undo.params)
+    return await undo.run(_context(db, sample_user), params)
+
+
+def test_task_write_capabilities_declare_write_scope_and_are_undoable():
+    registry = build_default_registry()
+
+    for name in (
+        "tasks.update",
+        "tasks.reschedule",
+        "tasks.complete",
+        "tasks.skip",
+        "tasks.defer",
+        "tasks.reorder",
+    ):
+        capability = registry.get(name)
+        assert capability is not None, name
+        assert capability.permission_scope is PermissionScope.write, name
+        assert capability.model_tier is ModelTier.fast, name
+
+
+def test_restore_capability_is_registered_but_hidden_from_the_model():
+    registry = build_default_registry()
+
+    assert registry.get("tasks.restore") is not None
+    assert registry.get("tasks.restore").permission_scope is PermissionScope.write
+    tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
+    assert "tasks__restore" not in tool_names
+
+
+@pytest.mark.asyncio
+async def test_update_task_capability_changes_fields_and_is_reversible(db, sample_user):
+    task = await create_task(
+        db, sample_user.id, {"title": "Old title", "priority": 3, "status": "confirmed"}
+    )
+
+    capability = build_default_registry().get("tasks.update")
+    result = await capability.run(
+        _context(db, sample_user),
+        UpdateTaskInput(task_id=task.id, title="New title", priority=1),
+    )
+
+    updated = await get_task(db, sample_user.id, task.id)
+    assert updated.title == "New title"
+    assert updated.priority == 1
+    assert result.output["task_id"] == task.id
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.restore"
+    assert result.undo.params["title"] == "Old title"
+    assert result.undo.params["priority"] == 3
+
+    await _apply_undo(db, sample_user, result)
+
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored.title == "Old title"
+    assert restored.priority == 3
+
+
+@pytest.mark.asyncio
+async def test_reschedule_task_capability_schedules_and_is_reversible(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Call the bank", "status": "confirmed"})
+
+    capability = build_default_registry().get("tasks.reschedule")
+    result = await capability.run(
+        _context(db, sample_user),
+        RescheduleTaskInput(
+            task_id=task.id, scheduled_date=date(2026, 9, 20), scheduled_time=time(14, 30)
+        ),
+    )
+
+    updated = await get_task(db, sample_user.id, task.id)
+    assert updated.status == "scheduled"
+    assert updated.scheduled_date == date(2026, 9, 20)
+    assert updated.scheduled_time == time(14, 30)
+
+    await _apply_undo(db, sample_user, result)
+
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored.status == "confirmed"
+    assert restored.scheduled_date is None
+    assert restored.scheduled_time is None
+
+
+@pytest.mark.asyncio
+async def test_complete_task_capability_marks_done_and_is_reversible(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Ship it", "status": "confirmed"})
+
+    capability = build_default_registry().get("tasks.complete")
+    result = await capability.run(_context(db, sample_user), CompleteTaskInput(task_id=task.id))
+
+    updated = await get_task(db, sample_user.id, task.id)
+    assert updated.status == "done"
+    assert updated.completed_at is not None
+
+    await _apply_undo(db, sample_user, result)
+
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored.status == "confirmed"
+    assert restored.completed_at is None
+
+
+@pytest.mark.asyncio
+async def test_skip_task_capability_skips_and_is_reversible(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Optional thing", "status": "confirmed"})
+
+    capability = build_default_registry().get("tasks.skip")
+    result = await capability.run(
+        _context(db, sample_user), SkipTaskInput(task_id=task.id, reason="Not today")
+    )
+
+    updated = await get_task(db, sample_user.id, task.id)
+    assert updated.status == "skipped"
+
+    await _apply_undo(db, sample_user, result)
+
+    assert (await get_task(db, sample_user.id, task.id)).status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_defer_task_capability_bumps_the_count_and_is_reversible(db, sample_user):
+    task = await create_task(
+        db,
+        sample_user.id,
+        {
+            "title": "Dry cleaning",
+            "status": "scheduled",
+            "scheduled_date": date(2026, 9, 15),
+        },
+    )
+
+    capability = build_default_registry().get("tasks.defer")
+    result = await capability.run(
+        _context(db, sample_user),
+        DeferTaskInput(task_id=task.id, new_date=date(2026, 9, 17), reason="No time"),
+    )
+
+    updated = await get_task(db, sample_user.id, task.id)
+    assert updated.status == "scheduled"
+    assert updated.scheduled_date == date(2026, 9, 17)
+    assert updated.deferred_count == 1
+
+    await _apply_undo(db, sample_user, result)
+
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored.scheduled_date == date(2026, 9, 15)
+    assert restored.deferred_count == 0
+
+
+@pytest.mark.asyncio
+async def test_reorder_task_capability_moves_the_task_and_is_reversible(db, sample_user):
+    moving = await create_task(db, sample_user.id, {"title": "Moving", "priority": 3})
+    neighbor = await create_task(db, sample_user.id, {"title": "Neighbor", "priority": 3})
+    original_rank = moving.sort_rank
+
+    capability = build_default_registry().get("tasks.reorder")
+    result = await capability.run(
+        _context(db, sample_user),
+        ReorderTaskInput(task_id=moving.id, after_task_id=neighbor.id),
+    )
+
+    updated = await get_task(db, sample_user.id, moving.id)
+    assert updated.sort_rank > neighbor.sort_rank
+
+    await _apply_undo(db, sample_user, result)
+
+    assert (await get_task(db, sample_user.id, moving.id)).sort_rank == original_rank
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_renders_the_board_view(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Backlog item", status="confirmed"))
+    db.add(Task(user_id=sample_user.id, title="Scheduled item", status="scheduled"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(view="board"))
+
+    assert len(result.views) == 1
+    view = result.views[0]
+    assert view.component_id == "tasks.board"
+    assert [task["title"] for task in view.params["board"]["confirmed"]] == ["Backlog item"]
+    assert [task["title"] for task in view.params["board"]["scheduled"]] == ["Scheduled item"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_renders_the_backlog_view(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Unscheduled", status="confirmed"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(view="backlog"))
+
+    assert result.views[0].component_id == "tasks.backlog"
+    assert [task["title"] for task in result.views[0].params["tasks"]] == ["Unscheduled"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_renders_the_today_view(db, sample_user):
+    from app.core.time import today as today_helper
+
+    today = await today_helper(db, sample_user.id)
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Today's task",
+            status="scheduled",
+            scheduled_date=today,
+        )
+    )
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Tomorrow's task",
+            status="scheduled",
+            scheduled_date=today + timedelta(days=1),
+        )
+    )
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(view="today"))
+
+    assert result.views[0].component_id == "tasks.today"
+    assert [task["title"] for task in result.views[0].params["tasks"]] == ["Today's task"]

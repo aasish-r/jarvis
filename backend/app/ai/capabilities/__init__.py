@@ -12,9 +12,16 @@ from app.ai.capabilities.contract import (
 )
 from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.tasks import (
+    complete_task_capability,
     create_task_capability,
+    defer_task_capability,
     delete_task_capability,
     list_tasks_capability,
+    reorder_task_capability,
+    reschedule_task_capability,
+    restore_task_capability,
+    skip_task_capability,
+    update_task_capability,
 )
 from app.ai.capabilities.views import VIEW_COMPONENTS, show_view_capability
 
@@ -39,7 +46,14 @@ def build_default_registry() -> CapabilityRegistry:
         [
             list_tasks_capability,
             create_task_capability,
+            update_task_capability,
+            reschedule_task_capability,
+            complete_task_capability,
+            skip_task_capability,
+            defer_task_capability,
+            reorder_task_capability,
             delete_task_capability,
+            restore_task_capability,
             show_view_capability,
             report_limitation_capability,
         ]
