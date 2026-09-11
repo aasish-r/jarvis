@@ -114,17 +114,19 @@ Each phase is a standalone revertible commit. `git revert <phase>` restores the 
 
 ## Overlay consolidation status (2026-09-11)
 
-**Done** (commit `b097e8b`):
+**Done** (commits `b097e8b`, `3fc538f`):
 
 - **Modals → `Modal`**: `GuidelineModal`, `HealthMergeDialog`, `FeedbackModal`, `QuickAddModal`, `SuggestionReviewModal`, `NextDayPlanningReviewModal`, and the Wellbeing wipe confirm. All now share one shell with dialog semantics, Escape, focus trap/restore, scroll lock, and the `scrim` token.
 - **Floating toasts → `useToast`**: `OAuthCallbackToast` and the `GoogleCalendarPanel` toast (including its undo/Reconnect action). `ToastProvider` is mounted at the app root.
+- **Click-driven menus → `Popover`/`MenuItem`**: `StatusMenu`, `GoalFilterBar`, `GuidelineCard` actions, `SelectPill`, `GoalSelectPill`. These gain Escape, outside-click, and viewport collision handling. `MenuItem` gained a `selected` state.
 
 **Deliberately not converted** (still token-clean and lint-passing):
 
-- `TaskDetailModal` and `AttachmentLightbox` — bespoke structures; `AttachmentLightbox` already has full a11y.
-- Planner inline overlays (slot confirm, focus check-ins) — in-grid, not viewport dialogs.
-- Planner `notificationMessage` — an in-page status line, not a floating toast.
-- Popovers/menus (`BellDropdown`, `VerbDropdown`, `StatusMenu`, pill dropdowns, `GoalFilterBar`, `GuidelineCard` menu, `SkipReasonPopover`, `DatePickerPopover`, `ManualSlotPopover`, `SlotEditor`, chart tooltips) and the `ViewPanel` drawer. These are already token-consistent with `shadow-floating`/`rounded-md`/`border-default`; converting them onto `Popover`/`Menu`/`Drawer` is a follow-up requiring per-component test updates.
+- `TaskDetailModal` — inline-editable header does not map to `Modal`'s `title`, and sections own their padding; restructuring a 683-line file is not worth the regression risk. `AttachmentLightbox` already has full a11y.
+- Planner inline overlays (slot confirm, focus check-ins) and its inline status line — in-grid, not viewport dialogs/toasts.
+- Interaction-specific popovers: `BellDropdown` (notification center with focus management), `VerbDropdown` + TopNav user menu (hover-driven), `SkipReasonPopover`/`DatePickerPopover` (cursor-coordinate anchored), `SlotEditor`/`ManualSlotPopover` (anchor-flip editors with dedicated tests), chart tooltips, and `IngredientEditor` autocomplete.
+- `ViewPanel` — already matches the `Drawer` shape, is test-referenced (`data-testid="view-panel"`), and intentionally has no scrim.
 
 The `Modal`, `Popover`/`Menu`, `Drawer`, `Banner`, and `useToast` primitives are available and demonstrated at `/design-system`.
+
 
