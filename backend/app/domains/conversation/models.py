@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base
@@ -38,6 +38,9 @@ class Message(Base):
     )
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # View References surfaced by Capabilities during this turn, so the transcript
+    # survives a reload. Stored as opaque JSON: the registry owns the shape.
+    view_references: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
     # Explicit Python default (microsecond resolution) rather than server_default: message
     # ordering is part of the contract, and SQLite's CURRENT_TIMESTAMP only resolves to the
     # second, which would let a user turn and its reply tie.

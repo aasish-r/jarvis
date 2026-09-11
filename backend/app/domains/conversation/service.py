@@ -51,9 +51,18 @@ async def list_messages(db: AsyncSession, conversation_id: str) -> list[Message]
 
 
 async def append_message(
-    db: AsyncSession, conversation_id: str, role: str, content: str
+    db: AsyncSession,
+    conversation_id: str,
+    role: str,
+    content: str,
+    view_references: list[dict] | None = None,
 ) -> Message:
-    message = Message(conversation_id=conversation_id, role=role, content=content)
+    message = Message(
+        conversation_id=conversation_id,
+        role=role,
+        content=content,
+        view_references=view_references or [],
+    )
     db.add(message)
     await db.flush()
     return message

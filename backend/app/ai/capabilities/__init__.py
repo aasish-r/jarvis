@@ -1,0 +1,36 @@
+"""The Capability registry the Assistant resolves tools from."""
+
+from app.ai.capabilities.contract import (
+    Capability,
+    CapabilityContext,
+    CapabilityRegistry,
+    CapabilityResult,
+    ModelTier,
+    PermissionScope,
+    ViewReference,
+)
+from app.ai.capabilities.tasks import list_tasks_capability
+from app.ai.capabilities.views import VIEW_COMPONENTS, show_view_capability
+
+__all__ = [
+    "VIEW_COMPONENTS",
+    "Capability",
+    "CapabilityContext",
+    "CapabilityRegistry",
+    "CapabilityResult",
+    "ModelTier",
+    "PermissionScope",
+    "ViewReference",
+    "build_default_registry",
+    "get_capability_registry",
+]
+
+
+def build_default_registry() -> CapabilityRegistry:
+    """A fresh registry with the product's Capabilities registered."""
+    return CapabilityRegistry([list_tasks_capability, show_view_capability])
+
+
+def get_capability_registry() -> CapabilityRegistry:
+    """FastAPI dependency: the Capability registry used for Conversation turns."""
+    return build_default_registry()

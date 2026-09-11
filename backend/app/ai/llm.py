@@ -3,7 +3,8 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator
-from typing import TypeVar
+from dataclasses import dataclass, field
+from typing import Any, TypeVar
 
 import litellm
 from litellm import acompletion
@@ -12,6 +13,24 @@ from pydantic import BaseModel, ValidationError
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+
+@dataclass
+class ToolCall:
+    """A model's request to run one Capability."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ChatChunk:
+    """One streamed piece of a chat completion: text, or a completed tool call."""
+
+    text: str = ""
+    tool_call: ToolCall | None = None
+
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
 
@@ -125,29 +144,73 @@ class LiteLLMClient:
         system_prompt: str | None = None,
     ) -> AsyncIterator[str]:
         messages = [{"role": "user", "content": prompt}]
-        async for delta in self.stream_chat(messages, system_prompt=system_prompt):
-            yield delta
+        async for chunk in self.stream_chat(messages, system_prompt=system_prompt):
+            if chunk.text:
+                yield chunk.text
 
     async def stream_chat(
         self,
         messages: list[dict],
         system_prompt: str | None = None,
-    ) -> AsyncIterator[str]:
-        """Stream a multi-turn chat completion, yielding text deltas."""
+        tools: list[dict] | None = None,
+    ) -> AsyncIterator[ChatChunk]:
+        """Stream a chat completion, yielding text deltas and any tool calls.
+
+        Text deltas are yielded as they arrive. Tool-call fragments are
+        accumulated per index and yielded once complete, after the stream ends.
+        """
         full_messages: list[dict] = []
         if system_prompt:
             full_messages.append({"role": "system", "content": system_prompt})
         full_messages.extend(messages)
 
-        logger.info("LLM stream model=%s messages=%d", self.model, len(full_messages))
-        response = await acompletion(
-            model=self.model,
-            messages=full_messages,
-            api_key=self.api_key if self.api_key else None,
-            stream=True,
-            timeout=DEFAULT_TIMEOUT_SECONDS,
+        logger.info(
+            "LLM stream model=%s messages=%d tools=%d",
+            self.model,
+            len(full_messages),
+            len(tools or []),
         )
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": full_messages,
+            "api_key": self.api_key if self.api_key else None,
+            "stream": True,
+            "timeout": DEFAULT_TIMEOUT_SECONDS,
+        }
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
+        response = await acompletion(**kwargs)
+
+        pending: dict[int, dict[str, str]] = {}
         async for chunk in response:
-            delta = chunk.choices[0].delta.content
-            if delta:
-                yield delta
+            delta = chunk.choices[0].delta
+            text = getattr(delta, "content", None)
+            if text:
+                yield ChatChunk(text=text)
+            for fragment in getattr(delta, "tool_calls", None) or []:
+                index = fragment.index if fragment.index is not None else 0
+                slot = pending.setdefault(index, {"id": "", "name": "", "arguments": ""})
+                if fragment.id:
+                    slot["id"] = fragment.id
+                if fragment.function is not None:
+                    if fragment.function.name:
+                        slot["name"] = fragment.function.name
+                    if fragment.function.arguments:
+                        slot["arguments"] += fragment.function.arguments
+
+        for index in sorted(pending):
+            slot = pending[index]
+            raw_arguments = slot["arguments"]
+            try:
+                arguments = json.loads(raw_arguments) if raw_arguments else {}
+            except json.JSONDecodeError:
+                logger.warning(
+                    "LLM tool call arguments were not JSON name=%s raw=%.200s",
+                    slot["name"],
+                    raw_arguments,
+                )
+                arguments = {}
+            yield ChatChunk(
+                tool_call=ToolCall(id=slot["id"], name=slot["name"], arguments=arguments)
+            )

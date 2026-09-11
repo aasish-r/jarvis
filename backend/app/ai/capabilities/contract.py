@@ -1,0 +1,114 @@
+"""The Capability contract.
+
+A Capability is a discrete action or query the Assistant can perform on the
+user's behalf. It declares its own model tier and permission scope as metadata
+(ADR-0002) and delegates to an existing domain service (ADR-0003). The
+Assistant resolves Capabilities from a registry by namespaced name.
+"""
+
+import enum
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+class PermissionScope(enum.StrEnum):
+    """How risky a Capability is. Enforcement lands in a later ticket."""
+
+    read = "read"
+    write = "write"
+    destructive = "destructive"
+
+
+class ModelTier(enum.StrEnum):
+    """The model tier a Capability asks for; routed in a later ticket."""
+
+    fast = "fast"
+    standard = "standard"
+    capable = "capable"
+
+
+@dataclass(frozen=True)
+class ViewReference:
+    """A compact pointer to a View Component rendered in a Conversation turn."""
+
+    component_id: str
+    title: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"component_id": self.component_id, "title": self.title, "params": self.params}
+
+
+@dataclass
+class CapabilityContext:
+    """The ambient dependencies a Capability runs against."""
+
+    db: AsyncSession
+    user_id: str
+
+
+@dataclass
+class CapabilityResult:
+    """What a Capability returns: a model-facing payload plus any View References."""
+
+    output: dict[str, Any]
+    views: list[ViewReference] = field(default_factory=list)
+
+
+CapabilityRunner = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityResult]]
+
+
+@dataclass(frozen=True)
+class Capability:
+    """A declared, runnable action the Assistant can take."""
+
+    name: str
+    description: str
+    input_schema: type[BaseModel]
+    permission_scope: PermissionScope
+    model_tier: ModelTier
+    run: CapabilityRunner
+    output_schema: type[BaseModel] | None = None
+
+    @property
+    def tool_name(self) -> str:
+        """The provider-safe tool name. Namespaced names use dots; tools may not."""
+        return self.name.replace(".", "__")
+
+    def tool_definition(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.tool_name,
+                "description": self.description,
+                "parameters": self.input_schema.model_json_schema(),
+            },
+        }
+
+
+class CapabilityRegistry:
+    """Resolves Capabilities by namespaced name or provider tool name."""
+
+    def __init__(self, capabilities: list[Capability] | tuple[Capability, ...] = ()):
+        self._by_name = {capability.name: capability for capability in capabilities}
+        self._by_tool = {capability.tool_name: capability for capability in capabilities}
+
+    def get(self, name: str) -> Capability | None:
+        return self._by_name.get(name)
+
+    def resolve_tool(self, tool_name: str) -> Capability | None:
+        return self._by_tool.get(tool_name) or self._by_name.get(tool_name)
+
+    def in_namespace(self, namespace: str) -> list[Capability]:
+        prefix = f"{namespace}."
+        return [cap for name, cap in self._by_name.items() if name.startswith(prefix)]
+
+    def all(self) -> list[Capability]:
+        return list(self._by_name.values())
+
+    def tool_definitions(self) -> list[dict[str, Any]]:
+        return [capability.tool_definition() for capability in self._by_name.values()]

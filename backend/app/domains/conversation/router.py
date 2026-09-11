@@ -7,6 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.assistant import AssistantEvent, get_assistant_llm, stream_turn
+from app.ai.capabilities import get_capability_registry
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
@@ -53,6 +54,8 @@ def _format_sse(event: AssistantEvent) -> str:
     payload: dict = {"type": event.type}
     if event.type == "token":
         payload["text"] = event.text
+    elif event.type == "view" and event.view is not None:
+        payload["view"] = event.view.to_dict()
     elif event.type == "done" and event.message is not None:
         payload["message_id"] = event.message.id
     elif event.type == "error":
@@ -66,9 +69,10 @@ async def turn_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     llm=Depends(get_assistant_llm),
+    registry=Depends(get_capability_registry),
 ):
     async def event_stream() -> AsyncIterator[str]:
-        async for event in stream_turn(db, current_user.id, req.message, llm):
+        async for event in stream_turn(db, current_user.id, req.message, llm, registry):
             yield _format_sse(event)
         # The request boundary owns the transaction; the stream has finished, so
         # persist the turn before the response closes.

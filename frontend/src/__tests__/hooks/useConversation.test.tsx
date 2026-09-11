@@ -62,6 +62,42 @@ describe("useConversation", () => {
     expect(result.current.error).toBeNull();
   });
 
+  it("collects View References streamed during a turn", async () => {
+    let emit!: (event: ConversationEvent) => void;
+    let finish!: () => void;
+    vi.mocked(streamTurn).mockImplementation(
+      (_message, onEvent) =>
+        new Promise<void>((resolve) => {
+          emit = onEvent;
+          finish = resolve;
+        }),
+    );
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let sendPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      sendPromise = result.current.send("show my tasks");
+    });
+
+    act(() => {
+      emit({
+        type: "view",
+        view: { component_id: "tasks.list", title: "Task list", params: {} },
+      });
+    });
+    expect(result.current.liveViews).toEqual([
+      { component_id: "tasks.list", title: "Task list", params: {} },
+    ]);
+
+    await act(async () => {
+      finish();
+      await sendPromise;
+    });
+    expect(result.current.liveViews).toEqual([]);
+  });
+
   it("surfaces an error event from the stream", async () => {
     vi.mocked(streamTurn).mockImplementation(async (_message, onEvent) => {
       onEvent({ type: "error", message: "model exploded" });

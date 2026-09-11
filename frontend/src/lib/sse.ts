@@ -1,4 +1,4 @@
-import type { ConversationEvent } from "../types/api";
+import type { ConversationEvent, ViewReference } from "../types/api";
 
 /**
  * Parse a single Server-Sent Events frame (the text between blank lines) into a
@@ -33,6 +33,11 @@ export function parseSseFrame(frame: string): ConversationEvent | null {
       return { type: "thinking" };
     case "token":
       return { type: "token", text: String(payload.text ?? "") };
+    case "view": {
+      const view = payload.view as ViewReference | undefined;
+      if (!view || typeof view.component_id !== "string") return null;
+      return { type: "view", view };
+    }
     case "done":
       return { type: "done", message_id: String(payload.message_id ?? "") };
     case "error":
