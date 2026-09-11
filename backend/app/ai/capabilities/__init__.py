@@ -10,6 +10,18 @@ from app.ai.capabilities.contract import (
     UndoSpec,
     ViewReference,
 )
+from app.ai.capabilities.goals import (
+    create_goal_capability,
+    delete_goal_capability,
+    list_goals_capability,
+    update_goal_capability,
+)
+from app.ai.capabilities.guidelines import (
+    archive_guideline_capability,
+    create_guideline_capability,
+    list_guidelines_capability,
+    update_guideline_capability,
+)
 from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.tasks import (
     create_task_capability,
@@ -40,6 +52,14 @@ def build_default_registry() -> CapabilityRegistry:
             list_tasks_capability,
             create_task_capability,
             delete_task_capability,
+            list_goals_capability,
+            create_goal_capability,
+            update_goal_capability,
+            delete_goal_capability,
+            list_guidelines_capability,
+            create_guideline_capability,
+            update_guideline_capability,
+            archive_guideline_capability,
             show_view_capability,
             report_limitation_capability,
         ]
