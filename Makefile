@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-frontend test test-backend test-frontend lint format db-migrate db-reset docker-build docker-run
+.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint format db-migrate db-reset docker-build docker-run
 
 setup:
 	cd backend && python3 -m venv venv && . venv/bin/activate && pip install -e ".[dev]"
@@ -18,7 +18,11 @@ test:
 	$(MAKE) test-frontend
 
 test-backend:
-	cd backend && . venv/bin/activate && pytest -v
+	cd backend && uv run pytest -v -n auto --dist loadscope
+
+# Serial run for debugging order-dependent failures.
+test-backend-serial:
+	cd backend && uv run pytest -v
 
 test-frontend:
 	cd frontend && npm test -- --run

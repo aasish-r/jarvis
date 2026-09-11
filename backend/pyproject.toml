@@ -59,3 +59,8 @@ ignore = ["B008", "N812"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = ["live_api: opt-in tests that hit real LLM/API endpoints"]
+
+[dependency-groups]
+dev = [
+    "pytest-xdist>=3.8.0",
+]
