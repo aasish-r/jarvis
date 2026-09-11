@@ -1,4 +1,5 @@
 import { ConfirmationCard, type ConfirmationPayload } from "./ConfirmationCard";
+import { DayPlanView, type DayPlanViewPayload } from "./DayPlanView";
 import { TaskBacklogView, type TaskBacklogPayload } from "./TaskBacklogView";
 import { TaskBoardView, type TaskBoardPayload } from "./TaskBoardView";
 import { TaskListView, type TaskListViewPayload } from "./TaskListView";
@@ -13,6 +14,7 @@ export * from "./TaskBoardView";
 export * from "./TaskBacklogView";
 export * from "./TaskTodayView";
 export * from "./ConfirmationCard";
+export * from "./DayPlanView";
 export * from "./ViewActionsContext";
 
 export const CONFIRMATION_COMPONENT_ID = "assistant.confirmation";
@@ -41,6 +43,11 @@ function registerDefaultViewComponents(): void {
     id: "tasks.today",
     title: "Today's tasks",
     component: TaskTodayView,
+  });
+  registerViewComponent<DayPlanViewPayload>({
+    id: "planner.dayPlan",
+    title: "Your day plan",
+    component: DayPlanView,
   });
   registerViewComponent<ConfirmationPayload>({
     id: CONFIRMATION_COMPONENT_ID,
