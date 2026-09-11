@@ -185,9 +185,7 @@ class CapabilityRouter:
         desc_tokens_by_namespace: dict[str, set[str]] = {}
         for capability in routable:
             namespace = _namespace_of(capability)
-            name_tokens_by_namespace.setdefault(namespace, set()).update(
-                _tokens(capability.name)
-            )
+            name_tokens_by_namespace.setdefault(namespace, set()).update(_tokens(capability.name))
             desc_tokens_by_namespace.setdefault(namespace, set()).update(
                 _tokens(capability.description)
             )
