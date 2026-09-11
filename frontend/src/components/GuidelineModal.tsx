@@ -78,11 +78,11 @@ function GuidelineModalInner({ mode, initial, onClose, onSave }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-bg-card border border-border-default rounded-lg shadow-lg p-5 w-full max-w-[560px]"
+        className="bg-bg-card border border-border-default rounded-lg shadow-floating p-5 w-full max-w-[560px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-serif text-[18px] font-normal text-text-primary leading-[1.2]">
+          <h2 className="font-serif text-lg font-normal text-text-primary">
             {modalTitle(mode)}
           </h2>
           <button
@@ -99,7 +99,7 @@ function GuidelineModalInner({ mode, initial, onClose, onSave }: Props) {
           <div>
             <label
               htmlFor="gm-generic-text"
-              className="block text-[12px] text-text-secondary mb-1"
+              className="block text-xs text-text-secondary mb-1"
             >
               Guideline text
             </label>
@@ -111,31 +111,31 @@ function GuidelineModalInner({ mode, initial, onClose, onSave }: Props) {
               rows={3}
               className={
                 hasErrors && errors.text
-                  ? "border border-accent-red rounded px-3 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-accent-red w-full resize-y"
-                  : "border border-border-default rounded px-3 py-1.5 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus w-full resize-y"
+                  ? "border border-accent-red rounded px-3 py-1.5 text-body-sm bg-bg-page focus:outline-none focus:border-accent-red w-full resize-y"
+                  : "border border-border-default rounded px-3 py-1.5 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus w-full resize-y"
               }
             />
             {errors.text && (
-              <p className="text-[11px] text-accent-red mt-1">{errors.text}</p>
+              <p className="text-label text-accent-red mt-1">{errors.text}</p>
             )}
           </div>
 
           <div>
-            <span className="block text-[12px] text-text-secondary mb-1">
+            <span className="block text-xs text-text-secondary mb-1">
               Days this applies
             </span>
             <DowChipPicker mask={dowMask} onChange={setDowMask} size="lg" />
             {errors.dow && (
-              <p className="text-[11px] text-accent-red mt-1">{errors.dow}</p>
+              <p className="text-label text-accent-red mt-1">{errors.dow}</p>
             )}
           </div>
 
           <div className="bg-bg-edit border border-border-subtle rounded-md p-3 flex items-center justify-between gap-3">
             <div>
-              <p className="text-[13px] font-medium text-text-primary">
+              <p className="text-body-sm font-medium text-text-primary">
                 Make this a hard rule
               </p>
-              <p className="text-[12px] text-text-muted mt-0.5">
+              <p className="text-xs text-text-muted mt-0.5">
                 AI plans that violate it will be rejected (vs warned).
               </p>
             </div>
@@ -166,7 +166,7 @@ function GuidelineModalInner({ mode, initial, onClose, onSave }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="bg-transparent text-text-muted px-4 py-2 text-[12px] hover:text-text-primary"
+            className="bg-transparent text-text-muted px-4 py-2 text-xs hover:text-text-primary"
           >
             Cancel
           </button>
@@ -174,7 +174,7 @@ function GuidelineModalInner({ mode, initial, onClose, onSave }: Props) {
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="bg-bg-button-primary text-text-oncard-dark px-4 py-2 rounded-md text-[12px] font-medium disabled:opacity-70 hover:bg-bg-button-primary-hover"
+            className="bg-bg-button-primary text-text-oncard-dark px-4 py-2 rounded-md text-xs font-medium disabled:opacity-70 hover:bg-bg-button-primary-hover"
           >
             {saveLabel}
           </button>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Button } from "../ui";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type { Goal } from "../types/api";
 
@@ -93,7 +94,7 @@ function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
             className="w-full bg-transparent font-serif text-sm font-medium text-text-primary focus:outline-none"
           />
           {parentGoalId && selectedParentGoal && (
-            <p className="mt-1 text-[11px] text-text-dim">
+            <p className="mt-1 text-label text-text-dim">
               Sub-goal of {selectedParentGoal.name}
               {isCrossArea && (
                 <>
@@ -123,25 +124,25 @@ function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
         className="w-full bg-transparent text-xs italic text-text-muted leading-relaxed placeholder:text-text-dim placeholder:italic mt-2 border-t border-border-subtle pt-2 resize-none focus:outline-none"
       />
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="block text-[10px] font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
           Life area
           <select
             aria-label="Life area"
             value={lifeArea}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
             disabled
           >
             <option value="personal">Personal</option>
             <option value="work">Work</option>
           </select>
         </label>
-        <label className="block text-[10px] font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
           Parent goal
           <select
             aria-label="Parent goal"
             value={parentGoalId ?? ""}
             onChange={(e) => setParentGoalId(e.target.value || null)}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           >
             <option value="">None</option>
             {eligibleParents.map((g) => (
@@ -153,7 +154,8 @@ function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
         </label>
       </div>
       <div className="flex items-center gap-2 mt-2">
-        <button
+        <Button
+          size="sm"
           onClick={async () => {
             if (!name.trim()) return;
             await onSave({
@@ -165,10 +167,9 @@ function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
             });
           }}
           disabled={!name.trim()}
-          className="px-3 py-1.5 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover disabled:opacity-50"
         >
           Save
-        </button>
+        </Button>
         <button
           onClick={onCollapse}
           className="px-3 py-1.5 text-xs text-text-muted hover:text-text-primary"
@@ -228,7 +229,7 @@ export function GoalCard({
         <LifeAreaChip lifeArea={lifeArea} />
       </div>
       {parentGoal && (
-        <p className="text-[11px] text-text-dim mb-2">
+        <p className="text-label text-text-dim mb-2">
           Sub-goal of {parentGoal.name}
           {isCrossArea && (
             <>
@@ -250,7 +251,7 @@ export function GoalCard({
           Why does this matter?
         </p>
       )}
-      <p className="text-[11px] text-text-dim">
+      <p className="text-label text-text-dim">
         Started: {started}
         {deadline && <> · Target: {deadline}</>}
       </p>
