@@ -34,6 +34,11 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Task list",
         description="A list of the user's tasks with status and scheduling.",
     ),
+    ViewComponentSpec(
+        id="planner.dayPlan",
+        title="Your day plan",
+        description="A proposed day plan with accept/reject controls per block.",
+    ),
 )
 
 _VIEWS_BY_ID = {spec.id: spec for spec in VIEW_COMPONENTS}
