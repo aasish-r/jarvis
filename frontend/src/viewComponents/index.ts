@@ -1,5 +1,7 @@
 import { ConfirmationCard, type ConfirmationPayload } from "./ConfirmationCard";
 import { DayPlanView, type DayPlanViewPayload } from "./DayPlanView";
+import { GoalListView, type GoalListViewPayload } from "./GoalListView";
+import { GuidelineListView, type GuidelineListViewPayload } from "./GuidelineListView";
 import { MoodView, type MoodViewPayload } from "./MoodView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
 import { SleepView, type SleepViewPayload } from "./SleepView";
@@ -17,6 +19,8 @@ export * from "./TaskSummaryList";
 export * from "./TaskBoardView";
 export * from "./TaskBacklogView";
 export * from "./TaskTodayView";
+export * from "./GoalListView";
+export * from "./GuidelineListView";
 export * from "./ConfirmationCard";
 export * from "./DayPlanView";
 export * from "./ViewActionsContext";
@@ -56,6 +60,16 @@ function registerDefaultViewComponents(): void {
     id: "planner.dayPlan",
     title: "Your day plan",
     component: DayPlanView,
+  });
+  registerViewComponent<GoalListViewPayload>({
+    id: "goals.list",
+    title: "Goal list",
+    component: GoalListView,
+  });
+  registerViewComponent<GuidelineListViewPayload>({
+    id: "guidelines.list",
+    title: "Guideline list",
+    component: GuidelineListView,
   });
   registerViewComponent<ConfirmationPayload>({
     id: CONFIRMATION_COMPONENT_ID,
