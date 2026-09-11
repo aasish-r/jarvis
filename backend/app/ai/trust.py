@@ -61,7 +61,11 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
-def _summarize(capability: Capability) -> str:
+def _summarize(capability: Capability, params) -> str:
+    if capability.summarize is not None:
+        summary = capability.summarize(params).strip().rstrip(".")
+        if summary:
+            return summary
     description = capability.description.strip().rstrip(".")
     first_sentence = description.split(".")[0].strip()
     return first_sentence or capability.name.replace(".", " ").capitalize()
@@ -136,7 +140,7 @@ async def execute(
             )
             logger.info("Destructive capability blocked user=%s cap=%s", user_id, capability.name)
             return TrustResult(TrustOutcome.blocked, message=message)
-        summary = _summarize(capability)
+        summary = _summarize(capability, params)
         pending = await actions_service.create_pending(
             db,
             user_id=user_id,
