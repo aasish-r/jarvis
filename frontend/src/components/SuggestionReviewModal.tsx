@@ -72,14 +72,14 @@ export function SuggestionReviewModal({
         role="dialog"
         aria-modal="true"
         aria-label={`Review ${suggestion.type} suggestion`}
-        className="w-full max-w-[560px] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg border border-border-default bg-bg-card p-5 shadow-lg"
+        className="w-full max-w-[560px] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg border border-border-default bg-bg-card p-5 shadow-floating"
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
-            <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim">
+            <p className="text-micro uppercase tracking-label text-text-dim">
               {suggestion.type}{suggestion.input_source_id ? " · from journal" : ""}
             </p>
-            <h2 className="mt-1 font-serif text-[20px] font-normal leading-[1.2] text-text-primary">
+            <h2 className="mt-1 font-serif text-xl font-normal text-text-primary">
               Review suggestion
             </h2>
           </div>
@@ -99,7 +99,7 @@ export function SuggestionReviewModal({
           <HealthSuggestionCard suggestion={suggestion} onDismiss={onDismiss} onConfirmed={onClose} />
         ) : (
           <>
-            <label className="block text-[11px] text-text-secondary" htmlFor="suggestion-summary">
+            <label className="block text-label text-text-secondary" htmlFor="suggestion-summary">
               What Jarvis understood
             </label>
             <textarea

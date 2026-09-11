@@ -121,7 +121,7 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-bg-card border border-border-default rounded-lg w-[480px] shadow-lg"
+        className="bg-bg-card border border-border-default rounded-lg w-[480px] shadow-floating"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-center p-5 border-b border-border-subtle">
@@ -148,7 +148,7 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
                 if (e.key === "Enter" && preview) handleConfirm();
               }}
               placeholder='Type naturally: "call amma tomorrow ~15m"'
-              className="flex-1 border border-border-default rounded px-3 py-2 text-[13px] bg-bg-page focus:outline-none focus:border-border-focus"
+              className="flex-1 border border-border-default rounded px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
             />
             {!preview && (
               <button
@@ -164,12 +164,12 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
 
           {preview && (
             <div className="bg-bg-page border border-border-subtle rounded-lg p-4 space-y-3">
-              <p className="text-[14px] text-text-primary font-medium">
+              <p className="text-sm text-text-primary font-medium">
                 {preview.title}
               </p>
 
               {preview.description && (
-                <p className="text-[12px] text-text-muted">
+                <p className="text-xs text-text-muted">
                   {preview.description}
                 </p>
               )}
@@ -228,13 +228,13 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
               </div>
 
               {preview.ai_reasoning && (
-                <p className="text-[11px] text-text-dim italic">
+                <p className="text-label text-text-dim italic">
                   {preview.ai_reasoning}
                 </p>
               )}
 
               <div className="border-t border-border-subtle pt-3 space-y-2">
-                <p className="text-[10px] uppercase tracking-wider text-text-dim">
+                <p className="text-tiny uppercase tracking-wider text-text-dim">
                   Schedule (optional)
                 </p>
                 <div className="flex gap-2">
