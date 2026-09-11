@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   disconnectGCal,
@@ -9,6 +9,7 @@ import {
 } from "../api/gcal";
 import { useGCalConnection } from "../hooks/useGCalConnection";
 import { useGCalCalendars } from "../hooks/useGCalCalendars";
+import { useToast } from "../ui";
 import { GCalReauthBanner } from "./GCalReauthBanner";
 
 function formatRelative(iso: string | null): string {
@@ -48,8 +49,7 @@ export function GoogleCalendarPanel() {
     new Set(),
   );
   const [redirecting, setRedirecting] = useState(false);
-  const [toast, setToast] = useState<PanelToast | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toast = useToast();
   // Reset pendingSelections when the server calendars data identity changes.
   // Tracked via a state-based previous-value sentinel — React's recommended
   // alternative to a useEffect+setState pair for "adjust state when prop changes"
@@ -80,10 +80,12 @@ export function GoogleCalendarPanel() {
   }, [pendingSelections, serverSelectedIds, calendars.data]);
 
   const showToast = (next: PanelToast) => {
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToast(next);
-    const dismissMs = next.kind === "success" ? 4000 : 8000;
-    toastTimerRef.current = setTimeout(() => setToast(null), dismissMs);
+    toast({
+      message: next.text,
+      tone: next.kind === "error" ? "danger" : "info",
+      actionLabel: next.kind === "undo" ? "Reconnect" : undefined,
+      onAction: next.kind === "undo" ? () => void handleReconnect() : undefined,
+    });
   };
 
   const saveMut = useMutation({
@@ -127,6 +129,7 @@ export function GoogleCalendarPanel() {
     setRedirecting(true);
     try {
       const url = await getConnectAuthUrl();
+      // eslint-disable-next-line react-hooks/immutability -- full-page OAuth redirect
       window.location.href = url;
     } catch {
       setRedirecting(false);
@@ -140,6 +143,7 @@ export function GoogleCalendarPanel() {
   const handleReconnect = async () => {
     try {
       const url = await getConnectAuthUrl();
+      // eslint-disable-next-line react-hooks/immutability -- full-page OAuth redirect
       window.location.href = url;
     } catch {
       showToast({
@@ -185,25 +189,6 @@ export function GoogleCalendarPanel() {
           onDisconnect={() => disconnectMut.mutate()}
           disconnecting={disconnectMut.isPending}
         />
-      )}
-
-      {toast && (
-        <div
-          role={toast.kind === "error" ? "alert" : "status"}
-          aria-live={toast.kind === "error" ? "assertive" : "polite"}
-          className="fixed top-4 right-4 z-50 flex items-center gap-3 bg-bg-card border border-border-default rounded-md shadow-floating px-4 py-3 max-w-[360px]"
-        >
-          <p className="text-xs text-text-primary">{toast.text}</p>
-          {toast.kind === "undo" && (
-            <button
-              type="button"
-              onClick={handleReconnect}
-              className="text-xs font-medium text-text-primary underline hover:text-text-secondary"
-            >
-              Reconnect
-            </button>
-          )}
-        </div>
       )}
     </section>
   );

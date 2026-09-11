@@ -11,6 +11,7 @@ import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
+import { ToastProvider } from "./ui";
 import { Fitness } from "./pages/Fitness";
 import { HealthVisitBrief } from "./pages/HealthVisitBrief";
 import { HealthAccess } from "./pages/HealthAccess";
@@ -42,7 +43,8 @@ function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
         <Routes>
           <Route
             path="/login"
@@ -109,7 +111,8 @@ function App() {
             <Route path="/settings" element={<Settings />} />
           </Route>
         </Routes>
-      </BrowserRouter>
+        </BrowserRouter>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

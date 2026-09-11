@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useToast } from "../ui";
 
 type ToastKind = "success" | "error";
 
@@ -32,73 +33,38 @@ function resolveToast(
   return null;
 }
 
+/**
+ * Reads the OAuth callback query params and raises a single notice through the
+ * app-wide toast manager (no self-rendered surface). Clears the params so a
+ * refresh does not re-fire.
+ */
 export function OAuthCallbackToast() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toast = useToast();
+  const latchedKey = useRef("");
 
-  // Snapshot the current ?gcal/?reason into local toast state. We use the
-  // "store derived state" pattern: state-based prev-tracking lets us latch
-  // the toast once and survive the URL-clearing effect that fires below.
   const gcalParam = searchParams.get("gcal");
   const reasonParam = searchParams.get("reason");
   const incomingKey = gcalParam ? `${gcalParam}|${reasonParam ?? ""}` : "";
 
-  const [latchedKey, setLatchedKey] = useState("");
-  const [toast, setToast] = useState<ToastState | null>(null);
-
-  if (incomingKey && incomingKey !== latchedKey) {
-    setLatchedKey(incomingKey);
-    setToast(resolveToast(gcalParam, reasonParam));
-  }
-
-  // Auto-dismiss + URL param cleanup, scheduled once per latched key.
   useEffect(() => {
-    if (!toast) return;
-    const dismissMs = toast.kind === "success" ? 4000 : 8000;
-    timerRef.current = setTimeout(() => setToast(null), dismissMs);
+    if (!incomingKey || incomingKey === latchedKey.current) return;
+    latchedKey.current = incomingKey;
 
-    // Clear the URL param so refresh doesn't re-fire
+    const next = resolveToast(gcalParam, reasonParam);
+    if (next) {
+      toast({
+        message: next.text,
+        tone: next.kind === "success" ? "info" : "danger",
+      });
+    }
+
+    // Clear the URL param so refresh doesn't re-fire.
     const params = new URLSearchParams(searchParams);
     params.delete("gcal");
     params.delete("reason");
     setSearchParams(params, { replace: true });
+  }, [incomingKey, gcalParam, reasonParam, searchParams, setSearchParams, toast]);
 
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [latchedKey]);
-
-  if (!toast) return null;
-
-  const handleDismiss = () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    setToast(null);
-  };
-
-  const isSuccess = toast.kind === "success";
-  const role = isSuccess ? "status" : "alert";
-  const ariaLive = isSuccess ? "polite" : "assertive";
-  const icon = isSuccess ? "✓" : "⚠";
-  const iconClass = isSuccess ? "text-text-muted" : "text-accent-red";
-
-  return (
-    <div
-      role={role}
-      aria-live={ariaLive}
-      onClick={handleDismiss}
-      className="fixed top-4 right-4 z-50 flex items-center gap-3 bg-bg-card border border-border-default rounded-md shadow-floating px-4 py-3 max-w-[360px] cursor-pointer"
-    >
-      <span className={`text-sm ${iconClass}`} aria-hidden="true">
-        {icon}
-      </span>
-      <p className="text-xs text-text-primary">{toast.text}</p>
-    </div>
-  );
+  return null;
 }
