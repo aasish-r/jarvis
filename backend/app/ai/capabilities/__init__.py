@@ -11,6 +11,7 @@ from app.ai.capabilities.contract import (
     ViewReference,
 )
 from app.ai.capabilities.limitations import report_limitation_capability
+from app.ai.capabilities.routing import CapabilityRouter, RoutingDecision
 from app.ai.capabilities.tasks import (
     create_task_capability,
     delete_task_capability,
@@ -24,8 +25,10 @@ __all__ = [
     "CapabilityContext",
     "CapabilityRegistry",
     "CapabilityResult",
+    "CapabilityRouter",
     "ModelTier",
     "PermissionScope",
+    "RoutingDecision",
     "UndoSpec",
     "ViewReference",
     "build_default_registry",

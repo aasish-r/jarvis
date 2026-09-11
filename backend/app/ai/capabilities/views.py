@@ -86,4 +86,5 @@ show_view_capability = Capability(
     permission_scope=PermissionScope.read,
     model_tier=ModelTier.fast,
     run=_run,
+    always_available=True,
 )
