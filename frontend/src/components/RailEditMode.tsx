@@ -1,3 +1,4 @@
+import { Button, Heading, SectionLabel } from "../ui";
 import { getWidgetDef } from "../widgets/registry";
 
 interface Props {
@@ -34,15 +35,10 @@ export function RailEditMode({
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <p className="font-sans text-sm font-medium text-text-primary">
-          Your widgets
-        </p>
-        <button
-          onClick={onDone}
-          className="text-xs text-accent-gold hover:underline"
-        >
+        <Heading variant="rail">Your widgets</Heading>
+        <Button variant="text" size="sm" onClick={onDone}>
           Done
-        </button>
+        </Button>
       </div>
 
       <div className="space-y-1 mb-6">
@@ -93,9 +89,7 @@ export function RailEditMode({
       {availableWidgets.length > 0 && (
         <>
           <div className="border-t border-border-subtle pt-4 mb-2">
-            <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">
-              Available
-            </p>
+            <SectionLabel className="mb-2">Available</SectionLabel>
           </div>
           <div className="space-y-1">
             {availableWidgets.map((id) => {

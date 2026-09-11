@@ -107,7 +107,7 @@ export function AppShell({ userName, onLogout }: Props) {
         )}
         <DragOverlay>
           {dragTask && (
-            <div className="rotate-2 shadow-lg">
+            <div className="rotate-2 shadow-floating">
               <DraggableTaskChip
                 task={dragTask}
                 dragId="overlay"

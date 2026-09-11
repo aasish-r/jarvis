@@ -44,7 +44,7 @@ export function SelectPill<T extends string>({
                 onChange(opt);
                 setOpen(false);
               }}
-              className={`block w-full text-left px-3 py-1.5 text-[11px] hover:bg-bg-chip ${
+              className={`block w-full text-left px-3 py-1.5 text-label hover:bg-bg-chip ${
                 opt === value
                   ? "text-text-primary font-medium"
                   : "text-text-muted"
