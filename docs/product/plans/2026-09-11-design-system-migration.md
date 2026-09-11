@@ -114,19 +114,22 @@ Each phase is a standalone revertible commit. `git revert <phase>` restores the 
 
 ## Overlay consolidation status (2026-09-11)
 
-**Done** (commits `b097e8b`, `3fc538f`):
+**Done** (commits `b097e8b`, `3fc538f`, `ed544af`, `8278b1d`):
 
-- **Modals → `Modal`**: `GuidelineModal`, `HealthMergeDialog`, `FeedbackModal`, `QuickAddModal`, `SuggestionReviewModal`, `NextDayPlanningReviewModal`, and the Wellbeing wipe confirm. All now share one shell with dialog semantics, Escape, focus trap/restore, scroll lock, and the `scrim` token.
-- **Floating toasts → `useToast`**: `OAuthCallbackToast` and the `GoogleCalendarPanel` toast (including its undo/Reconnect action). `ToastProvider` is mounted at the app root.
-- **Click-driven menus → `Popover`/`MenuItem`**: `StatusMenu`, `GoalFilterBar`, `GuidelineCard` actions, `SelectPill`, `GoalSelectPill`. These gain Escape, outside-click, and viewport collision handling. `MenuItem` gained a `selected` state.
+- **Modals → `Modal`**: `GuidelineModal`, `HealthMergeDialog`, `FeedbackModal`, `QuickAddModal`, `SuggestionReviewModal`, `NextDayPlanningReviewModal`, and the Wellbeing wipe confirm.
+- **Floating toasts → `useToast`**: `OAuthCallbackToast` and the `GoogleCalendarPanel` toast (with undo/Reconnect).
+- **Menus/popovers → `Popover`/`MenuItem`**: `StatusMenu`, `GoalFilterBar`, `GuidelineCard` actions, `SelectPill`, `GoalSelectPill`, `TopNav` verb dropdowns and user menu, the `BellDropdown` notification center, plus the cursor-anchored `SkipReasonPopover` and `DatePickerPopover` (via `Popover` coordinate mode).
+- **Drawer**: `ViewPanel` now renders through `Drawer`.
+- `Popover` gained coordinate mode, `panelRef`, `padded`, and hover passthrough; `Drawer` gained `testId`; `MenuItem` gained `selected`.
 
-**Deliberately not converted** (still token-clean and lint-passing):
+**Remaining specialized overlays** (token-clean, lint-passing; deliberately not on the primitives because they are not anchored menus/dialogs):
 
-- `TaskDetailModal` — inline-editable header does not map to `Modal`'s `title`, and sections own their padding; restructuring a 683-line file is not worth the regression risk. `AttachmentLightbox` already has full a11y.
-- Planner inline overlays (slot confirm, focus check-ins) and its inline status line — in-grid, not viewport dialogs/toasts.
-- Interaction-specific popovers: `BellDropdown` (notification center with focus management), `VerbDropdown` + TopNav user menu (hover-driven), `SkipReasonPopover`/`DatePickerPopover` (cursor-coordinate anchored), `SlotEditor`/`ManualSlotPopover` (anchor-flip editors with dedicated tests), chart tooltips, and `IngredientEditor` autocomplete.
-- `ViewPanel` — already matches the `Drawer` shape, is test-referenced (`data-testid="view-panel"`), and intentionally has no scrim.
+- `TaskDetailModal` — its header is an inline-editable field; `Modal`'s document-level Escape would fight the field's Escape-to-cancel.
+- `SlotEditor` — takes an `anchorRect` (not an element) and owns a portal + flip; `ManualSlotPopover` — positions `absolute` within the time grid, not the viewport.
+- Chart tooltips (`WeightChart`, `DietChart`, `DeficitChart`, `WorkoutHeatmap`) — follow data points, not an anchor.
+- `IngredientEditor` autocomplete — an inline combobox list.
 
 The `Modal`, `Popover`/`Menu`, `Drawer`, `Banner`, and `useToast` primitives are available and demonstrated at `/design-system`.
+
 
 
