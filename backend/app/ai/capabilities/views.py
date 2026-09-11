@@ -50,6 +50,26 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         description="The tasks scheduled for the user's current day.",
     ),
     ViewComponentSpec(
+        id="fitness.weight_trend",
+        title="Weight trend",
+        description="The user's weight over time, with a 7-day moving average.",
+    ),
+    ViewComponentSpec(
+        id="nutrition.log",
+        title="Nutrition log",
+        description="The user's meals for a day with calorie totals.",
+    ),
+    ViewComponentSpec(
+        id="sleep.summary",
+        title="Sleep",
+        description="The user's recent sleep with quality and naps.",
+    ),
+    ViewComponentSpec(
+        id="mental.mood",
+        title="Mood",
+        description="The user's recent mood and mental fitness sessions.",
+    ),
+    ViewComponentSpec(
         id="planner.dayPlan",
         title="Your day plan",
         description="A proposed day plan with accept/reject controls per block.",

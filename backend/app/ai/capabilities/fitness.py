@@ -1,0 +1,177 @@
+"""Capabilities over the fitness domain.
+
+Thin wrappers over `app.domains.fitness`; no domain logic lives here. Logging a
+workout is a reversible write whose undo deletes the row. The weight trend is
+read from real `WeightLog` rows so the View Component renders real data.
+"""
+
+from datetime import date as Date
+
+from pydantic import BaseModel, Field
+
+from app.ai.capabilities.contract import (
+    Capability,
+    CapabilityContext,
+    CapabilityResult,
+    ModelTier,
+    PermissionScope,
+    UndoSpec,
+    ViewReference,
+)
+from app.domains.fitness.charts import weight_chart
+from app.domains.fitness.service import (
+    create_fitness_log,
+    delete_fitness_log,
+    get_fitness_log,
+)
+
+WEIGHT_TREND_COMPONENT_ID = "fitness.weight_trend"
+
+
+class LogWorkoutInput(BaseModel):
+    log_type: str = Field(
+        description="Kind of activity, e.g. 'run', 'strength training', 'walk', 'cycling'."
+    )
+    exercise_name: str | None = Field(
+        default=None, description="Specific exercise if the user named one, e.g. '5k run'."
+    )
+    duration_minutes: int | None = Field(default=None, ge=1, description="Workout length.")
+    value: float | None = Field(
+        default=None, description="Optional quantity such as distance or steps."
+    )
+    unit: str | None = Field(default=None, description="Unit for value, e.g. 'km' or 'steps'.")
+    date: Date | None = Field(default=None, description="Date of the workout; defaults to today.")
+    notes: str | None = Field(default=None, description="Optional note.")
+
+
+class LogWorkoutOutput(BaseModel):
+    log_id: str
+    summary: str
+
+
+def _workout_summary(
+    name: str, duration_minutes: int | None, value: float | None, unit: str | None, day: Date
+) -> str:
+    parts = [name]
+    if value is not None and unit:
+        parts.append(f"{value:g} {unit}")
+    if duration_minutes:
+        parts.append(f"for {duration_minutes} min")
+    parts.append(f"on {day.isoformat()}")
+    return "Logged " + " ".join(parts)
+
+
+async def _run_log_workout(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
+    assert isinstance(params, LogWorkoutInput)
+    day = params.date or Date.today()
+    data = params.model_dump(exclude_none=True)
+    data["date"] = day
+    data["status"] = "confirmed"
+    log = await create_fitness_log(context.db, context.user_id, data)
+    name = params.exercise_name or params.log_type
+    summary = _workout_summary(name, params.duration_minutes, params.value, params.unit, day)
+    output = LogWorkoutOutput(log_id=log.id, summary=summary)
+    return CapabilityResult(
+        output=output.model_dump(),
+        undo=UndoSpec(capability="fitness.delete_log", params={"log_id": log.id}),
+    )
+
+
+log_workout_capability = Capability(
+    name="fitness.log_workout",
+    description=(
+        "Log a workout or physical activity for the user (a run, walk, gym session, "
+        "cycling, steps). Use this whenever the user says they exercised, trained, or "
+        "moved. The write applies immediately and can be undone."
+    ),
+    input_schema=LogWorkoutInput,
+    output_schema=LogWorkoutOutput,
+    permission_scope=PermissionScope.write,
+    model_tier=ModelTier.fast,
+    run=_run_log_workout,
+)
+
+
+class WeightTrendInput(BaseModel):
+    window: str = Field(
+        default="30d",
+        pattern="^(30d|90d|1y)$",
+        description="How far back to show the weight trend.",
+    )
+
+
+class WeightPoint(BaseModel):
+    date: str
+    weight_kg: float
+    ma7: float | None = None
+
+
+class WeightTrendOutput(BaseModel):
+    window: str
+    points: list[WeightPoint]
+
+
+async def _run_weight_trend(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
+    assert isinstance(params, WeightTrendInput)
+    chart = await weight_chart(context.db, context.user_id, params.window, Date.today())
+    output = WeightTrendOutput.model_validate(chart)
+    payload = output.model_dump(mode="json")
+    return CapabilityResult(
+        output=payload,
+        views=[
+            ViewReference(
+                component_id=WEIGHT_TREND_COMPONENT_ID,
+                title="Weight trend",
+                params=payload,
+            )
+        ],
+    )
+
+
+weight_trend_capability = Capability(
+    name="fitness.weight_trend",
+    description=(
+        "Show the user's weight trend over time as a chart. Use this when the user asks "
+        "to see their weight, weight trend, or progress on the scale."
+    ),
+    input_schema=WeightTrendInput,
+    output_schema=WeightTrendOutput,
+    permission_scope=PermissionScope.read,
+    model_tier=ModelTier.fast,
+    run=_run_weight_trend,
+)
+
+
+class DeleteFitnessLogInput(BaseModel):
+    log_id: str = Field(description="Id of the workout log to delete.")
+
+
+class DeleteFitnessLogOutput(BaseModel):
+    deleted: bool
+    log_id: str
+
+
+async def _run_delete_fitness_log(
+    context: CapabilityContext, params: BaseModel
+) -> CapabilityResult:
+    assert isinstance(params, DeleteFitnessLogInput)
+    log = await get_fitness_log(context.db, context.user_id, params.log_id)
+    if log is None:
+        raise ValueError(f"Workout log '{params.log_id}' was not found.")
+    await delete_fitness_log(context.db, log)
+    output = DeleteFitnessLogOutput(deleted=True, log_id=params.log_id)
+    return CapabilityResult(output=output.model_dump())
+
+
+delete_fitness_log_capability = Capability(
+    name="fitness.delete_log",
+    description=(
+        "Permanently delete a workout log. This is destructive and cannot be undone, "
+        "so it always requires the user's confirmation. Used to undo a log."
+    ),
+    input_schema=DeleteFitnessLogInput,
+    output_schema=DeleteFitnessLogOutput,
+    permission_scope=PermissionScope.destructive,
+    model_tier=ModelTier.fast,
+    run=_run_delete_fitness_log,
+)
