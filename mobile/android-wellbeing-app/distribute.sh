@@ -9,6 +9,11 @@ APP_ID="${FIREBASE_APP_ID:-1:367922209032:android:669eb458a224ccd3deccbd}"
 GROUP="${FIREBASE_TESTER_GROUPS:-jarvis-testers}"
 APK="$ROOT_DIR/build/outputs/apk/release/jarvis-wellbeing-release.apk"
 
+if [[ -z "${FIREBASE_TOKEN:-}" && -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" && -f "$HOME/.config/gcloud/application_default_credentials.json" ]]; then
+  export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/application_default_credentials.json"
+  export GOOGLE_CLOUD_QUOTA_PROJECT="${GOOGLE_CLOUD_QUOTA_PROJECT:-jarvis-495510}"
+fi
+
 if [[ ! -f "$ROOT_DIR/release.properties" && -z "${JARVIS_RELEASE_STORE_FILE:-}" ]]; then
   echo "Create release.properties from release.properties.example or set JARVIS_RELEASE_* variables." >&2
   exit 1
