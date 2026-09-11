@@ -251,7 +251,7 @@ export function SlotEditor({
   return (
     <div
       ref={ref}
-      className="fixed min-w-[240px] overflow-y-auto overscroll-contain rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
+      className="fixed min-w-[240px] overflow-y-auto overscroll-contain rounded-lg border border-border-default bg-bg-card p-3 shadow-floating"
       style={positionStyle}
       role="dialog"
       aria-label="Edit slot"
@@ -259,24 +259,24 @@ export function SlotEditor({
       <form onSubmit={handleSubmit}>
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-medium text-text-primary">
+            <p className="text-label font-medium text-text-primary">
               Edit slot
             </p>
-            <p className="text-[10px] text-text-dim">
+            <p className="text-tiny text-text-dim">
               {formatTime(block.starts_at)} - {formatTime(block.ends_at ?? block.starts_at)}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded px-1.5 py-0.5 text-[11px] text-text-dim hover:text-text-primary"
+            className="rounded px-1.5 py-0.5 text-label text-text-dim hover:text-text-primary"
             aria-label="Close slot editor"
           >
             ×
           </button>
         </div>
 
-        <label className="mb-2 block text-[10px] font-medium text-text-muted">
+        <label className="mb-2 block text-tiny font-medium text-text-muted">
           Slot title
           <input
             value={title}
@@ -284,12 +284,12 @@ export function SlotEditor({
               setTitle(event.target.value);
               setError(null);
             }}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           />
         </label>
 
         <div className="mb-2 grid grid-cols-2 gap-2">
-          <label className="block text-[10px] font-medium text-text-muted">
+          <label className="block text-tiny font-medium text-text-muted">
             Start time
             <input
               type="time"
@@ -298,10 +298,10 @@ export function SlotEditor({
                 setStartTime(event.target.value);
                 setError(null);
               }}
-              className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+              className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
             />
           </label>
-          <label className="block text-[10px] font-medium text-text-muted">
+          <label className="block text-tiny font-medium text-text-muted">
             End time
             <input
               type="time"
@@ -310,13 +310,13 @@ export function SlotEditor({
                 setEndTime(event.target.value);
                 setError(null);
               }}
-              className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+              className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
             />
           </label>
         </div>
 
         <div className="mb-2">
-          <p className="mb-1 text-[10px] font-medium text-text-muted">
+          <p className="mb-1 text-tiny font-medium text-text-muted">
             Life area
           </p>
           <div className="grid grid-cols-2 gap-1">
@@ -328,7 +328,7 @@ export function SlotEditor({
                   setLifeArea(area);
                   setLifeAreaTouched(true);
                 }}
-                className={`rounded border px-2 py-1 text-[10px] transition-colors ${
+                className={`rounded border px-2 py-1 text-tiny transition-colors ${
                   resolvedLifeArea === area
                     ? "border-accent-gold bg-accent-gold text-white"
                     : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
@@ -341,14 +341,14 @@ export function SlotEditor({
           </div>
         </div>
 
-        <label className="mb-2 block text-[10px] font-medium text-text-muted">
+        <label className="mb-2 block text-tiny font-medium text-text-muted">
           Slot type
           <select
             value={blockType}
             onChange={(event) =>
               setBlockType(event.target.value as PlannerTimeBlock["block_type"])
             }
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           >
             {BLOCK_TYPES.map((type) => (
               <option key={type.value} value={type.value}>
@@ -359,7 +359,7 @@ export function SlotEditor({
         </label>
 
         {hasMixedLinkedLifeAreas && (
-          <p className="mb-2 rounded border border-[#e3d5b8] bg-[#fff9ee] px-2 py-1 text-[10px] text-[#8b6a35]">
+          <p className="mb-2 rounded border border-accent-gold-pale bg-accent-gold/10 px-2 py-1 text-tiny text-accent-gold-dark">
             Linked tasks include both work and personal. This block is marked{" "}
             {lifeAreaLabel(resolvedLifeArea)}.
           </p>
@@ -383,7 +383,7 @@ export function SlotEditor({
           />
         </div>
 
-        {error && <p className="mb-2 text-[10px] text-accent-red">{error}</p>}
+        {error && <p className="mb-2 text-tiny text-accent-red">{error}</p>}
 
         <div className="mt-3 flex items-center justify-between gap-2">
           <button
@@ -392,13 +392,13 @@ export function SlotEditor({
               onDelete(block.id);
               onClose();
             }}
-            className="rounded border border-border-default px-2 py-1.5 text-[11px] text-accent-red hover:border-accent-red"
+            className="rounded border border-border-default px-2 py-1.5 text-label text-accent-red hover:border-accent-red"
           >
             Delete slot
           </button>
           <button
             type="submit"
-            className="rounded bg-accent-gold px-3 py-1.5 text-[11px] font-medium text-white hover:bg-accent-gold-dark"
+            className="rounded bg-accent-gold px-3 py-1.5 text-label font-medium text-white hover:bg-accent-gold-dark"
           >
             Save changes
           </button>

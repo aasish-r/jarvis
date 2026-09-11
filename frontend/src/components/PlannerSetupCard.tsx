@@ -91,8 +91,8 @@ export function PlannerSetupCard({
           : "opacity-100 scale-100 translate-y-0"
       }`}
     >
-      <div className="bg-bg-card border border-border-default rounded-lg shadow-[0_4px_12px_rgba(45,42,38,0.08)] p-7 max-w-[400px] w-full">
-        <h2 className="font-serif text-[18px] font-normal text-text-primary mb-4">
+      <div className="bg-bg-card border border-border-default rounded-lg shadow-floating p-7 max-w-[400px] w-full">
+        <h2 className="font-serif text-lg font-normal text-text-primary mb-4">
           Get started with your planner
         </h2>
 
@@ -124,13 +124,13 @@ export function PlannerSetupCard({
                   </div>
                 ) : isActive ? (
                   <div className="w-7 h-7 rounded-full bg-bg-chip border-[1.5px] border-accent-gold-pale flex items-center justify-center flex-shrink-0">
-                    <span className="text-[11px] font-medium text-accent-gold">
+                    <span className="text-label font-medium text-accent-gold">
                       {index + 1}
                     </span>
                   </div>
                 ) : (
                   <div className="w-7 h-7 rounded-full bg-bg-chip flex items-center justify-center flex-shrink-0">
-                    <span className="text-[11px] font-medium text-text-disabled">
+                    <span className="text-label font-medium text-text-disabled">
                       {index + 1}
                     </span>
                   </div>
@@ -139,7 +139,7 @@ export function PlannerSetupCard({
                 {/* Step content */}
                 <div className="flex-1 min-w-0">
                   <p
-                    className={`text-[11px] font-medium leading-snug ${
+                    className={`text-label font-medium leading-snug ${
                       isDone
                         ? "text-text-muted line-through"
                         : isActive
@@ -150,7 +150,7 @@ export function PlannerSetupCard({
                     {step.label}
                   </p>
                   <p
-                    className={`text-[10px] leading-snug mt-0.5 ${
+                    className={`text-tiny leading-snug mt-0.5 ${
                       isDone || !isActive
                         ? "text-text-muted"
                         : "text-text-secondary"
@@ -180,7 +180,7 @@ export function PlannerSetupCard({
           <button
             type="button"
             onClick={handleDismiss}
-            className="text-[11px] text-text-muted hover:text-text-primary transition-colors"
+            className="text-label text-text-muted hover:text-text-primary transition-colors"
           >
             I'll set this up later &mdash; show me the planner
           </button>

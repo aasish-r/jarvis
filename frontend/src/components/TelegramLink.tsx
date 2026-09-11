@@ -36,7 +36,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
-      className="px-2 py-1 border border-border-default text-text-muted text-[10px] rounded hover:bg-bg-chip"
+      className="px-2 py-1 border border-border-default text-text-muted text-tiny rounded hover:bg-bg-chip"
     >
       {copied ? "Copied" : label}
     </button>
@@ -89,7 +89,7 @@ export function TelegramLink() {
 
       {linked ? (
         <div className="flex items-center gap-3">
-          <span className="text-xs text-green-600 font-medium">Connected</span>
+          <span className="text-xs text-text-muted font-medium">Connected</span>
           <button
             onClick={() => unlinkMut.mutate()}
             disabled={unlinkMut.isPending}
@@ -138,7 +138,7 @@ export function TelegramLink() {
           <div>
             <button
               onClick={() => setPending(null)}
-              className="text-[11px] text-text-muted hover:text-text-secondary"
+              className="text-label text-text-muted hover:text-text-secondary"
             >
               Cancel
             </button>

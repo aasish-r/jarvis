@@ -168,10 +168,10 @@ export function JarvisTasksRail() {
     return (
       <div className="flex flex-col h-full">
         <div className="px-6 py-5">
-          <div className="text-[10px] uppercase tracking-wider text-accent-gold mb-1">
+          <div className="text-tiny uppercase tracking-wider text-accent-gold mb-1">
             Jarvis suggests
           </div>
-          <p className="text-[13px] text-text-muted">
+          <p className="text-body-sm text-text-muted">
             Here&rsquo;s how I&rsquo;d arrange your week.
           </p>
         </div>
@@ -179,7 +179,7 @@ export function JarvisTasksRail() {
         <div className="flex-1 overflow-y-auto px-6">
           {weekSummary && (
             <div className="bg-bg-card border border-border-default rounded-md p-3 mb-4">
-              <p className="text-[11px] text-text-muted italic leading-relaxed">
+              <p className="text-label text-text-muted italic leading-relaxed">
                 &ldquo;{weekSummary}&rdquo;
               </p>
             </div>
@@ -194,7 +194,7 @@ export function JarvisTasksRail() {
             });
             return (
               <div key={dateStr} className="mb-4">
-                <div className="text-[9px] uppercase tracking-wider text-text-dim mb-2">
+                <div className="text-micro uppercase tracking-wider text-text-dim mb-2">
                   {label}
                 </div>
                 <div className="space-y-1.5">
@@ -230,7 +230,7 @@ export function JarvisTasksRail() {
           })}
 
           {acceptProgress && (
-            <p className="text-[11px] text-text-muted italic mt-2">
+            <p className="text-label text-text-muted italic mt-2">
               {acceptProgress}
             </p>
           )}
@@ -239,13 +239,13 @@ export function JarvisTasksRail() {
         <div className="px-6 py-4 border-t border-border-subtle flex gap-2">
           <button
             onClick={handleAcceptAll}
-            className="flex-1 bg-accent-gold text-white py-2 rounded-md text-[11px] font-semibold"
+            className="flex-1 bg-accent-gold text-white py-2 rounded-md text-label font-semibold"
           >
             Accept all
           </button>
           <button
             onClick={handleSkip}
-            className="flex-1 border border-border-default text-text-dim py-2 rounded-md text-[11px]"
+            className="flex-1 border border-border-default text-text-dim py-2 rounded-md text-label"
           >
             Skip
           </button>
@@ -258,32 +258,32 @@ export function JarvisTasksRail() {
   return (
     <div className="flex flex-col h-full">
       <div className="px-6 py-5">
-        <div className="text-[10px] uppercase tracking-wider text-accent-gold mb-1">
+        <div className="text-tiny uppercase tracking-wider text-accent-gold mb-1">
           Jarvis
         </div>
-        <p className="text-[13px] text-text-muted">Planning your week</p>
+        <p className="text-body-sm text-text-muted">Planning your week</p>
       </div>
 
       <div className="flex-1 overflow-y-auto px-6" ref={setBacklogDropRef}>
         {insights.length > 0 && (
           <div className="bg-bg-card border border-border-default rounded-md p-3 mb-4">
-            <div className="text-[9px] uppercase tracking-wider text-accent-gold mb-2">
+            <div className="text-micro uppercase tracking-wider text-accent-gold mb-2">
               Notices
             </div>
             <div className="space-y-2">
               {insights.map((insight, i) => (
                 <div key={i} className="flex gap-2 items-start">
                   <span
-                    className={`text-[11px] mt-0.5 ${SEVERITY_DOT[insight.severity] ?? "text-text-dim"}`}
+                    className={`text-label mt-0.5 ${SEVERITY_DOT[insight.severity] ?? "text-text-dim"}`}
                   >
                     &#9679;
                   </span>
                   <div>
-                    <div className="text-[11px] text-text-primary">
+                    <div className="text-label text-text-primary">
                       {insight.message}
                     </div>
                     {insight.detail && (
-                      <div className="text-[10px] text-text-dim">
+                      <div className="text-tiny text-text-dim">
                         {insight.detail}
                       </div>
                     )}
@@ -297,7 +297,7 @@ export function JarvisTasksRail() {
         <button
           onClick={handlePlanWeek}
           disabled={suggesting || backlog.length === 0}
-          className="w-full bg-accent-gold text-white py-2.5 rounded-md text-[12px] font-semibold disabled:opacity-50 mb-4"
+          className="w-full bg-accent-gold text-white py-2.5 rounded-md text-xs font-semibold disabled:opacity-50 mb-4"
         >
           {suggesting
             ? "Thinking…"
@@ -308,18 +308,18 @@ export function JarvisTasksRail() {
 
         {isBacklogOver && (
           <div className="border-2 border-dashed border-accent-gold rounded-md p-3 mb-3 text-center">
-            <span className="text-[11px] text-accent-gold">
+            <span className="text-label text-accent-gold">
               Drop to unschedule
             </span>
           </div>
         )}
 
-        <div className="text-[9px] uppercase tracking-wider text-text-dim mb-2">
+        <div className="text-micro uppercase tracking-wider text-text-dim mb-2">
           Backlog &middot; {backlog.length} tasks
         </div>
 
         {backlog.length === 0 && (
-          <p className="text-[11px] text-text-dim italic">
+          <p className="text-label text-text-dim italic">
             Backlog is empty &mdash; add tasks to get started.
           </p>
         )}

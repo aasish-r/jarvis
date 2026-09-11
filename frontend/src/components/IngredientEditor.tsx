@@ -204,7 +204,7 @@ export function IngredientEditor({ ingredients, onChange }: Props) {
             />
             <span className="col-span-2 text-xs text-text-muted">
               {row.source === "user" ? (
-                <span className="text-accent-yellow">★ my food</span>
+                <span className="text-accent-gold">★ my food</span>
               ) : (
                 row.source
               )}

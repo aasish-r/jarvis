@@ -18,7 +18,7 @@ export function WeekStrip({ weekStart }: Props) {
 
   return (
     <div className="mb-6">
-      <span className="text-[13px] text-text-muted">{range}</span>
+      <span className="text-body-sm text-text-muted">{range}</span>
     </div>
   );
 }

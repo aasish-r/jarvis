@@ -40,7 +40,7 @@ export function BulkApproveBar({
       `}</style>
 
       {/* Left: text */}
-      <span className="text-[12px] text-text-primary">
+      <span className="text-xs text-text-primary">
         <strong>
           {pendingCount} block{pendingCount !== 1 ? "s" : ""}
         </strong>{" "}
@@ -49,7 +49,7 @@ export function BulkApproveBar({
 
       {/* Center: counter pill */}
       <span
-        className="ml-auto mr-3 text-[11px] font-medium bg-[rgba(200,155,99,0.1)] text-accent-gold rounded-full px-2 py-0.5"
+        className="ml-auto mr-3 text-label font-medium bg-accent-gold/10 text-accent-gold rounded-full px-2 py-0.5"
         aria-live="polite"
       >
         {acceptedCount}/{totalBlocks} accepted
@@ -59,14 +59,14 @@ export function BulkApproveBar({
       <button
         type="button"
         onClick={onApproveAll}
-        className="bg-accent-gold text-white text-[12px] font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity"
+        className="bg-accent-gold text-white text-xs font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity"
       >
         Approve All
       </button>
       <button
         type="button"
         onClick={onRejectAll}
-        className="text-text-muted text-[12px] hover:text-accent-red ml-2 transition-colors"
+        className="text-text-muted text-xs hover:text-accent-red ml-2 transition-colors"
       >
         Reject All
       </button>

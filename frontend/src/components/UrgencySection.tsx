@@ -36,18 +36,18 @@ export function UrgencySection({
         className="w-full flex items-center gap-1.5 px-3 py-1.5"
       >
         <span
-          className="text-[11px] text-text-dim transition-transform duration-150 inline-block"
+          className="text-label text-text-dim transition-transform duration-150 inline-block"
           style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)" }}
         >
           &#9656;
         </span>
         <span
-          className={`text-[9px] uppercase tracking-wider font-semibold ${labelColor}`}
+          className={`text-micro uppercase tracking-wider font-semibold ${labelColor}`}
         >
           {label}
         </span>
-        <span className="text-[9px] text-text-dim ml-auto">{timeLabel}</span>
-        <span className="text-[9px] bg-bg-chip rounded-full px-1.5 text-text-dim">
+        <span className="text-micro text-text-dim ml-auto">{timeLabel}</span>
+        <span className="text-micro bg-bg-chip rounded-full px-1.5 text-text-dim">
           {count}
         </span>
       </button>

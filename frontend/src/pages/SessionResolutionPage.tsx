@@ -49,7 +49,7 @@ export function SessionResolutionPage() {
   if (error) {
     return (
       <div className="mx-auto max-w-3xl px-6 py-8">
-        <h1 className="font-serif text-[24px] font-normal text-text-primary">
+        <h1 className="font-serif text-2xl font-normal text-text-primary">
           Session check-in
         </h1>
         <p className="mt-2 text-sm text-text-muted">
@@ -68,7 +68,7 @@ export function SessionResolutionPage() {
   if (!block) {
     return (
       <div className="mx-auto max-w-3xl px-6 py-8">
-        <h1 className="font-serif text-[24px] font-normal text-text-primary">
+        <h1 className="font-serif text-2xl font-normal text-text-primary">
           Session check-in
         </h1>
         <p className="mt-2 text-sm text-text-muted">
@@ -87,11 +87,11 @@ export function SessionResolutionPage() {
   if (saved) {
     return (
       <div className="mx-auto max-w-3xl px-6 py-8">
-        <div className="rounded-2xl border border-border-default bg-bg-card p-5 shadow-sm">
-          <div className="text-[9px] uppercase tracking-[0.14em] text-text-dim">
+        <div className="rounded-lg border border-border-default bg-bg-card p-5 shadow-sm">
+          <div className="text-micro uppercase tracking-label text-text-dim">
             Session saved
           </div>
-          <h1 className="mt-2 font-serif text-[24px] font-normal text-text-primary">
+          <h1 className="mt-2 font-serif text-2xl font-normal text-text-primary">
             {block.title}
           </h1>
           <p className="mt-2 text-sm text-text-muted">
@@ -114,10 +114,10 @@ export function SessionResolutionPage() {
   return (
     <div className="mx-auto max-w-3xl px-6 py-8">
       <div className="mb-5">
-        <div className="text-[9px] uppercase tracking-[0.18em] text-text-dim">
+        <div className="text-micro uppercase tracking-label text-text-dim">
           Post-session check-in
         </div>
-        <h1 className="mt-2 font-serif text-[28px] font-normal text-text-primary leading-[1.15]">
+        <h1 className="mt-2 font-serif text-3xl font-normal text-text-primary">
           {block.title}
         </h1>
         <p className="mt-2 text-sm text-text-muted">
@@ -128,7 +128,7 @@ export function SessionResolutionPage() {
         </p>
       </div>
 
-      <div className="mb-4 rounded-2xl border border-border-subtle bg-bg-card px-4 py-3 text-sm text-text-secondary shadow-sm">
+      <div className="mb-4 rounded-lg border border-border-subtle bg-bg-card px-4 py-3 text-sm text-text-secondary shadow-sm">
         Mark the outcome first. Then add the shortest useful reflection.
       </div>
 

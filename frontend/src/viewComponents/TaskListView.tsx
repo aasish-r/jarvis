@@ -32,7 +32,7 @@ export function TaskListView({ payload }: ViewComponentProps<TaskListViewPayload
           className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 shadow-sm"
         >
           <p className="text-sm text-text-primary">{task.title}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-text-dim">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-label text-text-dim">
             {task.status && (
               <span className="rounded-pill bg-bg-chip px-2 py-0.5">
                 {humanize(task.status)}

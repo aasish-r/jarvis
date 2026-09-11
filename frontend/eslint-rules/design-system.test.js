@@ -18,6 +18,9 @@ ruleTester.run("no-off-system-utilities", plugin.rules["no-off-system-utilities"
     { code: `<div className="rounded-pill tracking-label text-hero" />` },
     { code: `<div className={cn("px-3", active && "bg-bg-chip")} />` },
     { code: `const s = cn("text-label", flag && "text-text-primary");` },
+    // Raw colors outside className/cn() context are allowed (they may be data).
+    { code: `const hex = "#fffdf9";` },
+    { code: `const label = "Go to my-red-500-page";` },
   ],
   invalid: [
     {
@@ -51,6 +54,11 @@ ruleTester.run("no-off-system-utilities", plugin.rules["no-off-system-utilities"
     {
       code: `const s = cn("bg-gray-50");`,
       errors: [{ messageId: "offPalette" }],
+    },
+    // Class constants later spread into className are caught via literal scan.
+    {
+      code: `const iconClass = isSuccess ? "text-green-600" : "text-red-700";`,
+      errors: [{ messageId: "offPalette" }, { messageId: "offPalette" }],
     },
   ],
 });

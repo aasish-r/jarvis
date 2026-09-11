@@ -50,7 +50,7 @@ export function GoalListView({ payload }: ViewComponentProps<GoalListViewPayload
             {goal.why && (
               <p className="mt-0.5 text-xs italic text-text-muted">— {goal.why}</p>
             )}
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-text-dim">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-label text-text-dim">
               {goal.status && (
                 <span className="rounded-pill bg-bg-chip px-2 py-0.5">
                   {goal.status.replace(/_/g, " ")}

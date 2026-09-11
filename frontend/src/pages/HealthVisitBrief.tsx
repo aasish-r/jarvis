@@ -52,12 +52,12 @@ export function HealthVisitBrief() {
   return (
     <div className="max-w-3xl px-6 py-8">
       <header className="mb-6 border-b border-border-subtle pb-3">
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-muted">{shared && profile ? `${profile.name}’s ${domainLabel}` : domainLabel}</p>
+        <p className="text-xs font-medium uppercase tracking-label text-text-muted">{shared && profile ? `${profile.name}’s ${domainLabel}` : domainLabel}</p>
         <h1 className="mt-2 font-serif text-2xl text-text-primary">Visit brief</h1>
         <p className="mt-1 text-sm text-text-muted">Prepare the details you want to bring to your appointment.</p>
       </header>
 
-      {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="mb-4 text-sm text-accent-red">{error}</p>}
       {!canManageBriefs ? <p className="text-sm text-text-muted">You don&apos;t have permission to prepare a visit brief for this profile.</p> : loading ? <p className="text-sm text-text-muted">Loading…</p> : isError ? <p className="text-sm text-text-muted">Couldn&apos;t load open concerns. <button type="button" onClick={() => { if (domain !== "mental") void physical.refetch(); if (domain !== "physical") void mental.refetch(); }} className="underline underline-offset-2 hover:text-text-primary">Retry</button></p> : <div className="space-y-4">
         <div className={brief ? "print:hidden" : undefined}>
           <VisitBriefBuilder domain={domain} issues={issues} getIssue={getIssue} onSubmit={(payload) => void save(payload)} submitLabel={brief ? "Save changes" : "Create brief"} allowPeriod={!shared} allowAttachments={!shared} allowExcerpts={!shared} />

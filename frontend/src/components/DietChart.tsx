@@ -164,7 +164,7 @@ export function DietChart() {
                     x={PL - 6}
                     y={yFor(t) + 3}
                     textAnchor="end"
-                    className="fill-text-dim text-[10px]"
+                    className="fill-text-dim text-tiny"
                   >
                     {t === 0 ? "0" : `${Math.round(t / 100) * 100}`}
                   </text>
@@ -237,7 +237,7 @@ export function DietChart() {
                 <text
                   x={PL + 4}
                   y={targetY - 4}
-                  className="fill-accent-gold text-[10px] font-medium"
+                  className="fill-accent-gold text-tiny font-medium"
                 >
                   target · {Math.round(target).toLocaleString()}
                 </text>
@@ -255,7 +255,7 @@ export function DietChart() {
                     x={xFor(i)}
                     y={H - PB + 14}
                     textAnchor="middle"
-                    className="fill-text-dim text-[10px]"
+                    className="fill-text-dim text-tiny"
                   >
                     {xLabelFor(p.date, window)}
                   </text>

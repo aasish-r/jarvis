@@ -3,6 +3,7 @@ import { createGoal, listGoals, updateGoal } from "../api/goals";
 import api from "../api/client";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
+import { Heading } from "../ui";
 import type { Goal } from "../types/api";
 
 async function updateGoalStatus(
@@ -101,7 +102,7 @@ export function Goals() {
               );
               refresh();
             }}
-            className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-[9px] text-text-dim hover:text-text-primary transition-opacity px-2 py-1 rounded border border-border-default bg-bg-card"
+            className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-micro text-text-dim hover:text-text-primary transition-opacity px-2 py-1 rounded border border-border-default bg-bg-card"
           >
             {goal.status === "active" ? "Deactivate" : "Reactivate"}
           </button>
@@ -120,9 +121,9 @@ export function Goals() {
   return (
     <div className="max-w-[640px] mx-auto">
       <div className="flex items-center justify-between mb-8">
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
+        <Heading variant="hero" as="h1" className="font-normal">
           Goals
-        </h1>
+        </Heading>
         {!creating && (
           <button
             onClick={() => setCreating(true)}
@@ -157,7 +158,7 @@ export function Goals() {
 
       {inactiveGoals.length > 0 && (
         <div className="mt-8 pt-6 border-t border-border-subtle">
-          <p className="text-[10px] uppercase tracking-wider text-text-dim mb-3">
+          <p className="text-tiny uppercase tracking-wider text-text-dim mb-3">
             Inactive
           </p>
           <div className="flex flex-wrap gap-2">

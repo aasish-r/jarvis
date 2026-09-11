@@ -43,7 +43,7 @@ export function NutritionLogView({
               <p className="text-sm text-text-primary">
                 {meal.meal_name ?? humanize(meal.meal_type)}
               </p>
-              <span className="text-[11px] text-text-dim">
+              <span className="text-label text-text-dim">
                 {meal.is_skipped
                   ? "skipped"
                   : meal.total_kcal != null
@@ -51,7 +51,7 @@ export function NutritionLogView({
                     : "—"}
               </span>
             </div>
-            <p className="mt-0.5 text-[11px] text-text-secondary">
+            <p className="mt-0.5 text-label text-text-secondary">
               {meal.description}
             </p>
           </li>

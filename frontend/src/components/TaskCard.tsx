@@ -49,7 +49,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const borderClass = isHighPriority
     ? "border-l-[3px] border-l-accent-red"
     : isAiSuggested
-      ? "border-l-[3px] border-l-accent-gold bg-[#fffdf9]"
+      ? "border-l-[3px] border-l-accent-gold bg-bg-edit"
       : "";
 
   return (
@@ -87,42 +87,42 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
             : "border-border-default hover:border-accent-gold"
         }`}
       >
-        {isDone && <span className="text-white text-[10px]">&#10003;</span>}
+        {isDone && <span className="text-white text-tiny">&#10003;</span>}
       </button>
 
       <div className="flex-1 min-w-0">
-        <p className="text-[10px] tracking-wide text-text-dim">#{task.reference_number}</p>
+        <p className="text-tiny tracking-wide text-text-dim">#{task.reference_number}</p>
         <p
-          className={`text-[13px] leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
+          className={`text-body-sm leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
         >
           {task.title}
         </p>
 
         <div className="flex flex-wrap gap-1.5 mt-1">
           {isHighPriority && (
-            <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-[#fdf0ec] text-accent-red">
+            <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-danger-bg text-accent-red">
               P{task.priority}
             </span>
           )}
           {task.priority >= 4 && (
-            <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-[#fdf0ec] text-accent-red">
+            <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-danger-bg text-accent-red">
               P{task.priority}
             </span>
           )}
           {task.goal_id && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
+            <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
               &#8627; goal
             </span>
           )}
           <LifeAreaChip lifeArea={lifeArea} />
           {task.effort_level && task.effort_category && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+            <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
               {task.effort_level} &middot; {task.effort_category}
             </span>
           )}
           {task.comment_count > 0 && (
             <span
-              className="text-xs text-gray-600 ml-1"
+              className="text-xs text-text-muted ml-1"
               aria-label={`${task.comment_count} comments`}
             >
               💬 {task.comment_count}
@@ -131,14 +131,14 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         </div>
 
         {isAiSuggested && task.ai_reasoning && (
-          <p className="text-[11px] text-text-dim italic mt-1">
+          <p className="text-label text-text-dim italic mt-1">
             &ldquo;{task.ai_reasoning}&rdquo;
           </p>
         )}
       </div>
 
       {task.estimated_minutes && (
-        <span className="text-[11px] text-text-dim shrink-0 mt-0.5">
+        <span className="text-label text-text-dim shrink-0 mt-0.5">
           ~{task.estimated_minutes}m
         </span>
       )}

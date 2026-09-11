@@ -115,7 +115,7 @@ function RealityOverlay({ block }: { block: PlannerTimeBlock }) {
 
   return (
     <>
-      <div className="absolute inset-0 rounded-md bg-accent-blue/30" />
+      <div className="absolute inset-0 rounded-md bg-accent-red/10" />
       {reality.opens
         .filter((open) => open.big)
         .map((open, index) => (
@@ -143,22 +143,22 @@ function RealityOverlay({ block }: { block: PlannerTimeBlock }) {
         data-testid="reality-chip"
         className="absolute top-1 right-1 z-20 w-[110px] rounded-md border border-border-subtle bg-white/85 px-2 py-1 text-left"
       >
-        <div className="text-[8px] uppercase tracking-wide text-text-muted">
+        <div className="text-micro uppercase tracking-wide text-text-muted">
           Time lost
         </div>
         <div className="text-base leading-none font-bold text-accent-gold">
           {formatMinutes(reality.total_lost_seconds)}
         </div>
-        <div className="mt-1 border-t border-border-subtle pt-1 text-[9px] text-text-muted">
+        <div className="mt-1 border-t border-border-subtle pt-1 text-micro text-text-muted">
           ruptures ({reality.total_opens})
         </div>
-        <div className="flex justify-between text-[9px] text-text-muted">
+        <div className="flex justify-between text-micro text-text-muted">
           <span>small &lt;5m</span>
           <b className="text-text-primary">
             {reality.small_count} {formatMinutes(reality.small_seconds)}
           </b>
         </div>
-        <div className="flex justify-between text-[9px] text-text-muted">
+        <div className="flex justify-between text-micro text-text-muted">
           <span>big ≥5m</span>
           <b className="text-text-primary">
             {reality.big_count} {formatMinutes(reality.big_seconds)}
@@ -325,7 +325,7 @@ export function GridBlock({
           ? `bg-bg-card border border-accent-gold-pale group ${
             isRunning ? "cursor-default" : isDragging ? "cursor-grabbing" : "cursor-grab"
             }`
-          : "bg-[#f8f8f8] border border-[#e8e8e8] cursor-default"
+          : "bg-bg-page border border-border-default cursor-default"
       } ${isDragging ? "opacity-50" : ""} ${isFlyingBack ? "animate-flyback" : ""}`}
       style={{
         top: topPx,
@@ -369,14 +369,14 @@ export function GridBlock({
         ) : null}
         <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className={`relative z-10 min-w-0 flex-1 truncate text-[11px] leading-tight ${titleClassName}`}
+            className={`relative z-10 min-w-0 flex-1 truncate text-label leading-tight ${titleClassName}`}
           >
             {title}
           </span>
           {statusLabel && (
             <span
               aria-label={statusLabel}
-              className="relative z-10 shrink-0 text-[10px] text-text-dim"
+              className="relative z-10 shrink-0 text-tiny text-text-dim"
             >
               {status === "done" ? "✓" : "×"}
             </span>
@@ -388,7 +388,7 @@ export function GridBlock({
           }`}
         >
           {blockTypeLabel && (
-            <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-text-muted">
+            <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-micro font-medium uppercase tracking-wide text-text-muted">
               {blockTypeLabel}
             </span>
           )}
@@ -397,7 +397,7 @@ export function GridBlock({
         {/* Goal pill — task blocks only */}
         {isTask && plannerBlock?.goal && heightPx >= 60 && (
           <div className="relative z-10 mt-0.5 flex min-w-0 items-center">
-            <span className="inline-flex max-w-full items-center truncate rounded-full bg-accent-gold/15 px-1.5 py-0.5 text-[9px] font-medium text-accent-gold-dark">
+            <span className="inline-flex max-w-full items-center truncate rounded-full bg-accent-gold/15 px-1.5 py-0.5 text-micro font-medium text-accent-gold-dark">
               {plannerBlock.goal.name}
             </span>
           </div>
@@ -411,19 +411,19 @@ export function GridBlock({
               {plannerBlock.tasks.slice(0, 2).map((task) => (
                 <span
                   key={task.id}
-                  className="inline-flex max-w-[100px] items-center truncate rounded bg-bg-chip px-1 py-0.5 text-[9px] text-text-primary"
+                  className="inline-flex max-w-[100px] items-center truncate rounded bg-bg-chip px-1 py-0.5 text-micro text-text-primary"
                 >
                   {task.title}
                 </span>
               ))}
               {plannerBlock.tasks.length > 2 && (
-                <span className="text-[9px] text-text-dim">
+                <span className="text-micro text-text-dim">
                   +{plannerBlock.tasks.length - 2}
                 </span>
               )}
             </div>
           )}
-        <span className="relative z-10 mt-0.5 text-[10px] text-text-dim">
+        <span className="relative z-10 mt-0.5 text-tiny text-text-dim">
           {isRunning ? formatElapsed(startsAt, now) : formatTimeRange(startsAt, endsAt)}
         </span>
 

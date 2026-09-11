@@ -76,10 +76,10 @@ export function PlanErrorCard({
         </svg>
 
         <div className="flex-1 min-w-0">
-          <h3 className="text-[13px] font-medium text-text-primary">
+          <h3 className="text-body-sm font-medium text-text-primary">
             Plan generation failed
           </h3>
-          <p className="text-[11px] text-text-secondary mt-1 leading-relaxed">
+          <p className="text-label text-text-secondary mt-1 leading-relaxed">
             {bodyText}
           </p>
         </div>
@@ -90,7 +90,7 @@ export function PlanErrorCard({
         <button
           type="button"
           onClick={onRetry}
-          className="text-[11px] font-medium text-accent-gold border border-accent-gold-pale rounded px-3 py-1 hover:bg-[rgba(200,155,99,0.08)] transition-colors"
+          className="text-label font-medium text-accent-gold border border-accent-gold-pale rounded px-3 py-1 hover:bg-accent-gold/10 transition-colors"
         >
           Try again
         </button>

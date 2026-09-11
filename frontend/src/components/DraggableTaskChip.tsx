@@ -81,35 +81,35 @@ export function DraggableTaskChip({
       <div className="p-2 flex items-start gap-2">
         <div className="flex-1 min-w-0">
           <div className="flex justify-between items-center">
-            <span className="text-[11px] text-text-primary truncate">
+            <span className="text-label text-text-primary truncate">
               {task.title}
             </span>
             <LifeAreaChip lifeArea={lifeArea} />
             {suggestedTime && (
-              <span className="text-[10px] text-accent-gold shrink-0 ml-2">
+              <span className="text-tiny text-accent-gold shrink-0 ml-2">
                 {suggestedTime.slice(0, 5)}
               </span>
             )}
           </div>
           {reasoning && (
-            <p className="text-[10px] text-text-dim italic mt-0.5 line-clamp-2">
+            <p className="text-tiny text-text-dim italic mt-0.5 line-clamp-2">
               &ldquo;{reasoning}&rdquo;
             </p>
           )}
           {!isSuggestion && (
             <div className="flex gap-1.5 mt-0.5">
               {isOverdue && (
-                <span className="text-[9px] text-accent-red">
+                <span className="text-micro text-accent-red">
                   {overdueDays}d late
                 </span>
               )}
               {!isOverdue && (
-                <span className="text-[9px] text-text-dim">
+                <span className="text-micro text-text-dim">
                   P{task.priority}
                 </span>
               )}
               {task.effort_category && (
-                <span className="text-[9px] text-text-dim">
+                <span className="text-micro text-text-dim">
                   &middot; {task.effort_category}
                 </span>
               )}
@@ -122,7 +122,7 @@ export function DraggableTaskChip({
               e.stopPropagation();
               onAccept();
             }}
-            className="shrink-0 w-6 h-6 rounded bg-accent-gold text-white text-[11px] flex items-center justify-center hover:opacity-80"
+            className="shrink-0 w-6 h-6 rounded bg-accent-gold text-white text-label flex items-center justify-center hover:opacity-80"
           >
             &#10003;
           </button>

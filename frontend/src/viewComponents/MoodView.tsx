@@ -47,12 +47,12 @@ export function MoodView({ payload }: ViewComponentProps<MoodViewPayload>) {
                 {humanize(entry.session_type)}
               </p>
               {entry.mood_score != null && (
-                <span className="text-[11px] text-text-dim">
+                <span className="text-label text-text-dim">
                   mood {entry.mood_score}/10
                 </span>
               )}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-text-secondary">
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-label text-text-secondary">
               <span>{localDate(entry.date)}</span>
               {entry.energy_level != null && (
                 <span>energy {entry.energy_level}/10</span>
@@ -62,7 +62,7 @@ export function MoodView({ payload }: ViewComponentProps<MoodViewPayload>) {
               )}
             </div>
             {entry.emotional_notes && (
-              <p className="mt-1 text-[11px] italic text-text-dim">
+              <p className="mt-1 text-label italic text-text-dim">
                 {entry.emotional_notes}
               </p>
             )}

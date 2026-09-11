@@ -5,6 +5,7 @@ import { useNotificationInbox } from "../hooks/useNotificationInbox";
 import { useSuggestions } from "../hooks/useSuggestions";
 import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
 import type { Suggestion } from "../types/api";
+import { Popover } from "../ui";
 import { BellCard } from "./BellCard";
 import { SuggestionReviewModal } from "./SuggestionReviewModal";
 import { NextDayPlanningReviewModal } from "./NextDayPlanningReviewModal";
@@ -29,8 +30,8 @@ export function BellDropdown() {
     ? new URLSearchParams(planningNotification.deep_link?.split("?")[1]).get("journal_date")
     : null;
   const { data: planningSuggestions = [] } = usePlanningSuggestions(journalDate);
-  const ref = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const totalCount = count + unreadCount;
   const feed: BellFeedItem[] = [
     ...suggestions.map((suggestion) => ({
@@ -46,28 +47,8 @@ export function BellDropdown() {
   ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 
   useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    if (open) document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [open]);
-
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    }
-    if (open) document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !ref.current) return;
-    const focusable = ref.current.querySelectorAll<HTMLElement>(
+    if (!open || !panelRef.current) return;
+    const focusable = panelRef.current.querySelectorAll<HTMLElement>(
       'button, [href], input, [tabindex]:not([tabindex="-1"])',
     );
     if (focusable.length > 0) focusable[0].focus();
@@ -79,7 +60,7 @@ export function BellDropdown() {
   }
 
   return (
-    <div className="relative" ref={ref}>
+    <>
       <button
         ref={bellRef}
         onClick={() => {
@@ -88,6 +69,8 @@ export function BellDropdown() {
         }}
         className="relative text-text-muted hover:text-text-primary"
         aria-label={`Notifications${totalCount > 0 ? `, ${totalCount} pending` : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
       >
         <svg
           className="w-5 h-5"
@@ -109,53 +92,61 @@ export function BellDropdown() {
         )}
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-full mt-2 w-[380px] max-w-[calc(100vw-2rem)] max-h-[560px] overflow-y-auto bg-bg-card border border-border-default rounded-lg shadow-floating z-50">
-          <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-            <span className="text-sm font-medium text-text-primary">
-              Notifications
-            </span>
-            <span className="text-sm text-text-dim">{totalCount}</span>
-          </div>
-
-          {feed.length === 0 ? (
-            <p className="px-4 py-8 text-sm italic text-text-dim text-center">
-              No notifications
-            </p>
-          ) : (
-            feed.map((item) =>
-              item.kind === "suggestion" ? (
-                <BellCard
-                  key={item.suggestion.id}
-                  suggestion={item.suggestion}
-                  onOpen={() => {
-                    setOpen(false);
-                    setSelectedSuggestion(item.suggestion);
-                  }}
-                />
-              ) : (
-                <WeeklyReflectionBellItem
-                  key={item.notification.id}
-                  notification={item.notification}
-                  onDismiss={dismissNotification}
-                  onOpen={() => {
-                    if (item.notification.kind === "next_day_plan") {
-                      setOpen(false);
-                      setPlanningNotification(item.notification);
-                      return;
-                    }
-                    void markRead(item.notification.id).then(() => {
-                      setOpen(false);
-                      if (item.notification.deep_link)
-                        navigate(item.notification.deep_link);
-                    });
-                  }}
-                />
-              ),
-            )
-          )}
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={bellRef}
+        align="end"
+        width={380}
+        padded={false}
+        panelRef={panelRef}
+        className="max-h-[560px] max-w-[calc(100vw-2rem)] overflow-y-auto"
+      >
+        <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
+          <span className="text-sm font-medium text-text-primary">
+            Notifications
+          </span>
+          <span className="text-sm text-text-dim">{totalCount}</span>
         </div>
-      )}
+
+        {feed.length === 0 ? (
+          <p className="px-4 py-8 text-sm italic text-text-dim text-center">
+            No notifications
+          </p>
+        ) : (
+          feed.map((item) =>
+            item.kind === "suggestion" ? (
+              <BellCard
+                key={item.suggestion.id}
+                suggestion={item.suggestion}
+                onOpen={() => {
+                  setOpen(false);
+                  setSelectedSuggestion(item.suggestion);
+                }}
+              />
+            ) : (
+              <WeeklyReflectionBellItem
+                key={item.notification.id}
+                notification={item.notification}
+                onDismiss={dismissNotification}
+                onOpen={() => {
+                  if (item.notification.kind === "next_day_plan") {
+                    setOpen(false);
+                    setPlanningNotification(item.notification);
+                    return;
+                  }
+                  void markRead(item.notification.id).then(() => {
+                    setOpen(false);
+                    if (item.notification.deep_link)
+                      navigate(item.notification.deep_link);
+                  });
+                }}
+              />
+            ),
+          )
+        )}
+      </Popover>
+
       {selectedSuggestion && (
         <SuggestionReviewModal
           suggestion={selectedSuggestion}
@@ -183,6 +174,6 @@ export function BellDropdown() {
           onContinue={() => void markRead(planningNotification.id).then(() => { const link = planningNotification.deep_link; setPlanningNotification(null); if (link) navigate(link); })}
         />
       )}
-    </div>
+    </>
   );
 }

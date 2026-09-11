@@ -41,13 +41,13 @@ export function CommentBubble({ comment, onChange }: Props) {
   }
 
   return (
-    <div className="border border-gray-200 rounded p-3 group">
-      <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
+    <div className="border border-border-default rounded p-3 group">
+      <div className="flex items-center gap-2 text-xs text-text-muted mb-2">
         <span>{relativeTime(comment.created_at)}</span>
         <span>·</span>
         <span>{SOURCE_LABEL[comment.source]}</span>
         {comment.ai_confidence !== null && (
-          <span className="ml-1 px-1 rounded bg-amber-50 text-amber-700">
+          <span className="ml-1 px-1 rounded bg-accent-gold-pale text-accent-gold">
             ai {Math.round(comment.ai_confidence * 100)}%
           </span>
         )}
@@ -57,7 +57,7 @@ export function CommentBubble({ comment, onChange }: Props) {
               Edit
             </button>
           )}
-          <button onClick={remove} className="text-xs text-red-600">
+          <button onClick={remove} className="text-xs text-accent-red">
             Delete
           </button>
         </div>

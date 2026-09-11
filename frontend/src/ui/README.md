@@ -45,9 +45,8 @@ Type: `text-micro` (9), `text-tiny` (10), `text-label` (11), `text-xs` (12),
 Base its API on repeated real usage, not speculation. Add a test in
 `src/__tests__/`. Off-system styling in `src/ui` fails lint immediately.
 
-## Migration note
+## Enforcement
 
-Existing files not yet migrated are listed in `pendingMigration` in
-`eslint.config.js`. Each phase of
-[`docs/product/plans/2026-09-11-design-system-migration.md`](../../../docs/product/plans/2026-09-11-design-system-migration.md)
-removes its files; the list ends empty and is deleted.
+`design-system/no-off-system-utilities` runs as an error across all of
+`frontend/src` (see `frontend/eslint.config.js`). There is no allowlist — the
+whole frontend is migrated. Adding a banned utility fails `npm run lint`.

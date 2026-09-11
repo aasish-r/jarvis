@@ -35,7 +35,7 @@ export function VisitBriefBuilder({ domain, issues, getIssue, onSubmit, submitLa
   const submit = () => onSubmit({ domain, title: title || null, appointment_date: appointmentDate || null, date_from: dateFrom, date_to: dateTo, issue_ids: issueIds, include_period_overlap: allowPeriod && period, include_interventions: interventions, include_excerpts: allowExcerpts && excerpts, excerpt_occurrence_ids: allowExcerpts && excerpts ? excerptIds : [], image_attachment_ids: allowAttachments ? imageIds : [], help_note: helpNote || null });
 
   return (
-    <section className="rounded-2xl border border-border-subtle bg-bg-card p-4 shadow-[0_1px_0_rgba(0,0,0,0.04)] sm:p-5">
+    <section className="rounded-lg border border-border-subtle bg-bg-card p-4 shadow-sm sm:p-5">
       <div className="mb-5"><h2 className="font-serif text-xl text-text-primary">Brief details</h2><p className="mt-1 text-sm text-text-muted">Choose the time range and the context to include.</p></div>
       <div className="space-y-5">
         <div className="grid gap-3 sm:grid-cols-2">

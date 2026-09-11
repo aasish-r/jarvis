@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useLearnings } from "../hooks/useLearnings";
+import { Heading, SectionLabel } from "../ui";
 import { todayLocalIso } from "../lib/dates";
 import type {
   EvidenceCounts,
@@ -48,7 +49,9 @@ export function Learnings() {
   if (isError) {
     return (
       <div className="max-w-[880px] mx-auto">
-        <h1 className="font-serif text-[22px] text-text-primary">Learnings</h1>
+        <Heading variant="hero" as="h1">
+          Learnings
+        </Heading>
         <p className="text-sm text-text-muted mt-2">
           Could not load learnings.
         </p>
@@ -66,9 +69,9 @@ export function Learnings() {
     <div className="max-w-[980px] mx-auto">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
+          <Heading variant="hero" as="h1" className="font-normal">
             Learnings
-          </h1>
+          </Heading>
           <p className="text-sm text-text-muted mt-2">
             Patterns from your journal that Jarvis should remember.
           </p>
@@ -90,7 +93,7 @@ export function Learnings() {
 
       {learnings.length === 0 ? (
         <div className="bg-bg-edit border-2 border-dashed border-border-default rounded-md p-8 text-center">
-          <h2 className="font-serif text-[18px] font-normal text-text-primary mb-2">
+          <h2 className="font-serif text-lg font-normal text-text-primary mb-2">
             No learnings yet
           </h2>
           <p className="text-sm text-text-muted mb-5">
@@ -193,9 +196,7 @@ function LearningCreatePanel({
     >
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim">
-            New learning
-          </p>
+          <SectionLabel>New learning</SectionLabel>
           <p className="mt-1 text-xs text-text-muted">
             Patterns from your journal that Jarvis should remember.
           </p>
@@ -210,7 +211,7 @@ function LearningCreatePanel({
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <label className="block text-[10px] font-medium text-text-muted">
+        <label className="block text-tiny font-medium text-text-muted">
           Title
           <input
             value={title}
@@ -221,7 +222,7 @@ function LearningCreatePanel({
             className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold"
           />
         </label>
-        <label className="block text-[10px] font-medium text-text-muted">
+        <label className="block text-tiny font-medium text-text-muted">
           Lesson
           <textarea
             value={lesson}
@@ -277,7 +278,7 @@ function LearningCard({
         <h2 className="text-sm font-medium text-text-primary">
           {learning.title}
         </h2>
-        <span className="text-[11px] text-text-dim">
+        <span className="text-label text-text-dim">
           {Object.values(learning.evidence_counts).reduce((a, b) => a + b, 0)}{" "}
           entries
         </span>
@@ -293,13 +294,13 @@ function LearningCard({
 function EvidenceChips({ counts }: { counts: EvidenceCounts }) {
   return (
     <div className="flex flex-wrap gap-1.5 mt-3">
-      <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#e9f5ec] text-text-muted">
+      <span className="text-label px-2 py-0.5 rounded-full bg-accent-gold-pale text-text-muted">
         Followed {counts.followed}
       </span>
-      <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#f7e9df] text-text-muted">
+      <span className="text-label px-2 py-0.5 rounded-full bg-danger-bg text-text-muted">
         Drifted {counts.drifted}
       </span>
-      <span className="text-[11px] px-2 py-0.5 rounded-full bg-bg-chip text-text-muted">
+      <span className="text-label px-2 py-0.5 rounded-full bg-bg-chip text-text-muted">
         Noticed {counts.noticed}
       </span>
     </div>
@@ -356,10 +357,8 @@ function LearningDetailPanel({
     <div className="bg-bg-card border border-border-default rounded-md p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">
-            Selected learning
-          </p>
-          <h2 className="font-serif text-[20px] text-text-primary">
+          <SectionLabel className="mb-2">Selected learning</SectionLabel>
+          <h2 className="font-serif text-xl text-text-primary">
             {learning.title}
           </h2>
         </div>
@@ -399,7 +398,7 @@ function LearningDetailPanel({
           className="mt-4 rounded-md border border-border-subtle bg-bg-edit p-4"
         >
           <div className="grid gap-3 md:grid-cols-2">
-            <label className="block text-[10px] font-medium text-text-muted">
+            <label className="block text-tiny font-medium text-text-muted">
               Title
               <input
                 value={draft.title}
@@ -412,7 +411,7 @@ function LearningDetailPanel({
                 className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold"
               />
             </label>
-            <label className="block text-[10px] font-medium text-text-muted">
+            <label className="block text-tiny font-medium text-text-muted">
               Tags
               <input
                 value={draft.tags}
@@ -428,7 +427,7 @@ function LearningDetailPanel({
             </label>
           </div>
 
-          <label className="block mt-3 text-[10px] font-medium text-text-muted">
+          <label className="block mt-3 text-tiny font-medium text-text-muted">
             Lesson
             <textarea
               value={draft.lesson}
@@ -444,7 +443,7 @@ function LearningDetailPanel({
           </label>
 
           <div className="grid gap-3 md:grid-cols-2 mt-3">
-            <label className="block text-[10px] font-medium text-text-muted">
+            <label className="block text-tiny font-medium text-text-muted">
               Trigger pattern
               <textarea
                 value={draft.trigger_pattern}
@@ -458,7 +457,7 @@ function LearningDetailPanel({
                 className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold resize-none"
               />
             </label>
-            <label className="block text-[10px] font-medium text-text-muted">
+            <label className="block text-tiny font-medium text-text-muted">
               Reframe
               <textarea
                 value={draft.reframe}
@@ -474,7 +473,7 @@ function LearningDetailPanel({
             </label>
           </div>
 
-          <label className="block mt-3 text-[10px] font-medium text-text-muted">
+          <label className="block mt-3 text-tiny font-medium text-text-muted">
             Jarvis reminder
             <textarea
               value={draft.jarvis_reminder}
@@ -627,7 +626,7 @@ function EvidenceColumn({
         <button
           type="button"
           onClick={() => setFormOpen((open) => !open)}
-          className="text-[11px] text-accent-gold hover:underline"
+          className="text-label text-accent-gold hover:underline"
           aria-label={`Add ${polarity} evidence`}
         >
           + Add
@@ -639,7 +638,7 @@ function EvidenceColumn({
           onSubmit={handleSubmit}
           className="mt-3 space-y-2 rounded-md bg-bg-edit p-3"
         >
-          <label className="block text-[10px] font-medium text-text-muted">
+          <label className="block text-tiny font-medium text-text-muted">
             Occurred on
             <input
               type="date"
@@ -651,7 +650,7 @@ function EvidenceColumn({
               className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
             />
           </label>
-          <label className="block text-[10px] font-medium text-text-muted">
+          <label className="block text-tiny font-medium text-text-muted">
             Summary
             <textarea
               value={summary}
@@ -664,7 +663,7 @@ function EvidenceColumn({
             />
           </label>
           {error ? (
-            <p className="text-[11px] text-accent-red">{error}</p>
+            <p className="text-label text-accent-red">{error}</p>
           ) : null}
           <div className="flex justify-end gap-2">
             <button
@@ -673,13 +672,13 @@ function EvidenceColumn({
                 setFormOpen(false);
                 setError(null);
               }}
-              className="rounded-md border border-border-default px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
+              className="rounded-md border border-border-default px-2 py-1 text-label text-text-muted hover:text-text-primary"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-md bg-accent-gold px-2 py-1 text-[11px] font-medium text-white hover:bg-accent-gold-dark"
+              className="rounded-md bg-accent-gold px-2 py-1 text-label font-medium text-white hover:bg-accent-gold-dark"
             >
               Save evidence
             </button>
@@ -712,9 +711,7 @@ function Section({ label, value }: { label: string; value: string | null }) {
 
   return (
     <div className="mt-4">
-      <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim">
-        {label}
-      </p>
+      <SectionLabel as="p">{label}</SectionLabel>
       <p className="text-sm text-text-secondary mt-1">{value}</p>
     </div>
   );

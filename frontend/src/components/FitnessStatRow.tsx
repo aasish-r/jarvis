@@ -69,7 +69,7 @@ function Card({
 }) {
   return (
     <div className="border border-border-subtle rounded-md p-3 bg-bg-card flex flex-col gap-1">
-      <span className="text-[10px] uppercase tracking-wide text-text-dim">
+      <span className="text-tiny uppercase tracking-wide text-text-dim">
         {label}
       </span>
       {children}
