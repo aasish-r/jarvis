@@ -180,6 +180,39 @@ describe("TaskDetailModal click-to-edit", () => {
     );
   });
 
+  it("editing the scheduled time and blurring calls updateTask and shows the new time", async () => {
+    renderModal(makeTask({ scheduled_time: "09:00:00" }));
+    fireEvent.click(screen.getByLabelText(/edit scheduled time/i));
+    const input = (await screen.findByLabelText(
+      /scheduled time input/i,
+    )) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "10:30" } });
+    fireEvent.blur(input);
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", {
+        scheduled_time: "10:30",
+      }),
+    );
+    // Re-opening the editor must show the updated time, not the stale one.
+    fireEvent.click(screen.getByLabelText(/edit scheduled time/i));
+    expect(await screen.findByDisplayValue("10:30")).toBeInTheDocument();
+  });
+
+  it("editing the scheduled time and pressing Enter calls updateTask", async () => {
+    renderModal(makeTask({ scheduled_time: "09:00:00" }));
+    fireEvent.click(screen.getByLabelText(/edit scheduled time/i));
+    const input = (await screen.findByLabelText(
+      /scheduled time input/i,
+    )) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "10:30" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", {
+        scheduled_time: "10:30",
+      }),
+    );
+  });
+
   it("clicking the Goal cell renders a GoalSelectPill; selecting None calls updateTask with goal_id null", async () => {
     renderModal(makeTask({ goal_id: "g1" }));
     fireEvent.click(screen.getByLabelText(/edit goal/i));

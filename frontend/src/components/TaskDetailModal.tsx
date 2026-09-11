@@ -459,19 +459,18 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 renderDisplay={(v) => (
                   <span aria-label="Edit estimate">{v ? `~${v}m` : "—"}</span>
                 )}
-                renderEdit={({ inputRef, commit, cancel }) => (
+                renderEdit={({ draft, setDraft, inputRef, commit, cancel }) => (
                   <input
                     ref={inputRef as React.RefObject<HTMLInputElement>}
                     placeholder="min"
                     inputMode="numeric"
-                    defaultValue={localTask.estimated_minutes ?? ""}
+                    value={draft ?? ""}
                     onChange={(e) => {
-                      e.target.value = e.target.value.replace(/\D/g, "");
+                      const digits = e.target.value.replace(/\D/g, "");
+                      const n = parseInt(digits, 10);
+                      setDraft(Number.isFinite(n) && n > 0 ? n : null);
                     }}
-                    onBlur={(e) => {
-                      const n = parseInt(e.target.value, 10);
-                      void commitField("estimated_minutes", n > 0 ? n : null);
-                    }}
+                    onBlur={commit}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") commit();
                       if (e.key === "Escape") cancel();
@@ -501,15 +500,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 renderDisplay={(v) => (
                   <span aria-label="Edit due date">{v ?? "—"}</span>
                 )}
-                renderEdit={({ inputRef, commit, cancel }) => (
+                renderEdit={({ draft, setDraft, inputRef, commit, cancel }) => (
                   <input
                     ref={inputRef as React.RefObject<HTMLInputElement>}
                     aria-label="Due date input"
                     type="date"
-                    defaultValue={localTask.due_date ?? ""}
-                    onBlur={(e) => {
-                      void commitField("due_date", e.target.value || null);
-                    }}
+                    value={draft ?? ""}
+                    onChange={(e) => setDraft(e.target.value || null)}
+                    onBlur={commit}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") commit();
                       if (e.key === "Escape") cancel();
@@ -531,18 +529,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 renderDisplay={(v) => (
                   <span aria-label="Edit scheduled date">{v ?? "—"}</span>
                 )}
-                renderEdit={({ inputRef, commit, cancel }) => (
+                renderEdit={({ draft, setDraft, inputRef, commit, cancel }) => (
                   <input
                     ref={inputRef as React.RefObject<HTMLInputElement>}
                     aria-label="Scheduled date input"
                     type="date"
-                    defaultValue={localTask.scheduled_date ?? ""}
-                    onBlur={(e) => {
-                      void commitField(
-                        "scheduled_date",
-                        e.target.value || null,
-                      );
-                    }}
+                    value={draft ?? ""}
+                    onChange={(e) => setDraft(e.target.value || null)}
+                    onBlur={commit}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") commit();
                       if (e.key === "Escape") cancel();
@@ -564,18 +558,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 renderDisplay={(v) => (
                   <span aria-label="Edit scheduled time">{v ?? "—"}</span>
                 )}
-                renderEdit={({ inputRef, commit, cancel }) => (
+                renderEdit={({ draft, setDraft, inputRef, commit, cancel }) => (
                   <input
                     ref={inputRef as React.RefObject<HTMLInputElement>}
                     aria-label="Scheduled time input"
                     type="time"
-                    defaultValue={localTask.scheduled_time ?? ""}
-                    onBlur={(e) => {
-                      void commitField(
-                        "scheduled_time",
-                        e.target.value || null,
-                      );
-                    }}
+                    value={draft ?? ""}
+                    onChange={(e) => setDraft(e.target.value || null)}
+                    onBlur={commit}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") commit();
                       if (e.key === "Escape") cancel();
