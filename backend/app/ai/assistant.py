@@ -42,7 +42,8 @@ ASSISTANT_SYSTEM_PROMPT = (
     "Some tools change the user's data: a tool result with status 'pending_confirmation' "
     "means the action is waiting for the user to approve it in the confirmation card, so "
     "ask them to confirm rather than saying it is done; a 'blocked' result means the user "
-    "has destructive actions turned off."
+    "has destructive actions turned off. When a tool reports a change it made, tell the "
+    "user concretely what changed."
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused
