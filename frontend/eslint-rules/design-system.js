@@ -72,6 +72,17 @@ function collectStrings(node, out) {
 
 const CALL_NAMES = new Set(["cn", "clsx", "classNames"]);
 
+// Raw colors are only rejected in className/cn() context (hex may legitimately
+// appear in other strings). The remaining categories are unambiguous enough to
+// reject in any string literal, which catches class constants that are later
+// spread into className (e.g. `const iconClass = "text-green-600"`).
+const LITERAL_SAFE_MESSAGE_IDS = new Set([
+  "offPalette",
+  "arbitraryType",
+  "offRadius",
+  "offShadow",
+]);
+
 const rule = {
   meta: {
     type: "problem",
@@ -96,9 +107,12 @@ const rule = {
   create(context) {
     const seen = new Set();
 
-    function report(value, node) {
+    function report(value, node, allowedMessageIds) {
       for (const token of value.split(/\s+/).filter(Boolean)) {
         for (const check of CHECKS) {
+          if (allowedMessageIds && !allowedMessageIds.has(check.messageId)) {
+            continue;
+          }
           if (!check.test(token)) continue;
           const range = node.range ?? [];
           const key = `${range[0] ?? "?"}:${range[1] ?? "?"}:${token}`;
@@ -120,6 +134,14 @@ const rule = {
     }
 
     return {
+      Literal(node) {
+        if (typeof node.value === "string") {
+          report(node.value, node, LITERAL_SAFE_MESSAGE_IDS);
+        }
+      },
+      TemplateElement(node) {
+        report(node.value.raw, node, LITERAL_SAFE_MESSAGE_IDS);
+      },
       JSXAttribute(node) {
         if (
           node.name.type !== "JSXIdentifier" ||

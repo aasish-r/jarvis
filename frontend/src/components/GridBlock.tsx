@@ -115,7 +115,7 @@ function RealityOverlay({ block }: { block: PlannerTimeBlock }) {
 
   return (
     <>
-      <div className="absolute inset-0 rounded-md bg-accent-blue/30" />
+      <div className="absolute inset-0 rounded-md bg-accent-red/10" />
       {reality.opens
         .filter((open) => open.big)
         .map((open, index) => (
