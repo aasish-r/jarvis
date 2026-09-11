@@ -1,3 +1,5 @@
+import { Chip } from "../ui";
+
 interface CaloriesChipProps {
   calories: number | null;
   met: number | null;
@@ -17,11 +19,8 @@ export function CaloriesChip({
       ? `~${calories} kcal · ${met} MET × ${durationMinutes} min (${source})`
       : `~${calories} kcal`;
   return (
-    <span
-      title={tooltip}
-      className="text-[9px] px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold"
-    >
+    <Chip variant="gold" size="sm" className="text-micro" title={tooltip}>
       🔥 ~{calories} kcal
-    </span>
+    </Chip>
   );
 }

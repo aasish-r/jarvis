@@ -33,7 +33,7 @@ export function EstimatePill({
           if (e.key === "Enter") commit();
           if (e.key === "Escape") setEditing(false);
         }}
-        className="w-[60px] px-2 py-0.5 rounded-lg text-[10px] border border-border-focus bg-bg-page text-text-primary outline-none"
+        className="w-[60px] px-2 py-0.5 rounded-lg text-tiny border border-border-focus bg-bg-page text-text-primary outline-none"
         placeholder="min"
       />
     );
