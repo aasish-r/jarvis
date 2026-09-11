@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+// happy-dom enforces number-input step validation strictly; `height_cm`'s
+// step="0.1" makes 178 a step mismatch there, so implicit submit never fires.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
