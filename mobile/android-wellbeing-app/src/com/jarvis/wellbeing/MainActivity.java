@@ -48,6 +48,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TimeZone;
 
 public final class MainActivity extends Activity {
@@ -82,7 +83,9 @@ public final class MainActivity extends Activity {
     private Button healthConnectButton;
     private Button healthSyncButton;
     private Button healthDisconnectButton;
+    private Button healthBackgroundButton;
     private boolean healthConnectPermissionsGranted;
+    private boolean healthConnectBackgroundGranted;
     private LinearLayout todaySlots;
     private LinearLayout checkinView;
 
@@ -208,6 +211,12 @@ public final class MainActivity extends Activity {
                 setStatus("Health Connect disconnected. Imported history remains in Jarvis.");
             }
         });
+        healthBackgroundButton = new Button(this);
+        healthBackgroundButton.setText("Allow background access");
+        stylePrimaryButton(healthBackgroundButton);
+        healthBackgroundButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { requestHealthConnectBackgroundAccess(); }
+        });
 
         statusView = new TextView(this);
         statusView.setMovementMethod(new ScrollingMovementMethod());
@@ -243,6 +252,7 @@ public final class MainActivity extends Activity {
         healthConnectTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         addFullWidth(healthConnectCard, healthConnectTitle);
         addFullWidth(healthConnectCard, healthConnectStateView);
+        addFullWidth(healthConnectCard, healthBackgroundButton);
         addFullWidth(healthConnectCard, healthConnectButton);
         addFullWidth(healthConnectCard, healthSyncButton);
         addFullWidth(healthConnectCard, healthDisconnectButton);
@@ -396,11 +406,21 @@ public final class MainActivity extends Activity {
             syncHealthConnect();
             return;
         }
+        requestHealthConnectPermissions();
+    }
+
+    private void requestHealthConnectPermissions() {
         if (Build.VERSION.SDK_INT >= 34) {
-            requestPermissions(HealthConnectApi.permissions().toArray(new String[0]), HEALTH_CONNECT_PERMISSION_REQUEST);
+            Set<String> permissions = HealthConnectApi.permissions(this);
+            requestPermissions(permissions.toArray(new String[0]), HEALTH_CONNECT_PERMISSION_REQUEST);
         } else {
             startActivityForResult(HealthConnectApi.permissionIntent(this), HEALTH_CONNECT_PERMISSION_REQUEST);
         }
+    }
+
+    private void requestHealthConnectBackgroundAccess() {
+        if (!hasStoredToken() || !HealthConnectApi.isAvailable(this)) return;
+        requestHealthConnectPermissions();
     }
 
     @Override
@@ -416,9 +436,11 @@ public final class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override public void run() {
                 final boolean granted = HealthConnectApi.hasReadPermissions(MainActivity.this);
+                final boolean backgroundGranted = HealthConnectApi.canReadInBackground(MainActivity.this);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         healthConnectPermissionsGranted = granted;
+                        healthConnectBackgroundGranted = backgroundGranted;
                         refreshHealthConnectState();
                         if (granted && syncWhenGranted) syncHealthConnect();
                     }
@@ -451,14 +473,23 @@ public final class MainActivity extends Activity {
         boolean paired = hasStoredToken();
         boolean available = HealthConnectApi.isAvailable(this);
         boolean disconnected = prefs.getBoolean(HealthConnectApi.PREF_DISCONNECTED, false);
+        boolean backgroundFeature = HealthConnectApi.backgroundFeatureAvailable(this);
         String cursor = prefs.getString(HealthConnectApi.PREF_CURSOR, "");
-        healthConnectStateView.setText(!paired ? "Pair Jarvis first."
+        String state = !paired ? "Pair Jarvis first."
                 : !available ? "Health Connect unavailable."
                 : disconnected ? "Disconnected. Future uploads are stopped."
                 : !healthConnectPermissionsGranted ? "Grant Health Connect permissions to sync."
-                : "Periods · Steps · Workouts · Active calories" + (TextUtils.isEmpty(cursor) ? "\nNot synced yet." : "\nLast synced: " + cursor));
+                : "Periods · Steps · Workouts · Active calories" + (TextUtils.isEmpty(cursor) ? "\nNot synced yet." : "\nLast synced: " + cursor);
+        String backgroundSummary = HealthConnectSync.backgroundAccessSummary(
+                healthConnectPermissionsGranted, backgroundFeature, healthConnectBackgroundGranted);
+        if (!TextUtils.isEmpty(backgroundSummary)) {
+            state = state + "\n" + backgroundSummary;
+        }
+        healthConnectStateView.setText(state);
         healthConnectButton.setText(disconnected ? "Reconnect Health Connect" : "Connect Health Connect");
         healthConnectButton.setVisibility(paired && available && (disconnected || !healthConnectPermissionsGranted) ? View.VISIBLE : View.GONE);
+        healthBackgroundButton.setVisibility(paired && available && backgroundFeature && !disconnected
+                && healthConnectPermissionsGranted && !healthConnectBackgroundGranted ? View.VISIBLE : View.GONE);
         healthSyncButton.setVisibility(paired && available && !disconnected && healthConnectPermissionsGranted ? View.VISIBLE : View.GONE);
         healthDisconnectButton.setVisibility(paired && available && !disconnected && healthConnectPermissionsGranted ? View.VISIBLE : View.GONE);
     }

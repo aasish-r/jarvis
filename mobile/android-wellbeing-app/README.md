@@ -101,7 +101,7 @@ Once paired, the app also schedules an automatic sync every 15 minutes while And
 
 ## Health Connect
 
-After pairing, the Health Connect card can connect and sync periods, steps, workouts, and active calories. It does not request or import nutrition data. Health Connect active calories are combined with workouts logged only in Jarvis; imported Health Connect workouts are not added again. A manual sync runs after permission is granted; periodic Health Connect reads run only when Android grants the separate background-read permission. Disconnect stops later uploads on this device while already imported Jarvis history remains.
+After pairing, the Health Connect card can connect and sync periods, steps, workouts, and active calories. It does not request or import nutrition data. Health Connect active calories are combined with workouts logged only in Jarvis; imported Health Connect workouts are not added again. A manual sync runs after permission is granted. When the device supports it, connecting also requests the separate background-read permission; until it is granted the card shows `Automatic sync is off. Allow background access.`, and the `Allow background access` action reopens the Health Connect permission screen. Once granted, the automatic sync starts importing without opening the app. Disconnect stops later uploads on this device while already imported Jarvis history remains.
 
 ## QA
 
