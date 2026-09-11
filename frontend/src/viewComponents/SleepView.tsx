@@ -23,7 +23,7 @@ function localDate(iso: string): string {
   });
 }
 
-function window(entry: SleepLogEntry): string | null {
+function sleepWindow(entry: SleepLogEntry): string | null {
   if (!entry.bed_time && !entry.wake_time) return null;
   return `${entry.bed_time ?? "?"} – ${entry.wake_time ?? "?"}`;
 }
@@ -51,7 +51,7 @@ export function SleepView({ payload }: ViewComponentProps<SleepViewPayload>) {
               </span>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-text-secondary">
-              {window(entry) && <span>{window(entry)}</span>}
+              {sleepWindow(entry) && <span>{sleepWindow(entry)}</span>}
               {entry.nap_minutes != null && entry.nap_minutes > 0 && (
                 <span>nap {entry.nap_minutes}m</span>
               )}

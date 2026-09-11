@@ -14,6 +14,7 @@ from app.core.db import get_db
 from app.core.models import User
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
+from app.domains.conversation.models import Conversation
 from app.domains.conversation.schemas import (
     ActionOut,
     ConversationOut,
@@ -23,6 +24,7 @@ from app.domains.conversation.schemas import (
 from app.domains.conversation.service import (
     append_message,
     clear_conversation,
+    get_active,
     get_or_create_active,
     list_messages,
 )
@@ -42,15 +44,14 @@ def _action_out(action: AssistantAction) -> ActionOut:
     )
 
 
-async def _conversation_out(db: AsyncSession, user_id: str) -> ConversationOut:
-    conversation = await get_or_create_active(db, user_id)
-    messages = await list_messages(db, conversation.id)
+async def _conversation_out(db: AsyncSession, conversation: Conversation | None) -> ConversationOut:
+    messages = await list_messages(db, conversation.id) if conversation is not None else []
     actions_by_message = await actions_service.list_actions_for_messages(
         db, [message.id for message in messages]
     )
     return ConversationOut(
-        id=conversation.id,
-        status=conversation.status,
+        id=conversation.id if conversation is not None else "",
+        status=conversation.status if conversation is not None else "active",
         messages=[
             MessageOut(
                 id=message.id,
@@ -70,7 +71,10 @@ async def get_conversation_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _conversation_out(db, current_user.id)
+    # A read must not create a Conversation: doing so races an immediate "clear"
+    # and trips the one-active-per-user index. Creation happens on the first turn.
+    conversation = await get_active(db, current_user.id)
+    return await _conversation_out(db, conversation)
 
 
 @router.post("/clear", response_model=ConversationOut)
@@ -78,8 +82,8 @@ async def clear_conversation_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await clear_conversation(db, current_user.id)
-    return await _conversation_out(db, current_user.id)
+    conversation = await clear_conversation(db, current_user.id)
+    return await _conversation_out(db, conversation)
 
 
 def _format_sse(event: AssistantEvent) -> str:

@@ -428,6 +428,24 @@ async def test_conversation_route_returns_active_conversation_history(client, db
 
 
 @pytest.mark.asyncio
+async def test_get_conversation_does_not_create_one_for_a_new_user(client, db, sample_user):
+    from sqlalchemy import select
+
+    from app.domains.conversation.models import Conversation
+
+    response = await client.get("/api/conversation", headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    assert response.json()["messages"] == []
+    rows = (
+        (await db.execute(select(Conversation).where(Conversation.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert rows == []
+
+
+@pytest.mark.asyncio
 async def test_turn_route_requires_auth(client):
     response = await client.post("/api/conversation/turn", json={"message": "hello"})
     assert response.status_code in (401, 403)
