@@ -6,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.core.models  # noqa: F401
+import app.domains.assistant_actions.models  # noqa: F401
 import app.domains.audit.models  # noqa: F401
 import app.domains.comments.models  # noqa: F401
 import app.domains.conversation.models  # noqa: F401

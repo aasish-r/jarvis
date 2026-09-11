@@ -14,8 +14,9 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
-from app.ai.capabilities.contract import CapabilityContext, ViewReference
+from app.ai.capabilities.contract import ViewReference
 from app.ai.llm import LiteLLMClient, ToolCall
 from app.config import settings
 from app.domains.conversation.models import Message
@@ -24,6 +25,7 @@ from app.domains.conversation.service import (
     get_or_create_active,
     list_messages,
 )
+from app.domains.settings.service import get_or_create as get_or_create_settings
 
 logger = logging.getLogger(__name__)
 
@@ -32,12 +34,19 @@ ASSISTANT_SYSTEM_PROMPT = (
     "life-management app. Answer in plain, friendly language and keep replies short. "
     "You can call the offered tools to look things up and to render view components "
     "in the user's side panel. When you call a tool, wait for its result before "
-    "answering. Never invent data a tool can provide."
+    "answering. Never invent data a tool can provide. Some tools change the user's "
+    "data: a tool result with status 'pending_confirmation' means the action is "
+    "waiting for the user to approve it in the confirmation card, so ask them to "
+    "confirm rather than saying it is done; a 'blocked' result means the user has "
+    "destructive actions turned off."
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused
 # model from looping forever; later tickets add trust routing and limitations.
 MAX_CAPABILITY_STEPS = 5
+
+
+CONFIRMATION_COMPONENT_ID = "assistant.confirmation"
 
 
 @dataclass
@@ -46,6 +55,7 @@ class AssistantEvent:
     text: str = ""
     message: Message | None = None
     view: ViewReference | None = None
+    pending_action_id: str | None = None
 
 
 def _to_chat_messages(messages: list[Message]) -> list[dict]:
@@ -68,16 +78,33 @@ def _assistant_tool_call_message(text: str, tool_calls: list[ToolCall]) -> dict:
 
 
 async def _execute_capability(
-    registry: CapabilityRegistry, context: CapabilityContext, call: ToolCall
+    registry: CapabilityRegistry,
+    db: AsyncSession,
+    user_id: str,
+    conversation_id: str,
+    allow_destructive: bool,
+    call: ToolCall,
 ):
-    """Run one tool call, returning (result, error). Errors are fed back, not raised."""
+    """Route one tool call through the trust spine.
+
+    Returns ``(trust_result, error)``. Errors are fed back to the model, not
+    raised. ``trust_result`` is None when the call could not be resolved.
+    """
     capability = registry.resolve_tool(call.name)
     if capability is None:
         logger.warning("Assistant called unknown capability name=%s", call.name)
         return None, f"Unknown capability '{call.name}'."
     try:
         params = capability.input_schema.model_validate(call.arguments)
-        return await capability.run(context, params), None
+        outcome = await trust.execute(
+            db,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            capability=capability,
+            params=params,
+            allow_destructive=allow_destructive,
+        )
+        return outcome, None
     except Exception as exc:
         logger.warning("Capability %s failed: %s", call.name, exc)
         return None, f"{type(exc).__name__}: {exc}"
@@ -95,13 +122,16 @@ async def stream_turn(
     await append_message(db, conversation.id, "user", message)
     yield AssistantEvent("thinking")
 
+    user_settings = await get_or_create_settings(db, user_id)
+    allow_destructive = user_settings.allow_destructive_actions
+
     history = await list_messages(db, conversation.id)
     chat_messages = _to_chat_messages(history)
     tools = registry.tool_definitions()
-    context = CapabilityContext(db=db, user_id=user_id)
 
     text_parts: list[str] = []
     views: list[ViewReference] = []
+    applied_actions = []
     try:
         for _ in range(MAX_CAPABILITY_STEPS):
             chunks: list[str] = []
@@ -124,7 +154,14 @@ async def stream_turn(
 
             chat_messages.append(_assistant_tool_call_message(text, tool_calls))
             for call in tool_calls:
-                result, error = await _execute_capability(registry, context, call)
+                outcome, error = await _execute_capability(
+                    registry,
+                    db,
+                    user_id,
+                    conversation.id,
+                    allow_destructive,
+                    call,
+                )
                 if error is not None:
                     chat_messages.append(
                         {
@@ -135,15 +172,47 @@ async def stream_turn(
                         }
                     )
                     continue
-                for view in result.views:
+
+                if outcome.outcome is trust.TrustOutcome.blocked:
+                    tool_content = {"status": "blocked", "error": outcome.message}
+                elif outcome.outcome is trust.TrustOutcome.staged:
+                    pending = outcome.pending
+                    view = ViewReference(
+                        component_id=CONFIRMATION_COMPONENT_ID,
+                        title="Confirm action",
+                        params={
+                            "pending_action_id": pending.id,
+                            "capability": pending.capability_name,
+                            "summary": pending.summary,
+                        },
+                    )
                     views.append(view)
-                    yield AssistantEvent("view", view=view)
+                    yield AssistantEvent(
+                        "confirmation",
+                        text=pending.id,
+                        view=view,
+                        pending_action_id=pending.id,
+                    )
+                    tool_content = {
+                        "status": "pending_confirmation",
+                        "pending_action_id": pending.id,
+                        "summary": pending.summary,
+                    }
+                else:
+                    result = outcome.result
+                    if outcome.action is not None:
+                        applied_actions.append(outcome.action)
+                    for view in result.views:
+                        views.append(view)
+                        yield AssistantEvent("view", view=view)
+                    tool_content = result.output
+
                 chat_messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": call.id,
                         "name": call.name,
-                        "content": json.dumps(result.output),
+                        "content": json.dumps(tool_content),
                     }
                 )
         else:
@@ -161,6 +230,10 @@ async def stream_turn(
         reply,
         view_references=[view.to_dict() for view in views],
     )
+    for action in applied_actions:
+        action.message_id = assistant_message.id
+    if applied_actions:
+        await db.flush()
     yield AssistantEvent("done", message=assistant_message)
 
 

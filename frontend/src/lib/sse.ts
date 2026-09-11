@@ -38,6 +38,15 @@ export function parseSseFrame(frame: string): ConversationEvent | null {
       if (!view || typeof view.component_id !== "string") return null;
       return { type: "view", view };
     }
+    case "confirmation": {
+      const view = payload.view as ViewReference | undefined;
+      if (!view || typeof view.component_id !== "string") return null;
+      return {
+        type: "confirmation",
+        view,
+        pending_action_id: String(payload.pending_action_id ?? ""),
+      };
+    }
     case "done":
       return { type: "done", message_id: String(payload.message_id ?? "") };
     case "error":

@@ -16,7 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class PermissionScope(enum.StrEnum):
-    """How risky a Capability is. Enforcement lands in a later ticket."""
+    """How risky a Capability is.
+
+    ``read`` runs freely, ``write`` auto-applies and is undoable, and
+    ``destructive`` is gated behind a persisted confirmation (see
+    ``app.ai.trust``).
+    """
 
     read = "read"
     write = "write"
@@ -43,6 +48,18 @@ class ViewReference:
         return {"component_id": self.component_id, "title": self.title, "params": self.params}
 
 
+@dataclass(frozen=True)
+class UndoSpec:
+    """How to reverse a reversible write: the Capability to run and its params.
+
+    A write Capability returns one of these so the Assistant can offer an undo
+    affordance in the Conversation without knowing anything about the domain.
+    """
+
+    capability: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+
 @dataclass
 class CapabilityContext:
     """The ambient dependencies a Capability runs against."""
@@ -57,6 +74,7 @@ class CapabilityResult:
 
     output: dict[str, Any]
     views: list[ViewReference] = field(default_factory=list)
+    undo: UndoSpec | None = None
 
 
 CapabilityRunner = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityResult]]

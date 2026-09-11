@@ -12,6 +12,38 @@ export async function clearConversation(): Promise<Conversation> {
   return res.data;
 }
 
+export interface PendingActionResolution {
+  status: string;
+  message_id?: string;
+}
+
+export async function approvePendingAction(
+  pendingId: string,
+): Promise<PendingActionResolution> {
+  const res = await api.post<PendingActionResolution>(
+    `/conversation/pending-actions/${pendingId}/approve`,
+  );
+  return res.data;
+}
+
+export async function rejectPendingAction(
+  pendingId: string,
+): Promise<PendingActionResolution> {
+  const res = await api.post<PendingActionResolution>(
+    `/conversation/pending-actions/${pendingId}/reject`,
+  );
+  return res.data;
+}
+
+export async function undoAction(
+  actionId: string,
+): Promise<PendingActionResolution> {
+  const res = await api.post<PendingActionResolution>(
+    `/conversation/actions/${actionId}/undo`,
+  );
+  return res.data;
+}
+
 /**
  * POST a turn and consume the SSE response. `fetch` is used rather than the
  * axios client because we need to set the Authorization header while reading a

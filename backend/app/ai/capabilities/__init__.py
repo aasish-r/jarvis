@@ -7,9 +7,14 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     ModelTier,
     PermissionScope,
+    UndoSpec,
     ViewReference,
 )
-from app.ai.capabilities.tasks import list_tasks_capability
+from app.ai.capabilities.tasks import (
+    create_task_capability,
+    delete_task_capability,
+    list_tasks_capability,
+)
 from app.ai.capabilities.views import VIEW_COMPONENTS, show_view_capability
 
 __all__ = [
@@ -20,6 +25,7 @@ __all__ = [
     "CapabilityResult",
     "ModelTier",
     "PermissionScope",
+    "UndoSpec",
     "ViewReference",
     "build_default_registry",
     "get_capability_registry",
@@ -28,7 +34,14 @@ __all__ = [
 
 def build_default_registry() -> CapabilityRegistry:
     """A fresh registry with the product's Capabilities registered."""
-    return CapabilityRegistry([list_tasks_capability, show_view_capability])
+    return CapabilityRegistry(
+        [
+            list_tasks_capability,
+            create_task_capability,
+            delete_task_capability,
+            show_view_capability,
+        ]
+    )
 
 
 def get_capability_registry() -> CapabilityRegistry:

@@ -14,9 +14,14 @@ from app.ai.capabilities.contract import (
     PermissionScope,
     ViewReference,
 )
-from app.ai.capabilities.tasks import ListTasksInput
+from app.ai.capabilities.tasks import (
+    CreateTaskInput,
+    DeleteTaskInput,
+    ListTasksInput,
+)
 from app.ai.capabilities.views import ShowViewInput
 from app.domains.tasks.models import Task
+from app.domains.tasks.service import get_task, list_tasks
 
 
 def test_registry_resolves_capabilities_by_namespaced_name():
@@ -124,3 +129,43 @@ async def test_show_view_capability_rejects_an_unregistered_component(db, sample
             CapabilityContext(db=db, user_id=sample_user.id),
             ShowViewInput(component_id="does.not.exist"),
         )
+
+
+def test_write_and_destructive_capabilities_declare_their_scopes():
+    registry = build_default_registry()
+
+    assert registry.get("tasks.create").permission_scope is PermissionScope.write
+    assert registry.get("tasks.delete").permission_scope is PermissionScope.destructive
+
+
+@pytest.mark.asyncio
+async def test_create_task_capability_persists_the_task_and_offers_an_undo(db, sample_user):
+    capability = build_default_registry().get("tasks.create")
+
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id),
+        CreateTaskInput(title="Ship ticket 25"),
+    )
+
+    tasks = await list_tasks(db, sample_user.id)
+    assert [task.title for task in tasks] == ["Ship ticket 25"]
+    assert result.output["title"] == "Ship ticket 25"
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.delete"
+    assert result.undo.params == {"task_id": result.output["task_id"]}
+
+
+@pytest.mark.asyncio
+async def test_delete_task_capability_removes_the_task(db, sample_user):
+    task = Task(user_id=sample_user.id, title="Delete me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.delete")
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id),
+        DeleteTaskInput(task_id=task.id),
+    )
+
+    assert await get_task(db, sample_user.id, task.id) is None
+    assert result.output["task_id"] == task.id
