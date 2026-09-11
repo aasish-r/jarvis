@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Modal } from "../ui";
 import {
   deleteDomain,
   generateLinkCode,
@@ -426,43 +427,38 @@ export function WellbeingPanel() {
       </div>
 
       {wipeConfirmOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm erase wellbeing data"
-          className="fixed inset-0 bg-black/30 flex items-center justify-center z-50"
-          onClick={() => !wipeMut.isPending && setWipeConfirmOpen(false)}
-        >
-          <div
-            className="bg-bg-card border border-border-default rounded-lg w-[400px] shadow-floating p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-serif text-base text-text-primary mb-2">
-              Are you absolutely sure?
-            </h3>
-            <p className="text-xs text-text-secondary mb-4">
-              This will permanently delete all wellbeing events, rollups,
-              devices, link tokens, and tracked-domain settings for your
-              account. This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setWipeConfirmOpen(false)}
+        <Modal
+          open
+          onClose={() => !wipeMut.isPending && setWipeConfirmOpen(false)}
+          title="Are you absolutely sure?"
+          size="sm"
+          showClose={false}
+          closeOnBackdrop={!wipeMut.isPending}
+          footer={
+            <>
+              <Button
+                variant="ghost"
                 disabled={wipeMut.isPending}
-                className="px-3 py-1.5 border border-border-default text-text-primary text-xs rounded-md hover:bg-bg-chip"
+                onClick={() => setWipeConfirmOpen(false)}
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="danger"
+                loading={wipeMut.isPending}
                 onClick={() => wipeMut.mutate()}
-                disabled={wipeMut.isPending}
-                className="px-3 py-1.5 bg-accent-red text-white text-xs font-medium rounded-md hover:bg-accent-red-dark disabled:opacity-50"
               >
-                {wipeMut.isPending ? "Erasing..." : "Erase"}
-              </button>
-            </div>
-          </div>
-        </div>
+                Erase
+              </Button>
+            </>
+          }
+        >
+          <p className="text-xs text-text-secondary">
+            This will permanently delete all wellbeing events, rollups, devices,
+            link tokens, and tracked-domain settings for your account. This
+            cannot be undone.
+          </p>
+        </Modal>
       )}
     </section>
   );
