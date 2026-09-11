@@ -109,3 +109,22 @@ Replace every bespoke overlay with primitives and delete the old code:
 ## Rollback
 
 Each phase is a standalone revertible commit. `git revert <phase>` restores the prior implementation without touching the primitives or guardrails.
+
+---
+
+## Overlay consolidation status (2026-09-11)
+
+**Done** (commit `b097e8b`):
+
+- **Modals → `Modal`**: `GuidelineModal`, `HealthMergeDialog`, `FeedbackModal`, `QuickAddModal`, `SuggestionReviewModal`, `NextDayPlanningReviewModal`, and the Wellbeing wipe confirm. All now share one shell with dialog semantics, Escape, focus trap/restore, scroll lock, and the `scrim` token.
+- **Floating toasts → `useToast`**: `OAuthCallbackToast` and the `GoogleCalendarPanel` toast (including its undo/Reconnect action). `ToastProvider` is mounted at the app root.
+
+**Deliberately not converted** (still token-clean and lint-passing):
+
+- `TaskDetailModal` and `AttachmentLightbox` — bespoke structures; `AttachmentLightbox` already has full a11y.
+- Planner inline overlays (slot confirm, focus check-ins) — in-grid, not viewport dialogs.
+- Planner `notificationMessage` — an in-page status line, not a floating toast.
+- Popovers/menus (`BellDropdown`, `VerbDropdown`, `StatusMenu`, pill dropdowns, `GoalFilterBar`, `GuidelineCard` menu, `SkipReasonPopover`, `DatePickerPopover`, `ManualSlotPopover`, `SlotEditor`, chart tooltips) and the `ViewPanel` drawer. These are already token-consistent with `shadow-floating`/`rounded-md`/`border-default`; converting them onto `Popover`/`Menu`/`Drawer` is a follow-up requiring per-component test updates.
+
+The `Modal`, `Popover`/`Menu`, `Drawer`, `Banner`, and `useToast` primitives are available and demonstrated at `/design-system`.
+
