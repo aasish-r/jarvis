@@ -1,0 +1,37 @@
+# Jarvis
+
+Jarvis is a personal life-management product. Its primary interface is a conversation with an assistant that can both answer questions and perform actions across every product module.
+
+## Language
+
+**Conversation**:
+The persistent thread of user turns and assistant turns that forms the primary interface to Jarvis, and the entry point to the product.
+_Avoid_: Chat, chat log, thread (when you mean the product surface).
+
+**Assistant**:
+The single agent that holds the Conversation and executes Capabilities on the user's behalf.
+_Avoid_: Bot, orchestrator, worker.
+
+**Capability**:
+A discrete action or query the Assistant can perform on the user's behalf, spanning one or more product modules.
+_Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism).
+
+**View Component**:
+A frontend UI module the assistant can surface in a Conversation to render an answer, such as a weight-trend chart or a health-issue list. It opens in the side panel by default.
+_Avoid_: Widget (reserve for the existing rail aggregations), component.
+
+**View Reference**:
+The compact preview left in the Conversation when a View Component is opened, so the user can find it again when scrolling back.
+_Avoid_: Card, link.
+
+**Limitation**:
+A distinct user intent the assistant could not fulfil because no Capability matched. Similar Limitations are auto-merged and counted by frequency to signal demand.
+_Avoid_: Error, bug, failure.
+
+**Widget**:
+An existing read-only aggregation shown in the Companion Rail. A candidate to be re-surfaced as a View Component.
+_Avoid_: View Component (that is the general concept; a Widget is one existing kind of it).
+
+**Companion Rail**:
+The existing right-hand stack of read-only Widgets. Being superseded by the Conversation as the product's primary surface.
+_Avoid_: Rail (when it could be confused with the Conversation).

@@ -1,0 +1,3 @@
+# Single orchestrator agent, not a specialist swarm
+
+The assistant is one agent that holds the Conversation and executes Capabilities. Per-capability variation — model choice, permission scope, and parallel fan-out — is expressed as Capability metadata, not as separate agents. We considered one specialist agent per module plus a router, and an orchestrator delegating to role-scoped workers, and rejected both: the capabilities share one data model, cross-domain questions belong to no module, and peer agents add latency, duplicated tokens, and coordination failure. Sub-agents remain an escape hatch, adopted only if context isolation, independent failure domains, or user-facing per-agent sandboxing become real pressures.

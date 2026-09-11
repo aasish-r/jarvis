@@ -1,0 +1,3 @@
+# Hand-rolled agent loop, no agent framework
+
+The agent loop — call the model with tool definitions, execute the chosen Capability, feed the result back, repeat — is written by hand on the existing `LiteLLMClient`, which already provides provider abstraction, Pydantic structured outputs, and repair retries. We considered LangGraph and rejected it: its value (graph state, subgraphs, checkpointing, interrupts) is premised on multi-agent orchestration we decided against. Durable conversations live in our own tables, confirmations in a pending-action table, and fan-out in `asyncio`. This matches the project's existing "no framework magic" stance and keeps the loop fully debuggable. Revisit only if the orchestration becomes a genuinely graph-shaped, durable workflow.
