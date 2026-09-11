@@ -48,7 +48,7 @@ export function FeedbackModal({ onSubmit, onSkip }: Props) {
         role="dialog"
         aria-modal="true"
         className="bg-bg-card rounded-lg p-8 w-[320px]"
-        style={{ boxShadow: "var(--shadow-lg)" }}
+        style={{ boxShadow: "var(--shadow-floating)" }}
       >
         <h2 className="text-sm font-medium text-text-primary">
           Why did you reject this?

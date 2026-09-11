@@ -86,7 +86,7 @@ export function OAuthCallbackToast() {
   const role = isSuccess ? "status" : "alert";
   const ariaLive = isSuccess ? "polite" : "assertive";
   const icon = isSuccess ? "✓" : "⚠";
-  const iconClass = isSuccess ? "text-green-600" : "text-red-700";
+  const iconClass = isSuccess ? "text-text-muted" : "text-accent-red";
 
   return (
     <div
