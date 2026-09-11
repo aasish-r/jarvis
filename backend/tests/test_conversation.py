@@ -151,6 +151,34 @@ async def test_turn_composes_multiple_view_references_in_one_answer(db, sample_u
 
 
 @pytest.mark.asyncio
+async def test_turn_plan_my_day_produces_a_plan_view(db, sample_user, monkeypatch):
+    from app.ai.capabilities import planner as planner_capability
+    from tests.test_planner_capability import ScriptedPlannerLLM, _proposal
+
+    monkeypatch.setattr(
+        planner_capability, "_get_planner_llm", lambda: ScriptedPlannerLLM(_proposal())
+    )
+    llm = ToolCallingLLM("planner__plan_day", {})
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "plan my day", llm, build_default_registry()
+        )
+    ]
+
+    plan_views = [
+        e.view for e in events if e.type == "view" and e.view.component_id == "planner.dayPlan"
+    ]
+    assert len(plan_views) == 1
+    assert plan_views[0].params["proposal"]["blocks"][0]["starts_at"] == "09:00"
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert messages[-1].view_references[0]["component_id"] == "planner.dayPlan"
+
+
+@pytest.mark.asyncio
 async def test_turn_persists_empty_view_references_when_no_capability_runs(db, sample_user):
     llm = FakeLLM(["Just prose"])
     await run_turn(db, sample_user.id, "hello", llm)
