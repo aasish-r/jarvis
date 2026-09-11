@@ -7,6 +7,7 @@
 ## Rules
 - Automatically use the repo-local `feature-delivery` workflow for every enhancement idea or non-production feature request. It owns the idea-to-CI sequence; preserve its user approval gates and cost-aware subagent routing.
 - Always run linters before committing: `cd backend && uv run ruff check . && uv run ruff format .` and `cd frontend && npm run lint`. Fix any errors before proceeding with the commit.
+- Frontend UI must be built from the design system in `frontend/src/ui` (see `frontend/src/ui/README.md`). Never use Tailwind's default palette, raw hex/rgba in `className`, arbitrary type sizes (`text-[11px]`), or off-system radius/shadow — `npm run lint` enforces this locally via `design-system/no-off-system-utilities`. Reference the primitives at `/design-system` in dev.
 - Always use the `/production-debug` skill when investigating or debugging production issues. Do not attempt to guess the root cause from local code alone — pull production logs and inspect live data first.
 
 ## Learned Workspace Facts

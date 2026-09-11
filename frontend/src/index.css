@@ -41,12 +41,44 @@
   --color-accent-gold: #c89b63;
   --color-accent-gold-soft: #d9b889;
   --color-accent-gold-pale: #ece0cc;
+  --color-accent-gold-dark: #b3874f;
   --color-accent-red: #c25a3e;
+  --color-accent-red-dark: #a94b33;
+  --color-danger-bg: #fdf0ec;
+  --color-scrim: rgba(45, 42, 38, 0.35);
+
+  --color-life-work-bg: #ece0cc;
+  --color-life-work-border: #ece0cc;
+  --color-life-work-text: #c89b63;
+  --color-life-personal-bg: #eef3ea;
+  --color-life-personal-border: #d9e3d2;
+  --color-life-personal-text: #5e7056;
 
   /* Typography — §2.2 */
   --font-family-serif: "Fraunces", "Georgia", serif;
   --font-family-sans: "Inter", system-ui, sans-serif;
   --font-family-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Type scale — the small + display sizes actually in use */
+  --text-micro: 9px;
+  --text-micro--line-height: 1.3;
+  --text-tiny: 10px;
+  --text-tiny--line-height: 1.4;
+  --text-label: 11px;
+  --text-label--line-height: 1.5;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 1.5;
+  --text-prose: 15px;
+  --text-prose--line-height: 1.7;
+  --text-hero: 22px;
+  --text-hero--line-height: 1.2;
+  --text-display: 32px;
+  --text-display--line-height: 1.15;
+
+  --tracking-label: 0.1em;
+  --tracking-display: -0.02em;
+  --tracking-heading: -0.015em;
+  --tracking-tight: -0.01em;
 
   /* Radius — §2.4 */
   --radius-sm: 4px;

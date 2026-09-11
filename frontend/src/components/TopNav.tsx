@@ -104,7 +104,7 @@ export function TopNav({
         {bellSlot}
         <Link
           to="/settings"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] text-text-muted hover:text-text-primary hover:bg-bg-chip transition-colors"
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-label text-text-muted hover:text-text-primary hover:bg-bg-chip transition-colors"
           title="Settings"
         >
           <svg
@@ -123,7 +123,7 @@ export function TopNav({
         {onToggleRail && (
           <button
             onClick={onToggleRail}
-            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] transition-colors ${
+            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-label transition-colors ${
               railCollapsed
                 ? "text-text-muted hover:text-accent-gold hover:bg-accent-gold-pale/40"
                 : "text-accent-gold bg-accent-gold-pale/30 hover:bg-accent-gold-pale/50"
@@ -145,7 +145,7 @@ export function TopNav({
           </button>
         )}
         <div className="relative group hidden md:block">
-          <button className="text-[11px] text-text-muted hover:text-text-primary">
+          <button className="text-label text-text-muted hover:text-text-primary">
             {userName} ▾
           </button>
           <div className="hidden group-hover:block absolute right-0 top-full mt-1 bg-bg-card border border-border-default rounded-md shadow-floating py-1 min-w-[120px] z-50">

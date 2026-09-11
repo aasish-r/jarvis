@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { Suggestion } from "../types/api";
+import { Chip, SectionLabel } from "../ui";
 import { CaloriesChip } from "./CaloriesChip";
 
 interface Props {
@@ -26,25 +27,25 @@ export function BellCard({
       aria-label={`${suggestion.type}: ${suggestion.body_text}`}
     >
       <div className="flex items-center gap-2">
-        <span className="text-[9px] uppercase tracking-[0.1em] text-text-dim font-sans">
+        <SectionLabel as="span" className="font-sans">
           {suggestion.type}
-        </span>
+        </SectionLabel>
         {isHighPriority && (
-          <span className="text-[9px] uppercase tracking-[0.1em] text-accent-red font-medium">
+          <SectionLabel as="span" className="text-accent-red">
             High priority
-          </span>
+          </SectionLabel>
         )}
         {suggestion.input_source_id && (
-          <span className="text-[9px] text-text-dim">· from journal</span>
+          <span className="text-micro text-text-dim">· from journal</span>
         )}
-        <span className="text-[9px] text-text-dim">· {timeAgo}</span>
-        <span aria-hidden="true" className="ml-auto text-[10px] text-text-dim">›</span>
+        <span className="text-micro text-text-dim">· {timeAgo}</span>
+        <span aria-hidden="true" className="ml-auto text-tiny text-text-dim">›</span>
       </div>
 
       <p className="mt-1 text-sm text-text-primary">{suggestion.body_text}</p>
 
       {suggestion.goal_name && (
-        <p className="text-[11px] text-accent-gold mb-2">
+        <p className="text-label text-accent-gold mb-2">
           ↳ linked to {suggestion.goal_name}
         </p>
       )}
@@ -230,9 +231,7 @@ function LearningEvidenceDetails({
     (parsedData.learning_id as string | null | undefined);
   return (
     <div className="text-xs text-text-secondary space-y-2">
-      <span className="inline-flex px-2 py-0.5 rounded-full bg-bg-chip text-text-muted">
-        {formatValue(parsedData.polarity)}
-      </span>
+      <Chip size="sm">{formatValue(parsedData.polarity)}</Chip>
       <DetailLine label="Learning" value={learningValue} />
       <DetailLine label="Summary" value={parsedData.summary} />
       <DetailLine label="Quote" value={parsedData.quote} />
@@ -287,9 +286,7 @@ function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
       </div>
       {typeof reasoning === "string" && reasoning.length > 0 && (
         <div className="mt-3">
-          <span className="text-[10px] uppercase tracking-wider text-text-dim block mb-1">
-            AI Reasoning
-          </span>
+          <SectionLabel className="mb-1">AI Reasoning</SectionLabel>
           <p className="text-xs text-text-secondary italic">{reasoning}</p>
         </div>
       )}

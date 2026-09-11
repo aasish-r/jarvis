@@ -13,7 +13,7 @@ export function OpenGoals({ data }: Props) {
       {goals.map((g) => (
         <div key={g.name}>
           <p className="text-xs text-text-primary font-medium">{g.name}</p>
-          <p className="text-[11px] text-text-dim">{g.summary}</p>
+          <p className="text-label text-text-dim">{g.summary}</p>
         </div>
       ))}
     </div>

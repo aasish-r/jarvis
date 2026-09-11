@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getWidgetData } from "../api/widgets";
+import { EmptyState, LoadingText, SectionLabel } from "../ui";
 import { BodyToday } from "../widgets/BodyToday";
 import { CheatBudget } from "../widgets/CheatBudget";
 import { FitnessMilestones } from "../widgets/FitnessMilestones";
@@ -68,18 +69,14 @@ export function RailWidget({ widgetId }: Props) {
 
   return (
     <div>
-      <p className="text-[9px] uppercase tracking-[0.1em] text-text-dim mb-2">
-        {def.name}
-      </p>
+      <SectionLabel className="mb-2">{def.name}</SectionLabel>
       <div>
         {SelfFetching ? (
           <SelfFetching />
         ) : (
           <>
-            {error && <span className="text-text-dim italic text-xs">—</span>}
-            {!error && !data && (
-              <span className="text-text-dim text-xs">…</span>
-            )}
+            {error && <EmptyState>—</EmptyState>}
+            {!error && !data && <LoadingText className="text-xs">…</LoadingText>}
             {!error && data && Component && <Component data={data} />}
           </>
         )}

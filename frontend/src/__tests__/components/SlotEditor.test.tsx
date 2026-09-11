@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+// happy-dom resolves `100vh` in calc() to a pixel value, so the max-height
+// assertion below needs jsdom's pass-through of the raw calc expression.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";

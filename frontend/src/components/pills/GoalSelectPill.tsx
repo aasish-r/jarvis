@@ -48,7 +48,7 @@ export function GoalSelectPill({
               onChange(null);
               setOpen(false);
             }}
-            className={`block w-full text-left px-3 py-1.5 text-[11px] hover:bg-bg-chip ${
+            className={`block w-full text-left px-3 py-1.5 text-label hover:bg-bg-chip ${
               value === null
                 ? "text-text-primary font-medium"
                 : "text-text-muted"
@@ -64,7 +64,7 @@ export function GoalSelectPill({
                 onChange(g.id);
                 setOpen(false);
               }}
-              className={`block w-full text-left px-3 py-1.5 text-[11px] hover:bg-bg-chip ${
+              className={`block w-full text-left px-3 py-1.5 text-label hover:bg-bg-chip ${
                 g.id === value
                   ? "text-text-primary font-medium"
                   : "text-text-muted"

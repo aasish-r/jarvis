@@ -103,7 +103,7 @@ export function BellDropdown() {
           />
         </svg>
         {totalCount > 0 && (
-          <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-accent-red text-white text-[9px] font-medium rounded-full flex items-center justify-center">
+          <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-accent-red text-white text-micro font-medium rounded-full flex items-center justify-center">
             {totalCount > 9 ? "9+" : totalCount}
           </span>
         )}

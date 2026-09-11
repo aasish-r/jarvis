@@ -1,3 +1,5 @@
+import { Text } from "../ui";
+
 interface Props {
   data: Record<string, unknown>;
 }
@@ -9,11 +11,11 @@ export function RelatedEntry({ data }: Props) {
   return (
     <div>
       {entryDate && (
-        <p className="text-[9px] text-text-dim mb-1">{entryDate}</p>
+        <p className="text-micro text-text-dim mb-1">{entryDate}</p>
       )}
-      <p className="font-serif text-[11px] italic text-text-secondary leading-[1.55]">
+      <Text variant="quote" as="p">
         "{text}"
-      </p>
+      </Text>
     </div>
   );
 }
