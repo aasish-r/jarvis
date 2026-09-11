@@ -9,7 +9,8 @@ from app.domains.conversation.models import Conversation, Message
 logger = logging.getLogger(__name__)
 
 
-async def _select_active(db: AsyncSession, user_id: str) -> Conversation | None:
+async def get_active(db: AsyncSession, user_id: str) -> Conversation | None:
+    """Return the user's active Conversation without creating one, if any."""
     result = await db.execute(
         select(Conversation)
         .where(Conversation.user_id == user_id, Conversation.status == "active")
@@ -20,7 +21,7 @@ async def _select_active(db: AsyncSession, user_id: str) -> Conversation | None:
 
 
 async def get_or_create_active(db: AsyncSession, user_id: str) -> Conversation:
-    conversation = await _select_active(db, user_id)
+    conversation = await get_active(db, user_id)
     if conversation is not None:
         return conversation
 
@@ -32,7 +33,7 @@ async def get_or_create_active(db: AsyncSession, user_id: str) -> Conversation:
         # A concurrent turn won the race to create the active Conversation; the
         # partial unique index rejected ours. Drop it and take the existing one.
         await db.rollback()
-        conversation = await _select_active(db, user_id)
+        conversation = await get_active(db, user_id)
         if conversation is None:
             raise
         return conversation
