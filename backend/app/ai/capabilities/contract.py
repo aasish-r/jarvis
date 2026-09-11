@@ -91,6 +91,7 @@ class Capability:
     model_tier: ModelTier
     run: CapabilityRunner
     output_schema: type[BaseModel] | None = None
+    hidden: bool = False
 
     @property
     def tool_name(self) -> str:
@@ -129,4 +130,8 @@ class CapabilityRegistry:
         return list(self._by_name.values())
 
     def tool_definitions(self) -> list[dict[str, Any]]:
-        return [capability.tool_definition() for capability in self._by_name.values()]
+        return [
+            capability.tool_definition()
+            for capability in self._by_name.values()
+            if not capability.hidden
+        ]

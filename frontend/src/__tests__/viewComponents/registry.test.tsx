@@ -15,11 +15,31 @@ const PAYLOADS: Record<string, ViewPayload> = {
       { id: "2", title: "Review the diff", status: "scheduled" },
     ],
   },
+  "tasks.board": {
+    board: {
+      pending_review: [],
+      confirmed: [{ id: "1", title: "Ship ticket 24", status: "confirmed" }],
+      scheduled: [],
+      in_progress: [],
+      done: [],
+      skipped: [],
+    },
+  },
+  "tasks.backlog": {
+    tasks: [{ id: "1", title: "Ship ticket 24", status: "confirmed" }],
+  },
+  "tasks.today": {
+    date: "2026-09-15",
+    tasks: [{ id: "1", title: "Ship ticket 24", status: "scheduled" }],
+  },
 };
 
 describe("View Component registry", () => {
   it("maps a component id to a registered component", () => {
     expect(getViewComponent("tasks.list")).toBeDefined();
+    expect(getViewComponent("tasks.board")).toBeDefined();
+    expect(getViewComponent("tasks.backlog")).toBeDefined();
+    expect(getViewComponent("tasks.today")).toBeDefined();
     expect(getViewComponent("assistant.confirmation")).toBeDefined();
     expect(getViewComponent("does.not.exist")).toBeUndefined();
   });
