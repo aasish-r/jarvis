@@ -39,6 +39,11 @@ from app.ai.capabilities.nutrition import (
     nutrition_log_capability,
 )
 from app.ai.capabilities.planner import plan_day_capability
+from app.ai.capabilities.settings import (
+    read_settings_capability,
+    update_impactful_settings_capability,
+    update_settings_capability,
+)
 from app.ai.capabilities.sleep import (
     delete_sleep_log_capability,
     log_sleep_capability,
@@ -96,6 +101,9 @@ def build_default_registry() -> CapabilityRegistry:
             create_guideline_capability,
             update_guideline_capability,
             archive_guideline_capability,
+            read_settings_capability,
+            update_settings_capability,
+            update_impactful_settings_capability,
             show_view_capability,
             report_limitation_capability,
             log_workout_capability,

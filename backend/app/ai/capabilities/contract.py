@@ -78,6 +78,7 @@ class CapabilityResult:
 
 
 CapabilityRunner = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityResult]]
+CapabilitySummarizer = Callable[[BaseModel], str]
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class Capability:
     run: CapabilityRunner
     output_schema: type[BaseModel] | None = None
     hidden: bool = False
+    summarize: CapabilitySummarizer | None = None
 
     @property
     def tool_name(self) -> str:
