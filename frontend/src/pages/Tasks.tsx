@@ -69,7 +69,7 @@ export default function Tasks() {
 
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatLocalDate(monday);
-  const { tasks, loading } = useWeekTasks(weekStart);
+  const { tasks, loading, refresh: refreshWeek } = useWeekTasks(weekStart);
   // backlog kept warm in cache for the rail
   useBacklog();
   const {
@@ -332,6 +332,7 @@ export default function Tasks() {
           onClose={() => setDetailTask(null)}
           onUpdate={() => {
             refreshBoard();
+            refreshWeek();
           }}
         />
       )}
