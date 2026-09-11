@@ -33,7 +33,7 @@ export function MentalFocusDashboard({ date }: { date: string }) {
   const summary = data.focus_summary;
   return (
     <div className="space-y-5">
-      <section className="rounded-2xl border border-border-subtle bg-bg-card p-4">
+      <section className="rounded-lg border border-border-subtle bg-bg-card p-4">
         <h2 className="font-serif text-lg text-text-primary">Focus today</h2>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Metric label="Required focus" value={summary.required_focus_minutes == null ? "Not set" : minutesLabel(summary.required_focus_minutes)} />
@@ -64,13 +64,13 @@ export function MentalFocusDashboard({ date }: { date: string }) {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-bg-card p-4">
+      <section className="rounded-lg border border-border-subtle bg-bg-card p-4">
         <h2 className="font-serif text-lg text-text-primary">Coaching</h2>
         {!data.progress.has_history && <p className="mt-2 text-sm text-text-muted">Not enough history yet to identify a trend.</p>}
-        <div className="mt-3 space-y-3">{data.coaching.length === 0 ? <p className="text-sm text-text-muted">No grounded coaching yet.</p> : data.coaching.slice(0, 3).map((item) => <article className="rounded-xl border border-border-subtle bg-[#fbf8ef] p-3" key={item.kind}><div className="font-medium">{item.headline}</div><p className="mt-1 text-sm text-text-muted">{item.body}</p><p className="mt-2 text-xs text-text-muted">{item.evidence}</p></article>)}</div>
+        <div className="mt-3 space-y-3">{data.coaching.length === 0 ? <p className="text-sm text-text-muted">No grounded coaching yet.</p> : data.coaching.slice(0, 3).map((item) => <article className="rounded-lg border border-border-subtle bg-bg-page p-3" key={item.kind}><div className="font-medium">{item.headline}</div><p className="mt-1 text-sm text-text-muted">{item.body}</p><p className="mt-2 text-xs text-text-muted">{item.evidence}</p></article>)}</div>
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-bg-card p-4">
+      <section className="rounded-lg border border-border-subtle bg-bg-card p-4">
         <h2 className="font-serif text-lg text-text-primary">Progress</h2>
         <div className="mt-3 space-y-3 text-sm text-text-muted">
           <Progress label="Focus against target" value={summary.today_focus_minutes} max={summary.required_focus_minutes ?? Math.max(summary.today_focus_minutes, 1)} />
@@ -83,5 +83,5 @@ export function MentalFocusDashboard({ date }: { date: string }) {
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) { return <div className="rounded-xl border border-border-subtle p-3"><div className="text-xs uppercase tracking-[0.14em] text-text-muted">{label}</div><div className="mt-1 font-serif text-xl text-text-primary">{value}</div></div>; }
-function Progress({ label, value, max }: { label: string; value: number; max: number }) { return <div><div className="flex justify-between"><span>{label}</span><span>{minutesLabel(value)}</span></div><div className="mt-1 h-2 rounded-full bg-surface-strong"><div aria-label={`${label}: ${minutesLabel(value)}`} className="h-2 rounded-full bg-accent-gold" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></div></div>; }
+function Metric({ label, value }: { label: string; value: string }) { return <div className="rounded-lg border border-border-subtle p-3"><div className="text-xs uppercase tracking-label text-text-muted">{label}</div><div className="mt-1 font-serif text-xl text-text-primary">{value}</div></div>; }
+function Progress({ label, value, max }: { label: string; value: number; max: number }) { return <div><div className="flex justify-between"><span>{label}</span><span>{minutesLabel(value)}</span></div><div className="mt-1 h-2 rounded-full bg-bg-chip"><div aria-label={`${label}: ${minutesLabel(value)}`} className="h-2 rounded-full bg-accent-gold" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></div></div>; }

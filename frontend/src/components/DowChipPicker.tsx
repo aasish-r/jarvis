@@ -45,7 +45,7 @@ export function DowChipPicker({ mask, onChange, size = "lg" }: Props) {
           return (
             <span
               key={idx}
-              className={`w-4 h-4 rounded-full text-[10px] inline-flex items-center justify-center ${cls}`}
+              className={`w-4 h-4 rounded-full text-tiny inline-flex items-center justify-center ${cls}`}
             >
               {letter}
             </span>
@@ -64,7 +64,7 @@ export function DowChipPicker({ mask, onChange, size = "lg" }: Props) {
             key={s.label}
             type="button"
             onClick={() => onChange(s.mask)}
-            className="text-[12px] text-text-muted hover:text-accent-gold"
+            className="text-xs text-text-muted hover:text-accent-gold"
           >
             {s.label}
           </button>
@@ -83,7 +83,7 @@ export function DowChipPicker({ mask, onChange, size = "lg" }: Props) {
               aria-pressed={active}
               aria-label={`Toggle day ${idx + 1}`}
               onClick={() => onChange(toggleAt(safeMask, idx))}
-              className={`w-8 h-8 rounded-full text-[11px] inline-flex items-center justify-center transition-colors ${cls}`}
+              className={`w-8 h-8 rounded-full text-label inline-flex items-center justify-center transition-colors ${cls}`}
             >
               {letter}
             </button>

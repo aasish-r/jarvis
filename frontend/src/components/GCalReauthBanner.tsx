@@ -33,7 +33,7 @@ export function GCalReauthBanner({
       className={`flex items-start gap-4 ${padding} bg-bg-card border border-border-default border-l-4 border-l-accent-gold rounded-md`}
     >
       <div className="flex-1">
-        <h3 className="text-[13px] font-medium text-text-primary mb-1">
+        <h3 className="text-body-sm font-medium text-text-primary mb-1">
           Reconnect Google Calendar
         </h3>
         <p className="text-xs text-text-secondary leading-snug">

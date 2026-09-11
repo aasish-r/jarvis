@@ -28,10 +28,10 @@ export function TaskBoardView({
         return (
           <section key={column.key}>
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-[11px] uppercase tracking-[0.1em] text-text-dim">
+              <h3 className="text-label uppercase tracking-label text-text-dim">
                 {column.label}
               </h3>
-              <span className="text-[11px] text-text-dim">{tasks.length}</span>
+              <span className="text-label text-text-dim">{tasks.length}</span>
             </div>
             <TaskSummaryList
               tasks={tasks}

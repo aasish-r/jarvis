@@ -432,7 +432,7 @@ function CalendarRow({ calendar, checked, onToggle }: CalendarRowProps) {
         {calendar.summary}
       </span>
       {!calendar.is_primary && (
-        <span className="text-[10px] uppercase tracking-wide text-text-dim">
+        <span className="text-tiny uppercase tracking-wide text-text-dim">
           {accessRoleLabel(calendar.access_role)}
         </span>
       )}

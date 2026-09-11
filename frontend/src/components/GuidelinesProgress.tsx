@@ -21,10 +21,10 @@ export function GuidelinesProgress({ guidelines }: Props) {
   if (activeGuidelines.length === 0) {
     return (
       <div className="text-center py-2">
-        <p className="text-[11px] text-text-dim italic mb-1">{statusText}</p>
+        <p className="text-label text-text-dim italic mb-1">{statusText}</p>
         <Link
           to="/guidelines"
-          className="text-[11px] text-accent-gold hover:underline"
+          className="text-label text-accent-gold hover:underline"
         >
           {actionLabel}
         </Link>
@@ -41,8 +41,8 @@ export function GuidelinesProgress({ guidelines }: Props) {
               key={g.guideline_id}
               className="flex items-center gap-1.5 px-3"
             >
-              <span className="text-[11px] text-green-600">&#10003;</span>
-              <span className="text-[11px] text-text-dim">
+              <span className="text-label text-text-muted">&#10003;</span>
+              <span className="text-label text-text-dim">
                 {g.generic.text} &mdash; OK
               </span>
             </div>
@@ -53,10 +53,10 @@ export function GuidelinesProgress({ guidelines }: Props) {
           <div key={g.guideline_id} className="space-y-1 px-3">
             {g.rule_violations.map((v, i) => (
               <div key={i} className="flex items-start gap-1.5">
-                <span className="text-[11px] text-accent-red shrink-0">
+                <span className="text-label text-accent-red shrink-0">
                   &#10007;
                 </span>
-                <span className="text-[11px] text-accent-red">
+                <span className="text-label text-accent-red">
                   {v.summary} violates &lsquo;{v.reason}&rsquo;
                 </span>
               </div>
@@ -67,7 +67,7 @@ export function GuidelinesProgress({ guidelines }: Props) {
       <div className="text-center pt-1">
         <Link
           to="/guidelines"
-          className="text-[11px] text-accent-gold hover:underline"
+          className="text-label text-accent-gold hover:underline"
         >
           {actionLabel}
         </Link>

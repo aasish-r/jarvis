@@ -45,7 +45,7 @@ export function ConfirmationCard({
       data-testid="confirmation-card"
       className="rounded-md border border-border-default bg-bg-card px-3 py-3 shadow-sm"
     >
-      <p className="text-[11px] uppercase tracking-[0.1em] text-accent-gold">
+      <p className="text-label uppercase tracking-label text-accent-gold">
         Confirm
       </p>
       <p className="mt-1 text-sm text-text-primary">

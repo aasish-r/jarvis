@@ -12,8 +12,8 @@ export function DigitalWellbeingRailCard({
   digitalWellbeing: PlannerDigitalWellbeing;
 }) {
   return (
-    <section className="rounded-2xl border border-border-subtle bg-bg-card p-4 mb-3">
-      <div className="text-[10px] uppercase tracking-wider text-accent-gold mb-1">
+    <section className="rounded-lg border border-border-subtle bg-bg-card p-4 mb-3">
+      <div className="text-tiny uppercase tracking-wider text-accent-gold mb-1">
         Jarvis
       </div>
       <h3 className="font-serif text-lg text-text-primary">
@@ -29,5 +29,5 @@ export function DigitalWellbeingRailCard({
 }
 
 function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
-  return <div className="min-w-0"><div className="text-[10px] uppercase tracking-wider text-text-muted">{label}</div><div className="font-serif text-lg text-text-primary">{value}</div>{detail && <div className="text-[10px] text-text-muted">{detail}</div>}</div>;
+  return <div className="min-w-0"><div className="text-tiny uppercase tracking-wider text-text-muted">{label}</div><div className="font-serif text-lg text-text-primary">{value}</div>{detail && <div className="text-tiny text-text-muted">{detail}</div>}</div>;
 }

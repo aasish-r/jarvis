@@ -64,13 +64,13 @@ function dateLabel(date: string): string {
 const dayTypeClasses = (type: string) => {
   switch (type) {
     case "deep":
-      return "bg-purple-100/60 text-purple-700 border-purple-200/50";
+      return "bg-accent-gold-pale text-accent-gold-dark border-accent-gold/20";
     case "build":
-      return "bg-emerald-100/60 text-emerald-700 border-emerald-200/50";
+      return "bg-accent-gold-pale text-accent-gold border-accent-gold/20";
     case "maintain":
-      return "bg-amber-100/60 text-amber-700 border-amber-200/50";
+      return "bg-bg-chip text-text-muted border-border-subtle";
     case "recover":
-      return "bg-blue-100/60 text-blue-700 border-blue-200/50";
+      return "bg-danger-bg text-accent-red border-accent-red/20";
     default:
       return "bg-bg-chip text-text-dim border-border-subtle";
   }
@@ -110,12 +110,12 @@ export function ProgressTransformationCalendar({
         <div className="flex-1 min-w-0 w-full">
           <div className="flex items-start justify-between gap-3 mb-6">
             <div>
-              <p className="text-[9px] uppercase tracking-[0.14em] text-text-dim mb-1">
+              <p className="text-micro uppercase tracking-label text-text-dim mb-1">
                 Progress
               </p>
               <h1
                 aria-label={monthLabel(visibleMonth)}
-                className="font-serif text-[22px] font-normal text-text-primary leading-[1.15] tracking-tight"
+                className="font-serif text-hero font-normal text-text-primary tracking-tight"
               >
                 {monthLabel(visibleMonth)}
               </h1>
@@ -124,21 +124,21 @@ export function ProgressTransformationCalendar({
               <button
                 type="button"
                 onClick={() => onMonthChange?.(shiftMonth(visibleMonth, -1))}
-                className="rounded-full border border-border-default px-3 py-1 text-[11px] text-text-muted hover:text-text-primary hover:border-accent-gold transition-colors"
+                className="rounded-full border border-border-default px-3 py-1 text-label text-text-muted hover:text-text-primary hover:border-accent-gold transition-colors"
               >
                 Prev
               </button>
               <button
                 type="button"
                 onClick={() => onMonthChange?.(shiftMonth(visibleMonth, 1))}
-                className="rounded-full border border-border-default px-3 py-1 text-[11px] text-text-muted hover:text-text-primary hover:border-accent-gold transition-colors"
+                className="rounded-full border border-border-default px-3 py-1 text-label text-text-muted hover:text-text-primary hover:border-accent-gold transition-colors"
               >
                 Next
               </button>
             </div>
           </div>
 
-          <div className="mb-5 flex flex-wrap gap-2 text-[10px] uppercase tracking-[0.12em] text-text-dim bg-bg-card/45 border border-border-subtle rounded-xl px-4 py-2">
+          <div className="mb-5 flex flex-wrap gap-2 text-tiny uppercase tracking-label text-text-dim bg-bg-card/45 border border-border-subtle rounded-lg px-4 py-2">
             <span>{response.summary.days_with_proof} days with proof</span>
             <span>•</span>
             <span>{response.summary.multi_front_days} multi-front days</span>
@@ -150,7 +150,7 @@ export function ProgressTransformationCalendar({
             </span>
           </div>
 
-          <div className="grid grid-cols-7 gap-2 rounded-2xl border border-border-subtle bg-bg-card/60 p-3">
+          <div className="grid grid-cols-7 gap-2 rounded-lg border border-border-subtle bg-bg-card/60 p-3">
             {grid.map((date, index) => {
               if (!date) {
                 return (
@@ -191,11 +191,11 @@ export function ProgressTransformationCalendar({
                   aria-label={dateLabel(date)}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-[11px] text-text-secondary font-medium">
+                    <span className="text-label text-text-secondary font-medium">
                       {new Date(`${date}T00:00:00Z`).getUTCDate()}
                     </span>
                     {day?.day_type && (
-                      <span className={`rounded-full border px-1.5 py-0.5 text-[8px] uppercase tracking-wider font-semibold ${dayTypeClasses(day.day_type)}`}>
+                      <span className={`rounded-full border px-1.5 py-0.5 text-micro uppercase tracking-wider font-semibold ${dayTypeClasses(day.day_type)}`}>
                         {day.day_type}
                       </span>
                     )}
@@ -206,14 +206,14 @@ export function ProgressTransformationCalendar({
                       {fronts.slice(0, 3).map((front) => (
                         <span
                           key={front.id}
-                          className="flex h-4.5 w-4.5 items-center justify-center rounded-full border border-border-default bg-bg-chip text-[10px] shadow-sm"
+                          className="flex h-4.5 w-4.5 items-center justify-center rounded-full border border-border-default bg-bg-chip text-tiny shadow-sm"
                           title={front.name}
                         >
                           {getGoalEmoji(front.icon)}
                         </span>
                       ))}
                       {day.front_ids.length > 3 && (
-                        <span className="text-[9px] text-text-dim font-semibold">
+                        <span className="text-micro text-text-dim font-semibold">
                           +{day.front_ids.length - 3}
                         </span>
                       )}
@@ -223,7 +223,7 @@ export function ProgressTransformationCalendar({
 
 
                   {day?.caption && (
-                    <p className="mt-2 line-clamp-2 text-[11px] leading-snug text-text-secondary">
+                    <p className="mt-2 line-clamp-2 text-label leading-snug text-text-secondary">
                       {day.caption}
                     </p>
                   )}
@@ -232,7 +232,7 @@ export function ProgressTransformationCalendar({
             })}
           </div>
 
-          <div className="mt-3 flex items-center justify-between text-[10px] uppercase tracking-[0.12em] text-text-dim">
+          <div className="mt-3 flex items-center justify-between text-tiny uppercase tracking-label text-text-dim">
             <span>
               {start} → {end}
             </span>
