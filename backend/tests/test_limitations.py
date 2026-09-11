@@ -142,12 +142,14 @@ async def test_turn_near_duplicate_limitation_increments_count(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_turn_records_limitation_when_model_calls_unknown_capability(db, sample_user):
-    await run_turn(db, sample_user.id, "log a salad", UnknownToolLLM("nutrition__log_meal"))
+    await run_turn(
+        db, sample_user.id, "remember my favourite colour", UnknownToolLLM("memory__save")
+    )
 
     limitations = await list_limitations(db, sample_user.id)
     assert len(limitations) == 1
-    assert limitations[0].capability_key == "nutrition.log_meal"
-    assert limitations[0].intent == "log a salad"
+    assert limitations[0].capability_key == "memory.save"
+    assert limitations[0].intent == "remember my favourite colour"
 
 
 # --- Seam 2: the report capability ------------------------------------------
