@@ -27,6 +27,9 @@ import android.widget.TextView;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
 
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.appdistribution.FirebaseAppDistribution;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -255,6 +258,18 @@ public final class MainActivity extends Activity {
         refreshHealthConnectPermissionState(false);
         refreshPendingEvents();
         handleNotificationIntent(getIntent());
+        checkForAppUpdate();
+    }
+
+    private void checkForAppUpdate() {
+        try {
+            FirebaseApp.initializeApp(this);
+            FirebaseAppDistribution.getInstance()
+                    .updateIfNewReleaseAvailable()
+                    .addOnFailureListener(e -> Log.w(TAG, "App update check failed", e));
+        } catch (Throwable t) {
+            Log.w(TAG, "App update check unavailable", t);
+        }
     }
 
     @Override

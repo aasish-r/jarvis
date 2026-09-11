@@ -60,4 +60,5 @@ dependencies {
     implementation 'androidx.health.connect:connect-client:1.1.0'
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-messaging'
+    implementation 'com.google.firebase:firebase-appdistribution:16.0.0-beta20'
 }
