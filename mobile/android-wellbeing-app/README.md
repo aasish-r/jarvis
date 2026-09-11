@@ -26,6 +26,33 @@ The upload artifact is `build/outputs/bundle/release/jarvis-wellbeing-release.aa
 Play App Signing on its first upload; retain the local upload key securely because every later upload
 must use it.
 
+## Distribute (Firebase App Distribution)
+
+Firebase App Distribution is the current install channel: free, no Play review, and testers get in-app update prompts.
+
+One-time owner setup:
+
+1. `npx --yes firebase-tools login` and select the `jarvis-495510` project.
+2. Enable the Firebase App Testers API: https://console.cloud.google.com/apis/library/firebaseapptesters.googleapis.com?project=jarvis-495510
+3. In the Firebase console → App Distribution → Testers & Groups, create group `jarvis-testers` and add tester emails.
+
+Then ship a build:
+
+```bash
+./distribute.sh "Release notes for this build"
+```
+
+It signs a release APK (`assembleRelease`) and uploads it to group `jarvis-testers`. Override the target app or group with
+`FIREBASE_APP_ID` / `FIREBASE_TESTER_GROUPS`.
+
+Tester onboarding:
+
+1. Open the invitation email on the Android device and sign in with Google.
+2. Install the app, reopen it, and choose Yes when asked to enable update alerts.
+3. Later builds appear as an in-app Update prompt.
+
+Update checks are best-effort: a device without an invite, or with the App Testers API disabled, still runs the app normally.
+
 ## Install
 
 Use the helper script to build and install on a connected device or emulator:
