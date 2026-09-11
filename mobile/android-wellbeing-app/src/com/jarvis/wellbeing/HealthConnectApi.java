@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 
 import androidx.health.connect.client.HealthConnectClient;
+import androidx.health.connect.client.HealthConnectFeatures;
 import androidx.health.connect.client.PermissionController;
 import androidx.health.connect.client.aggregate.AggregateMetric;
 import androidx.health.connect.client.aggregate.AggregationResultGroupedByPeriod;
@@ -25,7 +26,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Period;
 import java.time.ZoneId;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -45,26 +45,37 @@ final class HealthConnectApi {
 
     private HealthConnectApi() {}
 
-    static Set<String> permissions() {
-        return new HashSet<String>(Arrays.asList(
-                "android.permission.health.READ_MENSTRUATION",
-                "android.permission.health.READ_STEPS",
-                "android.permission.health.READ_EXERCISE",
-                "android.permission.health.READ_ACTIVE_CALORIES_BURNED"
-        ));
+    static Set<String> permissions(Context context) {
+        Set<String> permissions = new HashSet<String>(HealthConnectSync.requestedPermissions());
+        if (backgroundFeatureAvailable(context)) {
+            permissions.add(HealthConnectSync.BACKGROUND_PERMISSION);
+        }
+        return permissions;
     }
 
     static boolean isAvailable(Context context) {
         return HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE;
     }
 
+    static boolean backgroundFeatureAvailable(Context context) {
+        if (!isAvailable(context)) return false;
+        try {
+            return HealthConnectClient.getOrCreate(context).getFeatures()
+                    .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)
+                    == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     static Intent permissionIntent(Context context) {
-        return PermissionController.createRequestPermissionResultContract().createIntent(context, permissions());
+        return PermissionController.createRequestPermissionResultContract().createIntent(context, permissions(context));
     }
 
     static boolean canReadInBackground(Context context) {
-        // Alpha11 has no feature API; background read is explicitly granted as a separate permission.
-        return granted(context).contains("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND");
+        // Background read needs both the device feature and the separately granted permission.
+        return backgroundFeatureAvailable(context)
+                && HealthConnectSync.hasBackgroundPermission(granted(context));
     }
 
     static boolean hasReadPermissions(Context context) {
