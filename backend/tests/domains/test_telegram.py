@@ -545,7 +545,10 @@ async def test_process_message_low_confidence_meal_stages_suggestion(db):
     assert pending_summary[0]["nudge_text"]
 
 
-async def test_process_message_high_confidence_thin_meal_uses_generic_policy(db):
+async def test_process_message_high_confidence_thin_meal_is_gated(db):
+    """A confident LLM extraction with no meal_type / no ingredients is still
+    low quality. Confidence alone must not auto-commit it — the 2026-05-17
+    '0 kcal mango' corruption came from exactly this shape. Stage it instead."""
     from app.domains.nutrition.models import NutritionLog
 
     user = await _create_user(db, "mealgeneric@test.com")
@@ -572,11 +575,16 @@ async def test_process_message_high_confidence_thin_meal_uses_generic_policy(db)
             db, user.id, "I had a mango", message_id=905, chat_id="60006"
         )
 
-    assert result["committed"] == 1
-    assert result["pending_suggestions"] == []
+    assert result["committed"] == 0
+    assert len(result["pending_suggestions"]) == 1
     rows = (await db.scalars(select(NutritionLog).where(NutritionLog.user_id == user.id))).all()
-    assert len(rows) == 1
-    assert rows[0].meal_type == "meal"
+    assert rows == []
+    suggestions = (
+        await db.scalars(
+            select(Suggestion).where(Suggestion.user_id == user.id, Suggestion.type == "meal")
+        )
+    ).all()
+    assert len(suggestions) == 1
 
 
 async def test_process_message_meal_enrichment_failure_is_operational(db):

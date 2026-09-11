@@ -202,6 +202,66 @@ async def test_capture_user_declared_workout_kcal_flows_to_suggestion(client, au
     assert pd["met_value"] is None
 
 
+async def test_capture_high_confidence_low_quality_meal_is_gated(client, auth_headers):
+    """Prod 2026-09-11: confidence alone must not auto-commit a meal whose
+    enrichment left an ingredient at 0 kcal. The fitness-page capture path must
+    route it to the suggestion bell (same chokepoint as Telegram)."""
+    fake = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="meal",
+                body_text="Had 800g millet curd rice made with soaked millets and curd",
+                parsed_data={
+                    "meal_type": "lunch",
+                    "meal_name": "millet curd rice",
+                    "ingredients": [
+                        # millet resolved to 0g / 0 kcal — enrichment failed to
+                        # compute it, so the total is not trustworthy.
+                        {
+                            "name": "millet",
+                            "qty": 1,
+                            "unit": "serving",
+                            "kcal": 0,
+                            "source": "llm",
+                            "kcal_source": "computed",
+                        },
+                        {
+                            "name": "curd",
+                            "qty": 1,
+                            "unit": "serving",
+                            "kcal": 240,
+                            "source": "seed",
+                            "kcal_source": "computed",
+                        },
+                    ],
+                    "total_kcal": 240.0,
+                    "is_cheat_meal": False,
+                },
+                confidence=0.95,
+            )
+        ]
+    )
+
+    with (
+        patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)),
+        patch(
+            "app.domains.fitness.capture.enrich_meal_extractions",
+            AsyncMock(return_value=fake.items),
+        ),
+    ):
+        r = await client.post(
+            "/api/fitness/capture",
+            headers=auth_headers,
+            json={"text": "Had 800g millet curd rice", "source_type": "fitness_page"},
+        )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["saved"] == []
+    assert len(body["suggestions"]) == 1
+    assert body["suggestions"][0]["type"] == "meal"
+
+
 async def test_capture_uses_explicit_request_date_for_input_source_and_extraction_context(
     client, auth_headers, db
 ):

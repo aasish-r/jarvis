@@ -1029,3 +1029,93 @@ async def test_enrich_chapati_alias_resolves_to_seed_serving_weight(db, sample_u
     # 80g × 297 kcal/100g = 237.6 kcal
     assert ing["kcal"] == pytest.approx(238, abs=2)
     assert pd["total_kcal"] == pytest.approx(238, abs=2)
+
+
+async def test_enrich_consumed_g_does_not_scale_over_unresolved_grams(db, sample_user):
+    """Prod 2026-09-11 regression: 'Had 800g millet curd rice made with soaked
+    millets and water and curd'.
+
+    The millet ingredient resolved to 0g (unit='serving' and the LLM-fabricated
+    millet FoodItem has no serving_weight_g), so prepared_total_g summed to only
+    200g (water 100 + curd 100). Scaling each ingredient by consumed_g /
+    prepared_total_g = 800 / 200 = 4x then inflated the single resolved
+    ingredient (curd) to 240 kcal — a wrong-but-plausible total for 800g of
+    millet curd rice.
+
+    The scaling step must detect that an ingredient's grams are unresolved and
+    refuse to scale (fail loud) instead of redistributing the missing mass onto
+    the other ingredients.
+    """
+    db.add_all(
+        [
+            FoodItem(
+                name="millet",
+                name_normalized="millet",
+                aliases=[],
+                kcal_per_100g=119,
+                protein_g_per_100g=3.5,
+                carbs_g_per_100g=23.7,
+                fat_g_per_100g=1.0,
+                fiber_g_per_100g=3.7,
+                serving_weight_g=None,  # no natural piece/serving weight
+                source="llm",
+                confidence="medium",
+            ),
+            FoodItem(
+                name="water",
+                name_normalized="water",
+                aliases=[],
+                kcal_per_100g=0,
+                serving_weight_g=100,
+                source="llm",
+                confidence="medium",
+            ),
+            FoodItem(
+                name="curd",
+                name_normalized="curd",
+                aliases=["dahi"],
+                kcal_per_100g=60,
+                protein_g_per_100g=3.5,
+                carbs_g_per_100g=4.7,
+                fat_g_per_100g=3.3,
+                fiber_g_per_100g=0,
+                serving_weight_g=100,
+                source="seed",
+                confidence="high",
+            ),
+        ]
+    )
+    await db.flush()
+
+    item = ExtractedItem(
+        type="meal",
+        body_text="Had 800g millet curd rice made with soaked millets and water and curd",
+        parsed_data={
+            "meal_type": "lunch",
+            "meal_name": "millet curd rice",
+            "ingredients": [
+                {"raw_text": "soaked millets", "name": "millet", "qty": 1, "unit": "serving"},
+                {"raw_text": "water", "name": "water", "qty": 1, "unit": "serving"},
+                {"raw_text": "curd", "name": "curd", "qty": 1, "unit": "serving"},
+            ],
+            "is_cheat_meal": False,
+            "consumed_g": 800,
+        },
+        confidence=0.95,
+    )
+
+    enriched = await enrich_meal_extractions(db, sample_user.id, [item], llm=None, usda_api_key="")
+    pd = enriched[0].parsed_data
+    millet = next(i for i in pd["ingredients"] if i["name"] == "millet")
+    curd = next(i for i in pd["ingredients"] if i["name"] == "curd")
+
+    # Millet grams are genuinely unresolved...
+    assert millet["grams_equivalent"] == 0
+    # ...so the prepared total is understated and scaling must be refused.
+    assert curd["kcal"] == pytest.approx(60, abs=1), "curd must NOT be 4x-inflated to 240"
+    assert pd["total_kcal"] is None
+    assert any("understat" in s or "resolvable grams" in s for s in pd["resolution_issues"]), pd[
+        "resolution_issues"
+    ]
+    # And the meal must route to the bell instead of auto-committing.
+    assert is_low_quality_meal_extraction(pd) is True
