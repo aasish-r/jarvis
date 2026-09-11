@@ -14,7 +14,7 @@ export function PlanMyDayButton({ onClick, isGenerating, hasProposal }: Props) {
       <button
         type="button"
         disabled
-        className="w-full py-2.5 px-4 rounded-md bg-accent-gold text-white text-[13px] font-medium flex items-center justify-center opacity-50 cursor-not-allowed"
+        className="w-full py-2.5 px-4 rounded-md bg-accent-gold text-white text-body-sm font-medium flex items-center justify-center opacity-50 cursor-not-allowed"
       >
         {/* 14px spinner */}
         <div
@@ -34,7 +34,7 @@ export function PlanMyDayButton({ onClick, isGenerating, hasProposal }: Props) {
       <button
         type="button"
         onClick={onClick}
-        className="w-full py-2.5 px-4 rounded-md border border-accent-gold-pale text-accent-gold bg-transparent text-[13px] font-medium hover:bg-[rgba(200,155,99,0.08)] transition-colors"
+        className="w-full py-2.5 px-4 rounded-md border border-accent-gold-pale text-accent-gold bg-transparent text-body-sm font-medium hover:bg-accent-gold/10 transition-colors"
         style={{
           transition: prefersReducedMotion
             ? "none"
@@ -50,7 +50,7 @@ export function PlanMyDayButton({ onClick, isGenerating, hasProposal }: Props) {
     <button
       type="button"
       onClick={onClick}
-      className="w-full py-2.5 px-4 rounded-md bg-accent-gold text-white text-[13px] font-medium transition-all"
+      className="w-full py-2.5 px-4 rounded-md bg-accent-gold text-white text-body-sm font-medium transition-all"
       style={{
         transition: prefersReducedMotion
           ? "none"

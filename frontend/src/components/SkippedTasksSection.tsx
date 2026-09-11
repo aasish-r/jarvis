@@ -10,7 +10,7 @@ export function SkippedTasksSection({ skippedTasks, allTasks }: Props) {
 
   return (
     <div className="border-t border-dashed border-border-subtle pt-3 mt-3">
-      <div className="text-[11px] uppercase tracking-wider text-text-dim font-medium mb-2">
+      <div className="text-label uppercase tracking-wider text-text-dim font-medium mb-2">
         Not scheduled
       </div>
       <div className="space-y-2">
@@ -19,10 +19,10 @@ export function SkippedTasksSection({ skippedTasks, allTasks }: Props) {
           const title = task?.title ?? "Unknown task";
           return (
             <div key={skipped.task_id}>
-              <div className="text-[11px] font-normal text-text-muted">
+              <div className="text-label font-normal text-text-muted">
                 {title}
               </div>
-              <div className="text-[11px] text-text-dim italic">
+              <div className="text-label text-text-dim italic">
                 {skipped.reasoning}
               </div>
             </div>

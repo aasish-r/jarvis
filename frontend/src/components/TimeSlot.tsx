@@ -74,7 +74,7 @@ export function TimeSlot({
             border: "2px dashed var(--color-accent-gold-pale)",
           }}
         >
-          <span className="text-[11px] text-accent-gold font-medium">
+          <span className="text-label text-accent-gold font-medium">
             Drop here - {time}-{endTime}
           </span>
         </div>

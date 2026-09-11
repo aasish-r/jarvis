@@ -73,11 +73,11 @@ export function DaySection({
       style={isDragActive || isOver ? { padding: "8px" } : undefined}
     >
       <div className="flex justify-between items-center mb-3">
-        <span className="text-[10px] uppercase tracking-wider text-text-dim">
+        <span className="text-tiny uppercase tracking-wider text-text-dim">
           {dayName}, {monthName} {dayNum}
           {isToday && " — Today"}
         </span>
-        <span className="text-[10px] text-text-dim">
+        <span className="text-tiny text-text-dim">
           {taskCount} {taskCount === 1 ? "task" : "tasks"}
         </span>
       </div>

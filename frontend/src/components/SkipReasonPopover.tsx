@@ -34,7 +34,7 @@ export function SkipReasonPopover({ x, y, onConfirm, onCancel }: Props) {
       style={{ left: x, top: y }}
       className="fixed z-50 bg-bg-card border border-border-default rounded-md shadow-floating p-3 w-[260px] space-y-2"
     >
-      <label className="block text-[10px] uppercase tracking-wider text-text-dim">
+      <label className="block text-tiny uppercase tracking-wider text-text-dim">
         Skip reason (optional)
       </label>
       <input

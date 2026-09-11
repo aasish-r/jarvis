@@ -293,12 +293,12 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-bg-card border border-border-default rounded-lg w-[480px] max-h-[80vh] overflow-y-auto shadow-lg"
+        className="bg-bg-card border border-border-default rounded-lg w-[480px] max-h-[80vh] overflow-y-auto shadow-floating"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-start p-5 border-b border-border-subtle">
           <div className="flex-1">
-            <p className="text-[10px] tracking-wide text-text-dim">#{localTask.reference_number}</p>
+            <p className="text-tiny tracking-wide text-text-dim">#{localTask.reference_number}</p>
             <h2 className="font-serif text-lg font-normal">
               <ClickToEditField<string>
               value={localTask.title}
@@ -337,7 +337,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
 
         <div className="p-5 space-y-4">
           <div>
-            <span className="text-[10px] uppercase tracking-wider text-text-dim block mb-2">
+            <span className="text-tiny uppercase tracking-wider text-text-dim block mb-2">
               Status: {task.status}
             </span>
             <div className="flex gap-2 flex-wrap items-center">
@@ -475,7 +475,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                       if (e.key === "Enter") commit();
                       if (e.key === "Escape") cancel();
                     }}
-                    className="w-[60px] px-2 py-0.5 rounded-lg text-[10px] border border-border-focus bg-bg-page text-text-primary outline-none"
+                    className="w-[60px] px-2 py-0.5 rounded-lg text-tiny border border-border-focus bg-bg-page text-text-primary outline-none"
                   />
                 )}
               />
@@ -626,14 +626,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           </div>
 
           {saveError && (
-            <p role="alert" className="text-[11px] text-accent-red mt-2">
+            <p role="alert" className="text-label text-accent-red mt-2">
               {saveError}
             </p>
           )}
 
           {localTask.ai_reasoning && (
             <div>
-              <span className="text-[10px] uppercase tracking-wider text-text-dim block mb-1">
+              <span className="text-tiny uppercase tracking-wider text-text-dim block mb-1">
                 AI Reasoning
               </span>
               <p className="text-xs text-text-secondary italic">
@@ -643,7 +643,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           )}
 
           <div className="border-t pt-3 mt-3">
-            <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">
+            <h3 className="text-xs font-semibold text-text-muted uppercase mb-2">
               Comments
             </h3>
             <CommentThread taskId={task.id} />
@@ -651,12 +651,12 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
 
           {events.length > 0 && (
             <div>
-              <span className="text-[10px] uppercase tracking-wider text-text-dim block mb-2">
+              <span className="text-tiny uppercase tracking-wider text-text-dim block mb-2">
                 History
               </span>
               <div className="space-y-1.5">
                 {events.map((e) => (
-                  <div key={e.id} className="text-[11px] text-text-muted">
+                  <div key={e.id} className="text-label text-text-muted">
                     <span className="text-text-dim">
                       {new Date(e.created_at).toLocaleDateString()}
                     </span>{" "}
@@ -671,7 +671,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           <div className="border-t border-border-subtle pt-3 mt-3 flex justify-end">
             <button
               onClick={handleDelete}
-              className="text-[11px] text-accent-red hover:underline"
+              className="text-label text-accent-red hover:underline"
             >
               Delete task
             </button>

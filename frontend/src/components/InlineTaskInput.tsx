@@ -101,7 +101,7 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
             if (e.key === "Enter") handleParse();
           }}
           placeholder="Type naturally: call amma tomorrow ~15m"
-          className="flex-1 border border-dashed border-border-focus rounded px-2 py-1.5 text-[13px] bg-[#fffdf9] focus:outline-none"
+          className="flex-1 border border-dashed border-border-focus rounded px-2 py-1.5 text-body-sm bg-bg-edit focus:outline-none"
         />
         {!preview && (
           <button
@@ -128,10 +128,10 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
 
       {preview && (
         <div className="bg-bg-card border border-border-default rounded-lg p-3 space-y-2">
-          <p className="text-[13px] text-text-primary font-medium">
+          <p className="text-body-sm text-text-primary font-medium">
             {preview.title}
           </p>
-          <div className="flex flex-wrap gap-1.5 text-[9px]">
+          <div className="flex flex-wrap gap-1.5 text-micro">
             <span className="px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
               P{preview.priority}
             </span>
@@ -152,7 +152,7 @@ export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
             )}
           </div>
           {preview.ai_reasoning && (
-            <p className="text-[11px] text-text-dim italic">
+            <p className="text-label text-text-dim italic">
               {preview.ai_reasoning}
             </p>
           )}

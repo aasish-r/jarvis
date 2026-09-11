@@ -36,10 +36,10 @@ export function PlanLoadingOverlay({ visible }: Props) {
           }}
         />
         <div className="text-center">
-          <p className="text-[13px] font-medium text-text-primary">
+          <p className="text-body-sm font-medium text-text-primary">
             Planning your day...
           </p>
-          <p className="text-[11px] text-text-muted mt-1">
+          <p className="text-label text-text-muted mt-1">
             Analyzing tasks, calendar, and guidelines
           </p>
         </div>

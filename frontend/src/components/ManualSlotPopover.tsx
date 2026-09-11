@@ -166,23 +166,23 @@ export function ManualSlotPopover({
       onSubmit={handleSubmit}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
-      className="absolute z-40 rounded-lg border border-border-default bg-bg-card p-3 shadow-lg"
+      className="absolute z-40 rounded-lg border border-border-default bg-bg-card p-3 shadow-floating"
       style={positionStyle}
       aria-label={`Create slot at ${initialStartTime}`}
     >
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-[11px] font-medium text-text-primary">New slot</p>
+        <p className="text-label font-medium text-text-primary">New slot</p>
         <button
           type="button"
           onClick={onClose}
-          className="rounded px-1.5 py-0.5 text-[11px] text-text-dim hover:text-text-primary"
+          className="rounded px-1.5 py-0.5 text-label text-text-dim hover:text-text-primary"
           aria-label="Close manual slot form"
         >
           ×
         </button>
       </div>
 
-      <label className="mb-2 block text-[10px] font-medium text-text-muted">
+      <label className="mb-2 block text-tiny font-medium text-text-muted">
         Slot title
         <input
           value={title}
@@ -190,13 +190,13 @@ export function ManualSlotPopover({
             setTitle(event.target.value);
             setError(null);
           }}
-          className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+          className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           placeholder="Deep work, commute, dinner..."
         />
       </label>
 
       <div className="mb-2 grid grid-cols-2 gap-2">
-        <label className="block text-[10px] font-medium text-text-muted">
+        <label className="block text-tiny font-medium text-text-muted">
           Start time
           <input
             type="time"
@@ -205,10 +205,10 @@ export function ManualSlotPopover({
               setStartTime(event.target.value);
               setError(null);
             }}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           />
         </label>
-        <label className="block text-[10px] font-medium text-text-muted">
+        <label className="block text-tiny font-medium text-text-muted">
           End time
           <input
             type="time"
@@ -217,13 +217,13 @@ export function ManualSlotPopover({
               setEndTime(event.target.value);
               setError(null);
             }}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-[12px] text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
           />
         </label>
       </div>
 
       <div className="mb-2">
-        <p className="mb-1 text-[10px] font-medium text-text-muted">
+        <p className="mb-1 text-tiny font-medium text-text-muted">
           Life area
         </p>
         <div className="grid grid-cols-2 gap-1">
@@ -235,7 +235,7 @@ export function ManualSlotPopover({
                 setLifeArea(area);
                 setLifeAreaTouched(true);
               }}
-              className={`rounded border px-2 py-1 text-[10px] transition-colors ${
+              className={`rounded border px-2 py-1 text-tiny transition-colors ${
                 resolvedLifeArea === area
                   ? "border-accent-gold bg-accent-gold text-white"
                   : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
@@ -249,14 +249,14 @@ export function ManualSlotPopover({
       </div>
 
       <div className="mb-2">
-        <p className="mb-1 text-[10px] font-medium text-text-muted">Type</p>
+        <p className="mb-1 text-tiny font-medium text-text-muted">Type</p>
         <div className="grid grid-cols-2 gap-1">
           {BLOCK_TYPES.map((type) => (
             <button
               key={type.value}
               type="button"
               onClick={() => setBlockType(type.value)}
-              className={`rounded border px-2 py-1 text-[10px] transition-colors ${
+              className={`rounded border px-2 py-1 text-tiny transition-colors ${
                 blockType === type.value
                   ? "border-accent-gold bg-accent-gold text-white"
                   : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
@@ -270,7 +270,7 @@ export function ManualSlotPopover({
       </div>
 
       {hasMixedLinkedLifeAreas && (
-        <p className="mb-2 rounded border border-[#e3d5b8] bg-[#fff9ee] px-2 py-1 text-[10px] text-[#8b6a35]">
+        <p className="mb-2 rounded border border-accent-gold-pale bg-accent-gold/10 px-2 py-1 text-tiny text-accent-gold-dark">
           Linked tasks include both work and personal. This block is marked{" "}
           {lifeAreaLabel(resolvedLifeArea)}.
         </p>
@@ -296,11 +296,11 @@ export function ManualSlotPopover({
         />
       </div>
 
-      {error && <p className="mb-2 text-[10px] text-accent-red">{error}</p>}
+      {error && <p className="mb-2 text-tiny text-accent-red">{error}</p>}
 
       <button
         type="submit"
-        className="w-full rounded bg-accent-gold px-3 py-1.5 text-[11px] font-medium text-white hover:bg-accent-gold-dark"
+        className="w-full rounded bg-accent-gold px-3 py-1.5 text-label font-medium text-white hover:bg-accent-gold-dark"
       >
         Create slot
       </button>

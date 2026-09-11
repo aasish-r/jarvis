@@ -77,9 +77,9 @@ export function ReasoningRail({
           <DigitalWellbeingRailCard digitalWellbeing={digitalWellbeing} />
         )}
         {question ? (
-          <div className="rounded-md border border-accent-gold-pale bg-[rgba(200,155,99,0.04)] p-3">
-            <div className="text-[10px] uppercase tracking-wider text-accent-gold">Jarvis needs your call</div>
-            <p className="mt-2 text-[12px] text-text-primary">{question.prompt}</p>
+          <div className="rounded-md border border-accent-gold-pale bg-accent-gold/5 p-3">
+            <div className="text-tiny uppercase tracking-wider text-accent-gold">Jarvis needs your call</div>
+            <p className="mt-2 text-xs text-text-primary">{question.prompt}</p>
             <div className="mt-3 space-y-2">{question.choices.map((choice) => <button key={choice.id} type="button" onClick={() => onAnswerQuestion?.(choice.id)} className="w-full rounded border border-border-default px-2 py-2 text-left text-xs text-text-primary hover:bg-bg-page">{choice.label}</button>)}</div>
           </div>
         ) : hasActiveProposal ? (
@@ -88,7 +88,7 @@ export function ReasoningRail({
             {softWarnings.map((warning) => (
               <div
                 key={`${warning.guideline_id}-${warning.detail}`}
-                className="mb-3 rounded-md border border-accent-gold-pale bg-[rgba(200,155,99,0.04)] p-3 text-[12px] leading-relaxed text-text-secondary"
+                className="mb-3 rounded-md border border-accent-gold-pale bg-accent-gold/5 p-3 text-xs leading-relaxed text-text-secondary"
               >
                 {warning.detail}
               </div>
@@ -113,10 +113,10 @@ export function ReasoningRail({
           </>
         ) : (
           <>
-            <div className="text-[10px] uppercase tracking-wider text-accent-gold mb-1">
+            <div className="text-tiny uppercase tracking-wider text-accent-gold mb-1">
               Jarvis
             </div>
-            <p className="text-[11px] text-text-muted">
+            <p className="text-label text-text-muted">
               Once you schedule tasks, Jarvis will explain why this plan makes
               sense.
             </p>
@@ -126,7 +126,7 @@ export function ReasoningRail({
 
       {/* Bottom section: Guidelines progress pinned at bottom */}
       <div className="mt-auto px-4 py-3 border-t border-border-subtle">
-        <div className="text-[9px] uppercase tracking-wider text-text-dim mb-2">
+        <div className="text-micro uppercase tracking-wider text-text-dim mb-2">
           Guidelines
         </div>
         <GuidelinesProgress guidelines={guidelines} />
