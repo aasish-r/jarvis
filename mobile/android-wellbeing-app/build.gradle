@@ -12,6 +12,8 @@ def releaseStoreFile = releaseProperties.getProperty('storeFile') ?: System.gete
 def releaseStorePassword = releaseProperties.getProperty('storePassword') ?: System.getenv('JARVIS_RELEASE_STORE_PASSWORD')
 def releaseKeyAlias = releaseProperties.getProperty('keyAlias') ?: System.getenv('JARVIS_RELEASE_KEY_ALIAS')
 def releaseKeyPassword = releaseProperties.getProperty('keyPassword') ?: System.getenv('JARVIS_RELEASE_KEY_PASSWORD')
+def versionCodeOverride = System.getenv('JARVIS_VERSION_CODE') ?: findProperty('versionCode')
+def versionNameOverride = System.getenv('JARVIS_VERSION_NAME') ?: findProperty('versionName')
 
 android {
     namespace 'com.jarvis.wellbeing'
@@ -21,8 +23,8 @@ android {
         applicationId 'com.jarvis.wellbeing'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '1.0'
+        versionCode versionCodeOverride ? versionCodeOverride.toInteger() : 1
+        versionName versionNameOverride ?: '1.0'
     }
 
     sourceSets {

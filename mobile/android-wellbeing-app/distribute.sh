@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 GRADLE_VERSION=8.11.1
 GRADLE_HOME="$ROOT_DIR/.gradle/gradle-$GRADLE_VERSION"
-GRADLE_BIN="$GRADLE_HOME/bin/gradle"
+GRADLE_BIN="${GRADLE_BIN:-$GRADLE_HOME/bin/gradle}"
 APP_ID="${FIREBASE_APP_ID:-1:367922209032:android:669eb458a224ccd3deccbd}"
 GROUP="${FIREBASE_TESTER_GROUPS:-jarvis-testers}"
 APK="$ROOT_DIR/build/outputs/apk/release/jarvis-wellbeing-release.apk"
@@ -29,6 +29,10 @@ if [[ -z "${JARVIS_RELEASE_KEY_PASSWORD:-}" ]] && command -v security >/dev/null
 fi
 
 if [[ ! -x "$GRADLE_BIN" ]]; then
+  if [[ "$GRADLE_BIN" != "$GRADLE_HOME/bin/gradle" ]]; then
+    echo "GRADLE_BIN is not executable: $GRADLE_BIN" >&2
+    exit 1
+  fi
   mkdir -p "$ROOT_DIR/.gradle"
   curl -fsSL "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip" -o "$ROOT_DIR/.gradle/gradle.zip"
   unzip -q "$ROOT_DIR/.gradle/gradle.zip" -d "$ROOT_DIR/.gradle"
