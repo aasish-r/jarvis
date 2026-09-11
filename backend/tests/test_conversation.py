@@ -1,6 +1,8 @@
 import pytest
 
-from app.ai.assistant import get_assistant_llm, run_turn
+from app.ai.assistant import get_assistant_llm, run_turn, stream_turn
+from app.ai.capabilities import build_default_registry
+from app.ai.llm import ChatChunk, ToolCall
 from app.core.auth.service import create_token
 from app.domains.conversation.service import (
     clear_conversation,
@@ -14,16 +16,34 @@ class FakeLLM:
         self.chunks = chunks
         self.calls: list[dict] = []
 
-    async def stream_chat(self, messages, system_prompt=None):
-        self.calls.append({"messages": messages, "system_prompt": system_prompt})
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.calls.append({"messages": messages, "system_prompt": system_prompt, "tools": tools})
         for chunk in self.chunks:
-            yield chunk
+            yield ChatChunk(text=chunk)
+
+
+class ToolCallingLLM:
+    """Scripted model: first turn calls a Capability, second turn answers in prose."""
+
+    def __init__(self, tool_name: str, arguments: dict):
+        self.tool_name = tool_name
+        self.arguments = arguments
+        self.calls = 0
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.calls += 1
+        if self.calls == 1:
+            yield ChatChunk(
+                tool_call=ToolCall(id="call_1", name=self.tool_name, arguments=self.arguments)
+            )
+        else:
+            yield ChatChunk(text="You have open work waiting.")
 
 
 class BoomLLM:
-    async def stream_chat(self, messages, system_prompt=None):
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
         raise RuntimeError("model exploded")
-        yield ""  # pragma: no cover - makes this an async generator
+        yield ChatChunk()  # pragma: no cover - makes this an async generator
 
 
 def _headers(user_id: str) -> dict[str, str]:
@@ -53,6 +73,91 @@ async def test_turn_sends_conversation_history_to_the_model(db, sample_user):
     second_call = llm.calls[-1]
     roles = [m["role"] for m in second_call["messages"]]
     assert roles == ["user", "assistant", "user"]
+
+
+@pytest.mark.asyncio
+async def test_turn_executes_a_capability_surfaces_view_and_persists(db, sample_user):
+    from app.domains.tasks.models import Task
+
+    db.add(Task(user_id=sample_user.id, title="Ship ticket 24", status="confirmed"))
+    await db.flush()
+    llm = ToolCallingLLM("tasks__list", {"status": "open"})
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "show my tasks", llm, build_default_registry()
+        )
+    ]
+
+    view_events = [e for e in events if e.type == "view"]
+    assert len(view_events) == 1
+    view = view_events[0].view
+    assert view.component_id == "tasks.list"
+    assert [t["title"] for t in view.params["tasks"]] == ["Ship ticket 24"]
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assistant = messages[-1]
+    assert assistant.role == "assistant"
+    assert assistant.content == "You have open work waiting."
+    assert assistant.view_references == [view.to_dict()]
+
+
+@pytest.mark.asyncio
+async def test_turn_composes_multiple_view_references_in_one_answer(db, sample_user):
+    from app.domains.tasks.models import Task
+
+    db.add(Task(user_id=sample_user.id, title="Ship ticket 24", status="confirmed"))
+    await db.flush()
+
+    class TwoCallLLM:
+        def __init__(self):
+            self.calls = 0
+
+        async def stream_chat(self, messages, system_prompt=None, tools=None):
+            self.calls += 1
+            if self.calls == 1:
+                yield ChatChunk(
+                    tool_call=ToolCall(
+                        id="call_1", name="tasks__list", arguments={"status": "open"}
+                    )
+                )
+                yield ChatChunk(
+                    tool_call=ToolCall(
+                        id="call_2",
+                        name="view__show",
+                        arguments={"component_id": "tasks.list", "title": "Open work"},
+                    )
+                )
+            else:
+                yield ChatChunk(text="Here is your list, twice over.")
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "show my tasks", TwoCallLLM(), build_default_registry()
+        )
+    ]
+
+    assert [e.view.component_id for e in events if e.type == "view"] == [
+        "tasks.list",
+        "tasks.list",
+    ]
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert [v["title"] for v in messages[-1].view_references] == ["Task list", "Open work"]
+
+
+@pytest.mark.asyncio
+async def test_turn_persists_empty_view_references_when_no_capability_runs(db, sample_user):
+    llm = FakeLLM(["Just prose"])
+    await run_turn(db, sample_user.id, "hello", llm)
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert messages[-1].view_references == []
 
 
 @pytest.mark.asyncio
@@ -93,6 +198,29 @@ async def test_turn_route_streams_events_and_persists(client, db, sample_user):
         ("user", "hello"),
         ("assistant", "Hi!"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_turn_route_streams_view_event_for_a_capability(client, db, sample_user):
+    from app.domains.tasks.models import Task
+
+    db.add(Task(user_id=sample_user.id, title="Route task", status="confirmed"))
+    await db.flush()
+    from app.main import app
+
+    app.dependency_overrides[get_assistant_llm] = lambda: ToolCallingLLM(
+        "tasks__list", {"status": "open"}
+    )
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_headers(sample_user.id),
+        json={"message": "show my tasks"},
+    )
+
+    assert response.status_code == 200
+    assert "event: view" in response.text
+    assert "tasks.list" in response.text
 
 
 @pytest.mark.asyncio

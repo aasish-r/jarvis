@@ -1,0 +1,45 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import {
+  getViewComponent,
+  registeredViewComponentIds,
+} from "../../viewComponents/registry";
+import { ViewComponentHost } from "../../viewComponents/ViewComponentHost";
+import type { ViewPayload } from "../../viewComponents/registry";
+import "../../viewComponents";
+
+const PAYLOADS: Record<string, ViewPayload> = {
+  "tasks.list": {
+    tasks: [
+      { id: "1", title: "Ship ticket 24", status: "confirmed" },
+      { id: "2", title: "Review the diff", status: "scheduled" },
+    ],
+  },
+};
+
+describe("View Component registry", () => {
+  it("maps a component id to a registered component", () => {
+    expect(getViewComponent("tasks.list")).toBeDefined();
+    expect(getViewComponent("does.not.exist")).toBeUndefined();
+  });
+
+  it("renders each registered component from a typed payload", () => {
+    const ids = registeredViewComponentIds();
+    expect(ids.length).toBeGreaterThan(0);
+
+    for (const id of ids) {
+      const payload = PAYLOADS[id];
+      if (!payload) continue;
+      const { unmount } = render(
+        <ViewComponentHost componentId={id} payload={payload} />,
+      );
+      expect(screen.getByText("Ship ticket 24")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("falls back to text when the component id is not registered", () => {
+    render(<ViewComponentHost componentId="unknown.view" payload={{}} />);
+    expect(screen.getByText(/isn't available/i)).toBeInTheDocument();
+  });
+});

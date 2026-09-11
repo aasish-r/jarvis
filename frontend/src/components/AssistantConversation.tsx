@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useConversation } from "../hooks/useConversation";
+import type { ViewReference } from "../types/api";
+import { ViewPanel } from "./ViewPanel";
+import { ViewReferenceChip } from "./ViewReferenceChip";
 
 export function AssistantConversation() {
   const {
@@ -10,6 +13,10 @@ export function AssistantConversation() {
     thinking,
     error,
     isStreaming,
+    liveViews = [],
+    activeView,
+    selectView,
+    closeView,
     send,
     clear,
   } = useConversation();
@@ -54,17 +61,24 @@ export function AssistantConversation() {
             key={message.id}
             role={message.role}
             content={message.content}
+            viewReferences={message.view_references}
+            onOpenView={selectView}
           />
         ))}
 
         {pendingUser && <MessageBubble role="user" content={pendingUser} />}
 
         {isStreaming && (
-          <MessageBubble
-            role="assistant"
-            content={streamingText}
-            thinking={thinking && streamingText.length === 0}
-          />
+          <>
+            <MessageBubble
+              role="assistant"
+              content={streamingText}
+              thinking={thinking && streamingText.length === 0}
+            />
+            {liveViews.length > 0 && (
+              <ViewReferenceList views={liveViews} onOpenView={selectView} />
+            )}
+          </>
         )}
 
         {error && <p className="text-sm text-accent-red">{error}</p>}
@@ -94,6 +108,28 @@ export function AssistantConversation() {
           Send
         </button>
       </div>
+
+      {activeView && <ViewPanel view={activeView} onClose={closeView} />}
+    </div>
+  );
+}
+
+function ViewReferenceList({
+  views,
+  onOpenView,
+}: {
+  views: ViewReference[];
+  onOpenView: (view: ViewReference) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {views.map((view, index) => (
+        <ViewReferenceChip
+          key={`${view.component_id}-${index}`}
+          view={view}
+          onOpen={onOpenView}
+        />
+      ))}
     </div>
   );
 }
@@ -102,14 +138,19 @@ function MessageBubble({
   role,
   content,
   thinking,
+  viewReferences,
+  onOpenView,
 }: {
   role: "user" | "assistant";
   content: string;
   thinking?: boolean;
+  viewReferences?: ViewReference[];
+  onOpenView?: (view: ViewReference) => void;
 }) {
   const isUser = role === "user";
+  const views = viewReferences ?? [];
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <div className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
       <div
         className={`max-w-[80%] whitespace-pre-wrap rounded-lg px-4 py-2 text-sm ${
           isUser
@@ -119,6 +160,11 @@ function MessageBubble({
       >
         {thinking ? <span className="text-text-dim">Thinking…</span> : content}
       </div>
+      {views.length > 0 && onOpenView && (
+        <div className="mt-2 max-w-[80%]">
+          <ViewReferenceList views={views} onOpenView={onOpenView} />
+        </div>
+      )}
     </div>
   );
 }

@@ -1187,7 +1187,14 @@ export interface ConversationMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  view_references?: ViewReference[];
   created_at: string;
+}
+
+export interface ViewReference {
+  component_id: string;
+  title: string;
+  params: Record<string, unknown>;
 }
 
 export interface Conversation {
@@ -1199,5 +1206,6 @@ export interface Conversation {
 export type ConversationEvent =
   | { type: "thinking" }
   | { type: "token"; text: string }
+  | { type: "view"; view: ViewReference }
   | { type: "done"; message_id: string }
   | { type: "error"; message: string };

@@ -26,6 +26,22 @@ describe("parseSseFrame", () => {
     });
   });
 
+  it("parses a view event carrying a View Reference", () => {
+    const frame = [
+      "event: view",
+      'data: {"type":"view","view":{"component_id":"tasks.list","title":"Task list","params":{"tasks":[]}}}',
+    ].join("\n");
+
+    expect(parseSseFrame(frame)).toEqual({
+      type: "view",
+      view: { component_id: "tasks.list", title: "Task list", params: { tasks: [] } },
+    });
+  });
+
+  it("returns null for a view event without a view payload", () => {
+    expect(parseSseFrame("event: view\ndata: {}")).toBeNull();
+  });
+
   it("returns null for unknown event names", () => {
     expect(parseSseFrame("event: heartbeat\ndata: {}")).toBeNull();
   });
