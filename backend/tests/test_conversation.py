@@ -151,6 +151,82 @@ async def test_turn_composes_multiple_view_references_in_one_answer(db, sample_u
 
 
 @pytest.mark.asyncio
+async def test_turn_handles_a_multi_step_task_request_and_names_the_task(db, sample_user):
+    from datetime import timedelta
+
+    from app.core.time import today as today_helper
+    from app.domains.tasks.models import Task
+
+    today = await today_helper(db, sample_user.id)
+    dry_cleaning = Task(
+        user_id=sample_user.id,
+        title="Pick up dry cleaning",
+        status="scheduled",
+        scheduled_date=today,
+    )
+    other = Task(user_id=sample_user.id, title="Call the plumber", status="scheduled")
+    db.add_all([dry_cleaning, other])
+    await db.flush()
+
+    class MultiStepLLM:
+        """Scripted model: list open work, defer the matching task, then answer."""
+
+        def __init__(self):
+            self.calls = 0
+
+        async def stream_chat(self, messages, system_prompt=None, tools=None):
+            self.calls += 1
+            if self.calls == 1:
+                yield ChatChunk(
+                    tool_call=ToolCall(
+                        id="call_1", name="tasks__list", arguments={"status": "open"}
+                    )
+                )
+            elif self.calls == 2:
+                yield ChatChunk(
+                    tool_call=ToolCall(
+                        id="call_2",
+                        name="tasks__defer",
+                        arguments={
+                            "task_id": dry_cleaning.id,
+                            "new_date": (today + timedelta(days=1)).isoformat(),
+                            "reason": "busy today",
+                        },
+                    )
+                )
+            else:
+                yield ChatChunk(
+                    text="Deferred 'Pick up dry cleaning' to tomorrow since you're busy today."
+                )
+
+    events = [
+        event
+        async for event in stream_turn(
+            db,
+            sample_user.id,
+            "defer the dry cleaning one",
+            MultiStepLLM(),
+            build_default_registry(),
+        )
+    ]
+
+    await db.refresh(dry_cleaning)
+    assert dry_cleaning.scheduled_date == today + timedelta(days=1)
+    assert dry_cleaning.deferred_count == 1
+    # The other task is untouched.
+    assert (await db.get(Task, other.id)).scheduled_date is None
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assistant = messages[-1]
+    assert assistant.role == "assistant"
+    assert "Pick up dry cleaning" in assistant.content
+    # The turn recorded the reversible write so the user can undo it.
+    assert len(assistant.view_references) == 1
+    assert events[-1].type == "done"
+
+
+@pytest.mark.asyncio
 async def test_turn_persists_empty_view_references_when_no_capability_runs(db, sample_user):
     llm = FakeLLM(["Just prose"])
     await run_turn(db, sample_user.id, "hello", llm)
