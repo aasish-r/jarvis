@@ -39,35 +39,35 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
       case "deep":
         return {
           label: "Deep Focus Day",
-          bg: "bg-purple-50 border-purple-100",
-          text: "text-purple-700",
+          bg: "bg-accent-gold-pale border-accent-gold/20",
+          text: "text-accent-gold-dark",
           desc: "All metrics (evidence, plan integrity, and focus depth) were fully achieved. Outstanding consistency.",
         };
       case "build":
         return {
           label: "Build Day",
-          bg: "bg-emerald-50 border-emerald-100",
-          text: "text-emerald-700",
+          bg: "bg-accent-gold-pale border-accent-gold/20",
+          text: "text-accent-gold",
           desc: "Achieved goal evidence and plan integrity. Active progress towards your objectives.",
         };
       case "maintain":
         return {
           label: "Maintain Day",
-          bg: "bg-amber-50 border-amber-100",
-          text: "text-amber-700",
+          bg: "bg-bg-chip border-border-subtle",
+          text: "text-text-muted",
           desc: "Goal evidence logged, but structured plans or focus blocks were thin or slipped.",
         };
       case "recover":
         return {
           label: "Recovery Day",
-          bg: "bg-blue-50 border-blue-100",
-          text: "text-blue-700",
+          bg: "bg-danger-bg border-accent-red/20",
+          text: "text-accent-red",
           desc: "Active recovery or reset after a gap in consistency, or significant focus slippage.",
         };
       default:
         return {
           label: "Rest / No Goal Focus",
-          bg: "bg-gray-50 border-gray-100",
+          bg: "bg-bg-chip border-border-subtle",
           text: "text-text-dim",
           desc: "No evidence logged or tasks completed towards this goal.",
         };
@@ -111,7 +111,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
   if (!day) {
     // Render the Guide / Legend mode
     return (
-      <div className="rounded-2xl border border-border-default bg-bg-card p-5 shadow-sm">
+      <div className="rounded-lg border border-border-default bg-bg-card p-5 shadow-sm">
         <h2 className="font-serif text-lg font-normal text-text-primary mb-3">
           Progress Guide
         </h2>
@@ -121,7 +121,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
 
         {/* Section: Fronts */}
         <div className="mb-6">
-          <h3 className="text-[10px] font-bold uppercase tracking-[0.14em] text-text-dim mb-3">
+          <h3 className="text-tiny font-bold uppercase tracking-label text-text-dim mb-3">
             Active Sub-Goals (Fronts)
           </h3>
           {fronts.length === 0 ? (
@@ -147,7 +147,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
 
         {/* Section: Day Types */}
         <div>
-          <h3 className="text-[10px] font-bold uppercase tracking-[0.14em] text-text-dim mb-3">
+          <h3 className="text-tiny font-bold uppercase tracking-label text-text-dim mb-3">
             Day Consistency Types
           </h3>
           <div className="space-y-2">
@@ -157,7 +157,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
                 <div key={type} className="rounded-lg border border-border-subtle p-2">
                   <div className="flex items-center gap-2 mb-1">
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-[9px] uppercase tracking-wider font-semibold ${meta.bg} ${meta.text}`}
+                      className={`rounded-full border px-2 py-0.5 text-micro uppercase tracking-wider font-semibold ${meta.bg} ${meta.text}`}
                     >
                       {type}
                     </span>
@@ -165,7 +165,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
                       {meta.label}
                     </span>
                   </div>
-                  <p className="text-[11px] text-text-muted leading-snug">
+                  <p className="text-label text-text-muted leading-snug">
                     {meta.desc}
                   </p>
                 </div>
@@ -184,11 +184,11 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
     .filter(Boolean) as ProgressFront[];
 
   return (
-    <div className="rounded-2xl border border-border-default bg-bg-card p-5 shadow-sm relative">
+    <div className="rounded-lg border border-border-default bg-bg-card p-5 shadow-sm relative">
       {/* Header */}
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
-          <p className="text-[9px] uppercase tracking-[0.14em] text-text-dim mb-1 font-bold">
+          <p className="text-micro uppercase tracking-label text-text-dim mb-1 font-bold">
             Day Details
           </p>
           <h2 className="font-serif text-lg font-normal text-text-primary">
@@ -206,10 +206,10 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
       </div>
 
       {/* Day Type Badge */}
-      <div className={`rounded-xl border p-3.5 mb-5 ${meta.bg}`}>
+      <div className={`rounded-lg border p-3.5 mb-5 ${meta.bg}`}>
         <div className="flex items-center gap-2 mb-1.5">
           <span
-            className={`rounded-full border px-2 py-0.5 text-[9px] uppercase tracking-wider font-semibold bg-white ${meta.text}`}
+            className={`rounded-full border px-2 py-0.5 text-micro uppercase tracking-wider font-semibold bg-white ${meta.text}`}
           >
             {day.day_type ?? "rest"}
           </span>
@@ -232,7 +232,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
       {/* Active Fronts */}
       {activeFronts.length > 0 && (
         <div className="mb-5">
-          <h4 className="text-[10px] font-bold uppercase tracking-[0.14em] text-text-dim mb-2.5">
+          <h4 className="text-tiny font-bold uppercase tracking-label text-text-dim mb-2.5">
             Active Areas Worked On
           </h4>
           <div className="flex flex-wrap gap-1.5">
@@ -241,7 +241,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
                 key={front.id}
                 className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-bg-chip px-2.5 py-0.5 text-xs text-text-secondary font-medium"
               >
-                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-[10px]">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-tiny">
                   {getGoalEmoji(front.icon)}
                 </span>
                 {front.name}
@@ -254,7 +254,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
       {/* Wins */}
       {day.wins.length > 0 && (
         <div className="mb-5">
-          <h4 className="text-[10px] font-bold uppercase tracking-[0.14em] text-text-dim mb-2.5">
+          <h4 className="text-tiny font-bold uppercase tracking-label text-text-dim mb-2.5">
             Logged Wins & Achievements
           </h4>
           <ul className="space-y-2">
@@ -271,7 +271,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
       {/* Challenges */}
       {day.challenge && (
         <div className="mb-5">
-          <h4 className="text-[10px] font-bold uppercase tracking-[0.14em] text-text-dim mb-2.5">
+          <h4 className="text-tiny font-bold uppercase tracking-label text-text-dim mb-2.5">
             Focus Challenges
           </h4>
           <div className="rounded-lg border border-accent-red/20 bg-accent-red/5 p-3 flex items-start gap-2">
@@ -286,7 +286,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
       {/* Quick-Log Form */}
       {goalId && (
         <form onSubmit={handleSubmit} className="mt-5 border-t border-border-default pt-4">
-          <label htmlFor="quick-log-note" className="block text-[10px] font-bold uppercase tracking-[0.14em] text-text-dim mb-2">
+          <label htmlFor="quick-log-note" className="block text-tiny font-bold uppercase tracking-label text-text-dim mb-2">
             Quick-Log Progress
           </label>
           <textarea
@@ -298,7 +298,7 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
             rows={2}
             disabled={isSubmitting}
           />
-          {error && <p className="text-[11px] text-accent-red mt-1">{error}</p>}
+          {error && <p className="text-label text-accent-red mt-1">{error}</p>}
           <button
             type="submit"
             disabled={isSubmitting || !note.trim()}

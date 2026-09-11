@@ -212,7 +212,7 @@ export function DeficitChart() {
                       x={PL - 6}
                       y={yForAbove(t) + 3}
                       textAnchor="end"
-                      className="fill-text-dim text-[10px]"
+                      className="fill-text-dim text-tiny"
                     >
                       {t === 0 ? "0" : `+${Math.round(t).toLocaleString()}`}
                     </text>
@@ -233,7 +233,7 @@ export function DeficitChart() {
                       x={PL - 6}
                       y={yForBelow(t) + 3}
                       textAnchor="end"
-                      className="fill-text-dim text-[10px]"
+                      className="fill-text-dim text-tiny"
                     >
                       −{Math.round(t).toLocaleString()}
                     </text>
@@ -380,7 +380,7 @@ export function DeficitChart() {
                       x={xFor(i)}
                       y={H - PB + 14}
                       textAnchor="middle"
-                      className="fill-text-dim text-[10px]"
+                      className="fill-text-dim text-tiny"
                     >
                       {xLabelFor(p.date, window)}
                     </text>

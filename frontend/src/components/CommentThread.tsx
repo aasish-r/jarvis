@@ -20,13 +20,13 @@ export function CommentThread({ taskId }: Props) {
   }, [reload]);
 
   if (comments === null) {
-    return <div className="text-sm text-gray-500">Loading…</div>;
+    return <div className="text-sm text-text-muted">Loading…</div>;
   }
 
   return (
     <div className="space-y-3">
       {comments.length === 0 ? (
-        <div className="text-sm text-gray-500">
+        <div className="text-sm text-text-muted">
           No comments yet. Add notes, photos, or send a Telegram message about
           this task.
         </div>

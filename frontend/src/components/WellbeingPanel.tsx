@@ -138,7 +138,7 @@ export function WellbeingPanel() {
         <h3 className="text-xs font-medium text-text-primary mb-2">
           Browser Extension
         </h3>
-        <p className="text-[11px] text-text-secondary mb-3">
+        <p className="text-label text-text-secondary mb-3">
           Connect a Chrome extension to track time on attention-risk sites.
         </p>
         {code ? (
@@ -148,7 +148,7 @@ export function WellbeingPanel() {
                 {code}
               </div>
               {codeExpiresAt && (
-                <div className="text-[11px] text-text-muted mt-0.5">
+                <div className="text-label text-text-muted mt-0.5">
                   Expires {new Date(codeExpiresAt).toLocaleTimeString()}
                 </div>
               )}
@@ -179,18 +179,18 @@ export function WellbeingPanel() {
         <h3 className="text-xs font-medium text-text-primary mb-2">
           Android Phone
         </h3>
-        <p className="text-[11px] text-text-secondary mb-3">
+        <p className="text-label text-text-secondary mb-3">
           Connect your Android phone with the native Jarvis app to track time
           spent in apps. Grant Usage Access before syncing. Legacy Automate
           setup stays available below.
         </p>
         <div className="bg-bg-chip rounded-md px-3 py-2 flex flex-wrap items-center gap-2 mb-3">
-          <span className="text-[11px] text-text-secondary">
+          <span className="text-label text-text-secondary">
             Native app setup:
           </span>
           <a
             href="/static/mobile/android-wellbeing-app/README.md"
-            className="text-[11px] text-text-primary underline hover:text-text-secondary"
+            className="text-label text-text-primary underline hover:text-text-secondary"
           >
             android-wellbeing-app README
           </a>
@@ -203,7 +203,7 @@ export function WellbeingPanel() {
                   {androidCode}
                 </div>
                 {androidCodeExpiresAt && (
-                  <div className="text-[11px] text-text-muted mt-0.5">
+                  <div className="text-label text-text-muted mt-0.5">
                     Expires{" "}
                     {new Date(androidCodeExpiresAt).toLocaleTimeString()}
                   </div>
@@ -220,13 +220,13 @@ export function WellbeingPanel() {
               </button>
             </div>
             <div className="bg-bg-chip rounded-md px-3 py-2 flex items-center gap-2">
-              <span className="text-[11px] text-text-secondary">
+              <span className="text-label text-text-secondary">
                 Legacy Automate flow:
               </span>
               <a
                 href="/static/mobile/jarvis-android-wellbeing.flo"
                 download
-                className="text-[11px] text-text-primary underline hover:text-text-secondary"
+                className="text-label text-text-primary underline hover:text-text-secondary"
               >
                 jarvis-android-wellbeing.flo
               </a>
@@ -263,14 +263,14 @@ export function WellbeingPanel() {
               >
                 <div>
                   <div className="text-xs text-text-primary">{d.name}</div>
-                  <div className="text-[11px] text-text-muted mt-0.5">
+                  <div className="text-label text-text-muted mt-0.5">
                     Last seen {formatRelative(d.last_seen_at)}
                   </div>
                 </div>
                 <button
                   onClick={() => revokeMut.mutate(d.id)}
                   disabled={revokeMut.isPending}
-                  className="px-2.5 py-1 border border-border-default text-text-muted text-[11px] rounded-md hover:bg-bg-chip"
+                  className="px-2.5 py-1 border border-border-default text-text-muted text-label rounded-md hover:bg-bg-chip"
                 >
                   Revoke
                 </button>
@@ -291,11 +291,11 @@ export function WellbeingPanel() {
           <div className="space-y-4 mb-3">
             {/* Web domains group */}
             <div>
-              <h4 className="text-[11px] font-medium text-text-secondary mb-1.5">
+              <h4 className="text-label font-medium text-text-secondary mb-1.5">
                 Web domains ({webDomains.length})
               </h4>
               {webDomains.length === 0 ? (
-                <p className="text-[11px] text-text-muted">
+                <p className="text-label text-text-muted">
                   No web domains tracked.
                 </p>
               ) : (
@@ -317,11 +317,11 @@ export function WellbeingPanel() {
 
             {/* Android apps group */}
             <div>
-              <h4 className="text-[11px] font-medium text-text-secondary mb-1.5">
+              <h4 className="text-label font-medium text-text-secondary mb-1.5">
                 Android apps ({androidApps.length})
               </h4>
               {androidApps.length === 0 ? (
-                <p className="text-[11px] text-text-muted">
+                <p className="text-label text-text-muted">
                   No Android apps tracked.
                 </p>
               ) : (
@@ -384,7 +384,7 @@ export function WellbeingPanel() {
           </button>
         </div>
         {newKind === "android" && (
-          <p className="text-[11px] text-text-muted mt-1.5">
+          <p className="text-label text-text-muted mt-1.5">
             Enter the Android package name (e.g. com.instagram.android). Title
             capture is not available for Android apps.
           </p>
@@ -397,19 +397,19 @@ export function WellbeingPanel() {
         <h3 className="text-xs font-medium text-text-primary mb-1">
           Erase all data
         </h3>
-        <p className="text-[11px] text-text-secondary mb-3">
+        <p className="text-label text-text-secondary mb-3">
           Permanently deletes events, rollups, devices, link tokens, and
           tracked-domain settings for your account. This cannot be undone.
         </p>
         {wipeResult && (
-          <p className="text-[11px] text-text-muted mb-3">
+          <p className="text-label text-text-muted mb-3">
             Deleted: {wipeResult.events} events, {wipeResult.rollups} rollups,{" "}
             {wipeResult.tracked_domains} domains, {wipeResult.link_tokens} link
             tokens, {wipeResult.devices} devices.
           </p>
         )}
         {wipeMut.isError && (
-          <p className="text-[11px] text-red-700 mb-3">
+          <p className="text-label text-accent-red mb-3">
             Failed to erase data. Please try again.
           </p>
         )}
@@ -419,7 +419,7 @@ export function WellbeingPanel() {
             setWipeConfirmOpen(true);
           }}
           disabled={wipeMut.isPending}
-          className="px-3 py-1.5 bg-red-600 text-white text-xs font-medium rounded-md hover:bg-red-700 disabled:opacity-50"
+          className="px-3 py-1.5 bg-accent-red text-white text-xs font-medium rounded-md hover:bg-accent-red-dark disabled:opacity-50"
         >
           Erase all wellbeing data
         </button>
@@ -434,7 +434,7 @@ export function WellbeingPanel() {
           onClick={() => !wipeMut.isPending && setWipeConfirmOpen(false)}
         >
           <div
-            className="bg-bg-card border border-border-default rounded-lg w-[400px] shadow-lg p-5"
+            className="bg-bg-card border border-border-default rounded-lg w-[400px] shadow-floating p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="font-serif text-base text-text-primary mb-2">
@@ -456,7 +456,7 @@ export function WellbeingPanel() {
               <button
                 onClick={() => wipeMut.mutate()}
                 disabled={wipeMut.isPending}
-                className="px-3 py-1.5 bg-red-600 text-white text-xs font-medium rounded-md hover:bg-red-700 disabled:opacity-50"
+                className="px-3 py-1.5 bg-accent-red text-white text-xs font-medium rounded-md hover:bg-accent-red-dark disabled:opacity-50"
               >
                 {wipeMut.isPending ? "Erasing..." : "Erase"}
               </button>
@@ -488,7 +488,7 @@ function DomainRow({ domain, onToggle, onDelete, disabled }: DomainRowProps) {
         disabled={disabled}
         className="cursor-pointer"
       />
-      <span className="text-[11px] font-medium text-text-muted bg-bg-chip px-1.5 py-0.5 rounded">
+      <span className="text-label font-medium text-text-muted bg-bg-chip px-1.5 py-0.5 rounded">
         {isAndroid ? "Android" : "Web"}
       </span>
       <span className="text-xs text-text-primary flex-1 font-mono">
@@ -498,7 +498,7 @@ function DomainRow({ domain, onToggle, onDelete, disabled }: DomainRowProps) {
         value={domain.category}
         onChange={(e) => onToggle({ ...domain, category: e.target.value })}
         disabled={disabled}
-        className="border border-border-default rounded-md px-1.5 py-0.5 text-[11px] bg-bg-card text-text-primary"
+        className="border border-border-default rounded-md px-1.5 py-0.5 text-label bg-bg-card text-text-primary"
       >
         {CATEGORIES.map((c) => (
           <option key={c} value={c}>
@@ -507,7 +507,7 @@ function DomainRow({ domain, onToggle, onDelete, disabled }: DomainRowProps) {
         ))}
       </select>
       {!isAndroid && (
-        <label className="flex items-center gap-1 text-[11px] text-text-muted">
+        <label className="flex items-center gap-1 text-label text-text-muted">
           <input
             type="checkbox"
             checked={domain.capture_titles}
@@ -522,7 +522,7 @@ function DomainRow({ domain, onToggle, onDelete, disabled }: DomainRowProps) {
       <button
         onClick={onDelete}
         disabled={disabled}
-        className="text-[11px] text-text-muted hover:text-text-primary"
+        className="text-label text-text-muted hover:text-text-primary"
       >
         ×
       </button>

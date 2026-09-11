@@ -152,7 +152,7 @@ export function CommentComposer({ taskId, onPosted }: Props) {
       {topError && (
         <div
           role="alert"
-          className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1"
+          className="text-xs text-accent-red bg-danger-bg border border-accent-red/20 rounded px-2 py-1"
         >
           Image upload failed: {topError}
         </div>
@@ -164,20 +164,20 @@ export function CommentComposer({ taskId, onPosted }: Props) {
               key={u.localId}
               className="text-xs flex flex-col items-center w-20"
             >
-              <div className="w-20 h-20 bg-gray-100 rounded flex items-center justify-center">
+              <div className="w-20 h-20 bg-bg-chip rounded flex items-center justify-center">
                 {u.status === "uploading" && (
                   <span>{Math.round(u.progress)}%</span>
                 )}
                 {u.status === "done" && <span>✓</span>}
                 {u.status === "error" && (
-                  <button onClick={() => uploadOne(u)} className="text-red-600">
+                  <button onClick={() => uploadOne(u)} className="text-accent-red">
                     retry
                   </button>
                 )}
               </div>
               <span className="truncate w-20">{u.file.name}</span>
               {u.status === "error" && u.error && (
-                <span className="truncate w-20 text-red-600" title={u.error}>
+                <span className="truncate w-20 text-accent-red" title={u.error}>
                   {u.error}
                 </span>
               )}

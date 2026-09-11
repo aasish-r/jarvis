@@ -145,7 +145,7 @@ function WorkoutEditForm({
           <span className="text-text-dim">
             Calories
             {workout.calorie_source && workout.calorie_source !== "user" && (
-              <span className="text-[10px] italic text-text-dim ml-1">
+              <span className="text-tiny italic text-text-dim ml-1">
                 (estimated · {workout.calorie_source})
               </span>
             )}

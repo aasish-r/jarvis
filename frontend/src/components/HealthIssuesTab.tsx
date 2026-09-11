@@ -23,7 +23,7 @@ export function HealthIssuesTab({ domain }: { domain: HealthDomain }) {
   const visibleIssues = category === "All" ? issues : issues.filter((issue) => issue.primary_category === category);
 
   return <div className="max-w-2xl space-y-4">
-    <div className="flex flex-wrap items-end justify-between gap-3"><div>{shared && profile && <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-muted">{profile.name}’s health</p>}<h2 className="font-serif text-xl text-text-primary">{shared && profile ? `Add an observation for ${profile.name}` : `${domain === "physical" ? "Physical" : "Mental"} concerns`}</h2></div><HealthProfileSelector /></div>
+    <div className="flex flex-wrap items-end justify-between gap-3"><div>{shared && profile && <p className="text-xs font-medium uppercase tracking-label text-text-muted">{profile.name}’s health</p>}<h2 className="font-serif text-xl text-text-primary">{shared && profile ? `Add an observation for ${profile.name}` : `${domain === "physical" ? "Physical" : "Mental"} concerns`}</h2></div><HealthProfileSelector /></div>
     {canAdd && <HealthQuickLog domain={domain} onSaved={() => void refresh()} />}
     <section className="rounded-lg border border-border-subtle bg-bg-card p-4 space-y-3">
       <div className="flex flex-wrap gap-2">

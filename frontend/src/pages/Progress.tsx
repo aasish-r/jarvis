@@ -84,7 +84,7 @@ export function Progress() {
   if (goalsQ.isLoading) {
     return (
       <div>
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-8">
+        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-8">
           Progress
         </h1>
         <p className="text-sm italic text-text-dim">Loading…</p>
@@ -95,7 +95,7 @@ export function Progress() {
   if (goalsQ.isError) {
     return (
       <div>
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-8">
+        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-8">
           Progress
         </h1>
         <p className="text-sm italic text-text-dim">Could not load goals.</p>
@@ -106,7 +106,7 @@ export function Progress() {
   if (activeGoals.length === 0) {
     return (
       <div className="max-w-[1100px] mx-auto">
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-6">
+        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-6">
           Progress
         </h1>
         <p className="text-sm text-text-dim italic">
@@ -119,7 +119,7 @@ export function Progress() {
   if (calendarQ.isLoading || !calendarQ.data) {
     return (
       <div className="max-w-[1100px] mx-auto">
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight mb-6">
+        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-6">
           Progress
         </h1>
         <p className="text-sm italic text-text-dim">Loading calendar…</p>
@@ -132,11 +132,11 @@ export function Progress() {
   return (
     <div className="max-w-[1100px] mx-auto">
       <div className="mb-5 flex items-center justify-between gap-3">
-        <h1 className="font-serif text-[22px] font-normal text-text-primary leading-[1.2] tracking-tight">
+        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight">
           Progress
         </h1>
         <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-text-dim">
+          <label className="flex items-center gap-2 text-tiny uppercase tracking-label text-text-dim">
             Goal
             <select
               value={effectiveParentId ?? ""}
@@ -163,7 +163,7 @@ export function Progress() {
           </label>
 
           {currentChildren.length > 0 && (
-            <label className="flex items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-text-dim">
+            <label className="flex items-center gap-2 text-tiny uppercase tracking-label text-text-dim">
               Sub-Goal
               <select
                 value={selectedChildId ?? "all"}

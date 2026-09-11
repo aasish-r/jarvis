@@ -44,20 +44,20 @@ export function SleepView({ payload }: ViewComponentProps<SleepViewPayload>) {
           >
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-sm text-text-primary">{localDate(entry.date)}</p>
-              <span className="text-[11px] text-text-dim">
+              <span className="text-label text-text-dim">
                 {entry.quality_score != null
                   ? `quality ${entry.quality_score}/5`
                   : ""}
               </span>
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-text-secondary">
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-label text-text-secondary">
               {sleepWindow(entry) && <span>{sleepWindow(entry)}</span>}
               {entry.nap_minutes != null && entry.nap_minutes > 0 && (
                 <span>nap {entry.nap_minutes}m</span>
               )}
             </div>
             {entry.notes && (
-              <p className="mt-1 text-[11px] italic text-text-dim">
+              <p className="mt-1 text-label italic text-text-dim">
                 {entry.notes}
               </p>
             )}

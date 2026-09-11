@@ -46,7 +46,7 @@ export function MealDatePicker({ selectedDate, today, onSelect }: Props) {
         max={today}
         onChange={handleInputChange}
         aria-label="Pick meal date"
-        className="bg-transparent border border-border-subtle rounded px-2 py-1 text-[11px] text-text-secondary focus:outline-none focus:border-accent-gold"
+        className="bg-transparent border border-border-subtle rounded px-2 py-1 text-label text-text-secondary focus:outline-none focus:border-accent-gold"
       />
       <button
         type="button"
@@ -61,7 +61,7 @@ export function MealDatePicker({ selectedDate, today, onSelect }: Props) {
         <button
           type="button"
           onClick={() => onSelect(today)}
-          className="ml-1 text-[11px] text-accent-gold font-medium hover:underline"
+          className="ml-1 text-label text-accent-gold font-medium hover:underline"
         >
           Back to today
         </button>
