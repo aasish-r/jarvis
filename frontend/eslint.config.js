@@ -6,17 +6,9 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import designSystem from './eslint-rules/design-system.js'
 
-// Files that predate the design system. Each migration phase removes its own
-// files from this list. The list ends empty and this override is deleted in
-// phase 7. See docs/product/plans/2026-09-11-design-system-migration.md.
-const pendingMigration = [
-  'src/components/FeedbackModal.tsx',
-  'src/components/GoalLinkPicker.tsx',
-  'src/components/NextDayPlanningReviewModal.tsx',
-  'src/components/QuickAddModal.tsx',
-  'src/components/SuggestionReviewModal.tsx',
-]
-
+// The design-system rule is enforced across the whole frontend. New UI must be
+// built from the primitives in src/ui (see src/ui/README.md); off-system
+// colors, raw hex, arbitrary type sizes, and off-system radius/shadow fail lint.
 export default defineConfig([
   globalIgnores(['dist']),
   {
@@ -33,12 +25,6 @@ export default defineConfig([
     },
     rules: {
       'design-system/no-off-system-utilities': 'error',
-    },
-  },
-  {
-    files: pendingMigration,
-    rules: {
-      'design-system/no-off-system-utilities': 'off',
     },
   },
 ])

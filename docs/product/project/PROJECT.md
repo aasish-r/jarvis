@@ -128,6 +128,7 @@ The user can see *why* their day went the way it did — across food, training, 
 | Deterministic validator post-pass after LLM plan generation | Prevents AI hallucinating overlapping slots (project-killer PITFALLS #3) | ✓ Good (v2.0a) |
 | Proposals in localStorage (not backend table) | Simple stateless model; unlimited re-runs without cleanup | ✓ Good (v2.0a) |
 | paper.design as single UI design authority | Consistency across 6 UI phases without drift | ✓ Good (v2.0a) |
+| Enforced design system (`src/ui` primitives + local ESLint `design-system/no-off-system-utilities`) | Future components/copy stay consistent without manual review; lint rejects off-system palette, raw hex, arbitrary type, off-system radius/shadow | ✓ Good (2026-09-11) |
 
 ## Seeds for Next Milestone
 
@@ -156,4 +157,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-05-27 after v2.0a milestone*
+*Last updated: 2026-09-11 after design-system migration*

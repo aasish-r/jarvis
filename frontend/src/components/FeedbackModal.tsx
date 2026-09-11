@@ -50,10 +50,10 @@ export function FeedbackModal({ onSubmit, onSkip }: Props) {
         className="bg-bg-card rounded-lg p-8 w-[320px]"
         style={{ boxShadow: "var(--shadow-lg)" }}
       >
-        <h2 className="text-[14px] font-medium text-text-primary">
+        <h2 className="text-sm font-medium text-text-primary">
           Why did you reject this?
         </h2>
-        <p className="text-[11px] text-text-muted mt-1">
+        <p className="text-label text-text-muted mt-1">
           Optional -- helps Jarvis learn
         </p>
 
@@ -61,7 +61,7 @@ export function FeedbackModal({ onSubmit, onSkip }: Props) {
           ref={textareaRef}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          className="border border-border-default rounded-md p-2 w-full h-20 mt-4 text-[11px] font-normal resize-none focus:outline-none focus:ring-2 focus:ring-accent-gold focus:ring-offset-2"
+          className="border border-border-default rounded-md p-2 w-full h-20 mt-4 text-label font-normal resize-none focus:outline-none focus:ring-2 focus:ring-accent-gold focus:ring-offset-2"
           placeholder="e.g. I prefer deep work in the afternoon"
         />
 
@@ -69,7 +69,7 @@ export function FeedbackModal({ onSubmit, onSkip }: Props) {
           <button
             type="button"
             onClick={onSkip}
-            className="text-text-muted text-[11px] font-medium hover:text-text-primary transition-colors"
+            className="text-text-muted text-label font-medium hover:text-text-primary transition-colors"
           >
             Skip
           </button>
@@ -77,7 +77,7 @@ export function FeedbackModal({ onSubmit, onSkip }: Props) {
             type="button"
             onClick={() => onSubmit(reason)}
             disabled={reason.trim().length === 0}
-            className="bg-accent-gold text-white text-[11px] font-medium px-3 py-1.5 rounded-md disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
+            className="bg-accent-gold text-white text-label font-medium px-3 py-1.5 rounded-md disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
           >
             Send Feedback
           </button>
