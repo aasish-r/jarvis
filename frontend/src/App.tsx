@@ -20,6 +20,7 @@ import { MentalHealth } from "./pages/MentalHealth";
 import { Guidelines } from "./pages/Guidelines";
 import { Journal } from "./pages/Journal";
 import { Learnings } from "./pages/Learnings";
+import { Limitations } from "./pages/Limitations";
 import { Login } from "./pages/Login";
 import { Planner } from "./pages/Planner";
 import { SessionResolutionPage } from "./pages/SessionResolutionPage";
@@ -62,6 +63,7 @@ function App() {
             <Route path="/" element={<Today />} />
             <Route path="/journal" element={<Journal />} />
             <Route path="/learnings" element={<Learnings />} />
+            <Route path="/limitations" element={<Limitations />} />
             <Route path="/goals" element={<Goals />} />
             <Route path="/guidelines" element={<Guidelines />} />
             <Route path="/progress" element={<Progress />} />

@@ -149,6 +149,12 @@ export function TopNav({
             {userName} ▾
           </button>
           <div className="hidden group-hover:block absolute right-0 top-full mt-1 bg-bg-card border border-border-default rounded-md shadow-floating py-1 min-w-[120px] z-50">
+            <Link
+              to="/limitations"
+              className="block w-full text-left px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-chip"
+            >
+              Limitations
+            </Link>
             <button
               onClick={onLogout}
               className="block w-full text-left px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-chip"
@@ -191,6 +197,13 @@ export function TopNav({
             className="block text-sm text-text-secondary py-1"
           >
             Settings
+          </Link>
+          <Link
+            to="/limitations"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-sm text-text-secondary py-1"
+          >
+            Limitations
           </Link>
           <button
             onClick={() => {

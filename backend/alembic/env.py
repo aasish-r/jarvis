@@ -15,6 +15,7 @@ import app.domains.foods.models  # noqa: F401
 import app.domains.gcal.models  # noqa: F401
 import app.domains.goals.models  # noqa: F401
 import app.domains.health.models  # noqa: F401
+import app.domains.limitations.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401
 import app.domains.nutrition.models  # noqa: F401
 import app.domains.profiles.models  # noqa: F401

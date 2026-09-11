@@ -10,6 +10,7 @@ from app.ai.capabilities.contract import (
     UndoSpec,
     ViewReference,
 )
+from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.tasks import (
     create_task_capability,
     delete_task_capability,
@@ -40,6 +41,7 @@ def build_default_registry() -> CapabilityRegistry:
             create_task_capability,
             delete_task_capability,
             show_view_capability,
+            report_limitation_capability,
         ]
     )
 
