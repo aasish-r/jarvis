@@ -4,6 +4,7 @@ export interface UserSettings {
   enabled_widgets: string[];
   rail_collapsed_by_page: Record<string, boolean>;
   show_planner_setup: boolean;
+  allow_destructive_actions: boolean;
   telegram_chat_id: string | null;
   telegram_linked: boolean;
 }
@@ -13,6 +14,7 @@ export interface UserSettingsUpdate {
   enabled_widgets?: string[];
   rail_collapsed_by_page?: Record<string, boolean>;
   show_planner_setup?: boolean;
+  allow_destructive_actions?: boolean;
 }
 
 export interface Suggestion {
@@ -1183,11 +1185,20 @@ export interface AiPlanFeedback {
   date: string;
 }
 
+export interface ConversationAction {
+  id: string;
+  capability_name: string;
+  label: string;
+  status: "applied" | "undone" | string;
+  undoable: boolean;
+}
+
 export interface ConversationMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   view_references?: ViewReference[];
+  actions?: ConversationAction[];
   created_at: string;
 }
 
@@ -1207,5 +1218,6 @@ export type ConversationEvent =
   | { type: "thinking" }
   | { type: "token"; text: string }
   | { type: "view"; view: ViewReference }
+  | { type: "confirmation"; view: ViewReference; pending_action_id: string }
   | { type: "done"; message_id: string }
   | { type: "error"; message: string };

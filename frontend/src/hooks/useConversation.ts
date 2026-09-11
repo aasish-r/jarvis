@@ -1,9 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import {
+  approvePendingAction,
   clearConversation,
   getConversation,
+  rejectPendingAction,
   streamTurn,
+  undoAction as undoActionRequest,
 } from "../api/conversation";
 import type { ViewReference } from "../types/api";
 
@@ -20,10 +23,40 @@ export function useConversation() {
   const [error, setError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [liveViews, setLiveViews] = useState<ViewReference[]>([]);
+  const [liveConfirmations, setLiveConfirmations] = useState<ViewReference[]>([]);
   const [activeView, setActiveView] = useState<ViewReference | null>(null);
 
   const selectView = useCallback((view: ViewReference) => setActiveView(view), []);
   const closeView = useCallback(() => setActiveView(null), []);
+
+  const refreshConversation = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ["conversation"] }),
+    [queryClient],
+  );
+
+  const approvePending = useCallback(
+    async (pendingId: string) => {
+      await approvePendingAction(pendingId);
+      await refreshConversation();
+    },
+    [refreshConversation],
+  );
+
+  const rejectPending = useCallback(
+    async (pendingId: string) => {
+      await rejectPendingAction(pendingId);
+      await refreshConversation();
+    },
+    [refreshConversation],
+  );
+
+  const undoAction = useCallback(
+    async (actionId: string) => {
+      await undoActionRequest(actionId);
+      await refreshConversation();
+    },
+    [refreshConversation],
+  );
 
   const send = useCallback(
     async (message: string) => {
@@ -32,6 +65,7 @@ export function useConversation() {
       setThinking(true);
       setStreamingText("");
       setLiveViews([]);
+      setLiveConfirmations([]);
       setIsStreaming(true);
       try {
         await streamTurn(message, (event) => {
@@ -44,6 +78,9 @@ export function useConversation() {
             setLiveViews((prev) => [...prev, event.view]);
             // Open the newest View Component in the side panel as it arrives.
             setActiveView(event.view);
+          } else if (event.type === "confirmation") {
+            // Confirmations render inline in the transcript, not in the panel.
+            setLiveConfirmations((prev) => [...prev, event.view]);
           } else if (event.type === "error") {
             setError(event.message);
           }
@@ -54,15 +91,16 @@ export function useConversation() {
         // Refresh the transcript before clearing local streaming state, so the
         // streamed reply (and its persisted View References) stay visible until
         // the persisted messages land.
-        await queryClient.invalidateQueries({ queryKey: ["conversation"] });
+        await refreshConversation();
         setPendingUser(null);
         setStreamingText("");
         setThinking(false);
         setLiveViews([]);
+        setLiveConfirmations([]);
         setIsStreaming(false);
       }
     },
-    [queryClient],
+    [refreshConversation],
   );
 
   const clear = useCallback(async () => {
@@ -79,10 +117,14 @@ export function useConversation() {
     error,
     isStreaming,
     liveViews,
+    liveConfirmations,
     activeView,
     selectView,
     closeView,
     send,
     clear,
+    approvePending,
+    rejectPending,
+    undoAction,
   };
 }

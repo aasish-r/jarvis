@@ -7,6 +7,7 @@ class UserSettingsResponse(BaseModel):
     enabled_widgets: list[str]
     rail_collapsed_by_page: dict
     show_planner_setup: bool = True
+    allow_destructive_actions: bool = False
     telegram_chat_id: str | None = None
     telegram_linked: bool = False
 
@@ -23,4 +24,5 @@ class UserSettingsUpdate(BaseModel):
     enabled_widgets: list[str] | None = None
     rail_collapsed_by_page: dict | None = None
     show_planner_setup: bool | None = None
+    allow_destructive_actions: bool | None = None
     telegram_chat_id: str | None = None

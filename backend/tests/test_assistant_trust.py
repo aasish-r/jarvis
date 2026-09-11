@@ -1,0 +1,210 @@
+"""Seam 1: the agent turn with trust routing.
+
+Drives `stream_turn` with a scripted model and the real Capability registry
+against the real test database, asserting the observable effects: a reversible
+write applies (and is undoable), a destructive write stages a pending action
+instead of executing, and a destructive write is refused when the user has not
+opted in. The approval/rejection/undo routes are exercised through the HTTP
+client.
+"""
+
+import pytest
+from sqlalchemy import select
+
+from app.ai.assistant import stream_turn
+from app.ai.capabilities import build_default_registry
+from app.ai.llm import ChatChunk, ToolCall
+from app.core.auth.service import create_token
+from app.domains.assistant_actions.models import AssistantAction, PendingAction
+from app.domains.audit.models import AiAuditLog
+from app.domains.settings.service import get_or_create
+from app.domains.tasks.models import Task
+
+
+class ToolCallingLLM:
+    """Scripted model: first step calls a Capability, second answers in prose."""
+
+    def __init__(self, tool_name: str, arguments: dict):
+        self.tool_name = tool_name
+        self.arguments = arguments
+        self.calls: list[dict] = []
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.calls.append({"messages": messages, "tools": tools})
+        if len(self.calls) == 1:
+            yield ChatChunk(
+                tool_call=ToolCall(id="call_1", name=self.tool_name, arguments=self.arguments)
+            )
+        else:
+            yield ChatChunk(text="Done.")
+
+
+def _headers(user_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_token(user_id)}"}
+
+
+async def _turn(db, user_id, llm):
+    return [
+        event
+        async for event in stream_turn(db, user_id, "do the thing", llm, build_default_registry())
+    ]
+
+
+@pytest.mark.asyncio
+async def test_turn_applies_a_reversible_write_and_records_it(db, sample_user):
+    llm = ToolCallingLLM("tasks__create", {"title": "Ship ticket 25"})
+
+    await _turn(db, sample_user.id, llm)
+
+    tasks = (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+    assert [task.title for task in tasks] == ["Ship ticket 25"]
+
+    audits = (
+        (
+            await db.execute(
+                select(AiAuditLog).where(
+                    AiAuditLog.user_id == sample_user.id,
+                    AiAuditLog.action_type == "assistant_capability:tasks.create",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(audits) == 1
+
+    actions = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(actions) == 1
+    assert actions[0].capability_name == "tasks.create"
+    assert actions[0].undo_capability_name == "tasks.delete"
+    assert actions[0].status == "applied"
+
+
+@pytest.mark.asyncio
+async def test_turn_stages_a_destructive_write_instead_of_executing(db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    task = Task(user_id=sample_user.id, title="Delete me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    llm = ToolCallingLLM("tasks__delete", {"task_id": task.id})
+    events = await _turn(db, sample_user.id, llm)
+
+    still_there = await db.get(Task, task.id)
+    assert still_there is not None
+    assert still_there.title == "Delete me"
+
+    pending = (
+        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(pending) == 1
+    assert pending[0].capability_name == "tasks.delete"
+
+    confirmation = [e for e in events if e.type == "confirmation"]
+    assert len(confirmation) == 1
+    assert confirmation[0].view.component_id == "assistant.confirmation"
+    assert confirmation[0].view.params["pending_action_id"] == pending[0].id
+
+
+@pytest.mark.asyncio
+async def test_turn_refuses_a_destructive_write_when_not_allowed(db, sample_user):
+    task = Task(user_id=sample_user.id, title="Keep me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    llm = ToolCallingLLM("tasks__delete", {"task_id": task.id})
+    events = await _turn(db, sample_user.id, llm)
+
+    assert await db.get(Task, task.id) is not None
+    pending = (
+        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert pending == []
+    assert [e for e in events if e.type == "confirmation"] == []
+    # The model is told the action was refused rather than executed.
+    tool_messages = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
+    assert tool_messages and "destructive" in tool_messages[-1]["content"].lower()
+
+
+@pytest.mark.asyncio
+async def test_destructive_confirmation_approval_executes_and_discards(client, db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    task = Task(user_id=sample_user.id, title="Delete through approval", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    await _turn(db, sample_user.id, ToolCallingLLM("tasks__delete", {"task_id": task.id}))
+    pending = (
+        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+
+    response = await client.post(
+        f"/api/conversation/pending-actions/{pending.id}/approve",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    assert await db.get(Task, task.id) is None
+    assert (
+        await db.execute(select(PendingAction).where(PendingAction.id == pending.id))
+    ).scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+async def test_destructive_confirmation_rejection_discards(client, db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    task = Task(user_id=sample_user.id, title="Keep through rejection", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    await _turn(db, sample_user.id, ToolCallingLLM("tasks__delete", {"task_id": task.id}))
+    pending = (
+        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+
+    response = await client.post(
+        f"/api/conversation/pending-actions/{pending.id}/reject",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    assert await db.get(Task, task.id) is not None
+    assert (
+        await db.execute(select(PendingAction).where(PendingAction.id == pending.id))
+    ).scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+async def test_undo_route_reverses_a_reversible_write(client, db, sample_user):
+    await _turn(db, sample_user.id, ToolCallingLLM("tasks__create", {"title": "Undo me"}))
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+
+    response = await client.post(
+        f"/api/conversation/actions/{action.id}/undo",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    tasks = (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+    assert tasks == []
+    await db.refresh(action)
+    assert action.status == "undone"

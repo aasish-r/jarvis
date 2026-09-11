@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 import app.core.models  # noqa: F401
+import app.domains.assistant_actions.models  # noqa: F401
 import app.domains.audit.models  # noqa: F401
 import app.domains.comments.models  # noqa: F401
 import app.domains.conversation.models  # noqa: F401

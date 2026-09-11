@@ -2,17 +2,26 @@ import json
 import logging
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import trust
 from app.ai.assistant import AssistantEvent, get_assistant_llm, stream_turn
 from app.ai.capabilities import get_capability_registry
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.conversation.schemas import ConversationOut, MessageOut, TurnRequest
+from app.domains.assistant_actions import service as actions_service
+from app.domains.assistant_actions.models import AssistantAction
+from app.domains.conversation.schemas import (
+    ActionOut,
+    ConversationOut,
+    MessageOut,
+    TurnRequest,
+)
 from app.domains.conversation.service import (
+    append_message,
     clear_conversation,
     get_or_create_active,
     list_messages,
@@ -23,13 +32,36 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/conversation", tags=["conversation"])
 
 
+def _action_out(action: AssistantAction) -> ActionOut:
+    return ActionOut(
+        id=action.id,
+        capability_name=action.capability_name,
+        label=action.capability_name.replace(".", " ").capitalize(),
+        status=action.status,
+        undoable=action.status == "applied" and bool(action.undo_capability_name),
+    )
+
+
 async def _conversation_out(db: AsyncSession, user_id: str) -> ConversationOut:
     conversation = await get_or_create_active(db, user_id)
     messages = await list_messages(db, conversation.id)
+    actions_by_message = await actions_service.list_actions_for_messages(
+        db, [message.id for message in messages]
+    )
     return ConversationOut(
         id=conversation.id,
         status=conversation.status,
-        messages=[MessageOut.model_validate(m) for m in messages],
+        messages=[
+            MessageOut(
+                id=message.id,
+                role=message.role,
+                content=message.content,
+                view_references=message.view_references,
+                actions=[_action_out(action) for action in actions_by_message.get(message.id, [])],
+                created_at=message.created_at,
+            )
+            for message in messages
+        ],
     )
 
 
@@ -54,8 +86,10 @@ def _format_sse(event: AssistantEvent) -> str:
     payload: dict = {"type": event.type}
     if event.type == "token":
         payload["text"] = event.text
-    elif event.type == "view" and event.view is not None:
+    elif event.type in ("view", "confirmation") and event.view is not None:
         payload["view"] = event.view.to_dict()
+        if event.type == "confirmation":
+            payload["pending_action_id"] = event.pending_action_id
     elif event.type == "done" and event.message is not None:
         payload["message_id"] = event.message.id
     elif event.type == "error":
@@ -83,3 +117,120 @@ async def turn_route(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+async def _load_pending_or_404(db: AsyncSession, user_id: str, pending_id: str):
+    pending = await actions_service.get_active_pending(db, pending_id)
+    if pending is None or pending.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Pending action not found")
+    return pending
+
+
+async def _execute_pending(
+    db: AsyncSession,
+    registry,
+    user_id: str,
+    pending_id: str,
+    *,
+    reject: bool,
+) -> dict:
+    pending = await _load_pending_or_404(db, user_id, pending_id)
+    consumed = await actions_service.consume_pending(db, pending_id=pending_id)
+    if consumed is None:
+        # Lost the race (or it expired between the check and the consume).
+        raise HTTPException(status_code=409, detail="This action has already been handled")
+
+    conversation = await get_or_create_active(db, user_id)
+    if reject:
+        await append_message(db, conversation.id, "assistant", "Okay, I won't do that.")
+        return {"status": "rejected"}
+
+    capability = registry.get(pending.capability_name)
+    if capability is None:
+        raise HTTPException(status_code=409, detail="That capability is no longer available")
+    params = capability.input_schema.model_validate(pending.params)
+    try:
+        result = await trust.run_capability(
+            db,
+            user_id=user_id,
+            conversation_id=conversation.id,
+            capability=capability,
+            params=params,
+        )
+    except Exception:
+        logger.exception(
+            "Approved pending action failed pending_id=%s user=%s", pending_id, user_id
+        )
+        raise HTTPException(status_code=500, detail="Could not apply that action") from None
+
+    message = await append_message(
+        db,
+        conversation.id,
+        "assistant",
+        f"Done — {pending.summary.lower()}.",
+        view_references=[view.to_dict() for view in result.views],
+    )
+    return {"status": "approved", "message_id": message.id, "output": result.output}
+
+
+@router.post("/pending-actions/{pending_id}/approve")
+async def approve_pending_action_route(
+    pending_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    registry=Depends(get_capability_registry),
+):
+    return await _execute_pending(db, registry, current_user.id, pending_id, reject=False)
+
+
+@router.post("/pending-actions/{pending_id}/reject")
+async def reject_pending_action_route(
+    pending_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    registry=Depends(get_capability_registry),
+):
+    return await _execute_pending(db, registry, current_user.id, pending_id, reject=True)
+
+
+@router.post("/actions/{action_id}/undo")
+async def undo_action_route(
+    action_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    registry=Depends(get_capability_registry),
+):
+    action = await actions_service.get_action(db, action_id)
+    if action is None or action.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Action not found")
+    if action.status != "applied":
+        raise HTTPException(status_code=409, detail="This action has already been undone")
+    if not action.undo_capability_name:
+        raise HTTPException(status_code=409, detail="This action can't be undone")
+
+    capability = registry.get(action.undo_capability_name)
+    if capability is None:
+        raise HTTPException(status_code=409, detail="That capability is no longer available")
+    params = capability.input_schema.model_validate(action.undo_params or {})
+    conversation = await get_or_create_active(db, current_user.id)
+    try:
+        result = await trust.run_capability(
+            db,
+            user_id=current_user.id,
+            conversation_id=conversation.id,
+            capability=capability,
+            params=params,
+        )
+    except Exception:
+        logger.exception("Undo failed action_id=%s user=%s", action_id, current_user.id)
+        raise HTTPException(status_code=500, detail="Could not undo that action") from None
+
+    await actions_service.mark_undone(db, action)
+    message = await append_message(
+        db,
+        conversation.id,
+        "assistant",
+        f"Undone — {action.capability_name.replace('.', ' ')}.",
+        view_references=[view.to_dict() for view in result.views],
+    )
+    return {"status": "undone", "message_id": message.id}

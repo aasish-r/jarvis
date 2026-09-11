@@ -1,9 +1,14 @@
+import { ConfirmationCard, type ConfirmationPayload } from "./ConfirmationCard";
 import { TaskListView, type TaskListViewPayload } from "./TaskListView";
 import { registerViewComponent } from "./registry";
 
 export * from "./registry";
 export * from "./ViewComponentHost";
 export * from "./TaskListView";
+export * from "./ConfirmationCard";
+export * from "./ViewActionsContext";
+
+export const CONFIRMATION_COMPONENT_ID = "assistant.confirmation";
 
 let registered = false;
 
@@ -14,6 +19,11 @@ function registerDefaultViewComponents(): void {
     id: "tasks.list",
     title: "Task list",
     component: TaskListView,
+  });
+  registerViewComponent<ConfirmationPayload>({
+    id: CONFIRMATION_COMPONENT_ID,
+    title: "Confirm action",
+    component: ConfirmationCard,
   });
 }
 

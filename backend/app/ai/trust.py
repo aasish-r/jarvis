@@ -1,0 +1,168 @@
+"""Permission-scope enforcement for Capabilities.
+
+This is the trust spine (ticket #25). A Capability's declared scope decides how
+its invocation routes:
+
+- ``read`` runs freely.
+- ``write`` auto-applies and, when it declares an ``UndoSpec``, is recorded so
+  the user can undo it from the Conversation.
+- ``destructive`` is refused unless the user has enabled destructive actions,
+  in which case it is staged as a persisted ``PendingAction`` and only runs on
+  approval.
+
+Every write/destructive execution is recorded in the AI audit log. The atomic
+pending-action consume pattern is inherited from the Telegram flow.
+"""
+
+import enum
+import json
+import logging
+from dataclasses import dataclass
+from datetime import date, time
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.audit import log_llm_call
+from app.ai.capabilities.contract import (
+    Capability,
+    CapabilityContext,
+    CapabilityResult,
+    PermissionScope,
+)
+from app.domains.assistant_actions import service as actions_service
+from app.domains.assistant_actions.models import AssistantAction, PendingAction
+
+logger = logging.getLogger(__name__)
+
+
+class TrustOutcome(enum.StrEnum):
+    executed = "executed"
+    staged = "staged"
+    blocked = "blocked"
+
+
+@dataclass
+class TrustResult:
+    outcome: TrustOutcome
+    result: CapabilityResult | None = None
+    pending: PendingAction | None = None
+    action: AssistantAction | None = None
+    message: str = ""
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(item) for item in value]
+    if isinstance(value, date | time):
+        return value.isoformat()
+    return value
+
+
+def _summarize(capability: Capability) -> str:
+    description = capability.description.strip().rstrip(".")
+    first_sentence = description.split(".")[0].strip()
+    return first_sentence or capability.name.replace(".", " ").capitalize()
+
+
+async def _audit(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    conversation_id: str | None,
+    capability: Capability,
+    params: dict,
+    output: dict,
+) -> None:
+    await log_llm_call(
+        db,
+        user_id,
+        action_type=f"assistant_capability:{capability.name}",
+        input_summary=f"assistant called {capability.name} with {json.dumps(_jsonable(params))}",
+        output_data={
+            "capability": capability.name,
+            "permission_scope": capability.permission_scope.value,
+            "conversation_id": conversation_id,
+            "params": _jsonable(params),
+            "result": _jsonable(output),
+        },
+        model_used="assistant_capability",
+    )
+
+
+async def run_capability(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    conversation_id: str | None,
+    capability: Capability,
+    params,
+) -> CapabilityResult:
+    """Run a Capability, bypassing the trust gate, and audit if it mutates.
+
+    Used for approved destructive actions and undos, where the user's explicit
+    click *is* the confirmation.
+    """
+    result = await capability.run(CapabilityContext(db=db, user_id=user_id), params)
+    if capability.permission_scope is not PermissionScope.read:
+        await _audit(
+            db,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            capability=capability,
+            params=params.model_dump(mode="json"),
+            output=result.output,
+        )
+    return result
+
+
+async def execute(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    conversation_id: str | None,
+    capability: Capability,
+    params,
+    allow_destructive: bool,
+) -> TrustResult:
+    """Route one Capability invocation through its permission scope."""
+    if capability.permission_scope is PermissionScope.destructive:
+        if not allow_destructive:
+            message = (
+                f"'{capability.name}' is a destructive action and destructive "
+                "actions are turned off in settings, so it was not performed."
+            )
+            logger.info("Destructive capability blocked user=%s cap=%s", user_id, capability.name)
+            return TrustResult(TrustOutcome.blocked, message=message)
+        summary = _summarize(capability)
+        pending = await actions_service.create_pending(
+            db,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            capability_name=capability.name,
+            params=params.model_dump(mode="json"),
+            summary=summary,
+        )
+        return TrustResult(TrustOutcome.staged, pending=pending, message=summary)
+
+    result = await run_capability(
+        db,
+        user_id=user_id,
+        conversation_id=conversation_id,
+        capability=capability,
+        params=params,
+    )
+    action = None
+    if capability.permission_scope is PermissionScope.write and result.undo is not None:
+        action = await actions_service.record_action(
+            db,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            capability_name=capability.name,
+            params=params.model_dump(mode="json"),
+            undo_capability_name=result.undo.capability,
+            undo_params=result.undo.params,
+        )
+    return TrustResult(TrustOutcome.executed, result=result, action=action)

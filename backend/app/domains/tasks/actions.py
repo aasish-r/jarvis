@@ -14,7 +14,9 @@ from app.domains.audit.models import AiAuditLog
 from app.domains.comments.service import create_comment
 from app.domains.tasks.service import (
     complete_task,
+    create_task,
     defer_task,
+    delete_task,
     get_task,
     schedule_task,
     skip_task,
@@ -103,13 +105,61 @@ async def _handle_comment(db, user_id, task_id, payload):
     return {"task_id": task_id, "comment_id": getattr(c, "id", None)}
 
 
+# The domain fields a create action may carry. Anything else (dispatch metadata,
+# Telegram-specific keys) is ignored so the payload can be reused across callers.
+_CREATE_FIELDS = frozenset(
+    {
+        "title",
+        "description",
+        "priority",
+        "status",
+        "due_date",
+        "goal_id",
+        "life_area",
+        "source_id",
+        "ai_reasoning",
+        "estimated_minutes",
+        "effort_level",
+        "effort_category",
+        "scheduled_date",
+        "scheduled_time",
+    }
+)
+
+
+async def _handle_create(db, user_id, task_id, payload):
+    data = {key: value for key, value in payload.items() if key in _CREATE_FIELDS}
+    if not data.get("title"):
+        raise ValueError("title required for create action")
+    for key in ("due_date", "scheduled_date"):
+        if isinstance(data.get(key), str):
+            data[key] = date.fromisoformat(data[key])
+    if isinstance(data.get("scheduled_time"), str):
+        data["scheduled_time"] = time.fromisoformat(data["scheduled_time"])
+    task = await create_task(db, user_id, data)
+    return {"task_id": task.id, "title": task.title}
+
+
+async def _handle_delete(db, user_id, task_id, payload):
+    task = await _load_task(db, user_id, task_id)
+    title = task.title
+    await delete_task(db, task)
+    return {"task_id": task_id, "title": title}
+
+
 ACTION_HANDLERS = {
+    "create": _handle_create,
     "complete": _handle_complete,
     "skip": _handle_skip,
     "defer": _handle_defer,
     "schedule": _handle_schedule,
     "comment": _handle_comment,
+    "delete": _handle_delete,
 }
+
+
+# Actions that have no target task (the handler creates the row).
+_TARGETLESS_ACTIONS = frozenset({"create"})
 
 
 async def apply_task_action(
@@ -117,39 +167,43 @@ async def apply_task_action(
     user_id: str,
     *,
     action: str,
-    target_task_id: str,
-    confidence: float,
-    auto_applied: bool,
-    payload: dict,
+    target_task_id: str | None = None,
+    confidence: float = 1.0,
+    auto_applied: bool = True,
+    payload: dict | None = None,
+    record_audit: bool = True,
 ) -> dict:
-    """Apply a task action. Dispatches to the appropriate handler then writes
-    an ai_audit_logs row capturing target/confidence/auto_applied/detail.
+    """Apply a task action. Dispatches to the appropriate handler and, unless
+    the caller already audits (``record_audit=False``), writes an
+    ai_audit_logs row capturing target/confidence/auto_applied/detail.
     """
+    payload = payload or {}
     handler = ACTION_HANDLERS.get(action)
     if handler is None:
         raise ValueError(f"Unknown task action: {action}")
-    if not target_task_id:
+    if action not in _TARGETLESS_ACTIONS and not target_task_id:
         raise ValueError("target_task_id required")
 
     detail = await handler(db, user_id, target_task_id, payload)
 
-    # AiAuditLog has required NOT NULL fields: action_type, input_summary,
-    # output_data, model_used. Pack the dispatch metadata into output_data.
-    audit = AiAuditLog(
-        user_id=user_id,
-        action_type=f"task_action:{action}",
-        input_summary=f"task_action {action} target={target_task_id}",
-        output_data={
-            "target_task_id": target_task_id,
-            "confidence": confidence,
-            "auto_applied": auto_applied,
-            "payload": _jsonable(payload),
-            "detail": detail,
-        },
-        model_used="task_action_dispatcher",
-    )
-    db.add(audit)
-    await db.flush()
+    if record_audit:
+        # AiAuditLog has required NOT NULL fields: action_type, input_summary,
+        # output_data, model_used. Pack the dispatch metadata into output_data.
+        audit = AiAuditLog(
+            user_id=user_id,
+            action_type=f"task_action:{action}",
+            input_summary=f"task_action {action} target={target_task_id}",
+            output_data={
+                "target_task_id": target_task_id,
+                "confidence": confidence,
+                "auto_applied": auto_applied,
+                "payload": _jsonable(payload),
+                "detail": detail,
+            },
+            model_used="task_action_dispatcher",
+        )
+        db.add(audit)
+        await db.flush()
 
     logger.info(
         "task_action applied user=%s action=%s task=%s conf=%.2f auto=%s",

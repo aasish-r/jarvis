@@ -20,6 +20,7 @@ const PAYLOADS: Record<string, ViewPayload> = {
 describe("View Component registry", () => {
   it("maps a component id to a registered component", () => {
     expect(getViewComponent("tasks.list")).toBeDefined();
+    expect(getViewComponent("assistant.confirmation")).toBeDefined();
     expect(getViewComponent("does.not.exist")).toBeUndefined();
   });
 

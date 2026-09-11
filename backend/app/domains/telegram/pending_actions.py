@@ -4,6 +4,7 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.pending import consume_pending_row
 from app.domains.telegram.pending_actions_models import PendingTelegramAction
 
 PENDING_ACTION_TTL_SECONDS = 3600
@@ -62,16 +63,4 @@ async def consume(db: AsyncSession, *, pending_id: str) -> PendingTelegramAction
     Returns None if the row doesn't exist or has expired. Use this as the
     gate before dispatching: only one caller can succeed.
     """
-    now = datetime.now(UTC)
-    result = await db.execute(
-        sa_delete(PendingTelegramAction)
-        .where(
-            PendingTelegramAction.id == pending_id,
-            PendingTelegramAction.expires_at > now,
-        )
-        .returning(PendingTelegramAction)
-        .execution_options(synchronize_session=False)
-    )
-    row = result.scalar_one_or_none()
-    await db.flush()
-    return row
+    return await consume_pending_row(db, PendingTelegramAction, pending_id)

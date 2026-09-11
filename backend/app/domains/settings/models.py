@@ -24,6 +24,7 @@ class UserSettings(Base):
     )
     rail_collapsed_by_page: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     show_planner_setup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    allow_destructive_actions: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     telegram_chat_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
