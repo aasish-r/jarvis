@@ -11,6 +11,7 @@ from app.ai.capabilities.contract import (
     ViewReference,
 )
 from app.ai.capabilities.limitations import report_limitation_capability
+from app.ai.capabilities.planner import plan_day_capability
 from app.ai.capabilities.tasks import (
     complete_task_capability,
     create_task_capability,
@@ -54,6 +55,7 @@ def build_default_registry() -> CapabilityRegistry:
             reorder_task_capability,
             delete_task_capability,
             restore_task_capability,
+            plan_day_capability,
             show_view_capability,
             report_limitation_capability,
         ]
