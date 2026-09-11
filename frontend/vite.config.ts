@@ -13,7 +13,10 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    environment: "jsdom",
+    // happy-dom is several times cheaper to construct per test file than jsdom,
+    // which dominates this suite's runtime. Files that need jsdom semantics opt
+    // back in with a `// @vitest-environment jsdom` docblock.
+    environment: "happy-dom",
     setupFiles: "./src/test-setup.ts",
   },
 });
