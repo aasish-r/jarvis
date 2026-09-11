@@ -23,7 +23,7 @@ export function TaskBacklogPeek({ data }: Props) {
         {overdue > 0 ? ` · ${overdue} overdue` : ""}
       </p>
       {oldest && (
-        <p className="text-[11px] text-text-dim italic">
+        <p className="text-label text-text-dim italic">
           Oldest: "{oldest.title}" ({oldest.days_overdue}d)
         </p>
       )}

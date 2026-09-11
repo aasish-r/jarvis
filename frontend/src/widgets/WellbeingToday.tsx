@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { Chip } from "../ui";
 
 interface Props {
   data: Record<string, unknown>;
@@ -8,19 +9,6 @@ interface TopDomain {
   domain: string;
   category: string;
   active_seconds: number;
-}
-
-const CATEGORY_CLASSES: Record<string, string> = {
-  social: "bg-rose-100 text-rose-700",
-  entertainment: "bg-amber-100 text-amber-700",
-  news: "bg-sky-100 text-sky-700",
-  shopping: "bg-emerald-100 text-emerald-700",
-  productivity: "bg-violet-100 text-violet-700",
-  other: "bg-slate-100 text-slate-700",
-};
-
-function categoryClass(category: string): string {
-  return CATEGORY_CLASSES[category] ?? CATEGORY_CLASSES.other;
 }
 
 function formatMinutes(activeSeconds: number): string {
@@ -71,7 +59,7 @@ export function WellbeingToday({ data }: Props) {
         <p className="text-text-dim italic">No browsing tracked today.</p>
         <Link
           to="/settings"
-          className="text-text-muted hover:text-text-primary text-[11px] underline-offset-2 hover:underline"
+          className="text-text-muted hover:text-text-primary text-label underline-offset-2 hover:underline"
         >
           Set up tracking
         </Link>
@@ -94,16 +82,17 @@ export function WellbeingToday({ data }: Props) {
       {topDomains.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {topDomains.map((d) => (
-            <span
+            <Chip
               key={d.domain}
-              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] ${categoryClass(d.category)}`}
+              size="sm"
+              shape="rail"
               title={`${d.category} · ${formatMinutes(d.active_seconds)}`}
             >
               <span className="font-medium">{d.domain}</span>
               <span className="opacity-70">
                 {formatMinutes(d.active_seconds)}
               </span>
-            </span>
+            </Chip>
           ))}
         </div>
       )}

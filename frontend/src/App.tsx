@@ -1,4 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -30,6 +31,12 @@ import { Today } from "./pages/Today";
 import Settings from "./pages/Settings";
 import Tasks from "./pages/Tasks";
 
+// Dev-only living style guide. The branch is statically removed in production,
+// so the DesignSystem chunk is not shipped.
+const DesignSystem = import.meta.env.DEV
+  ? lazy(() => import("./pages/DesignSystem"))
+  : null;
+
 function App() {
   const { user, loading, login, register, logout } = useAuth();
 
@@ -53,6 +60,16 @@ function App() {
               )
             }
           />
+          {DesignSystem ? (
+            <Route
+              path="/design-system"
+              element={
+                <Suspense fallback={null}>
+                  <DesignSystem />
+                </Suspense>
+              }
+            />
+          ) : null}
           <Route
             element={
               <ProtectedRoute user={user} loading={loading}>
