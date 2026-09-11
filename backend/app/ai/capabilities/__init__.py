@@ -9,6 +9,7 @@ from app.ai.capabilities.contract import (
     PermissionScope,
     ViewReference,
 )
+from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.tasks import list_tasks_capability
 from app.ai.capabilities.views import VIEW_COMPONENTS, show_view_capability
 
@@ -28,7 +29,9 @@ __all__ = [
 
 def build_default_registry() -> CapabilityRegistry:
     """A fresh registry with the product's Capabilities registered."""
-    return CapabilityRegistry([list_tasks_capability, show_view_capability])
+    return CapabilityRegistry(
+        [list_tasks_capability, show_view_capability, report_limitation_capability]
+    )
 
 
 def get_capability_registry() -> CapabilityRegistry:

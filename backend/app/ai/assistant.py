@@ -24,6 +24,7 @@ from app.domains.conversation.service import (
     get_or_create_active,
     list_messages,
 )
+from app.domains.limitations.service import record_limitation
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,10 @@ ASSISTANT_SYSTEM_PROMPT = (
     "life-management app. Answer in plain, friendly language and keep replies short. "
     "You can call the offered tools to look things up and to render view components "
     "in the user's side panel. When you call a tool, wait for its result before "
-    "answering. Never invent data a tool can provide."
+    "answering. Never invent data a tool can provide. If the user asks for something "
+    "none of your tools can do, first call assistant__report_limitation with a short "
+    "summary of what they wanted, then tell them plainly and kindly that you cannot "
+    "do that yet. Never invent a tool or pretend you did something you could not."
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused
@@ -102,6 +106,7 @@ async def stream_turn(
 
     text_parts: list[str] = []
     views: list[ViewReference] = []
+    recorded_unknown: set[str] = set()
     try:
         for _ in range(MAX_CAPABILITY_STEPS):
             chunks: list[str] = []
@@ -126,6 +131,20 @@ async def stream_turn(
             for call in tool_calls:
                 result, error = await _execute_capability(registry, context, call)
                 if error is not None:
+                    if (
+                        registry.resolve_tool(call.name) is None
+                        and call.name not in recorded_unknown
+                    ):
+                        # The model reached for a Capability that does not exist:
+                        # a strong signal of an unmet intent. Capture it once per
+                        # turn so the user's request is visible for review.
+                        recorded_unknown.add(call.name)
+                        await record_limitation(
+                            db,
+                            user_id,
+                            message,
+                            call.name.replace("__", "."),
+                        )
                     chat_messages.append(
                         {
                             "role": "tool",
