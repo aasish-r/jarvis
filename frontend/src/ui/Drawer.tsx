@@ -8,9 +8,10 @@ interface Props {
   title?: ReactNode;
   children: ReactNode;
   className?: string;
+  testId?: string;
 }
 
-export function Drawer({ open, onClose, title, children, className }: Props) {
+export function Drawer({ open, onClose, title, children, className, testId }: Props) {
   if (!open) return null;
 
   return (
@@ -23,6 +24,7 @@ export function Drawer({ open, onClose, title, children, className }: Props) {
       <aside
         role="complementary"
         aria-label={typeof title === "string" ? title : undefined}
+        data-testid={testId}
         className={cn(
           "relative flex w-full max-w-[440px] flex-col border-l border-border-default bg-bg-rail shadow-floating",
           className,

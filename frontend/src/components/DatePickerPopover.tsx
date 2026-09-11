@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
+import { Button, Popover } from "../ui";
 
 interface Props {
   x: number;
@@ -18,53 +19,34 @@ function toIso(d: Date): string {
 
 export function DatePickerPopover({ x, y, onConfirm, onCancel }: Props) {
   const [date, setDate] = useState<Date | null>(new Date());
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleMouseDown(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onCancel();
-      }
-    }
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onCancel();
-    }
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [onCancel]);
 
   return (
-    <div
-      ref={ref}
-      style={{ left: x, top: y }}
-      className="fixed z-50 bg-bg-card border border-border-default rounded-md shadow-floating p-3"
+    <Popover
+      open
+      onClose={onCancel}
+      x={x}
+      y={y}
+      role="dialog"
+      padded={false}
+      className="p-3"
     >
       <DatePicker
         selected={date}
         onChange={(d: Date | null) => setDate(d)}
         inline
       />
-      <div className="flex justify-end gap-2 mt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="border border-border-default text-text-muted px-3 py-1 rounded text-xs"
-        >
+      <div className="mt-2 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onCancel}>
           Cancel
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="sm"
           disabled={!date}
           onClick={() => date && onConfirm(toIso(date))}
-          className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs disabled:opacity-50"
         >
           Schedule
-        </button>
+        </Button>
       </div>
-    </div>
+    </Popover>
   );
 }

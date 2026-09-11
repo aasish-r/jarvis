@@ -12,11 +12,19 @@ import { cn } from "./cn";
 interface PopoverProps {
   open: boolean;
   onClose: () => void;
-  anchorRef: RefObject<HTMLElement | null>;
+  /** Anchor element to position against. Mutually exclusive with x/y. */
+  anchorRef?: RefObject<HTMLElement | null>;
+  /** Explicit viewport coordinates (e.g. cursor position). */
+  x?: number;
+  y?: number;
   align?: "start" | "end";
   width?: number | "anchor";
   role?: string;
   className?: string;
+  /** Forwarded panel ref, e.g. to move focus into the popover on open. */
+  panelRef?: RefObject<HTMLDivElement | null>;
+  /** Menu-style vertical padding. Set false for form panels. */
+  padded?: boolean;
   children: ReactNode;
 }
 
@@ -24,36 +32,54 @@ export function Popover({
   open,
   onClose,
   anchorRef,
+  x,
+  y,
   align = "start",
   width = "anchor",
   role = "menu",
   className,
+  panelRef: externalRef,
+  padded = true,
   children,
 }: PopoverProps) {
-  const panelRef = useRef<HTMLDivElement>(null);
+  const internalRef = useRef<HTMLDivElement>(null);
+  const panelRef = externalRef ?? internalRef;
 
   useLayoutEffect(() => {
     if (!open) return;
-    const anchor = anchorRef.current;
     const panel = panelRef.current;
-    if (!anchor || !panel) return;
-    const rect = anchor.getBoundingClientRect();
-    const panelWidth = typeof width === "number" ? width : rect.width;
-    const left = Math.max(
-      8,
-      Math.min(
-        align === "end" ? rect.right - panelWidth : rect.left,
-        window.innerWidth - panelWidth - 8,
-      ),
-    );
-    let top = rect.bottom + 4;
-    if (top + panel.offsetHeight > window.innerHeight - 8) {
-      top = Math.max(8, rect.top - panel.offsetHeight - 4);
+    if (!panel) return;
+
+    const rect = anchorRef?.current?.getBoundingClientRect();
+    let panelWidth = panel.offsetWidth;
+    if (typeof width === "number") {
+      panelWidth = width;
+      panel.style.width = `${width}px`;
+    } else if (width === "anchor" && rect) {
+      panelWidth = rect.width;
+      panel.style.width = `${panelWidth}px`;
     }
-    panel.style.top = `${top}px`;
+
+    let left: number;
+    let top: number;
+    if (typeof x === "number" && typeof y === "number") {
+      left = x;
+      top = y;
+    } else if (rect) {
+      left = align === "end" ? rect.right - panelWidth : rect.left;
+      top = rect.bottom + 4;
+      if (top + panel.offsetHeight > window.innerHeight - 8) {
+        top = Math.max(8, rect.top - panel.offsetHeight - 4);
+      }
+    } else {
+      return;
+    }
+
+    left = Math.max(8, Math.min(left, window.innerWidth - panelWidth - 8));
+    top = Math.max(8, Math.min(top, window.innerHeight - panel.offsetHeight - 8));
     panel.style.left = `${left}px`;
-    panel.style.width = `${panelWidth}px`;
-  }, [open, align, width, anchorRef]);
+    panel.style.top = `${top}px`;
+  }, [open, align, width, anchorRef, x, y, panelRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -61,7 +87,7 @@ export function Popover({
       const target = event.target as Node;
       if (
         panelRef.current?.contains(target) ||
-        anchorRef.current?.contains(target)
+        anchorRef?.current?.contains(target)
       ) {
         return;
       }
@@ -76,7 +102,7 @@ export function Popover({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, onClose, anchorRef]);
+  }, [open, onClose, anchorRef, panelRef]);
 
   if (!open) return null;
 
@@ -86,7 +112,8 @@ export function Popover({
       role={role}
       style={{ position: "fixed" }}
       className={cn(
-        "z-50 rounded-md border border-border-default bg-bg-card py-1 shadow-floating outline-none",
+        "z-50 rounded-md border border-border-default bg-bg-card shadow-floating outline-none",
+        padded && "py-1",
         className,
       )}
     >
