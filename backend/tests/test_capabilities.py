@@ -37,6 +37,7 @@ def test_registry_exposes_tool_definitions_with_flat_schemas():
 
     assert "tasks__list" in definitions
     assert "view__show" in definitions
+    assert "assistant__report_limitation" in definitions
     assert definitions["tasks__list"]["function"]["parameters"]["type"] == "object"
 
 
