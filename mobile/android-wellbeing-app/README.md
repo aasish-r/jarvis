@@ -30,20 +30,32 @@ must use it.
 
 Firebase App Distribution is the current install channel: free, no Play review, and testers get in-app update prompts.
 
-One-time owner setup:
+One-time owner setup (already done for this project):
 
-1. `npx --yes firebase-tools login` and select the `jarvis-495510` project.
+1. `npx --yes firebase-tools login` and select the `jarvis-495510` project, or rely on gcloud ADC — `distribute.sh` picks it up automatically.
 2. Enable the Firebase App Testers API: https://console.cloud.google.com/apis/library/firebaseapptesters.googleapis.com?project=jarvis-495510
-3. In the Firebase console → App Distribution → Testers & Groups, create group `jarvis-testers` and add tester emails.
+3. Manage testers with the CLI, for example:
+   `npx --yes firebase-tools appdistribution:testers:add --group-alias jarvis-testers someone@example.com`
 
-Then ship a build:
+Then ship a build locally:
 
 ```bash
 ./distribute.sh "Release notes for this build"
 ```
 
 It signs a release APK (`assembleRelease`) and uploads it to group `jarvis-testers`. Override the target app or group with
-`FIREBASE_APP_ID` / `FIREBASE_TESTER_GROUPS`.
+`FIREBASE_APP_ID` / `FIREBASE_TESTER_GROUPS`, and the version with `JARVIS_VERSION_NAME` / `JARVIS_VERSION_CODE`:
+
+```bash
+JARVIS_VERSION_NAME=1.2.0 JARVIS_VERSION_CODE=42 ./distribute.sh "notes"
+```
+
+### CI release
+
+Pushing a tag like `app-v1.2.0` runs `.github/workflows/android-release.yml`, which builds, signs, and distributes to
+`jarvis-testers` and derives `versionName` from the tag. Run it manually from the Actions tab (`workflow_dispatch`) to pass
+custom release notes or a different group. CI authenticates through the existing GCP Workload Identity Federation setup and
+signs with the `ANDROID_*` secrets.
 
 Tester onboarding:
 
