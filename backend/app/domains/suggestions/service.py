@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.enrich import is_low_quality_meal_extraction
 from app.ai.extraction import ExtractionEngine
 from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import LiteLLMClient
@@ -852,6 +853,28 @@ async def materialize_or_stage_extracted_item(
         raise LookupError("Input source not found")
     if item.type in HEALTH_SUGGESTION_DOMAINS and source.type != "journal":
         raise ValueError("Health extraction must come from a journal entry")
+
+    # Low-quality meal gate: a meal whose enrichment left an ingredient
+    # unresolved or a computed ingredient at 0 kcal (e.g. unit conversion
+    # failed) carries a wrong-or-missing total. It must NEVER auto-commit just
+    # because the LLM was confident — stage it in the bell so the user can
+    # correct it. Restores the 2026-05-17 guard the 2026-09-03 confidence-gate
+    # refactor dropped; catches the 2026-09-11 "800g millet curd rice → 240 kcal"
+    # misextraction on the fitness-page capture path.
+    if item.type == "meal" and is_low_quality_meal_extraction(item.parsed_data):
+        suggestion = await create_suggestion(
+            db,
+            user_id,
+            {
+                "input_source_id": input_source_id,
+                "type": item.type,
+                "body_text": item.body_text,
+                "parsed_data": item.parsed_data or {},
+                "goal_id": item.goal_id,
+                "confidence": item.confidence,
+            },
+        )
+        return MaterializationOutcome(suggestion=suggestion)
 
     materialization_input = Suggestion(
         user_id=user_id,
