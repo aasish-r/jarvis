@@ -25,6 +25,9 @@ interface PopoverProps {
   panelRef?: RefObject<HTMLDivElement | null>;
   /** Menu-style vertical padding. Set false for form panels. */
   padded?: boolean;
+  /** Hover passthrough for hover-driven menus. */
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
   children: ReactNode;
 }
 
@@ -40,6 +43,8 @@ export function Popover({
   className,
   panelRef: externalRef,
   padded = true,
+  onMouseEnter,
+  onMouseLeave,
   children,
 }: PopoverProps) {
   const internalRef = useRef<HTMLDivElement>(null);
@@ -111,6 +116,8 @@ export function Popover({
       ref={panelRef}
       role={role}
       style={{ position: "fixed" }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       className={cn(
         "z-50 rounded-md border border-border-default bg-bg-card shadow-floating outline-none",
         padded && "py-1",

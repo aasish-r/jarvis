@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { MenuItem, Popover } from "../ui";
 import { VerbDropdown } from "./VerbDropdown";
 
 interface Props {
@@ -51,7 +52,10 @@ export function TopNav({
   onToggleRail,
 }: Props) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLButtonElement>(null);
 
   return (
     <header className="h-14 bg-bg-card border-b border-border-subtle px-4 md:px-8 flex items-center justify-between shrink-0">
@@ -144,24 +148,40 @@ export function TopNav({
             Jarvis
           </button>
         )}
-        <div className="relative group hidden md:block">
-          <button className="text-label text-text-muted hover:text-text-primary">
+        <div className="hidden md:block">
+          <button
+            ref={userMenuRef}
+            onClick={() => setUserMenuOpen((open) => !open)}
+            className="text-label text-text-muted hover:text-text-primary"
+            aria-haspopup="menu"
+            aria-expanded={userMenuOpen}
+          >
             {userName} ▾
           </button>
-          <div className="hidden group-hover:block absolute right-0 top-full mt-1 bg-bg-card border border-border-default rounded-md shadow-floating py-1 min-w-[120px] z-50">
-            <Link
-              to="/limitations"
-              className="block w-full text-left px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-chip"
+          <Popover
+            open={userMenuOpen}
+            onClose={() => setUserMenuOpen(false)}
+            anchorRef={userMenuRef}
+            align="end"
+            width={140}
+          >
+            <MenuItem
+              onClick={() => {
+                setUserMenuOpen(false);
+                navigate("/limitations");
+              }}
             >
               Limitations
-            </Link>
-            <button
-              onClick={onLogout}
-              className="block w-full text-left px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-chip"
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                setUserMenuOpen(false);
+                onLogout();
+              }}
             >
               Log out
-            </button>
-          </div>
+            </MenuItem>
+          </Popover>
         </div>
       </div>
 
