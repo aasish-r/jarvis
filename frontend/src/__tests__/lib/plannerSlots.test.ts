@@ -7,11 +7,11 @@ import {
   durationMinutes,
   normalizeSlotTitle,
 } from "../../lib/plannerSlots";
-import type { PlannerTaskSummary } from "../../types/api";
+import type { TaskSummaryOut } from "../../types/planner";
 
 function makeTask(
-  overrides: Partial<PlannerTaskSummary> = {},
-): PlannerTaskSummary {
+  overrides: Partial<TaskSummaryOut> = {},
+): TaskSummaryOut {
   return {
     id: "task-1",
     title: "Write launch notes",

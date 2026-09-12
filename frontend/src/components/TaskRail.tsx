@@ -4,18 +4,19 @@ import {
   SortableContext,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import type { GuidelineProgress, PlannerTaskSummary, Task } from "../types/api";
+import type { GuidelineProgress, TaskSummaryOut } from "../types/planner";
+import type { TaskResponse } from "../types/tasks";
 import { DraggableTaskChip } from "./DraggableTaskChip";
 import { UrgencySection } from "./UrgencySection";
 
 interface Props {
-  unscheduledTasks: PlannerTaskSummary[];
+  unscheduledTasks: TaskSummaryOut[];
   guidelines: GuidelineProgress[];
   selectedDate: string;
 }
 
 /** Map PlannerTaskSummary to Task-compatible shape for DraggableTaskChip */
-function toChipTask(task: PlannerTaskSummary): Task {
+function toChipTask(task: TaskSummaryOut): TaskResponse {
   return {
     id: task.id,
     user_id: "",
@@ -57,9 +58,9 @@ export function TaskRail({
   void guidelines;
 
   const { overdue, today, upcoming } = useMemo(() => {
-    const o: PlannerTaskSummary[] = [];
-    const t: PlannerTaskSummary[] = [];
-    const u: PlannerTaskSummary[] = [];
+    const o: TaskSummaryOut[] = [];
+    const t: TaskSummaryOut[] = [];
+    const u: TaskSummaryOut[] = [];
 
     for (const task of unscheduledTasks) {
       if (task.due_date && task.due_date < selectedDate) {
@@ -72,7 +73,7 @@ export function TaskRail({
     }
 
     // Sort each tier by priority ASC
-    const byPriority = (a: PlannerTaskSummary, b: PlannerTaskSummary) =>
+    const byPriority = (a: TaskSummaryOut, b: TaskSummaryOut) =>
       a.priority - b.priority;
     o.sort(byPriority);
     t.sort(byPriority);
@@ -81,7 +82,7 @@ export function TaskRail({
     return { overdue: o, today: t, upcoming: u };
   }, [unscheduledTasks, selectedDate]);
 
-  const sumMinutes = (tasks: PlannerTaskSummary[]) =>
+  const sumMinutes = (tasks: TaskSummaryOut[]) =>
     tasks.reduce((acc, t) => acc + (t.estimated_minutes ?? 0), 0);
 
   if (unscheduledTasks.length === 0) {

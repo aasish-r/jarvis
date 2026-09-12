@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Goal, Task, TaskEvent } from "../types/api";
+import type { GoalResponse } from "../types/goals";
+import type { TaskEvent, TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
   updateTask: vi.fn(),
@@ -35,7 +36,7 @@ import {
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 
-function makeTask(overrides: Partial<Task> = {}): Task {
+function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
     id: "task-1",
     user_id: "u1",
@@ -64,7 +65,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
   };
 }
 
-function makeGoal(overrides: Partial<Goal> = {}): Goal {
+function makeGoal(overrides: Partial<GoalResponse> = {}): GoalResponse {
   return {
     id: "g-" + Math.random().toString(36).slice(2),
     name: "A goal",
@@ -83,7 +84,7 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
   };
 }
 
-function renderModal(task: Task) {
+function renderModal(task: TaskResponse) {
   const onClose = vi.fn();
   const onUpdate = vi.fn();
   const client = new QueryClient({

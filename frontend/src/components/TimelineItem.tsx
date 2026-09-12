@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { ProposedBlock } from "../types/api";
+import type { ProposedBlock } from "../types/planner";
 
 interface Props {
   block: ProposedBlock;

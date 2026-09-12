@@ -1,10 +1,10 @@
 import type { DragEndEvent } from "@dnd-kit/core";
 import { useSyncExternalStore } from "react";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 
 interface TasksPageState {
   onDragEnd: ((e: DragEndEvent) => void) | null;
-  openTaskDetail: ((task: Task) => void) | null;
+  openTaskDetail: ((task: TaskResponse) => void) | null;
   removeSuggestion: ((taskId: string) => void) | null;
   /**
    * Phase 6 Plan 03 (UI-SPEC I-03 / D-06):

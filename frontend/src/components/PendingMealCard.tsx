@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { IngredientEditor } from "./IngredientEditor";
-import type { MealIngredient, Suggestion } from "../types/api";
+import type { Suggestion } from "../types/api";
+import type { MealIngredient } from "../types/fitness";
 
 interface ParsedMeal {
   meal_name?: string | null;

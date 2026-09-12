@@ -5,7 +5,7 @@ import {
   listGuidelines,
   updateGuideline,
 } from "../api/guidelines";
-import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/api";
+import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/guidelines";
 
 const QUERY_KEY = ["guidelines", "active"] as const;
 

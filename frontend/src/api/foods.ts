@@ -1,10 +1,4 @@
-import type {
-  FoodItem,
-  FoodsSearchResponse,
-  UnitConversionCreate,
-  UnitConversionResponse,
-  UserCorrectionRequest,
-} from "../types/api";
+import type { FoodItem, FoodsSearchResponse, UnitConversionCreate, UnitConversionResponse, UserCorrectionRequest } from "../types/fitness";
 import api from "./client";
 
 export async function searchFoods(

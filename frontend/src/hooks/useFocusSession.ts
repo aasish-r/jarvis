@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { finishFocusSession, startFocusSession } from "../api/planner";
-import type { DayPlan, PlannerTimeBlock } from "../types/api";
+import type { DayPlan, TimeBlockOut } from "../types/planner";
 
 export function useFocusSession(date: string) {
   const queryClient = useQueryClient();
   const queryKey = ["dayPlan", date];
 
-  const refresh = (block: PlannerTimeBlock) => {
+  const refresh = (block: TimeBlockOut) => {
     queryClient.setQueryData<DayPlan>(queryKey, (old) => {
       if (!old) return old;
       const hasBlock = old.scheduled_blocks.some(({ id }) => id === block.id);

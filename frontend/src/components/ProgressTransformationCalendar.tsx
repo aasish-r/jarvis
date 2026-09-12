@@ -5,10 +5,7 @@ import {
   isFutureDate,
   monthWindow,
 } from "../lib/progressCalendar";
-import type {
-  ProgressFront,
-  TransformationCalendarResponse,
-} from "../types/api";
+import type { ProgressFront, TransformationCalendarResponse } from "../types/progress";
 
 interface Props {
   response: TransformationCalendarResponse;

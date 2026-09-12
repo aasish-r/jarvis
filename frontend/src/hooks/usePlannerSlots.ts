@@ -1,12 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createSlot, deleteSlot, updateSlot } from "../api/planner";
 import { deriveTaskSlotTitle } from "../lib/plannerSlots";
-import type {
-  DayPlan,
-  PlannerTimeBlock,
-  SlotCreateRequest,
-  SlotUpdateRequest,
-} from "../types/api";
+import type { DayPlan, SlotCreateRequest, SlotUpdateRequest, TimeBlockOut } from "../types/planner";
 
 export function usePlannerSlots(date: string) {
   const queryClient = useQueryClient();
@@ -31,7 +26,7 @@ export function usePlannerSlots(date: string) {
           (assignedTasks.length === 1
             ? deriveTaskSlotTitle(assignedTasks[0])
             : "Task Block");
-        const optimisticBlock: PlannerTimeBlock = {
+        const optimisticBlock: TimeBlockOut = {
           id: `temp-${Date.now()}`,
           title: optimisticTitle,
           starts_at: data.starts_at,
@@ -107,7 +102,7 @@ export function usePlannerSlots(date: string) {
                         }
                       : null,
                   }),
-                } as PlannerTimeBlock)
+                } as TimeBlockOut)
               : block,
           ),
         };

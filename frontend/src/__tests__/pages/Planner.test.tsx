@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { todayLocalIso } from "../../lib/dates";
 import { plannerPageStore } from "../../stores/plannerPageStore";
-import type { AiPlanResponse, DayPlan, PlannerTimeBlock } from "../../types/api";
+import type { AiPlanResponse, DayPlan, TimeBlockOut } from "../../types/planner";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -314,7 +314,7 @@ beforeEach(() => {
 
 describe("Planner", () => {
   it("finishes focus, opens its details, then opens the optional check-in after saving", async () => {
-    const completedFocus: PlannerTimeBlock = {
+    const completedFocus: TimeBlockOut = {
       id: "focus-running",
       title: "Focus session",
       starts_at: `${todayLocalIso()}T09:00:00`,
@@ -342,7 +342,7 @@ describe("Planner", () => {
   });
 
   it("closing finished details or its check-in does not remove the completed block", async () => {
-    const completedFocus: PlannerTimeBlock = {
+    const completedFocus: TimeBlockOut = {
       id: "focus-running",
       title: "Focus session",
       starts_at: `${todayLocalIso()}T09:00:00`,

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { PlannerDistractionOverlay } from "../../components/PlannerDistractionOverlay";
-import type { PlannerDigitalWellbeingSegment } from "../../types/api";
+import type { PlannerDigitalWellbeingSegment } from "../../types/planner";
 
 function makeSegment(
   overrides: Partial<PlannerDigitalWellbeingSegment> = {},

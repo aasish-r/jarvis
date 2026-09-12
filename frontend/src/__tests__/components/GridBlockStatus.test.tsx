@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { GridBlock } from "../../components/GridBlock";
-import type { PlannerTimeBlock } from "../../types/api";
+import type { TimeBlockOut } from "../../types/planner";
 
 vi.mock("@dnd-kit/core", () => ({
   useDraggable: () => ({
@@ -25,7 +25,7 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
-function makeBlock(status: PlannerTimeBlock["status"]): PlannerTimeBlock {
+function makeBlock(status: TimeBlockOut["status"]): TimeBlockOut {
   return {
     id: "b1",
     title: "Deep work",

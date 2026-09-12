@@ -1,5 +1,5 @@
 import api from "./client";
-import type { TransformationCalendarResponse } from "../types/api";
+import type { TransformationCalendarResponse } from "../types/progress";
 
 export async function getTransformationCalendar(params: {
   goalId?: string | null;

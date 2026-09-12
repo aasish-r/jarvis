@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
-import type { ProposedBlock as ProposedBlockType } from "../types/api";
+import type { ProposedBlock as ProposedBlockType } from "../types/planner";
 import { AcceptRejectControls } from "./AcceptRejectControls";
 import { LifeAreaChip } from "./LifeAreaChip";
 

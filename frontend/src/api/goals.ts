@@ -1,23 +1,23 @@
-import type { Goal, GoalCreate, GoalUpdate } from "../types/api";
+import type { GoalCreate, GoalResponse, GoalUpdate } from "../types/goals";
 import api from "./client";
 
-export async function listGoals(): Promise<Goal[]> {
-  const res = await api.get<Goal[]>("/goals");
+export async function listGoals(): Promise<GoalResponse[]> {
+  const res = await api.get<GoalResponse[]>("/goals");
   return res.data;
 }
 
-export async function createGoal(data: GoalCreate): Promise<Goal> {
-  const res = await api.post<Goal>("/goals", data);
+export async function createGoal(data: GoalCreate): Promise<GoalResponse> {
+  const res = await api.post<GoalResponse>("/goals", data);
   return res.data;
 }
 
-export async function getGoal(id: string): Promise<Goal> {
-  const res = await api.get<Goal>(`/goals/${id}`);
+export async function getGoal(id: string): Promise<GoalResponse> {
+  const res = await api.get<GoalResponse>(`/goals/${id}`);
   return res.data;
 }
 
-export async function updateGoal(id: string, data: GoalUpdate): Promise<Goal> {
-  const res = await api.patch<Goal>(`/goals/${id}`, data);
+export async function updateGoal(id: string, data: GoalUpdate): Promise<GoalResponse> {
+  const res = await api.patch<GoalResponse>(`/goals/${id}`, data);
   return res.data;
 }
 

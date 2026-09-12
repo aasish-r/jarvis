@@ -1,4 +1,4 @@
-import type { NutritionLogWithIngredients } from "../types/api";
+import type { NutritionLogWithIngredients } from "../types/fitness";
 
 export const SECTION_ORDER = ["breakfast", "lunch", "dinner", "snack"] as const;
 export type SectionKey = (typeof SECTION_ORDER)[number];

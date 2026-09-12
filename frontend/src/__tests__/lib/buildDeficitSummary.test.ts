@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDeficitSummary } from "../../lib/buildDeficitSummary";
-import type { DeficitSummary } from "../../types/api";
+import type { DeficitSummary } from "../../types/fitness";
 
 function summary(over: Partial<DeficitSummary> = {}): DeficitSummary {
   return {

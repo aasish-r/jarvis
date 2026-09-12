@@ -1,4 +1,4 @@
-import type { MonthlyReflection as MonthlyReflectionData } from "../types/api";
+import type { MonthlyReflection as MonthlyReflectionData } from "../types/journal";
 import { SectionLabel, Text } from "../ui";
 
 export function MonthlyReflection({

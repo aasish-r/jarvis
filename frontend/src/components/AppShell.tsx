@@ -13,7 +13,8 @@ import { useSettings } from "../hooks/useSettings";
 import { PAGE_META } from "../lib/pages";
 import { usePlannerPageStore } from "../stores/plannerPageStore";
 import { useTasksPageStore } from "../stores/tasksPageStore";
-import type { PageId, Task } from "../types/api";
+import type { PageId } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 import { BellDropdown } from "./BellDropdown";
 import { CompanionRail } from "./CompanionRail";
 import { DraggableTaskChip } from "./DraggableTaskChip";
@@ -75,7 +76,7 @@ export function AppShell({ userName, onLogout }: Props) {
     plannerOnDragEnd?.(event);
   }
 
-  const dragTask = activeDragData?.task as Task | undefined;
+  const dragTask = activeDragData?.task as TaskResponse | undefined;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),

@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { reorderTask, scheduleTask, skipTask, updateTask } from "../api/tasks";
 import { todayLocalIso } from "../lib/dates";
 import { tasksPageStore } from "../stores/tasksPageStore";
-import type { BoardStatus, BoardTasks, Task } from "../types/api";
+import type { BoardStatus, BoardTasks, TaskResponse } from "../types/tasks";
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
 import { DatePickerPopover } from "./DatePickerPopover";
@@ -21,7 +21,7 @@ interface Props {
   setBoard: (b: BoardTasks) => void;
   loading: boolean;
   refresh: () => Promise<void>;
-  onOpenDetail: (task: Task) => void;
+  onOpenDetail: (task: TaskResponse) => void;
 }
 
 const COLUMN_ORDER: { status: BoardStatus; label: string }[] = [
@@ -37,17 +37,17 @@ function todayIso(): string {
   return todayLocalIso();
 }
 
-function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
+function sortFor(status: BoardStatus, tasks: TaskResponse[]): TaskResponse[] {
   const today = todayIso();
 
   if (status === "scheduled") {
-    const overdue: Task[] = [];
-    const upcoming: Task[] = [];
+    const overdue: TaskResponse[] = [];
+    const upcoming: TaskResponse[] = [];
     for (const t of tasks) {
       if (t.scheduled_date && t.scheduled_date < today) overdue.push(t);
       else upcoming.push(t);
     }
-    const cmp = (a: Task, b: Task) =>
+    const cmp = (a: TaskResponse, b: TaskResponse) =>
       a.priority - b.priority || a.sort_rank - b.sort_rank;
     overdue.sort(cmp);
     upcoming.sort(cmp);
@@ -59,7 +59,7 @@ function sortFor(status: BoardStatus, tasks: Task[]): Task[] {
   );
 }
 
-function overdueCountFor(tasks: Task[]): number {
+function overdueCountFor(tasks: TaskResponse[]): number {
   const today = todayIso();
   return tasks.filter((t) => t.scheduled_date && t.scheduled_date < today)
     .length;
@@ -80,7 +80,7 @@ function moveLocally(
   taskId: string,
   from: BoardStatus,
   to: BoardStatus,
-  patch: Partial<Task> = {},
+  patch: Partial<TaskResponse> = {},
 ): BoardTasks {
   const found = board[from].find((t) => t.id === taskId);
   if (!found) return board;
@@ -107,13 +107,13 @@ export function TaskBoard({
   const [rejectedId, setRejectedId] = useState<string | null>(null);
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<{
-    task: Task;
+    task: TaskResponse;
     fromColumn: BoardStatus;
     x: number;
     y: number;
   } | null>(null);
   const [skipPopover, setSkipPopover] = useState<{
-    task: Task;
+    task: TaskResponse;
     fromColumn: BoardStatus;
     x: number;
     y: number;
@@ -150,7 +150,7 @@ export function TaskBoard({
   }, [flashCompleting]);
 
   const renderColumn = useCallback(
-    (status: BoardStatus, label: string, items: Task[]) => {
+    (status: BoardStatus, label: string, items: TaskResponse[]) => {
       const sorted = sortFor(status, items);
       const overdue = status === "scheduled" ? overdueCountFor(items) : 0;
 
@@ -201,7 +201,7 @@ export function TaskBoard({
     const active = event.active;
     if (!over) return;
 
-    const task = active.data.current?.task as Task | undefined;
+    const task = active.data.current?.task as TaskResponse | undefined;
     const fromColumn = active.data.current?.fromColumn as
       | BoardStatus
       | undefined;
@@ -211,7 +211,7 @@ export function TaskBoard({
     const toColumnFromColumn = over.data.current?.columnStatus as
       | BoardStatus
       | undefined;
-    const overTask = over.data.current?.task as Task | undefined;
+    const overTask = over.data.current?.task as TaskResponse | undefined;
     const overFromColumn = over.data.current?.fromColumn as
       | BoardStatus
       | undefined;
@@ -302,7 +302,7 @@ export function TaskBoard({
       return;
     }
 
-    const patch: Partial<Task> = {};
+    const patch: Partial<TaskResponse> = {};
     if (toColumn === "confirmed") {
       patch.scheduled_date = null;
       patch.scheduled_time = null;

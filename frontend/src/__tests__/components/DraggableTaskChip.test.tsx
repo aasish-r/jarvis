@@ -6,9 +6,9 @@ import {
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { DraggableTaskChip } from "../../components/DraggableTaskChip";
-import type { Task } from "../../types/api";
+import type { TaskResponse } from "../../types/tasks";
 
-function makeTask(overrides: Partial<Task> = {}): Task {
+function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
     id: "t-1",
     user_id: "u1",

@@ -5,7 +5,7 @@ import {
   generateAiPlan,
   submitAiPlanFeedback,
 } from "../api/planner";
-import type { ProposedBlock, SlotCreateRequest } from "../types/api";
+import type { ProposedBlock, SlotCreateRequest } from "../types/planner";
 import {
   proposalStore,
   useProposalStore,

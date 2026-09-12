@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { listOpenTasks } from "../api/tasks";
-import type { PlannerTaskSummary, Task } from "../types/api";
+import type { TaskSummaryOut } from "../types/planner";
+import type { TaskResponse } from "../types/tasks";
 
-function toSummary(task: Task): PlannerTaskSummary {
+function toSummary(task: TaskResponse): TaskSummaryOut {
   return {
     id: task.id,
     title: task.title,
@@ -17,11 +18,11 @@ function toSummary(task: Task): PlannerTaskSummary {
 }
 
 export function useOpenTasks(): {
-  tasks: PlannerTaskSummary[];
+  tasks: TaskSummaryOut[];
   loading: boolean;
   error: Error | null;
 } {
-  const { data, isLoading, error } = useQuery<Task[]>({
+  const { data, isLoading, error } = useQuery<TaskResponse[]>({
     queryKey: ["openTasks"],
     queryFn: listOpenTasks,
     staleTime: 60_000,

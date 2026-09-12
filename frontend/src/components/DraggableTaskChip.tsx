@@ -1,10 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { LifeAreaChip } from "./LifeAreaChip";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 
 interface Props {
-  task: Task;
+  task: TaskResponse;
   dragId: string;
   dragData: Record<string, unknown>;
   suggestedTime?: string | null;

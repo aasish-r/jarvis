@@ -4,14 +4,15 @@ import { listGoals } from "../api/goals";
 import { getTransformationCalendar } from "../api/progress";
 import { ProgressTransformationCalendar } from "../components/ProgressTransformationCalendar";
 import { monthWindow } from "../lib/progressCalendar";
-import type { Goal, TransformationCalendarResponse } from "../types/api";
+import type { GoalResponse } from "../types/goals";
+import type { TransformationCalendarResponse } from "../types/progress";
 
 function currentMonthIso() {
   const now = new Date();
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function isActiveGoal(goal: Goal) {
+function isActiveGoal(goal: GoalResponse) {
   return goal.status === "active";
 }
 

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { approveSuggestion } from "../api/suggestions";
-import type { FitnessDashboard } from "../types/api";
+import type { FitnessDashboard } from "../types/fitness";
 
 interface Args {
   suggestionId: string;

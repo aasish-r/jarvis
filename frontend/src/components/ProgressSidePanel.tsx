@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { logGoalProgress } from "../api/goals";
-import type { ProgressDay, ProgressFront } from "../types/api";
+import type { ProgressDay, ProgressFront } from "../types/progress";
 
 interface Props {
   day: ProgressDay | null;

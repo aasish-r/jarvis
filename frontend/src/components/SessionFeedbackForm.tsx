@@ -5,11 +5,7 @@ import {
   markSessionDone,
   markSessionMissed,
 } from "../api/sessionFeedback";
-import type {
-  SessionFeedbackOut,
-  SessionMissedReason,
-  TimeBlockOut,
-} from "../types/api";
+import type { SessionFeedbackOut, SessionMissedReason, TimeBlockOut } from "../types/planner";
 
 interface Props {
   blockId: string;

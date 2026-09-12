@@ -1,4 +1,4 @@
-import type { Limitation } from "../types/api";
+import type { Limitation } from "../types/limitations";
 import api from "./client";
 
 export async function listLimitations(status = "open"): Promise<Limitation[]> {

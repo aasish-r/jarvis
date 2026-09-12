@@ -4,7 +4,7 @@ import api from "../api/client";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
 import { Heading } from "../ui";
-import type { Goal } from "../types/api";
+import type { GoalResponse } from "../types/goals";
 
 async function updateGoalStatus(
   goalId: string,
@@ -13,9 +13,9 @@ async function updateGoalStatus(
   await api.patch(`/goals/${goalId}/status`, { status });
 }
 
-function buildGoalTree(goals: Goal[]) {
+function buildGoalTree(goals: GoalResponse[]) {
   const byId = new Map(goals.map((goal) => [goal.id, goal]));
-  const childrenByParentId = new Map<string, Goal[]>();
+  const childrenByParentId = new Map<string, GoalResponse[]>();
 
   for (const goal of goals) {
     const parentId = goal.parent_goal_id;
@@ -34,7 +34,7 @@ function buildGoalTree(goals: Goal[]) {
 }
 
 export function Goals() {
-  const [goals, setGoals] = useState<Goal[]>([]);
+  const [goals, setGoals] = useState<GoalResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
@@ -58,7 +58,7 @@ export function Goals() {
   }: {
     name: string;
     why: string;
-    life_area: Goal["life_area"];
+    life_area: GoalResponse["life_area"];
     parent_goal_id: string | null;
   }) {
     await createGoal({ name, why, life_area, parent_goal_id });
@@ -70,7 +70,7 @@ export function Goals() {
   const inactiveGoals = goals.filter((g) => g.status === "inactive");
   const activeTree = buildGoalTree(activeGoals);
 
-  function renderGoalThread(goal: Goal, parentGoal: Goal | null = null) {
+  function renderGoalThread(goal: GoalResponse, parentGoal: GoalResponse | null = null) {
     return (
       <div
         key={goal.id}

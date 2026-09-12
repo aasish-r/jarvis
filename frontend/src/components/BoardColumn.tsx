@@ -4,7 +4,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { Children, isValidElement, type ReactNode } from "react";
-import type { BoardStatus } from "../types/api";
+import type { BoardStatus } from "../types/tasks";
 
 interface Props {
   status: BoardStatus;

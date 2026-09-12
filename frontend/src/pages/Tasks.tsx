@@ -15,7 +15,8 @@ import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
 import { tasksPageStore } from "../stores/tasksPageStore";
-import type { BoardTasks, LifeArea, Task } from "../types/api";
+import type { LifeArea } from "../types/api";
+import type { BoardTasks, TaskResponse } from "../types/tasks";
 
 function getMonday(d: Date): Date {
   const day = d.getDay();
@@ -78,7 +79,7 @@ export default function Tasks() {
     loading: boardLoading,
     refresh: refreshBoard,
   } = useBoardTasks();
-  const [detailTask, setDetailTask] = useState<Task | null>(null);
+  const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
 
@@ -95,7 +96,7 @@ export default function Tasks() {
   );
 
   const tasksByDay = useMemo(() => {
-    const map: Record<string, Task[]> = {};
+    const map: Record<string, TaskResponse[]> = {};
     for (const d of days) map[d] = [];
     for (const t of tasks) {
       if (t.status === "skipped") continue;
@@ -145,10 +146,10 @@ export default function Tasks() {
       if (!source || !target) return;
 
       const sourceType = source.type as string;
-      const task = source.task as Task;
+      const task = source.task as TaskResponse;
 
       // Within-day reorder: dropped on another scheduled task on the same day.
-      const targetTask = target.task as Task | undefined;
+      const targetTask = target.task as TaskResponse | undefined;
       const targetType = target.type as string | undefined;
       if (
         sourceType === "scheduled" &&

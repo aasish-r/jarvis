@@ -3,15 +3,15 @@ import {
   SortableContext,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 import { TaskCard } from "./TaskCard";
 
 interface Props {
   date: string;
-  tasks: Task[];
+  tasks: TaskResponse[];
   isToday: boolean;
   onUpdate: () => void;
-  onOpenDetail: (task: Task) => void;
+  onOpenDetail: (task: TaskResponse) => void;
 }
 
 const WEEKDAYS = [

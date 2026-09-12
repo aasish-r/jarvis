@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { Limitations } from "../../pages/Limitations";
 import { closeLimitation, listLimitations } from "../../api/limitations";
-import type { Limitation } from "../../types/api";
+import type { Limitation } from "../../types/limitations";
 
 vi.mock("../../api/limitations", () => ({
   listLimitations: vi.fn(),

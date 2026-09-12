@@ -1,4 +1,4 @@
-import type { DeficitSummary } from "../types/api";
+import type { DeficitSummary } from "../types/fitness";
 
 export interface DeficitDisplay {
   hero: string;

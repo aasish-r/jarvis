@@ -1,4 +1,4 @@
-import type { FitnessDashboard } from "../types/api";
+import type { FitnessDashboard } from "../types/fitness";
 
 interface Props {
   dashboard: FitnessDashboard;

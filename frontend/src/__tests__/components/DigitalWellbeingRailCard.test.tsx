@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { DigitalWellbeingRailCard } from "../../components/DigitalWellbeingRailCard";
-import type { PlannerDigitalWellbeing } from "../../types/api";
+import type { PlannerDigitalWellbeing } from "../../types/planner";
 
 const fixture: PlannerDigitalWellbeing = {
   segments: [],

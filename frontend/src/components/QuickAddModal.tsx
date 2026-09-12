@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { createTask, parseTask } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { lifeAreaLabel } from "../lib/lifeArea";
-import type { ParsedTask } from "../types/api";
+import type { ParsedTaskResponse } from "../types/tasks";
 import { Button, Modal } from "../ui";
 import {
   CyclePill,
@@ -31,7 +31,7 @@ interface Props {
 
 export function QuickAddModal({ onClose, onCreated }: Props) {
   const [text, setText] = useState("");
-  const [preview, setPreview] = useState<ParsedTask | null>(null);
+  const [preview, setPreview] = useState<ParsedTaskResponse | null>(null);
   const [parsing, setParsing] = useState(false);
   const [scheduleDate, setScheduleDate] = useState("");
   const [scheduleTime, setScheduleTime] = useState("");

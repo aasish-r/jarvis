@@ -10,11 +10,7 @@ import {
   sectionSubtotalKcal,
   type SectionKey,
 } from "../lib/mealSections";
-import type {
-  MealIngredient,
-  NutritionLogWithIngredients,
-  PatchMealRequest,
-} from "../types/api";
+import type { MealIngredient, NutritionLogWithIngredients, PatchMealRequest } from "../types/fitness";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
 import { IngredientEditor } from "./IngredientEditor";
 

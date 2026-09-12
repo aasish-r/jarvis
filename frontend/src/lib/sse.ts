@@ -1,4 +1,4 @@
-import type { ConversationEvent, ViewReference } from "../types/api";
+import type { ConversationEvent, ViewReference } from "../types/conversation";
 
 /**
  * Parse a single Server-Sent Events frame (the text between blank lines) into a

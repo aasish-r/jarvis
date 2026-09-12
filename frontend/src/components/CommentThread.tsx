@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listComments } from "../api/comments";
-import type { Comment } from "../types/api";
+import type { Comment } from "../types/comments";
 import { CommentBubble } from "./CommentBubble";
 import { CommentComposer } from "./CommentComposer";
 

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FitnessStatRow } from "../../components/FitnessStatRow";
-import type { FitnessDashboard } from "../../types/api";
+import type { FitnessDashboard } from "../../types/fitness";
 
 const baseKcal: FitnessDashboard["kcal"] = {
   consumed: 1840,

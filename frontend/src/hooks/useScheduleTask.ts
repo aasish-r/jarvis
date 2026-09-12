@@ -1,15 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { scheduleTask, unscheduleTask } from "../api/tasks";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 
 interface ScheduleVars {
-  task: Task;
+  task: TaskResponse;
   date: string;
   time?: string;
 }
 
 interface UnscheduleVars {
-  task: Task;
+  task: TaskResponse;
 }
 
 export function useScheduleTask(weekStart: string) {
@@ -23,16 +23,16 @@ export function useScheduleTask(weekStart: string) {
       await queryClient.cancelQueries({ queryKey: ["backlog"] });
       await queryClient.cancelQueries({ queryKey: ["weekTasks", weekStart] });
 
-      const prevBacklog = queryClient.getQueryData<Task[]>(["backlog"]);
-      const prevWeek = queryClient.getQueryData<Task[]>([
+      const prevBacklog = queryClient.getQueryData<TaskResponse[]>(["backlog"]);
+      const prevWeek = queryClient.getQueryData<TaskResponse[]>([
         "weekTasks",
         weekStart,
       ]);
 
-      queryClient.setQueryData<Task[]>(["backlog"], (old = []) =>
+      queryClient.setQueryData<TaskResponse[]>(["backlog"], (old = []) =>
         old.filter((t) => t.id !== task.id),
       );
-      queryClient.setQueryData<Task[]>(["weekTasks", weekStart], (old = []) => [
+      queryClient.setQueryData<TaskResponse[]>(["weekTasks", weekStart], (old = []) => [
         ...old.filter((t) => t.id !== task.id),
         { ...task, scheduled_date: date, status: "scheduled" },
       ]);
@@ -57,16 +57,16 @@ export function useScheduleTask(weekStart: string) {
       await queryClient.cancelQueries({ queryKey: ["backlog"] });
       await queryClient.cancelQueries({ queryKey: ["weekTasks", weekStart] });
 
-      const prevBacklog = queryClient.getQueryData<Task[]>(["backlog"]);
-      const prevWeek = queryClient.getQueryData<Task[]>([
+      const prevBacklog = queryClient.getQueryData<TaskResponse[]>(["backlog"]);
+      const prevWeek = queryClient.getQueryData<TaskResponse[]>([
         "weekTasks",
         weekStart,
       ]);
 
-      queryClient.setQueryData<Task[]>(["weekTasks", weekStart], (old = []) =>
+      queryClient.setQueryData<TaskResponse[]>(["weekTasks", weekStart], (old = []) =>
         old.filter((t) => t.id !== task.id),
       );
-      queryClient.setQueryData<Task[]>(["backlog"], (old = []) => [
+      queryClient.setQueryData<TaskResponse[]>(["backlog"], (old = []) => [
         ...old,
         {
           ...task,
@@ -96,12 +96,12 @@ export function useScheduleTask(weekStart: string) {
     onMutate: async ({ task, date }) => {
       await queryClient.cancelQueries({ queryKey: ["weekTasks", weekStart] });
 
-      const prevWeek = queryClient.getQueryData<Task[]>([
+      const prevWeek = queryClient.getQueryData<TaskResponse[]>([
         "weekTasks",
         weekStart,
       ]);
 
-      queryClient.setQueryData<Task[]>(["weekTasks", weekStart], (old = []) =>
+      queryClient.setQueryData<TaskResponse[]>(["weekTasks", weekStart], (old = []) =>
         old.map((t) => (t.id === task.id ? { ...t, scheduled_date: date } : t)),
       );
 

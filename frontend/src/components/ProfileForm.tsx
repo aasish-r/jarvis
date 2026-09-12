@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useProfile } from "../hooks/useProfile";
-import type { UserProfile } from "../types/api";
+import type { UserProfile } from "../types/profile";
 
 const SEX_OPTIONS: { value: "male" | "female" | "other"; label: string }[] = [
   { value: "male", label: "Male" },

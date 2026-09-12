@@ -1,11 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TaskLinkPicker } from "../../components/TaskLinkPicker";
-import type { PlannerTaskSummary } from "../../types/api";
+import type { TaskSummaryOut } from "../../types/planner";
 
 function makeTask(
-  overrides: Partial<PlannerTaskSummary> & { id: string; title: string },
-): PlannerTaskSummary {
+  overrides: Partial<TaskSummaryOut> & { id: string; title: string },
+): TaskSummaryOut {
   return {
     priority: 3,
     effort_category: null,
@@ -17,7 +17,7 @@ function makeTask(
   };
 }
 
-const TASKS: PlannerTaskSummary[] = [
+const TASKS: TaskSummaryOut[] = [
   makeTask({ id: "t1", title: "Refactor migration script", priority: 2 }),
   makeTask({ id: "t2", title: "Refactor calendar grid", priority: 3 }),
   makeTask({ id: "t3", title: "Refresh prod backups", priority: 1 }),

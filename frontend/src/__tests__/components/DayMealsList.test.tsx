@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { DayMealsList } from "../../components/DayMealsList";
 import { patchMeal } from "../../api/fitness";
-import type { NutritionLogWithIngredients } from "../../types/api";
+import type { NutritionLogWithIngredients } from "../../types/fitness";
 
 vi.mock("../../api/fitness", () => ({
   postNutritionSkip: vi.fn().mockResolvedValue({}),

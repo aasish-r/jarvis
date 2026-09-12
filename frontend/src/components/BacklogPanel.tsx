@@ -1,11 +1,11 @@
 import { formatLocalDate } from "../lib/dates";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 
 interface Props {
-  tasks: Task[];
+  tasks: TaskResponse[];
   loading: boolean;
   onClose: () => void;
-  onTaskClick: (task: Task) => void;
+  onTaskClick: (task: TaskResponse) => void;
 }
 
 export function BacklogPanel({ tasks, loading, onClose, onTaskClick }: Props) {

@@ -3,7 +3,7 @@ import { useDayPlan } from "../hooks/useDayPlan";
 import { todayLocalIso } from "../lib/dates";
 import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
 import { useState } from "react";
-import type { SessionFeedbackOut, SessionMissedReason } from "../types/api";
+import type { SessionFeedbackOut, SessionMissedReason } from "../types/planner";
 
 function isDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);

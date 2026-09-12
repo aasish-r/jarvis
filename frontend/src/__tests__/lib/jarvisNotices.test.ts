@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pickNotice } from "../../lib/jarvisNotices";
-import type { FitnessDashboard, UserProfile } from "../../types/api";
+import type { FitnessDashboard } from "../../types/fitness";
+import type { UserProfile } from "../../types/profile";
 
 function makeDash(over: Partial<FitnessDashboard> = {}): FitnessDashboard {
   return {

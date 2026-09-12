@@ -1,13 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  Goal,
-  GCalEvent,
-  PlannerDigitalWellbeing,
-  PlannerTimeBlock,
-  ProposedBlock as ProposedBlockType,
-  SlotCreateRequest,
-  SlotUpdateRequest,
-} from "../types/api";
+import type { GoalResponse } from "../types/goals";
+import type { GCalEvent, PlannerDigitalWellbeing, ProposedBlock as ProposedBlockType, SlotCreateRequest, SlotUpdateRequest, TimeBlockOut } from "../types/planner";
 import { formatLocalDate } from "../lib/dates";
 import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
 import { timeToPixel } from "../lib/timeGrid";
@@ -19,7 +12,7 @@ import { TimeSlot } from "./TimeSlot";
 import { useOpenTasks } from "../hooks/useOpenTasks";
 
 interface Props {
-  scheduledBlocks: PlannerTimeBlock[];
+  scheduledBlocks: TimeBlockOut[];
   gcalEvents: GCalEvent[];
   digitalWellbeing?: PlannerDigitalWellbeing;
   selectedDate: string;
@@ -38,7 +31,7 @@ interface Props {
   highlightedBlockIndex?: number | null;
   visibleProposedBlockIndices?: number[];
   taskMap?: Record<string, string>;
-  goals?: Goal[];
+  goals?: GoalResponse[];
 }
 
 function getNowPixel(now: Date): number {

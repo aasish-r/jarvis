@@ -1,11 +1,4 @@
-import type {
-  AiPlanFeedback,
-  AiPlanResponse,
-  DayPlan,
-  PlannerTimeBlock,
-  SlotCreateRequest,
-  SlotUpdateRequest,
-} from "../types/api";
+import type { AiPlanFeedback, AiPlanResponse, DayPlan, SlotCreateRequest, SlotUpdateRequest, TimeBlockOut } from "../types/planner";
 import api from "./client";
 
 export async function fetchDayPlan(date: string): Promise<DayPlan> {
@@ -15,16 +8,16 @@ export async function fetchDayPlan(date: string): Promise<DayPlan> {
 
 export async function createSlot(
   data: SlotCreateRequest,
-): Promise<PlannerTimeBlock> {
-  const res = await api.post<PlannerTimeBlock>("/planner/slots", data);
+): Promise<TimeBlockOut> {
+  const res = await api.post<TimeBlockOut>("/planner/slots", data);
   return res.data;
 }
 
 export async function updateSlot(
   id: string,
   data: SlotUpdateRequest,
-): Promise<PlannerTimeBlock> {
-  const res = await api.patch<PlannerTimeBlock>(`/planner/slots/${id}`, data);
+): Promise<TimeBlockOut> {
+  const res = await api.patch<TimeBlockOut>(`/planner/slots/${id}`, data);
   return res.data;
 }
 
@@ -41,15 +34,15 @@ export async function cancelSlot(id: string): Promise<void> {
   await api.post(`/planner/slots/${id}/cancel`, {});
 }
 
-export async function startFocusSession(): Promise<PlannerTimeBlock> {
-  const res = await api.post<PlannerTimeBlock>("/planner/focus-sessions/start", undefined, {
+export async function startFocusSession(): Promise<TimeBlockOut> {
+  const res = await api.post<TimeBlockOut>("/planner/focus-sessions/start", undefined, {
     validateStatus: (status) => status === 200 || status === 409,
   });
   return res.data;
 }
 
-export async function finishFocusSession(id: string): Promise<PlannerTimeBlock> {
-  const res = await api.post<PlannerTimeBlock>(`/planner/focus-sessions/${id}/finish`);
+export async function finishFocusSession(id: string): Promise<TimeBlockOut> {
+  const res = await api.post<TimeBlockOut>(`/planner/focus-sessions/${id}/finish`);
   return res.data;
 }
 
