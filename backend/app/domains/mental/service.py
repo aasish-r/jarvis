@@ -1,4 +1,3 @@
-import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 
@@ -6,12 +5,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import InputSource
+from app.core.owner_scoped import OwnerScopedResource
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.models import MentalFitnessLog, MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.planner.service import list_slots_for_day
 from app.domains.wellbeing.service import summary as wellbeing_summary
 
-logger = logging.getLogger(__name__)
+_mental_logs = OwnerScopedResource(MentalFitnessLog, label="Mental fitness log")
+
+RECENT_MENTAL_STATUSES = frozenset({"confirmed", "pending_review"})
 
 DEFAULT_FOCUS_HABITS = [
     ("Phone away", ["phone away", "kept my phone away"]),
@@ -526,41 +528,34 @@ async def complete_focus_habits_from_journal(
 
 
 async def list_mental_logs(db: AsyncSession, user_id: str) -> list[MentalFitnessLog]:
-    result = await db.execute(select(MentalFitnessLog).where(MentalFitnessLog.user_id == user_id))
-    logs = list(result.scalars().all())
-    logger.debug("Listed mental logs user=%s count=%d", user_id, len(logs))
-    return logs
+    return await _mental_logs.list(db, user_id)
+
+
+async def list_recent_mental_logs(
+    db: AsyncSession, user_id: str, days: int
+) -> list[MentalFitnessLog]:
+    return await _mental_logs.recent(
+        db,
+        user_id,
+        days,
+        today=date.today(),
+        where=MentalFitnessLog.status.in_(RECENT_MENTAL_STATUSES),
+    )
 
 
 async def get_mental_log(db: AsyncSession, user_id: str, log_id: str) -> MentalFitnessLog | None:
-    result = await db.execute(
-        select(MentalFitnessLog).where(
-            MentalFitnessLog.id == log_id, MentalFitnessLog.user_id == user_id
-        )
-    )
-    return result.scalar_one_or_none()
+    return await _mental_logs.get(db, user_id, log_id)
 
 
 async def create_mental_log(db: AsyncSession, user_id: str, data: dict) -> MentalFitnessLog:
-    mental_log = MentalFitnessLog(user_id=user_id, **data)
-    db.add(mental_log)
-    await db.flush()
-    logger.info("Mental log created id=%s user=%s", mental_log.id, user_id)
-    return mental_log
+    return await _mental_logs.create(db, user_id, data)
 
 
 async def update_mental_log(
     db: AsyncSession, mental_log: MentalFitnessLog, data: dict
 ) -> MentalFitnessLog:
-    for key, value in data.items():
-        setattr(mental_log, key, value)
-    await db.flush()
-    await db.refresh(mental_log)
-    logger.info("Mental log updated id=%s user=%s", mental_log.id, mental_log.user_id)
-    return mental_log
+    return await _mental_logs.update(db, mental_log, data)
 
 
 async def delete_mental_log(db: AsyncSession, mental_log: MentalFitnessLog) -> None:
-    logger.info("Mental log deleted id=%s user=%s", mental_log.id, mental_log.user_id)
-    await db.delete(mental_log)
-    await db.flush()
+    await _mental_logs.delete(db, mental_log)

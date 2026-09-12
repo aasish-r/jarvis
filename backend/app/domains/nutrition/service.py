@@ -5,6 +5,7 @@ from datetime import time as time_type
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.owner_scoped import OwnerScopedResource
 from app.domains.foods.models import MealIngredient
 from app.domains.nutrition.models import NutritionLog
 
@@ -12,45 +13,39 @@ logger = logging.getLogger(__name__)
 
 MAIN_MEAL_TYPES = frozenset({"breakfast", "lunch", "dinner"})
 
+_nutrition_logs = OwnerScopedResource(NutritionLog, label="Nutrition log")
+
 
 async def list_nutrition_logs(db: AsyncSession, user_id: str) -> list[NutritionLog]:
-    result = await db.execute(select(NutritionLog).where(NutritionLog.user_id == user_id))
-    logs = list(result.scalars().all())
-    logger.debug("Listed nutrition logs user=%s count=%d", user_id, len(logs))
-    return logs
+    return await _nutrition_logs.list(db, user_id)
+
+
+async def list_nutrition_logs_for_day(
+    db: AsyncSession, user_id: str, day: date_type
+) -> list[NutritionLog]:
+    return await _nutrition_logs.list(
+        db,
+        user_id,
+        where=(NutritionLog.date == day) & (NutritionLog.status == "confirmed"),
+    )
 
 
 async def get_nutrition_log(db: AsyncSession, user_id: str, log_id: str) -> NutritionLog | None:
-    result = await db.execute(
-        select(NutritionLog).where(NutritionLog.id == log_id, NutritionLog.user_id == user_id)
-    )
-    return result.scalar_one_or_none()
+    return await _nutrition_logs.get(db, user_id, log_id)
 
 
 async def create_nutrition_log(db: AsyncSession, user_id: str, data: dict) -> NutritionLog:
-    nutrition_log = NutritionLog(user_id=user_id, **data)
-    db.add(nutrition_log)
-    await db.flush()
-    logger.info("Nutrition log created id=%s user=%s", nutrition_log.id, user_id)
-    await db.refresh(nutrition_log)
-    return nutrition_log
+    return await _nutrition_logs.create(db, user_id, data)
 
 
 async def update_nutrition_log(
     db: AsyncSession, nutrition_log: NutritionLog, data: dict
 ) -> NutritionLog:
-    for key, value in data.items():
-        setattr(nutrition_log, key, value)
-    await db.flush()
-    await db.refresh(nutrition_log)
-    logger.info("Nutrition log updated id=%s user=%s", nutrition_log.id, nutrition_log.user_id)
-    return nutrition_log
+    return await _nutrition_logs.update(db, nutrition_log, data)
 
 
 async def delete_nutrition_log(db: AsyncSession, nutrition_log: NutritionLog) -> None:
-    logger.info("Nutrition log deleted id=%s user=%s", nutrition_log.id, nutrition_log.user_id)
-    await db.delete(nutrition_log)
-    await db.flush()
+    await _nutrition_logs.delete(db, nutrition_log)
 
 
 def _parse_time_str(val: str | None) -> time_type | None:

@@ -6,7 +6,6 @@ row. The mood View Component is built from real `MentalFitnessLog` rows.
 """
 
 from datetime import date as Date
-from datetime import timedelta
 
 from pydantic import BaseModel, Field
 
@@ -14,17 +13,17 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.mental.service import (
     create_mental_log,
     delete_mental_log,
     get_mental_log,
-    list_mental_logs,
+    list_recent_mental_logs,
 )
 
 MOOD_COMPONENT_ID = "mental.mood"
@@ -59,13 +58,7 @@ def _mood_entry(log: MentalFitnessLog) -> MoodEntry:
 
 
 async def _recent_mental(context: CapabilityContext, days: int) -> list[MentalFitnessLog]:
-    logs = await list_mental_logs(context.db, context.user_id)
-    cutoff = Date.today() - timedelta(days=days - 1)
-    recent = [
-        log for log in logs if log.date >= cutoff and log.status in {"confirmed", "pending_review"}
-    ]
-    recent.sort(key=lambda log: log.date, reverse=True)
-    return recent
+    return await list_recent_mental_logs(context.db, context.user_id, days)
 
 
 async def _build_mood_view(context: CapabilityContext, days: int) -> CapabilityResult:
@@ -105,10 +98,10 @@ class LogMentalSessionOutput(BaseModel):
     summary: str
 
 
+@typed_runner(LogMentalSessionInput)
 async def _run_log_mental_session(
-    context: CapabilityContext, params: BaseModel
+    context: CapabilityContext, params: LogMentalSessionInput
 ) -> CapabilityResult:
-    assert isinstance(params, LogMentalSessionInput)
     day = params.date or Date.today()
     data = params.model_dump(exclude_none=True)
     data["date"] = day
@@ -138,7 +131,6 @@ log_mental_session_capability = Capability(
     input_schema=LogMentalSessionInput,
     output_schema=LogMentalSessionOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_log_mental_session,
 )
 
@@ -147,8 +139,8 @@ class MoodInput(BaseModel):
     days: int = Field(default=14, ge=1, le=90, description="How many recent days to show.")
 
 
-async def _run_mood(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, MoodInput)
+@typed_runner(MoodInput)
+async def _run_mood(context: CapabilityContext, params: MoodInput) -> CapabilityResult:
     return await _build_mood_view(context, params.days)
 
 
@@ -161,7 +153,6 @@ mood_capability = Capability(
     input_schema=MoodInput,
     output_schema=MoodView,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_mood,
 )
 
@@ -175,8 +166,10 @@ class DeleteMentalLogOutput(BaseModel):
     log_id: str
 
 
-async def _run_delete_mental_log(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, DeleteMentalLogInput)
+@typed_runner(DeleteMentalLogInput)
+async def _run_delete_mental_log(
+    context: CapabilityContext, params: DeleteMentalLogInput
+) -> CapabilityResult:
     log = await get_mental_log(context.db, context.user_id, params.log_id)
     if log is None:
         raise ValueError(f"Mental fitness log '{params.log_id}' was not found.")
@@ -194,6 +187,5 @@ delete_mental_log_capability = Capability(
     input_schema=DeleteMentalLogInput,
     output_schema=DeleteMentalLogOutput,
     permission_scope=PermissionScope.destructive,
-    model_tier=ModelTier.fast,
     run=_run_delete_mental_log,
 )

@@ -13,17 +13,17 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.service import (
     create_nutrition_log,
     delete_nutrition_log,
     get_nutrition_log,
-    list_nutrition_logs,
+    list_nutrition_logs_for_day,
 )
 
 NUTRITION_LOG_COMPONENT_ID = "nutrition.log"
@@ -63,9 +63,8 @@ def _sort_key(log: NutritionLog):
 
 
 async def _meals_for_day(context: CapabilityContext, day: Date) -> list[NutritionLog]:
-    logs = await list_nutrition_logs(context.db, context.user_id)
-    confirmed = [log for log in logs if log.date == day and log.status == "confirmed"]
-    return sorted(confirmed, key=_sort_key)
+    logs = await list_nutrition_logs_for_day(context.db, context.user_id, day)
+    return sorted(logs, key=_sort_key)
 
 
 async def _build_log_view(context: CapabilityContext, day: Date) -> CapabilityResult:
@@ -107,8 +106,8 @@ class LogMealOutput(BaseModel):
     summary: str
 
 
-async def _run_log_meal(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, LogMealInput)
+@typed_runner(LogMealInput)
+async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> CapabilityResult:
     day = params.date or Date.today()
     data = params.model_dump(exclude_none=True)
     data["date"] = day
@@ -138,7 +137,6 @@ log_meal_capability = Capability(
     input_schema=LogMealInput,
     output_schema=LogMealOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_log_meal,
 )
 
@@ -147,8 +145,10 @@ class NutritionLogInput(BaseModel):
     date: Date | None = Field(default=None, description="Date to show; defaults to today.")
 
 
-async def _run_nutrition_log(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, NutritionLogInput)
+@typed_runner(NutritionLogInput)
+async def _run_nutrition_log(
+    context: CapabilityContext, params: NutritionLogInput
+) -> CapabilityResult:
     return await _build_log_view(context, params.date or Date.today())
 
 
@@ -161,7 +161,6 @@ nutrition_log_capability = Capability(
     input_schema=NutritionLogInput,
     output_schema=NutritionLogView,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_nutrition_log,
 )
 
@@ -175,10 +174,10 @@ class DeleteNutritionLogOutput(BaseModel):
     log_id: str
 
 
+@typed_runner(DeleteNutritionLogInput)
 async def _run_delete_nutrition_log(
-    context: CapabilityContext, params: BaseModel
+    context: CapabilityContext, params: DeleteNutritionLogInput
 ) -> CapabilityResult:
-    assert isinstance(params, DeleteNutritionLogInput)
     log = await get_nutrition_log(context.db, context.user_id, params.log_id)
     if log is None:
         raise ValueError(f"Meal '{params.log_id}' was not found.")
@@ -196,6 +195,5 @@ delete_nutrition_log_capability = Capability(
     input_schema=DeleteNutritionLogInput,
     output_schema=DeleteNutritionLogOutput,
     permission_scope=PermissionScope.destructive,
-    model_tier=ModelTier.fast,
     run=_run_delete_nutrition_log,
 )

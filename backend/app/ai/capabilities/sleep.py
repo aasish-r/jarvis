@@ -6,7 +6,7 @@ Component is built from real `SleepLog` rows.
 """
 
 from datetime import date as Date
-from datetime import time, timedelta
+from datetime import time
 
 from pydantic import BaseModel, Field
 
@@ -14,17 +14,17 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.domains.sleep.models import SleepLog
 from app.domains.sleep.service import (
     create_sleep_log,
     delete_sleep_log,
     get_sleep_log,
-    list_sleep_logs,
+    list_recent_sleep_logs,
 )
 
 SLEEP_SUMMARY_COMPONENT_ID = "sleep.summary"
@@ -61,11 +61,7 @@ def _sleep_entry(log: SleepLog) -> SleepEntry:
 
 
 async def _recent_sleep(context: CapabilityContext, days: int) -> list[SleepLog]:
-    logs = await list_sleep_logs(context.db, context.user_id)
-    cutoff = Date.today() - timedelta(days=days - 1)
-    recent = [log for log in logs if log.date >= cutoff]
-    recent.sort(key=lambda log: log.date, reverse=True)
-    return recent
+    return await list_recent_sleep_logs(context.db, context.user_id, days)
 
 
 async def _build_sleep_view(context: CapabilityContext, days: int) -> CapabilityResult:
@@ -98,8 +94,8 @@ class LogSleepOutput(BaseModel):
     summary: str
 
 
-async def _run_log_sleep(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, LogSleepInput)
+@typed_runner(LogSleepInput)
+async def _run_log_sleep(context: CapabilityContext, params: LogSleepInput) -> CapabilityResult:
     day = params.date or Date.today()
     data = params.model_dump(exclude_none=True)
     data["date"] = day
@@ -129,7 +125,6 @@ log_sleep_capability = Capability(
     input_schema=LogSleepInput,
     output_schema=LogSleepOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_log_sleep,
 )
 
@@ -138,8 +133,10 @@ class SleepSummaryInput(BaseModel):
     days: int = Field(default=7, ge=1, le=60, description="How many recent days to show.")
 
 
-async def _run_sleep_summary(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, SleepSummaryInput)
+@typed_runner(SleepSummaryInput)
+async def _run_sleep_summary(
+    context: CapabilityContext, params: SleepSummaryInput
+) -> CapabilityResult:
     return await _build_sleep_view(context, params.days)
 
 
@@ -152,7 +149,6 @@ sleep_summary_capability = Capability(
     input_schema=SleepSummaryInput,
     output_schema=SleepSummaryView,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_sleep_summary,
 )
 
@@ -166,8 +162,10 @@ class DeleteSleepLogOutput(BaseModel):
     log_id: str
 
 
-async def _run_delete_sleep_log(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, DeleteSleepLogInput)
+@typed_runner(DeleteSleepLogInput)
+async def _run_delete_sleep_log(
+    context: CapabilityContext, params: DeleteSleepLogInput
+) -> CapabilityResult:
     log = await get_sleep_log(context.db, context.user_id, params.log_id)
     if log is None:
         raise ValueError(f"Sleep log '{params.log_id}' was not found.")
@@ -185,6 +183,5 @@ delete_sleep_log_capability = Capability(
     input_schema=DeleteSleepLogInput,
     output_schema=DeleteSleepLogOutput,
     permission_scope=PermissionScope.destructive,
-    model_tier=ModelTier.fast,
     run=_run_delete_sleep_log,
 )
