@@ -1,9 +1,9 @@
 """The Capability contract.
 
 A Capability is a discrete action or query the Assistant can perform on the
-user's behalf. It declares its own model tier and permission scope as metadata
-(ADR-0002) and delegates to an existing domain service (ADR-0003). The
-Assistant resolves Capabilities from a registry by namespaced name.
+user's behalf. It declares its own permission scope as metadata (ADR-0002) and
+delegates to an existing domain service (ADR-0003). The Assistant resolves
+Capabilities from a registry by namespaced name.
 """
 
 import enum
@@ -26,14 +26,6 @@ class PermissionScope(enum.StrEnum):
     read = "read"
     write = "write"
     destructive = "destructive"
-
-
-class ModelTier(enum.StrEnum):
-    """The model tier a Capability asks for; routed in a later ticket."""
-
-    fast = "fast"
-    standard = "standard"
-    capable = "capable"
 
 
 @dataclass(frozen=True)
@@ -81,6 +73,32 @@ CapabilityRunner = Callable[[CapabilityContext, BaseModel], Awaitable[Capability
 CapabilitySummarizer = Callable[[BaseModel], str]
 
 
+def typed_runner(
+    input_model: type[BaseModel],
+) -> Callable[[Callable[[CapabilityContext, Any], Awaitable[CapabilityResult]]], CapabilityRunner]:
+    """Turn a typed ``run(context, params: InputModel)`` body into a CapabilityRunner.
+
+    Callers validate params against ``input_schema`` before they reach a runner
+    (``app.ai.assistant``, the pending-action route, and the undo route), so the
+    check here is a defensive single seam rather than a per-runner ``assert``.
+    """
+
+    def decorate(
+        run: Callable[[CapabilityContext, Any], Awaitable[CapabilityResult]],
+    ) -> CapabilityRunner:
+        async def runner(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
+            if not isinstance(params, input_model):
+                raise TypeError(
+                    f"{getattr(run, '__name__', 'capability runner')} expected "
+                    f"{input_model.__name__}, got {type(params).__name__}"
+                )
+            return await run(context, params)
+
+        return runner
+
+    return decorate
+
+
 @dataclass(frozen=True)
 class Capability:
     """A declared, runnable action the Assistant can take."""
@@ -89,7 +107,6 @@ class Capability:
     description: str
     input_schema: type[BaseModel]
     permission_scope: PermissionScope
-    model_tier: ModelTier
     run: CapabilityRunner
     output_schema: type[BaseModel] | None = None
     hidden: bool = False

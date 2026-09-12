@@ -11,8 +11,8 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
+    typed_runner,
 )
 from app.domains.limitations import service as limitations_service
 
@@ -35,15 +35,16 @@ class ReportLimitationInput(BaseModel):
 
 class ReportLimitationOutput(BaseModel):
     recorded: bool
+    count: int
 
 
-async def _run(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, ReportLimitationInput)
+@typed_runner(ReportLimitationInput)
+async def _run(context: CapabilityContext, params: ReportLimitationInput) -> CapabilityResult:
     limitation = await limitations_service.record_limitation(
         context.db, context.user_id, params.intent, params.capability_key
     )
-    output = ReportLimitationOutput(recorded=True)
-    return CapabilityResult(output={**output.model_dump(), "count": limitation.count})
+    output = ReportLimitationOutput(recorded=True, count=limitation.count)
+    return CapabilityResult(output=output.model_dump())
 
 
 report_limitation_capability = Capability(
@@ -56,7 +57,6 @@ report_limitation_capability = Capability(
     input_schema=ReportLimitationInput,
     output_schema=ReportLimitationOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run,
     always_available=True,
 )

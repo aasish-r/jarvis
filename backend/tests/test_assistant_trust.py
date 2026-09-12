@@ -9,10 +9,19 @@ client.
 """
 
 import pytest
+from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.ai import trust
 from app.ai.assistant import stream_turn
 from app.ai.capabilities import build_default_registry
+from app.ai.capabilities.contract import (
+    Capability,
+    CapabilityContext,
+    CapabilityResult,
+    PermissionScope,
+    typed_runner,
+)
 from app.ai.llm import ChatChunk, ToolCall
 from app.core.auth.service import create_token
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
@@ -208,3 +217,65 @@ async def test_undo_route_reverses_a_reversible_write(client, db, sample_user):
     assert tasks == []
     await db.refresh(action)
     assert action.status == "undone"
+
+
+# --- The output_schema and typed-runner seams --------------------------------
+
+
+class _NoInput(BaseModel):
+    pass
+
+
+class _NormalizedOutput(BaseModel):
+    kept: str
+
+
+@typed_runner(_NoInput)
+async def _run_with_extra_output(context: CapabilityContext, params: _NoInput) -> CapabilityResult:
+    return CapabilityResult(output={"kept": "yes", "extra": "dropped"})
+
+
+def _test_capability(**kwargs) -> Capability:
+    return Capability(
+        name="test.output_schema",
+        description="Test-only capability.",
+        input_schema=_NoInput,
+        permission_scope=PermissionScope.read,
+        run=_run_with_extra_output,
+        **kwargs,
+    )
+
+
+@pytest.mark.asyncio
+async def test_run_capability_normalizes_output_through_its_schema(db, sample_user):
+    result = await trust.run_capability(
+        db,
+        user_id=sample_user.id,
+        conversation_id=None,
+        capability=_test_capability(output_schema=_NormalizedOutput),
+        params=_NoInput(),
+    )
+
+    assert result.output == {"kept": "yes"}
+
+
+@pytest.mark.asyncio
+async def test_run_capability_keeps_raw_output_when_no_schema(db, sample_user):
+    result = await trust.run_capability(
+        db,
+        user_id=sample_user.id,
+        conversation_id=None,
+        capability=_test_capability(),
+        params=_NoInput(),
+    )
+
+    assert result.output == {"kept": "yes", "extra": "dropped"}
+
+
+@pytest.mark.asyncio
+async def test_typed_runner_rejects_a_mismatched_params_type():
+    class _OtherInput(BaseModel):
+        pass
+
+    with pytest.raises(TypeError):
+        await _test_capability().run(CapabilityContext(db=None, user_id="u"), _OtherInput())

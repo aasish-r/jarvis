@@ -12,7 +12,6 @@ from app.ai.assistant import stream_turn
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import (
     CapabilityContext,
-    ModelTier,
     PermissionScope,
 )
 from app.ai.capabilities.guidelines import (
@@ -44,14 +43,13 @@ async def _undo(db, user, result):
     )
 
 
-def test_guideline_capabilities_declare_their_scopes_and_tiers():
+def test_guideline_capabilities_declare_their_scopes():
     registry = build_default_registry()
 
     assert registry.get("guidelines.list").permission_scope is PermissionScope.read
     assert registry.get("guidelines.create").permission_scope is PermissionScope.write
     assert registry.get("guidelines.update").permission_scope is PermissionScope.write
     assert registry.get("guidelines.archive").permission_scope is PermissionScope.write
-    assert registry.get("guidelines.list").model_tier is ModelTier.fast
 
 
 @pytest.mark.asyncio

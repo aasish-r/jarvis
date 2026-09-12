@@ -12,7 +12,6 @@ import pytest
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import (
     CapabilityContext,
-    ModelTier,
     PermissionScope,
     ViewReference,
 )
@@ -39,7 +38,6 @@ def test_registry_resolves_capabilities_by_namespaced_name():
 
     assert capability is not None
     assert capability.permission_scope is PermissionScope.read
-    assert capability.model_tier is ModelTier.fast
     assert "tasks" in capability.description.lower() or "task" in capability.description.lower()
 
 
@@ -206,7 +204,6 @@ def test_task_write_capabilities_declare_write_scope_and_are_undoable():
         capability = registry.get(name)
         assert capability is not None, name
         assert capability.permission_scope is PermissionScope.write, name
-        assert capability.model_tier is ModelTier.fast, name
 
 
 def test_restore_capability_is_registered_but_hidden_from_the_model():

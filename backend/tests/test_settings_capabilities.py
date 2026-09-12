@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.ai.assistant import stream_turn
 from app.ai.capabilities import build_default_registry
-from app.ai.capabilities.contract import CapabilityContext, ModelTier, PermissionScope
+from app.ai.capabilities.contract import CapabilityContext, PermissionScope
 from app.ai.capabilities.settings import (
     ReadSettingsInput,
     UpdateImpactfulSettingsInput,
@@ -75,7 +75,6 @@ def test_settings_capabilities_declare_their_scopes():
 
     read = registry.get("settings.read")
     assert read.permission_scope is PermissionScope.read
-    assert read.model_tier is ModelTier.fast
 
     update = registry.get("settings.update")
     assert update.permission_scope is PermissionScope.write

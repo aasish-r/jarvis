@@ -14,7 +14,6 @@ import pytest
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import (
     CapabilityContext,
-    ModelTier,
     PermissionScope,
 )
 from app.ai.capabilities.planner import PlanDayInput
@@ -55,12 +54,11 @@ def _proposal(*, starts_at: str = "09:00", ends_at: str = "10:00") -> dict:
     }
 
 
-def test_plan_day_capability_declares_its_scope_and_tier():
+def test_plan_day_capability_declares_its_scope_and_schema():
     capability = build_default_registry().get("planner.plan_day")
 
     assert capability is not None
     assert capability.permission_scope is PermissionScope.read
-    assert capability.model_tier is ModelTier.capable
     assert capability.output_schema is not None
 
 
