@@ -4,10 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { createHealthOccurrenceMock, extractHealthQuickAddMock, findExactHealthIssueMock, signUploadMock, uploadFileToGcsMock, finalizeAttachmentMock, useHealthProfileMock } = vi.hoisted(() => ({ createHealthOccurrenceMock: vi.fn(), extractHealthQuickAddMock: vi.fn(), findExactHealthIssueMock: vi.fn(), signUploadMock: vi.fn(), uploadFileToGcsMock: vi.fn(), finalizeAttachmentMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 
 vi.mock("../../api/health", () => ({
-  createHealthOccurrence: createHealthOccurrenceMock,
-  extractHealthQuickAdd: extractHealthQuickAddMock,
-  findExactHealthIssue: findExactHealthIssueMock,
-  sharedProfileAccessChanged: (error: { response?: { status?: number } }, profileUserId?: string) => Boolean(profileUserId && error.response?.status === 404),
+  createHealthApi: (profileUserId?: string) => ({
+    profileUserId,
+    createHealthOccurrence: (payload: unknown) => profileUserId ? createHealthOccurrenceMock(payload, profileUserId) : createHealthOccurrenceMock(payload),
+    extractHealthQuickAdd: (domain: string, text: string) => profileUserId ? extractHealthQuickAddMock(domain, text, profileUserId) : extractHealthQuickAddMock(domain, text),
+    findExactHealthIssue: (domain: string, name: string) => profileUserId ? findExactHealthIssueMock(domain, name, profileUserId) : findExactHealthIssueMock(domain, name),
+    errorMessage: (error: { response?: { status?: number } }) => profileUserId && error?.response?.status === 404 ? "Access changed. Choose another profile." : "Couldn’t save",
+  }),
 }));
 vi.mock("../../api/comments", () => ({
   signUpload: signUploadMock,

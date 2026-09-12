@@ -1,21 +1,21 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { sharedProfileAccessChanged } from "../api/health";
 import { VisitBriefBuilder } from "../components/VisitBriefBuilder";
 import { VisitBriefPrint } from "../components/VisitBriefPrint";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
+import { useHealthApi } from "../hooks/useHealthApi";
 import { useHealthIssues } from "../hooks/useHealthIssues";
 import { useVisitBrief } from "../hooks/useVisitBrief";
 import type { VisitBrief, VisitBriefCreate, VisitBriefScope } from "../types/health";
 
 export function HealthVisitBrief() {
   const { profile, role, canManageBriefs } = useHealthProfile();
+  const api = useHealthApi();
   const shared = role !== "owner";
-  const profileUserId = shared ? profile?.user_id : undefined;
   const [params] = useSearchParams();
   const domain: VisitBriefScope = params.get("domain") === "combined" ? "combined" : params.get("domain") === "mental" ? "mental" : "physical";
-  const physical = useHealthIssues("physical", {}, domain !== "mental", profileUserId);
-  const mental = useHealthIssues("mental", {}, domain !== "physical", profileUserId);
+  const physical = useHealthIssues("physical", {}, domain !== "mental");
+  const mental = useHealthIssues("mental", {}, domain !== "physical");
   const selected = domain === "mental" ? mental : physical;
   const issues = domain === "combined" ? [...physical.issues, ...mental.issues] : selected.issues;
   const loading = domain === "combined" ? physical.loading || mental.loading : selected.loading;
@@ -34,18 +34,18 @@ export function HealthVisitBrief() {
       setBrief(result);
       if (!brief) setContent(result.content_text);
     } catch (error) {
-      setError(sharedProfileAccessChanged(error, profileUserId) ? "Access changed. Choose another profile." : "Couldn’t save");
+      setError(api.errorMessage(error));
     }
   };
   const saveContent = async () => {
     if (!brief) return;
     setError(undefined);
-    try { await update(brief.id, { content_text: content }); } catch (error) { setError(sharedProfileAccessChanged(error, profileUserId) ? "Access changed. Choose another profile." : "Couldn’t save"); }
+    try { await update(brief.id, { content_text: content }); } catch (error) { setError(api.errorMessage(error)); }
   };
   const replaceContent = async () => {
     if (brief && window.confirm("Replace your edits with a regenerated brief?")) {
       setError(undefined);
-      try { const result = await regenerate(brief.id); setBrief(result); setContent(result.content_text); } catch (error) { setError(sharedProfileAccessChanged(error, profileUserId) ? "Access changed. Choose another profile." : "Couldn’t save"); }
+      try { const result = await regenerate(brief.id); setBrief(result); setContent(result.content_text); } catch (error) { setError(api.errorMessage(error)); }
     }
   };
 

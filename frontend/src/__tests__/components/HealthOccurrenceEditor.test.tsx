@@ -2,7 +2,14 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const { patchHealthOccurrenceMock, useHealthProfileMock } = vi.hoisted(() => ({ patchHealthOccurrenceMock: vi.fn(), useHealthProfileMock: vi.fn() }));
-vi.mock("../../api/health", () => ({ patchHealthOccurrence: patchHealthOccurrenceMock, deleteHealthOccurrence: vi.fn(), sharedProfileAccessChanged: (error: { response?: { status?: number } }, profileUserId?: string) => Boolean(profileUserId && error.response?.status === 404) }));
+vi.mock("../../api/health", () => ({
+  createHealthApi: (profileUserId?: string) => ({
+    profileUserId,
+    patchHealthOccurrence: (id: string, patch: unknown) => profileUserId ? patchHealthOccurrenceMock(id, patch, profileUserId) : patchHealthOccurrenceMock(id, patch),
+    deleteHealthOccurrence: vi.fn(),
+    errorMessage: (error: { response?: { status?: number } }) => profileUserId && error?.response?.status === 404 ? "Access changed. Choose another profile." : "Couldn’t save",
+  }),
+}));
 vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 import { HealthOccurrenceEditor } from "../../components/HealthOccurrenceEditor";
 

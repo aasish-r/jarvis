@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  listMergeCandidates,
-  mergeHealthIssue,
-  reverseHealthIssueMerge,
-} from "../api/health";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
+import { useHealthApi } from "../hooks/useHealthApi";
 import {
   type HealthIssueSummary,
   type HealthMerge,
@@ -21,8 +17,8 @@ export function HealthMergeDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { profile, role } = useHealthProfile();
-  const profileUserId = role === "owner" ? undefined : profile?.user_id;
+  const { role } = useHealthProfile();
+  const api = useHealthApi();
   const showExcerpts = role === "owner";
   const [candidates, setCandidates] = useState<HealthMergeCandidate[]>([]);
   const [destination, setDestination] = useState("");
@@ -31,13 +27,12 @@ export function HealthMergeDialog({
   const [merge, setMerge] = useState<HealthMerge>();
 
   useEffect(() => {
-    void (profileUserId
-      ? listMergeCandidates(issue.id, {}, profileUserId)
-      : listMergeCandidates(issue.id)
-    ).then((items) =>
-      setCandidates(items.filter((item) => item.domain === issue.domain)),
-    );
-  }, [issue.id, issue.domain, profileUserId]);
+    void api
+      .listMergeCandidates(issue.id, {})
+      .then((items) =>
+        setCandidates(items.filter((item) => item.domain === issue.domain)),
+      );
+  }, [api, issue.id, issue.domain]);
 
   return (
     <Modal
@@ -55,8 +50,7 @@ export function HealthMergeDialog({
             <Button
               variant="ghost"
               onClick={async () => {
-                if (profileUserId) await reverseHealthIssueMerge(merge.id, profileUserId);
-                else await reverseHealthIssueMerge(merge.id);
+                await api.reverseHealthIssueMerge(merge.id);
                 onChanged();
               }}
             >
@@ -71,11 +65,7 @@ export function HealthMergeDialog({
                   canonical_name: name.trim(),
                   primary_category: category,
                 };
-                setMerge(
-                  profileUserId
-                    ? await mergeHealthIssue(issue.id, payload, profileUserId)
-                    : await mergeHealthIssue(issue.id, payload),
-                );
+                setMerge(await api.mergeHealthIssue(issue.id, payload));
                 onChanged();
               }}
             >

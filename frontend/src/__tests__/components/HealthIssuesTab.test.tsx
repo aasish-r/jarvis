@@ -3,7 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 
 const { useHealthIssuesMock, useHealthProfileMock } = vi.hoisted(() => ({ useHealthIssuesMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../hooks/useHealthIssues", () => ({ useHealthIssues: useHealthIssuesMock }));
-vi.mock("../../api/health", () => ({ createHealthOccurrence: vi.fn(), extractHealthQuickAdd: vi.fn().mockResolvedValue({}), findExactHealthIssue: vi.fn().mockResolvedValue([]), sharedProfileAccessChanged: vi.fn() }));
+vi.mock("../../api/health", () => ({
+  createHealthApi: (profileUserId?: string) => ({
+    profileUserId,
+    createHealthOccurrence: vi.fn(),
+    extractHealthQuickAdd: vi.fn().mockResolvedValue({}),
+    findExactHealthIssue: vi.fn().mockResolvedValue([]),
+    errorMessage: vi.fn().mockReturnValue("Couldn’t save"),
+  }),
+}));
 vi.mock("../../api/comments", () => ({}));
 vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 vi.mock("../../components/HealthIssueCard", () => ({ HealthIssueCard: ({ issue, canManageRecords }: { issue: { display_name: string }; canManageRecords?: boolean }) => <>{issue.display_name}{canManageRecords && <button type="button">Mark as resolved</button>}</> }));
@@ -32,7 +40,7 @@ describe("HealthIssuesTab", () => {
     expect(screen.getByRole("button", { name: "Neurological" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Mobility" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Mobility" }));
-    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { date_from: "2026-01-01" }, true, undefined);
+    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { date_from: "2026-01-01" }, true);
     expect(screen.getByText("Knee pain")).toBeVisible();
     expect(screen.queryByText("Migraine")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mobility" })).toHaveAttribute("aria-pressed", "true");
@@ -61,7 +69,7 @@ describe("HealthIssuesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mobility" }));
     expect(screen.getByRole("link", { name: "Resolved concerns" })).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: "Resolved concerns" }));
-    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { status: "resolved" }, true, undefined);
+    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", { status: "resolved" }, true);
     expect(screen.getByText("Resolved migraine")).toBeVisible();
   });
 
@@ -92,7 +100,7 @@ describe("HealthIssuesTab", () => {
 
     render(<HealthIssuesTab domain="physical" />);
 
-    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", {}, true, "owner-2");
+    expect(useHealthIssuesMock).toHaveBeenLastCalledWith("physical", {}, true);
     expect(screen.queryByRole("button", { name: /mark as resolved/i })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Headache" } });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { HealthProfileSelector } from "../components/HealthProfileSelector";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
+import { useHealthApi } from "../hooks/useHealthApi";
 import { useHealthIssues } from "../hooks/useHealthIssues";
 import type { HealthDomain } from "../types/health";
 import { HealthIssueCard } from "./HealthIssueCard";
@@ -8,8 +9,9 @@ import { HealthQuickLog } from "./HealthQuickLog";
 
 export function HealthIssuesTab({ domain }: { domain: HealthDomain }) {
   const { profile, role, canAdd, canManageBriefs } = useHealthProfile();
+  const api = useHealthApi();
   const shared = role !== "owner";
-  const profileUserId = shared ? profile?.user_id : undefined;
+  const profileUserId = api.profileUserId;
   const [date_from, setFrom] = useState("");
   const [date_to, setTo] = useState("");
   const [category, setCategory] = useState("All");
@@ -18,7 +20,7 @@ export function HealthIssuesTab({ domain }: { domain: HealthDomain }) {
     ...(date_from && { date_from }),
     ...(date_to && { date_to }),
     ...(history === "resolved" && { status: history }),
-  }, true, profileUserId);
+  }, true);
   const categories = [...new Set(issues.map((issue) => issue.primary_category).filter(Boolean))];
   const visibleIssues = category === "All" ? issues : issues.filter((issue) => issue.primary_category === category);
 

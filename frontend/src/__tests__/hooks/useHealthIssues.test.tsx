@@ -3,19 +3,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const { listHealthIssuesMock } = vi.hoisted(() => ({ listHealthIssuesMock: vi.fn() }));
-vi.mock("../../api/health", () => ({ getHealthIssue: vi.fn(), listHealthIssues: listHealthIssuesMock }));
+const { listHealthIssuesMock, getHealthIssueMock } = vi.hoisted(() => ({ listHealthIssuesMock: vi.fn(), getHealthIssueMock: vi.fn() }));
+vi.mock("../../hooks/useHealthApi", () => {
+  const api = { listHealthIssues: listHealthIssuesMock, getHealthIssue: getHealthIssueMock, profileUserId: "owner-2" };
+  return { useHealthApi: () => api };
+});
 
 import { useHealthIssues } from "../../hooks/useHealthIssues";
 
 function RefreshIssues({ onRefresh }: { onRefresh: () => void }) {
-  const { refresh } = useHealthIssues("physical", { status: "open" }, true, "owner-2");
+  const { refresh } = useHealthIssues("physical", { status: "open" }, true);
   useEffect(() => onRefresh(), [onRefresh]);
   return <button type="button" onClick={() => void refresh()}>Refresh issues</button>;
 }
 
 function IssueDetailEffect({ tick, onEffect }: { tick: number; onEffect: () => void }) {
-  const { getIssue } = useHealthIssues("physical", {}, true, "owner-2");
+  const { getIssue } = useHealthIssues("physical", {}, true);
   useEffect(onEffect, [getIssue, onEffect]);
   return <p>{tick}</p>;
 }
