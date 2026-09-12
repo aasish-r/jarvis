@@ -14,10 +14,10 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.domains.goals import service as goals_service
 
@@ -58,8 +58,8 @@ class ListGoalsOutput(BaseModel):
     goals: list[GoalSummary]
 
 
-async def _run_list(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, ListGoalsInput)
+@typed_runner(ListGoalsInput)
+async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> CapabilityResult:
     goals = await goals_service.list_goals(context.db, context.user_id)
     if params.status is not None:
         goals = [goal for goal in goals if goal.status == params.status]
@@ -103,7 +103,6 @@ list_goals_capability = Capability(
     input_schema=ListGoalsInput,
     output_schema=ListGoalsOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_list,
 )
 
@@ -128,8 +127,8 @@ class CreateGoalOutput(BaseModel):
     status: str
 
 
-async def _run_create(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, CreateGoalInput)
+@typed_runner(CreateGoalInput)
+async def _run_create(context: CapabilityContext, params: CreateGoalInput) -> CapabilityResult:
     data = params.model_dump(mode="json", exclude_none=True)
     goal = await goals_service.create_goal(context.db, context.user_id, data)
     output = CreateGoalOutput(goal_id=goal.id, name=goal.name, status=goal.status)
@@ -148,7 +147,6 @@ create_goal_capability = Capability(
     input_schema=CreateGoalInput,
     output_schema=CreateGoalOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_create,
 )
 
@@ -174,8 +172,8 @@ class UpdateGoalOutput(BaseModel):
     status: str
 
 
-async def _run_update(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, UpdateGoalInput)
+@typed_runner(UpdateGoalInput)
+async def _run_update(context: CapabilityContext, params: UpdateGoalInput) -> CapabilityResult:
     goal = await goals_service.get_goal(context.db, context.user_id, params.goal_id)
     if goal is None:
         raise ValueError(f"goal '{params.goal_id}' not found")
@@ -203,7 +201,6 @@ update_goal_capability = Capability(
     input_schema=UpdateGoalInput,
     output_schema=UpdateGoalOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_update,
 )
 
@@ -217,8 +214,8 @@ class DeleteGoalOutput(BaseModel):
     name: str
 
 
-async def _run_delete(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, DeleteGoalInput)
+@typed_runner(DeleteGoalInput)
+async def _run_delete(context: CapabilityContext, params: DeleteGoalInput) -> CapabilityResult:
     goal = await goals_service.get_goal(context.db, context.user_id, params.goal_id)
     if goal is None:
         raise ValueError(f"goal '{params.goal_id}' not found")
@@ -237,6 +234,5 @@ delete_goal_capability = Capability(
     input_schema=DeleteGoalInput,
     output_schema=DeleteGoalOutput,
     permission_scope=PermissionScope.destructive,
-    model_tier=ModelTier.fast,
     run=_run_delete,
 )

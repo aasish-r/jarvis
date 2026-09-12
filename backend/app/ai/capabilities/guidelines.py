@@ -13,10 +13,10 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.domains.guidelines import service as guidelines_service
 
@@ -40,8 +40,8 @@ class ListGuidelinesOutput(BaseModel):
     guidelines: list[GuidelineSummary]
 
 
-async def _run_list(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, ListGuidelinesInput)
+@typed_runner(ListGuidelinesInput)
+async def _run_list(context: CapabilityContext, params: ListGuidelinesInput) -> CapabilityResult:
     guidelines = await guidelines_service.list_guidelines(
         context.db, context.user_id, status=params.status
     )
@@ -77,7 +77,6 @@ list_guidelines_capability = Capability(
     input_schema=ListGuidelinesInput,
     output_schema=ListGuidelinesOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_list,
 )
 
@@ -105,8 +104,8 @@ class CreateGuidelineOutput(BaseModel):
     status: str
 
 
-async def _run_create(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, CreateGuidelineInput)
+@typed_runner(CreateGuidelineInput)
+async def _run_create(context: CapabilityContext, params: CreateGuidelineInput) -> CapabilityResult:
     guideline = await guidelines_service.create_guideline(
         context.db, context.user_id, params.model_dump(mode="json")
     )
@@ -129,7 +128,6 @@ create_guideline_capability = Capability(
     input_schema=CreateGuidelineInput,
     output_schema=CreateGuidelineOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_create,
 )
 
@@ -151,8 +149,8 @@ class UpdateGuidelineOutput(BaseModel):
     status: str
 
 
-async def _run_update(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, UpdateGuidelineInput)
+@typed_runner(UpdateGuidelineInput)
+async def _run_update(context: CapabilityContext, params: UpdateGuidelineInput) -> CapabilityResult:
     guideline = await guidelines_service.get_guideline(
         context.db, context.user_id, params.guideline_id
     )
@@ -184,7 +182,6 @@ update_guideline_capability = Capability(
     input_schema=UpdateGuidelineInput,
     output_schema=UpdateGuidelineOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_update,
 )
 
@@ -199,8 +196,10 @@ class ArchiveGuidelineOutput(BaseModel):
     status: str
 
 
-async def _run_archive(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, ArchiveGuidelineInput)
+@typed_runner(ArchiveGuidelineInput)
+async def _run_archive(
+    context: CapabilityContext, params: ArchiveGuidelineInput
+) -> CapabilityResult:
     guideline = await guidelines_service.get_guideline(
         context.db, context.user_id, params.guideline_id
     )
@@ -228,6 +227,5 @@ archive_guideline_capability = Capability(
     input_schema=ArchiveGuidelineInput,
     output_schema=ArchiveGuidelineOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_archive,
 )

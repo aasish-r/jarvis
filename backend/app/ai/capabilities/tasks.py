@@ -15,10 +15,10 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
@@ -36,6 +36,12 @@ class TaskSummary(BaseModel):
     due_date: date | None = None
     scheduled_date: date | None = None
     estimated_minutes: int | None = None
+
+
+class TaskMutationOutput(TaskSummary):
+    """A task write's result: the summary plus the id the model should act on."""
+
+    task_id: str
 
 
 def _summarize_task(task) -> TaskSummary:
@@ -56,9 +62,8 @@ def _task_payloads(tasks) -> list[dict]:
 
 
 def _task_output(task) -> dict:
-    payload = _summarize_task(task).model_dump(mode="json")
-    payload["task_id"] = payload["id"]
-    return payload
+    summary = _summarize_task(task)
+    return TaskMutationOutput(task_id=summary.id, **summary.model_dump()).model_dump(mode="json")
 
 
 async def _load_task(context: CapabilityContext, task_id: str):
@@ -95,8 +100,8 @@ class ListTasksOutput(BaseModel):
     board: dict[str, list[TaskSummary]] | None = None
 
 
-async def _run_list(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, ListTasksInput)
+@typed_runner(ListTasksInput)
+async def _run_list(context: CapabilityContext, params: ListTasksInput) -> CapabilityResult:
     if params.view == "board":
         buckets = await tasks_service.list_board_tasks(context.db, context.user_id)
         board = {
@@ -156,7 +161,6 @@ list_tasks_capability = Capability(
     input_schema=ListTasksInput,
     output_schema=ListTasksOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_list,
 )
 
@@ -179,8 +183,8 @@ class CreateTaskOutput(BaseModel):
     title: str
 
 
-async def _run_create(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, CreateTaskInput)
+@typed_runner(CreateTaskInput)
+async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> CapabilityResult:
     payload = params.model_dump(mode="json", exclude_none=True)
     detail = await apply_task_action(
         context.db,
@@ -206,7 +210,6 @@ create_task_capability = Capability(
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_create,
 )
 
@@ -220,8 +223,8 @@ class DeleteTaskOutput(BaseModel):
     title: str
 
 
-async def _run_delete(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, DeleteTaskInput)
+@typed_runner(DeleteTaskInput)
+async def _run_delete(context: CapabilityContext, params: DeleteTaskInput) -> CapabilityResult:
     detail = await apply_task_action(
         context.db,
         context.user_id,
@@ -243,7 +246,6 @@ delete_task_capability = Capability(
     input_schema=DeleteTaskInput,
     output_schema=DeleteTaskOutput,
     permission_scope=PermissionScope.destructive,
-    model_tier=ModelTier.fast,
     run=_run_delete,
 )
 
@@ -289,8 +291,8 @@ class UpdateTaskInput(BaseModel):
     estimated_minutes: int | None = Field(default=None, ge=1)
 
 
-async def _run_update(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, UpdateTaskInput)
+@typed_runner(UpdateTaskInput)
+async def _run_update(context: CapabilityContext, params: UpdateTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     changed = params.model_fields_set - {"task_id"}
     undo_fields = tuple(field for field in _RESTORABLE_FIELDS if field in changed)
@@ -309,9 +311,8 @@ update_task_capability = Capability(
         "estimate. Apps immediately and can be undone."
     ),
     input_schema=UpdateTaskInput,
-    output_schema=TaskSummary,
+    output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_update,
 )
 
@@ -322,8 +323,10 @@ class RescheduleTaskInput(BaseModel):
     scheduled_time: time | None = Field(default=None, description="Optional time of day.")
 
 
-async def _run_reschedule(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, RescheduleTaskInput)
+@typed_runner(RescheduleTaskInput)
+async def _run_reschedule(
+    context: CapabilityContext, params: RescheduleTaskInput
+) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _snapshot(task, ("status", "scheduled_date", "scheduled_time"))
     await tasks_service.schedule_task(
@@ -339,9 +342,8 @@ reschedule_task_capability = Capability(
         "immediately and can be undone."
     ),
     input_schema=RescheduleTaskInput,
-    output_schema=TaskSummary,
+    output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_reschedule,
 )
 
@@ -350,8 +352,8 @@ class CompleteTaskInput(BaseModel):
     task_id: str = Field(description="Id of the task to mark complete.")
 
 
-async def _run_complete(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, CompleteTaskInput)
+@typed_runner(CompleteTaskInput)
+async def _run_complete(context: CapabilityContext, params: CompleteTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _snapshot(task, ("status", "completed_at"))
     await tasks_service.complete_task(context.db, task)
@@ -362,9 +364,8 @@ complete_task_capability = Capability(
     name="tasks.complete",
     description=("Mark a task complete. Apps immediately and can be undone."),
     input_schema=CompleteTaskInput,
-    output_schema=TaskSummary,
+    output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_complete,
 )
 
@@ -374,8 +375,8 @@ class SkipTaskInput(BaseModel):
     reason: str | None = Field(default=None, description="Optional reason for skipping.")
 
 
-async def _run_skip(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, SkipTaskInput)
+@typed_runner(SkipTaskInput)
+async def _run_skip(context: CapabilityContext, params: SkipTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _snapshot(task, ("status",))
     await tasks_service.skip_task(context.db, task, reason=params.reason)
@@ -386,9 +387,8 @@ skip_task_capability = Capability(
     name="tasks.skip",
     description=("Skip a task without completing it. Apps immediately and can be undone."),
     input_schema=SkipTaskInput,
-    output_schema=TaskSummary,
+    output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_skip,
 )
 
@@ -402,8 +402,8 @@ class DeferTaskInput(BaseModel):
     reason: str | None = Field(default=None, description="Optional reason for deferring.")
 
 
-async def _run_defer(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, DeferTaskInput)
+@typed_runner(DeferTaskInput)
+async def _run_defer(context: CapabilityContext, params: DeferTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _snapshot(task, ("status", "scheduled_date", "scheduled_time", "deferred_count"))
     await tasks_service.defer_task(context.db, task, new_date=params.new_date, reason=params.reason)
@@ -417,9 +417,8 @@ defer_task_capability = Capability(
         "given. Apps immediately and can be undone."
     ),
     input_schema=DeferTaskInput,
-    output_schema=TaskSummary,
+    output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_defer,
 )
 
@@ -434,8 +433,8 @@ class ReorderTaskInput(BaseModel):
     )
 
 
-async def _run_reorder(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, ReorderTaskInput)
+@typed_runner(ReorderTaskInput)
+async def _run_reorder(context: CapabilityContext, params: ReorderTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _snapshot(task, ("priority", "sort_rank"))
     await tasks_service.reorder_task(context.db, task, params.before_task_id, params.after_task_id)
@@ -450,9 +449,8 @@ reorder_task_capability = Capability(
         "Apps immediately and can be undone."
     ),
     input_schema=ReorderTaskInput,
-    output_schema=TaskSummary,
+    output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_reorder,
 )
 
@@ -479,8 +477,8 @@ class RestoreTaskInput(BaseModel):
     completed_at: datetime | None = None
 
 
-async def _run_restore(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, RestoreTaskInput)
+@typed_runner(RestoreTaskInput)
+async def _run_restore(context: CapabilityContext, params: RestoreTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     data = params.model_dump(exclude_unset=True, exclude={"task_id"})
     for key, value in data.items():
@@ -497,9 +495,8 @@ restore_task_capability = Capability(
         "undo a write and never called directly."
     ),
     input_schema=RestoreTaskInput,
-    output_schema=TaskSummary,
+    output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_restore,
     hidden=True,
 )

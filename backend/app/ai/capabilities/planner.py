@@ -19,9 +19,9 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     ViewReference,
+    typed_runner,
 )
 from app.ai.day_planner import DayPlanner
 from app.ai.llm import LiteLLMClient
@@ -71,8 +71,8 @@ def _task_titles(day_plan) -> dict[str, str]:
     return titles
 
 
-async def _run(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, PlanDayInput)
+@typed_runner(PlanDayInput)
+async def _run(context: CapabilityContext, params: PlanDayInput) -> CapabilityResult:
     if params.date is not None:
         try:
             day = date_type.fromisoformat(params.date)
@@ -145,6 +145,5 @@ plan_day_capability = Capability(
     input_schema=PlanDayInput,
     output_schema=PlanDayOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.capable,
     run=_run,
 )

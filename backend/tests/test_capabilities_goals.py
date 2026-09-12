@@ -12,7 +12,6 @@ from app.ai.assistant import stream_turn
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import (
     CapabilityContext,
-    ModelTier,
     PermissionScope,
 )
 from app.ai.capabilities.goals import (
@@ -49,14 +48,13 @@ async def _undo(db, user, result):
     )
 
 
-def test_goal_capabilities_declare_their_scopes_and_tiers():
+def test_goal_capabilities_declare_their_scopes():
     registry = build_default_registry()
 
     assert registry.get("goals.list").permission_scope is PermissionScope.read
     assert registry.get("goals.create").permission_scope is PermissionScope.write
     assert registry.get("goals.update").permission_scope is PermissionScope.write
     assert registry.get("goals.delete").permission_scope is PermissionScope.destructive
-    assert registry.get("goals.list").model_tier is ModelTier.fast
 
 
 @pytest.mark.asyncio

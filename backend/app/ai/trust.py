@@ -110,6 +110,9 @@ async def run_capability(
     click *is* the confirmation.
     """
     result = await capability.run(CapabilityContext(db=db, user_id=user_id), params)
+    if capability.output_schema is not None:
+        validated = capability.output_schema.model_validate(result.output)
+        result.output = validated.model_dump(mode="json")
     if capability.permission_scope is not PermissionScope.read:
         await _audit(
             db,

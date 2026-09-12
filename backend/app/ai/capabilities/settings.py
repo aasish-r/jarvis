@@ -17,9 +17,9 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
+    typed_runner,
 )
 from app.core.models import User
 from app.domains.profiles import service as profiles_service
@@ -135,7 +135,6 @@ read_settings_capability = Capability(
     input_schema=ReadSettingsInput,
     output_schema=ReadSettingsOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_read,
 )
 
@@ -181,8 +180,8 @@ class UpdateSettingsOutput(BaseModel):
     changes: dict[str, Any]
 
 
-async def _run_update(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, UpdateSettingsInput)
+@typed_runner(UpdateSettingsInput)
+async def _run_update(context: CapabilityContext, params: UpdateSettingsInput) -> CapabilityResult:
     db = context.db
     user_id = context.user_id
     data = params.model_dump(exclude_unset=True)
@@ -236,7 +235,6 @@ update_settings_capability = Capability(
     input_schema=UpdateSettingsInput,
     output_schema=UpdateSettingsOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_update,
 )
 
@@ -260,8 +258,10 @@ class UpdateImpactfulSettingsOutput(BaseModel):
     changes: dict[str, Any]
 
 
-async def _run_update_impactful(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, UpdateImpactfulSettingsInput)
+@typed_runner(UpdateImpactfulSettingsInput)
+async def _run_update_impactful(
+    context: CapabilityContext, params: UpdateImpactfulSettingsInput
+) -> CapabilityResult:
     data = params.model_dump(exclude_unset=True)
     if not data:
         raise ValueError("No impactful setting was provided.")
@@ -272,7 +272,6 @@ async def _run_update_impactful(context: CapabilityContext, params: BaseModel) -
 
 
 def _summarize_impactful(params: BaseModel) -> str:
-    assert isinstance(params, UpdateImpactfulSettingsInput)
     return _describe_changes(params.model_dump(exclude_unset=True))
 
 
@@ -286,7 +285,6 @@ update_impactful_settings_capability = Capability(
     input_schema=UpdateImpactfulSettingsInput,
     output_schema=UpdateImpactfulSettingsOutput,
     permission_scope=PermissionScope.destructive,
-    model_tier=ModelTier.fast,
     run=_run_update_impactful,
     summarize=_summarize_impactful,
 )
