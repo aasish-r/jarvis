@@ -4,11 +4,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
-import type { PlannerTimeBlock } from "../../types/api";
+import type { TimeBlockOut } from "../../types/planner";
 
 function makeBlock(
-  overrides: Partial<PlannerTimeBlock> = {},
-): PlannerTimeBlock {
+  overrides: Partial<TimeBlockOut> = {},
+): TimeBlockOut {
   return {
     id: "slot-1",
     title: "Morning focus",
