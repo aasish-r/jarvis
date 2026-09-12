@@ -2,7 +2,6 @@ import logging
 from datetime import date as date_type
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -30,14 +29,6 @@ from app.domains.fitness.service import (
     update_fitness_log,
 )
 from app.domains.fitness.weight_service import upsert_weight, validate_weight
-from app.domains.foods.models import MealIngredient
-from app.domains.nutrition.models import NutritionLog
-from app.domains.nutrition.schemas import (
-    MealIngredientItem,
-    MealPatchRequest,
-    NutritionLogWithIngredients,
-)
-from app.domains.nutrition.service import update_meal_ingredients
 
 logger = logging.getLogger(__name__)
 
@@ -95,80 +86,6 @@ async def update_fitness_log_route(
     return FitnessResponse.model_validate(updated)
 
 
-async def _serialize_meal(db: AsyncSession, log: NutritionLog) -> NutritionLogWithIngredients:
-    rows = (
-        (await db.execute(select(MealIngredient).where(MealIngredient.nutrition_log_id == log.id)))
-        .scalars()
-        .all()
-    )
-    return NutritionLogWithIngredients(
-        id=log.id,
-        date=log.date,
-        meal_type=log.meal_type,
-        meal_name=log.meal_name,
-        description=log.description,
-        consumed_at_time=log.consumed_at_time,
-        total_kcal=log.total_kcal,
-        total_protein_g=log.total_protein_g,
-        total_carbs_g=log.total_carbs_g,
-        total_fat_g=log.total_fat_g,
-        total_fiber_g=log.total_fiber_g,
-        prepared_total_g=log.prepared_total_g,
-        consumed_g=log.consumed_g,
-        is_cheat_meal=log.is_cheat_meal,
-        notes=log.notes,
-        status=log.status,
-        ingredients=[MealIngredientItem.model_validate(r, from_attributes=True) for r in rows],
-    )
-
-
-@router.patch("/meals/{meal_id}", response_model=NutritionLogWithIngredients)
-async def patch_meal_route(
-    meal_id: str,
-    req: MealPatchRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    log = (
-        await db.execute(
-            select(NutritionLog).where(
-                NutritionLog.id == meal_id, NutritionLog.user_id == current_user.id
-            )
-        )
-    ).scalar_one_or_none()
-    if log is None:
-        raise HTTPException(status_code=404, detail="Meal not found")
-
-    data = req.model_dump(exclude_unset=True)
-    if "meal_name" in data:
-        log.meal_name = data["meal_name"]
-    if "is_cheat_meal" in data:
-        log.is_cheat_meal = data["is_cheat_meal"]
-    if "consumed_at_time" in data:
-        log.consumed_at_time = data["consumed_at_time"]
-
-    # Phase 4 portion math: route through update_meal_ingredients for both the
-    # new-ingredients path (Case B) and the rescale-only path (Case C). When
-    # only one of {prepared_total_g, consumed_g} is in the body, we read the
-    # other from the existing log so update_meal_ingredients sees a complete
-    # ratio (or both Nones, which it handles).
-    has_ingredients = "ingredients" in data and data["ingredients"] is not None
-    has_portion = "prepared_total_g" in data or "consumed_g" in data
-    if has_ingredients or has_portion:
-        prepared_in = data.get("prepared_total_g", log.prepared_total_g)
-        consumed_in = data.get("consumed_g", log.consumed_g)
-        await update_meal_ingredients(
-            db,
-            log,
-            data["ingredients"] if has_ingredients else None,
-            prepared_total_g=prepared_in,
-            consumed_g=consumed_in,
-        )
-    await db.flush()
-    await db.refresh(log)
-    return await _serialize_meal(db, log)
-
-
 @router.get("/weight")
 async def weight_chart_route(
     window: str = Query("30d", pattern="^(30d|90d|1y)$"),
@@ -212,31 +129,6 @@ async def milestones_route(
     db: AsyncSession = Depends(get_db),
 ):
     return {"milestones": await list_milestones(db, current_user.id, limit)}
-
-
-@router.get("/meals")
-async def meals_route(
-    date: date_type = Query(...),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    rows = (
-        (
-            await db.execute(
-                select(NutritionLog).where(
-                    NutritionLog.user_id == current_user.id,
-                    NutritionLog.date == date,
-                    NutritionLog.status == "confirmed",
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    meals = []
-    for log in rows:
-        meals.append(await _serialize_meal(db, log))
-    return {"meals": meals}
 
 
 @router.get("/dashboard")

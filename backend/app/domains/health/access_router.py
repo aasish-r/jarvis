@@ -2,7 +2,6 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -15,8 +14,13 @@ from app.domains.health.access import (
     revoke_health_member,
     update_health_member_role,
 )
-from app.domains.health.models import HealthProfileAccess
 from app.domains.health.schemas import HealthAccessResponse, HealthProfileSummary
+from app.domains.health.service import (
+    get_access_grant,
+    list_access_grants,
+    list_invitations,
+    serialize_access,
+)
 
 router = APIRouter(prefix="/api/health", tags=["health"])
 
@@ -40,39 +44,12 @@ def not_found(detail: str = "Not found"):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
 
-async def access_response(db: AsyncSession, grant: HealthProfileAccess) -> HealthAccessResponse:
-    owner = await db.get(User, grant.owner_user_id)
-    member = await db.get(User, grant.member_user_id)
-    return HealthAccessResponse(
-        id=grant.id,
-        owner_user_id=grant.owner_user_id,
-        member_user_id=grant.member_user_id,
-        owner_name=owner.name,
-        member_name=member.name,
-        role=grant.role,
-        period_role=grant.period_role,
-        status=grant.status,
-        invited_at=grant.invited_at,
-        accepted_at=grant.accepted_at,
-        revoked_at=grant.revoked_at,
-    )
-
-
 @router.get("/access", response_model=list[HealthAccessResponse])
 async def list_health_access_route(
     current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    grants = list(
-        (
-            await db.execute(
-                select(HealthProfileAccess).where(
-                    HealthProfileAccess.owner_user_id == current_user.id,
-                    HealthProfileAccess.revoked_at.is_(None),
-                )
-            )
-        ).scalars()
-    )
-    return [await access_response(db, grant) for grant in grants]
+    grants = await list_access_grants(db, current_user.id)
+    return [await serialize_access(db, grant) for grant in grants]
 
 
 @router.post(
@@ -89,7 +66,7 @@ async def invite_health_access_route(
         grant = await invite_health_member(
             db, current_user.id, payload.email, payload.role, payload.period_role
         )
-        return await access_response(db, grant)
+        return await serialize_access(db, grant)
     except LookupError:
         # Keep unknown accounts indistinguishable from successful invite submissions.
         return HealthAccessSubmission(status="accepted")
@@ -114,7 +91,7 @@ async def update_health_access_route(
             payload.role,
             payload.period_role if "period_role" in payload.model_fields_set else None,
         )
-        return await access_response(db, grant)
+        return await serialize_access(db, grant)
     except LookupError:
         not_found("Health profile member not found")
 
@@ -125,8 +102,11 @@ async def revoke_health_access_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    grant = await db.get(HealthProfileAccess, access_id)
-    if grant is None or grant.owner_user_id != current_user.id:
+    try:
+        grant = await get_access_grant(db, access_id)
+    except LookupError:
+        not_found("Health profile member not found")
+    if grant.owner_user_id != current_user.id:
         not_found("Health profile member not found")
     try:
         await revoke_health_member(db, current_user.id, grant.member_user_id)
@@ -138,18 +118,8 @@ async def revoke_health_access_route(
 async def list_health_invitations_route(
     current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    grants = list(
-        (
-            await db.execute(
-                select(HealthProfileAccess).where(
-                    HealthProfileAccess.member_user_id == current_user.id,
-                    HealthProfileAccess.status == "pending",
-                    HealthProfileAccess.revoked_at.is_(None),
-                )
-            )
-        ).scalars()
-    )
-    return [await access_response(db, grant) for grant in grants]
+    grants = await list_invitations(db, current_user.id)
+    return [await serialize_access(db, grant) for grant in grants]
 
 
 @router.post("/access/invitations/{access_id}/accept", response_model=HealthAccessResponse)
@@ -158,12 +128,13 @@ async def accept_health_invitation_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    grant = await db.get(HealthProfileAccess, access_id)
-    if grant is None:
+    try:
+        grant = await get_access_grant(db, access_id)
+    except LookupError:
         not_found("Health invitation not found")
     try:
         accepted = await accept_health_invitation(db, current_user.id, grant.owner_user_id)
-        return await access_response(db, accepted)
+        return await serialize_access(db, accepted)
     except LookupError:
         not_found("Health invitation not found")
 
