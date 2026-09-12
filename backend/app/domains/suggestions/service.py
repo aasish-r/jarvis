@@ -1,5 +1,6 @@
 import logging
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 
 from pydantic import ValidationError
@@ -14,7 +15,6 @@ from app.ai.schemas import ExtractedItem, TaskAction
 from app.config import settings
 from app.core.models import InputSource
 from app.core.time import today as user_today
-from app.domains.events.models import GenericEvent
 from app.domains.events.schemas import GenericEventCreate
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
@@ -26,13 +26,11 @@ from app.domains.health.journal import (
     materialize_health_extracted_item,
     validate_health_extracted_item,
 )
+from app.domains.health.schemas import HealthOccurrenceCreate
 from app.domains.learnings.models import Learning
 from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
-from app.domains.mental.models import MentalFitnessLog
 from app.domains.mental.schemas import MentalFitnessLogCreate
-from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.schemas import MealIngredientItem, NutritionCreate, NutritionSkipCreate
-from app.domains.sleep.models import SleepLog
 from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
@@ -238,8 +236,28 @@ async def _resolve_suggestion_log_date(
     return await user_today(db, user_id)
 
 
-async def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggestion) -> Task:
-    from app.domains.tasks.service import sync_task_notifications
+@dataclass(frozen=True)
+class MaterializeResult:
+    """Normalized result of running one suggestion-type materializer.
+
+    ``record`` is the created ORM row (or ``None`` for types that only mutate
+    existing state). ``record_id`` is reported in ``record_summary`` even when
+    there is no new row. ``ok`` is False when a type could not be applied.
+    """
+
+    record: object | None = None
+    record_id: str | None = None
+    ok: bool = True
+
+
+def _created(record: object) -> MaterializeResult:
+    return MaterializeResult(record=record)
+
+
+async def _materialize_task(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    from app.domains.tasks.service import create_task
 
     parsed = suggestion.parsed_data or {}
     scheduled_date = _parse_date(parsed.get("scheduled_date"))
@@ -247,36 +265,32 @@ async def _materialize_task(db: AsyncSession, user_id: str, suggestion: Suggesti
     status = (
         "done" if parsed.get("status") == "done" else "scheduled" if scheduled_date else "confirmed"
     )
-    title = parsed.get("title") or suggestion.body_text
-    task = Task(
-        user_id=user_id,
-        source_id=suggestion.input_source_id,
-        goal_id=parsed.get("goal_id") or suggestion.goal_id,
-        title=title,
-        description=parsed.get("description"),
-        priority=parsed.get("priority", 3),
-        status=status,
-        due_date=_parse_date(parsed.get("due_date")),
-        scheduled_date=scheduled_date,
-        scheduled_time=scheduled_time,
-        ai_reasoning=parsed.get("ai_reasoning"),
-        estimated_minutes=parsed.get("estimated_minutes"),
-        effort_level=parsed.get("effort_level"),
-        effort_category=parsed.get("effort_category"),
-        completed_at=datetime.now(UTC) if status == "done" else None,
-    )
-    db.add(task)
-    await db.flush()
-    await sync_task_notifications(db, task)
-    return task
+    data = {
+        "source_id": suggestion.input_source_id,
+        "goal_id": parsed.get("goal_id") or suggestion.goal_id,
+        "title": parsed.get("title") or suggestion.body_text,
+        "description": parsed.get("description"),
+        "priority": parsed.get("priority", 3),
+        "status": status,
+        "due_date": _parse_date(parsed.get("due_date")),
+        "scheduled_date": scheduled_date,
+        "scheduled_time": scheduled_time,
+        "ai_reasoning": parsed.get("ai_reasoning"),
+        "estimated_minutes": parsed.get("estimated_minutes"),
+        "effort_level": parsed.get("effort_level"),
+        "effort_category": parsed.get("effort_category"),
+        "completed_at": datetime.now(UTC) if status == "done" else None,
+    }
+    return _created(await create_task(db, user_id, data))
 
 
 async def _materialize_fitness(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> PhysicalFitnessLog:
+    """Direct ORM: ``create_fitness_log`` cannot express user-declared kcal."""
     from app.domains.fitness.calories import estimate_calories
 
-    parsed = suggestion.parsed_data
+    parsed = suggestion.parsed_data or {}
     record = PhysicalFitnessLog(
         user_id=user_id,
         source_id=suggestion.input_source_id,
@@ -306,43 +320,31 @@ async def _materialize_fitness(
     return record
 
 
-def _materialize_nutrition(db: AsyncSession, user_id: str, suggestion: Suggestion) -> NutritionLog:
-    """Synchronous fallback (used only by legacy callers without ingredients)."""
-    parsed = suggestion.parsed_data
-    record = NutritionLog(
-        user_id=user_id,
-        source_id=suggestion.input_source_id,
-        date=_parse_date(parsed.get("date")) or date.today(),
-        meal_type=(parsed.get("meal_type") or "meal"),
-        description=suggestion.body_text,
-        total_kcal=parsed.get("total_kcal", parsed.get("calories")),
-        water_ml=parsed.get("water_ml"),
-        is_cheat_meal=parsed.get("is_cheat_meal", False),
-        notes=parsed.get("notes"),
-        status="confirmed",
-    )
-    db.add(record)
-    return record
-
-
-async def _materialize_nutrition_async(
+async def _materialize_workout(
     db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> NutritionLog:
+) -> MaterializeResult:
+    return _created(await _materialize_fitness(db, user_id, suggestion))
+
+
+async def _materialize_meal(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
     from app.domains.nutrition.service import confirm_meal_with_ingredients
 
     parsed = suggestion.parsed_data or {}
-    return await confirm_meal_with_ingredients(
+    record = await confirm_meal_with_ingredients(
         db,
         user_id,
         parsed,
         source_id=suggestion.input_source_id,
         log_date=await _resolve_suggestion_log_date(db, user_id, suggestion),
     )
+    return _created(record)
 
 
-async def _materialize_nutrition_skip(
+async def _materialize_meal_skip(
     db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> NutritionLog:
+) -> MaterializeResult:
     """Materialize a `meal_skip` extraction into a confirmed skipped NutritionLog.
 
     Belt-and-braces: extraction quality gate in inbound.py drops malformed
@@ -357,10 +359,15 @@ async def _materialize_nutrition_skip(
     meal_type = (parsed.get("meal_type") or "").strip()
     if meal_type not in MAIN_MEAL_TYPES:
         raise ValueError(f"Invalid meal_type for skip: {meal_type!r}")
-    return await create_skip(db, user_id, log_date, meal_type, source_id=suggestion.input_source_id)
+    record = await create_skip(
+        db, user_id, log_date, meal_type, source_id=suggestion.input_source_id
+    )
+    return _created(record)
 
 
-async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: Suggestion):
+async def _materialize_weight(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
     from app.domains.fitness.weight_models import WeightLog
     from app.domains.fitness.weight_service import upsert_weight
 
@@ -383,8 +390,8 @@ async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: 
             )
         )
         if existing is not None and existing.source_id != suggestion.input_source_id:
-            return existing
-    return await upsert_weight(
+            return _created(existing)
+    record = await upsert_weight(
         db,
         user_id,
         parsed["weight_kg"],
@@ -392,124 +399,140 @@ async def _materialize_weight_async(db: AsyncSession, user_id: str, suggestion: 
         notes=parsed.get("notes"),
         source_id=suggestion.input_source_id,
     )
+    return _created(record)
 
 
-def _materialize_fitness_milestone(
+async def _materialize_fitness_milestone(
     db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> GenericEvent:
+) -> MaterializeResult:
+    from app.domains.events.service import create_event
+
     parsed = suggestion.parsed_data or {}
-    record = GenericEvent(
-        user_id=user_id,
-        source_id=suggestion.input_source_id,
-        date=_parse_date(parsed.get("date")) or date.today(),
-        event_type="fitness_milestone",
-        category=parsed.get("category"),
-        title=parsed.get("title") or suggestion.body_text,
-        data={"notes": parsed.get("notes")},
-        status="confirmed",
-    )
-    db.add(record)
-    return record
+    data = {
+        "source_id": suggestion.input_source_id,
+        "date": _parse_date(parsed.get("date")) or date.today(),
+        "event_type": "fitness_milestone",
+        "category": parsed.get("category"),
+        "title": parsed.get("title") or suggestion.body_text,
+        "data": {"notes": parsed.get("notes")},
+        "status": "confirmed",
+    }
+    return _created(await create_event(db, user_id, data))
 
 
-def _materialize_sleep(db: AsyncSession, user_id: str, suggestion: Suggestion) -> SleepLog:
-    parsed = suggestion.parsed_data
-    record = SleepLog(
-        user_id=user_id,
-        source_id=suggestion.input_source_id,
-        date=date.today(),
-        bed_time=_parse_time(parsed.get("bed_time")),
-        wake_time=_parse_time(parsed.get("wake_time")),
-        quality_score=parsed.get("quality_score"),
-        nap_minutes=parsed.get("nap_minutes"),
-        notes=parsed.get("notes"),
-        status="confirmed",
-    )
-    db.add(record)
-    return record
+async def _materialize_sleep(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    from app.domains.sleep.service import create_sleep_log
 
-
-def _materialize_mental(db: AsyncSession, user_id: str, suggestion: Suggestion) -> MentalFitnessLog:
     parsed = suggestion.parsed_data or {}
-    record = MentalFitnessLog(
-        user_id=user_id,
-        source_id=suggestion.input_source_id,
-        date=date.today(),
-        session_type=parsed.get("session_type") or "mood",
-        duration_minutes=parsed.get("duration_minutes"),
-        mood_score=parsed.get("mood_score"),
-        energy_level=parsed.get("energy_level"),
-        distraction_count=parsed.get("distraction_count"),
-        flow_state=parsed.get("flow_state"),
-        emotional_notes=parsed.get("emotional_notes"),
-        status="confirmed",
-    )
-    db.add(record)
-    return record
+    data = {
+        "source_id": suggestion.input_source_id,
+        "date": date.today(),
+        "bed_time": _parse_time(parsed.get("bed_time")),
+        "wake_time": _parse_time(parsed.get("wake_time")),
+        "quality_score": parsed.get("quality_score"),
+        "nap_minutes": parsed.get("nap_minutes"),
+        "notes": parsed.get("notes"),
+        "status": "confirmed",
+    }
+    return _created(await create_sleep_log(db, user_id, data))
 
 
-def _materialize_event(db: AsyncSession, user_id: str, suggestion: Suggestion) -> GenericEvent:
-    parsed = suggestion.parsed_data
-    record = GenericEvent(
-        user_id=user_id,
-        source_id=suggestion.input_source_id,
-        date=date.today(),
-        event_type=parsed.get("event_type", "general"),
-        category=parsed.get("category"),
-        title=suggestion.body_text,
-        data=parsed.get("data", {}),
-        status="confirmed",
-    )
-    db.add(record)
-    return record
+async def _materialize_mental(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    from app.domains.mental.service import create_mental_log
+
+    parsed = suggestion.parsed_data or {}
+    data = {
+        "source_id": suggestion.input_source_id,
+        "date": date.today(),
+        "session_type": parsed.get("session_type") or "mood",
+        "duration_minutes": parsed.get("duration_minutes"),
+        "mood_score": parsed.get("mood_score"),
+        "energy_level": parsed.get("energy_level"),
+        "distraction_count": parsed.get("distraction_count"),
+        "flow_state": parsed.get("flow_state"),
+        "emotional_notes": parsed.get("emotional_notes"),
+        "status": "confirmed",
+    }
+    return _created(await create_mental_log(db, user_id, data))
+
+
+async def _materialize_event(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    from app.domains.events.service import create_event
+
+    parsed = suggestion.parsed_data or {}
+    data = {
+        "source_id": suggestion.input_source_id,
+        "date": date.today(),
+        "event_type": parsed.get("event_type", "general"),
+        "category": parsed.get("category"),
+        "title": suggestion.body_text,
+        "data": parsed.get("data", {}),
+        "status": "confirmed",
+    }
+    return _created(await create_event(db, user_id, data))
 
 
 async def _materialize_goal_progress(
     db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> GoalProgress | GenericEvent:
+) -> MaterializeResult:
+    from app.domains.events.service import create_event
+    from app.domains.goals.progress_service import create_progress
+
     parsed = suggestion.parsed_data or {}
     if not suggestion.goal_id:
-        event = GenericEvent(
-            user_id=user_id,
-            source_id=suggestion.input_source_id,
-            date=date.today(),
-            event_type="reflection",
-            category="goal_progress",
-            title=suggestion.body_text,
-            data=parsed,
-            status="confirmed",
-        )
-        db.add(event)
-        return event
-    record = GoalProgress(
-        user_id=user_id,
-        goal_id=suggestion.goal_id,
-        source_id=suggestion.input_source_id,
-        note=parsed.get("note", suggestion.body_text),
-        sentiment=parsed.get("sentiment", 3),
-        date=await _resolve_suggestion_log_date(db, user_id, suggestion),
-        status="confirmed",
+        data = {
+            "source_id": suggestion.input_source_id,
+            "date": date.today(),
+            "event_type": "reflection",
+            "category": "goal_progress",
+            "title": suggestion.body_text,
+            "data": parsed,
+            "status": "confirmed",
+        }
+        return _created(await create_event(db, user_id, data))
+    data = {
+        "source_id": suggestion.input_source_id,
+        "note": parsed.get("note", suggestion.body_text),
+        "sentiment": parsed.get("sentiment", 3),
+        "date": await _resolve_suggestion_log_date(db, user_id, suggestion),
+        "status": "confirmed",
+    }
+    return _created(await create_progress(db, user_id, suggestion.goal_id, data))
+
+
+async def _materialize_goal_nudge(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    applied = await _apply_goal_nudge(db, user_id, suggestion)
+    return MaterializeResult(
+        record_id=(suggestion.parsed_data or {}).get("target_goal_id"),
+        ok=applied,
     )
-    db.add(record)
-    return record
 
 
-def _materialize_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion):
-    return None
-
-
-async def _materialize_learning(db: AsyncSession, user_id: str, suggestion: Suggestion):
+async def _materialize_learning(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
     from app.domains.learnings.service import materialize_learning_suggestion
 
-    return await materialize_learning_suggestion(
+    record = await materialize_learning_suggestion(
         db,
         user_id,
         suggestion.parsed_data or {},
         input_source_id=suggestion.input_source_id,
     )
+    return _created(record)
 
 
-async def _materialize_learning_evidence(db: AsyncSession, user_id: str, suggestion: Suggestion):
+async def _materialize_learning_evidence(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
     from app.core.models import InputSource
     from app.domains.learnings.service import (
         get_learning,
@@ -536,16 +559,29 @@ async def _materialize_learning_evidence(db: AsyncSession, user_id: str, suggest
         raise ValueError("Invalid learning_id for learning_evidence")
     parsed["occurred_on"] = occurred_on
     parsed["input_source_id"] = suggestion.input_source_id
-    return await materialize_learning_evidence_suggestion(
+    record = await materialize_learning_evidence_suggestion(
         db,
         user_id,
         parsed,
         input_source_id=suggestion.input_source_id,
         fallback_date=occurred_on,
     )
+    return _created(record)
 
 
-async def _materialize_task_update(db: AsyncSession, user_id: str, suggestion: Suggestion):
+async def _materialize_task_action(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    dispatched = await materialize_task_action_high_conf(db, user_id, suggestion)
+    return MaterializeResult(
+        record_id=(suggestion.parsed_data or {}).get("target_task_id"),
+        ok=dispatched,
+    )
+
+
+async def _materialize_task_update(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
     from app.domains.tasks.service import get_task, update_task
 
     parsed = suggestion.parsed_data or {}
@@ -565,12 +601,20 @@ async def _materialize_task_update(db: AsyncSession, user_id: str, suggestion: S
     }
     data = {key: parsed[key] for key in allowed if key in parsed}
     data["ai_reasoning"] = suggestion.body_text
-    return await update_task(db, task, data)
+    return _created(await update_task(db, task, data))
 
 
-def _materialize_tomorrow_candidate(db: AsyncSession, user_id: str, suggestion: Suggestion):
+async def _materialize_tomorrow_candidate(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
     """Approval keeps the preference on its Journal suggestion for the planner to read."""
-    return None
+    return MaterializeResult()
+
+
+async def _materialize_health(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    return _created(await materialize_health_extracted_item(db, user_id, suggestion))
 
 
 async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> bool:
@@ -634,159 +678,246 @@ async def materialize_task_action_high_conf(
     return False
 
 
-MATERIALIZE_MAP = {
-    "task": ("tasks", _materialize_task),
-    "task_action": ("task_action", "_async_task_action"),
-    "workout": ("fitness", _materialize_fitness),
-    "meal": ("nutrition", _materialize_nutrition_async),
-    "meal_skip": ("nutrition", _materialize_nutrition_skip),
-    "weight": ("weight", _materialize_weight_async),
-    "sleep": ("sleep", _materialize_sleep),
-    "mood": ("mental", _materialize_mental),
-    "mental": ("mental", _materialize_mental),
-    "event": ("events", _materialize_event),
-    "fitness_milestone": ("events", _materialize_fitness_milestone),
-    "goal_progress": ("goal_progress", _materialize_goal_progress),
-    "goal_nudge": ("goals", _materialize_goal_nudge),
-    "learning": ("learnings", _materialize_learning),
-    "learning_evidence": ("learning_evidence", _materialize_learning_evidence),
-    "task_update": ("tasks", _materialize_task_update),
-    "tomorrow_candidate": ("planner_preference", _materialize_tomorrow_candidate),
-    "physical_health_issue": ("health_occurrences", materialize_health_extracted_item),
-    "mental_health_issue": ("health_occurrences", materialize_health_extracted_item),
-}
-
-
 def _schema_data(schema, parsed: dict, **defaults) -> dict:
     known = {key: value for key, value in parsed.items() if key in schema.model_fields}
     return {**known, **defaults}
 
 
-def _validate_materialization_input(suggestion: Suggestion, source_date: date) -> None:
+def _validate_task(suggestion: Suggestion, source_date: date) -> None:
     parsed = suggestion.parsed_data or {}
-    item_type = suggestion.type
-    if item_type == "task":
-        TaskCreate.model_validate(
-            _schema_data(
-                TaskCreate,
-                parsed,
-                title=parsed.get("title") or suggestion.body_text,
-                goal_id=parsed.get("goal_id") or suggestion.goal_id,
-            )
+    TaskCreate.model_validate(
+        _schema_data(
+            TaskCreate,
+            parsed,
+            title=parsed.get("title") or suggestion.body_text,
+            goal_id=parsed.get("goal_id") or suggestion.goal_id,
         )
-    elif item_type == "task_action":
-        action = TaskAction.model_validate(parsed)
-        if not action.target_task_id:
-            raise ValueError("target_task_id required for task action")
-        if action.action == "schedule" and action.schedule_date is None:
-            raise ValueError("schedule_date required for schedule action")
-        if action.action == "comment" and not action.body:
-            raise ValueError("body required for comment action")
-    elif item_type == "workout":
-        FitnessCreate.model_validate(
-            _schema_data(
-                FitnessCreate,
-                parsed,
-                date=source_date,
-                log_type=parsed.get("log_type") or "workout",
-            )
-        )
-    elif item_type == "meal":
-        NutritionCreate.model_validate(
-            _schema_data(
-                NutritionCreate,
-                parsed,
-                date=source_date,
-                meal_type=parsed.get("meal_type") or "meal",
-                description=parsed.get("description") or parsed.get("meal_name") or "meal",
-            )
-        )
-        for ingredient in parsed.get("ingredients", []):
-            MealIngredientItem.model_validate(ingredient)
-    elif item_type == "meal_skip":
-        from app.domains.nutrition.service import MAIN_MEAL_TYPES
+    )
 
-        skip = NutritionSkipCreate.model_validate(
-            {"date": _parse_date(parsed.get("date")) or source_date, **parsed}
+
+def _validate_task_action(suggestion: Suggestion, source_date: date) -> None:
+    action = TaskAction.model_validate(suggestion.parsed_data or {})
+    if not action.target_task_id:
+        raise ValueError("target_task_id required for task action")
+    if action.action == "schedule" and action.schedule_date is None:
+        raise ValueError("schedule_date required for schedule action")
+    if action.action == "comment" and not action.body:
+        raise ValueError("body required for comment action")
+
+
+def _validate_workout(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    FitnessCreate.model_validate(
+        _schema_data(
+            FitnessCreate,
+            parsed,
+            date=source_date,
+            log_type=parsed.get("log_type") or "workout",
         )
-        if skip.meal_type not in MAIN_MEAL_TYPES:
-            raise ValueError(f"Invalid meal_type for skip: {skip.meal_type!r}")
-    elif item_type == "weight":
-        WeightLogCreate.model_validate(
-            _schema_data(
-                WeightLogCreate,
-                parsed,
-                weight_kg=parsed["weight_kg"],
-                date=_parse_date(parsed.get("date")) or source_date,
-            )
+    )
+
+
+def _validate_meal(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    NutritionCreate.model_validate(
+        _schema_data(
+            NutritionCreate,
+            parsed,
+            date=source_date,
+            meal_type=parsed.get("meal_type") or "meal",
+            description=parsed.get("description") or parsed.get("meal_name") or "meal",
         )
-    elif item_type == "sleep":
-        SleepLogCreate.model_validate(_schema_data(SleepLogCreate, parsed, date=source_date))
-    elif item_type in {"mood", "mental"}:
-        MentalFitnessLogCreate.model_validate(
-            _schema_data(
-                MentalFitnessLogCreate,
-                parsed,
-                date=source_date,
-                session_type=parsed.get("session_type") or "mood",
-            )
+    )
+    for ingredient in parsed.get("ingredients", []):
+        MealIngredientItem.model_validate(ingredient)
+
+
+def _validate_meal_skip(suggestion: Suggestion, source_date: date) -> None:
+    from app.domains.nutrition.service import MAIN_MEAL_TYPES
+
+    parsed = suggestion.parsed_data or {}
+    skip = NutritionSkipCreate.model_validate(
+        {"date": _parse_date(parsed.get("date")) or source_date, **parsed}
+    )
+    if skip.meal_type not in MAIN_MEAL_TYPES:
+        raise ValueError(f"Invalid meal_type for skip: {skip.meal_type!r}")
+
+
+def _validate_weight(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    WeightLogCreate.model_validate(
+        _schema_data(
+            WeightLogCreate,
+            parsed,
+            weight_kg=parsed["weight_kg"],
+            date=_parse_date(parsed.get("date")) or source_date,
         )
-    elif item_type == "event":
-        GenericEventCreate.model_validate(
-            _schema_data(
-                GenericEventCreate,
-                parsed,
-                date=source_date,
-                event_type=parsed.get("event_type") or "general",
-                title=suggestion.body_text,
-            )
+    )
+
+
+def _validate_sleep(suggestion: Suggestion, source_date: date) -> None:
+    SleepLogCreate.model_validate(
+        _schema_data(SleepLogCreate, suggestion.parsed_data or {}, date=source_date)
+    )
+
+
+def _validate_mental(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    MentalFitnessLogCreate.model_validate(
+        _schema_data(
+            MentalFitnessLogCreate,
+            parsed,
+            date=source_date,
+            session_type=parsed.get("session_type") or "mood",
         )
-    elif item_type == "fitness_milestone":
-        GenericEventCreate.model_validate(
-            {
-                "date": _parse_date(parsed.get("date")) or source_date,
-                "event_type": "fitness_milestone",
-                "category": parsed.get("category"),
-                "title": parsed.get("title") or suggestion.body_text,
-                "data": {"notes": parsed.get("notes")},
-            }
+    )
+
+
+def _validate_event(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    GenericEventCreate.model_validate(
+        _schema_data(
+            GenericEventCreate,
+            parsed,
+            date=source_date,
+            event_type=parsed.get("event_type") or "general",
+            title=suggestion.body_text,
         )
-    elif item_type == "goal_progress":
-        GoalProgressCreate.model_validate(
-            {
-                "note": parsed.get("note") or suggestion.body_text,
-                "sentiment": parsed.get("sentiment", 3),
-                "date": _parse_date(parsed.get("date")) or source_date,
-            }
+    )
+
+
+def _validate_fitness_milestone(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    GenericEventCreate.model_validate(
+        {
+            "date": _parse_date(parsed.get("date")) or source_date,
+            "event_type": "fitness_milestone",
+            "category": parsed.get("category"),
+            "title": parsed.get("title") or suggestion.body_text,
+            "data": {"notes": parsed.get("notes")},
+        }
+    )
+
+
+def _validate_goal_progress(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    GoalProgressCreate.model_validate(
+        {
+            "note": parsed.get("note") or suggestion.body_text,
+            "sentiment": parsed.get("sentiment", 3),
+            "date": _parse_date(parsed.get("date")) or source_date,
+        }
+    )
+
+
+def _validate_goal_nudge(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if parsed.get("action") != "activate" or not parsed.get("target_goal_id"):
+        raise ValueError("Goal nudge requires an owned target_goal_id and activate action")
+
+
+def _validate_learning(suggestion: Suggestion, source_date: date) -> None:
+    payload = dict(suggestion.parsed_data or {})
+    if isinstance(payload.get("tags"), str):
+        payload["tags"] = [payload["tags"]] if payload["tags"].strip() else []
+    LearningCreate.model_validate(payload)
+
+
+def _validate_learning_evidence(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not parsed.get("learning_id"):
+        raise ValueError("learning_id is required for learning evidence")
+    EvidenceCreate.model_validate(
+        _schema_data(
+            EvidenceCreate,
+            parsed,
+            occurred_on=_parse_date(parsed.get("occurred_on")) or source_date,
+            input_source_id=suggestion.input_source_id,
         )
-    elif item_type == "goal_nudge":
-        if parsed.get("action") != "activate" or not parsed.get("target_goal_id"):
-            raise ValueError("Goal nudge requires an owned target_goal_id and activate action")
-    elif item_type == "learning":
-        payload = dict(parsed)
-        if isinstance(payload.get("tags"), str):
-            payload["tags"] = [payload["tags"]] if payload["tags"].strip() else []
-        LearningCreate.model_validate(payload)
-    elif item_type == "learning_evidence":
-        if not parsed.get("learning_id"):
-            raise ValueError("learning_id is required for learning evidence")
-        EvidenceCreate.model_validate(
-            _schema_data(
-                EvidenceCreate,
-                parsed,
-                occurred_on=_parse_date(parsed.get("occurred_on")) or source_date,
-                input_source_id=suggestion.input_source_id,
-            )
-        )
-    elif item_type == "task_update":
-        if not parsed.get("target_task_id"):
-            raise ValueError("Task update requires a target_task_id")
-        TaskUpdate.model_validate(_schema_data(TaskUpdate, parsed))
-    elif item_type == "tomorrow_candidate":
-        if parsed.get("prefer_tomorrow") is not True:
-            raise ValueError("Tomorrow candidate requires prefer_tomorrow=true")
-    elif item_type in HEALTH_SUGGESTION_DOMAINS:
-        validate_health_extracted_item(suggestion, source_date)
+    )
+
+
+def _validate_task_update(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not parsed.get("target_task_id"):
+        raise ValueError("Task update requires a target_task_id")
+    TaskUpdate.model_validate(_schema_data(TaskUpdate, parsed))
+
+
+def _validate_tomorrow_candidate(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if parsed.get("prefer_tomorrow") is not True:
+        raise ValueError("Tomorrow candidate requires prefer_tomorrow=true")
+
+
+def _validate_health(suggestion: Suggestion, source_date: date) -> None:
+    validate_health_extracted_item(suggestion, source_date)
+
+
+@dataclass(frozen=True)
+class Materializer:
+    """Per-type extraction contract: input schema, validation, materialization.
+
+    One instance per suggestion type. ``materialize`` returns a
+    :class:`MaterializeResult` and should delegate to the owning domain's
+    service instead of constructing ORM rows directly.
+    """
+
+    table: str
+    input_schema: type | tuple[type, ...] | None
+    validate: Callable[[Suggestion, date], None]
+    materialize: Callable[[AsyncSession, str, Suggestion], Awaitable[MaterializeResult]]
+
+
+REGISTRY: dict[str, Materializer] = {
+    "task": Materializer("tasks", TaskCreate, _validate_task, _materialize_task),
+    "task_action": Materializer(
+        "task_action", TaskAction, _validate_task_action, _materialize_task_action
+    ),
+    "workout": Materializer("fitness", FitnessCreate, _validate_workout, _materialize_workout),
+    "meal": Materializer(
+        "nutrition",
+        (NutritionCreate, MealIngredientItem),
+        _validate_meal,
+        _materialize_meal,
+    ),
+    "meal_skip": Materializer(
+        "nutrition", NutritionSkipCreate, _validate_meal_skip, _materialize_meal_skip
+    ),
+    "weight": Materializer("weight", WeightLogCreate, _validate_weight, _materialize_weight),
+    "sleep": Materializer("sleep", SleepLogCreate, _validate_sleep, _materialize_sleep),
+    "mood": Materializer("mental", MentalFitnessLogCreate, _validate_mental, _materialize_mental),
+    "mental": Materializer("mental", MentalFitnessLogCreate, _validate_mental, _materialize_mental),
+    "event": Materializer("events", GenericEventCreate, _validate_event, _materialize_event),
+    "fitness_milestone": Materializer(
+        "events", GenericEventCreate, _validate_fitness_milestone, _materialize_fitness_milestone
+    ),
+    "goal_progress": Materializer(
+        "goal_progress", GoalProgressCreate, _validate_goal_progress, _materialize_goal_progress
+    ),
+    "goal_nudge": Materializer("goals", None, _validate_goal_nudge, _materialize_goal_nudge),
+    "learning": Materializer(
+        "learnings", LearningCreate, _validate_learning, _materialize_learning
+    ),
+    "learning_evidence": Materializer(
+        "learning_evidence",
+        EvidenceCreate,
+        _validate_learning_evidence,
+        _materialize_learning_evidence,
+    ),
+    "task_update": Materializer(
+        "tasks", TaskUpdate, _validate_task_update, _materialize_task_update
+    ),
+    "tomorrow_candidate": Materializer(
+        "planner_preference", None, _validate_tomorrow_candidate, _materialize_tomorrow_candidate
+    ),
+    "physical_health_issue": Materializer(
+        "health_occurrences", HealthOccurrenceCreate, _validate_health, _materialize_health
+    ),
+    "mental_health_issue": Materializer(
+        "health_occurrences", HealthOccurrenceCreate, _validate_health, _materialize_health
+    ),
+}
 
 
 async def _validate_owned_references(db: AsyncSession, user_id: str, item: ExtractedItem) -> None:
@@ -831,14 +962,29 @@ async def _validate_owned_references(db: AsyncSession, user_id: str, item: Extra
             raise LookupError("Learning not found")
 
 
+async def _dispatch_materializer(
+    materializer: Materializer,
+    db: AsyncSession,
+    user_id: str,
+    suggestion: Suggestion,
+) -> MaterializeResult:
+    """Single execution seam shared by extraction and manual approval."""
+    result = await materializer.materialize(db, user_id, suggestion)
+    if result.record is not None:
+        await db.flush()
+        if result.record_id is None:
+            result = replace(result, record_id=getattr(result.record, "id", None))
+    return result
+
+
 async def materialize_or_stage_extracted_item(
     db: AsyncSession,
     user_id: str,
     item: ExtractedItem,
     input_source_id: str,
 ) -> MaterializationOutcome:
-    entry = MATERIALIZE_MAP.get(item.type)
-    if entry is None:
+    materializer = REGISTRY.get(item.type)
+    if materializer is None:
         raise ValueError(f"Unknown extraction type: {item.type}")
 
     source = (
@@ -886,7 +1032,7 @@ async def materialize_or_stage_extracted_item(
         confidence=item.confidence,
         status="approved",
     )
-    _validate_materialization_input(materialization_input, source.date)
+    materializer.validate(materialization_input, source.date)
     await _validate_owned_references(db, user_id, item)
 
     if item.confidence < AUTO_MATERIALIZE_CONFIDENCE:
@@ -904,60 +1050,43 @@ async def materialize_or_stage_extracted_item(
         )
         return MaterializationOutcome(suggestion=suggestion)
 
-    table_name, handler = entry
-    if handler == "_async_task_action":
-        if not await materialize_task_action_high_conf(db, user_id, materialization_input):
+    result = await _dispatch_materializer(materializer, db, user_id, materialization_input)
+    if not result.ok:
+        if item.type == "task_action":
             raise ValueError("Task action could not be materialized")
-        record = None
-        record_id = (item.parsed_data or {}).get("target_task_id")
-    else:
-        result = handler(db, user_id, materialization_input)
-        record = await result if hasattr(result, "__await__") else result
-        if record is None:
-            if item.type != "goal_nudge" or not await _apply_goal_nudge(
-                db, user_id, materialization_input
-            ):
-                raise ValueError(f"Extraction type {item.type} could not be materialized")
-            record_id = (item.parsed_data or {}).get("target_goal_id")
-        else:
-            await db.flush()
-            record_id = getattr(record, "id", None)
+        raise ValueError(f"Extraction type {item.type} could not be materialized")
 
     await db.flush()
     return MaterializationOutcome(
         saved=True,
-        record=record,
-        record_summary={"table": table_name, "id": record_id},
+        record=result.record,
+        record_summary={"table": materializer.table, "id": result.record_id},
     )
 
 
 async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
-    entry = MATERIALIZE_MAP.get(suggestion.type)
-    if entry is None:
+    materializer = REGISTRY.get(suggestion.type)
+    if materializer is None:
         raise ValueError(f"Unknown suggestion type: {suggestion.type}")
-    table_name, handler = entry
-    if handler == "_async_task_action":
-        dispatched = await materialize_task_action_high_conf(db, suggestion.user_id, suggestion)
-        suggestion.status = "approved"
-        suggestion.resolved_at = datetime.now(UTC)
-        await db.flush()
-        return {"table": table_name, "id": None, "dispatched": dispatched}
-    else:
-        result = handler(db, suggestion.user_id, suggestion)
-        record = await result if hasattr(result, "__await__") else result
-        if record is None and suggestion.type == "goal_nudge":
-            await _apply_goal_nudge(db, suggestion.user_id, suggestion)
+
+    result = await _dispatch_materializer(materializer, db, suggestion.user_id, suggestion)
     suggestion.status = "approved"
     suggestion.resolved_at = datetime.now(UTC)
     logger.info(
         "Suggestion approved id=%s type=%s table=%s user=%s",
         suggestion.id,
         suggestion.type,
-        table_name,
+        materializer.table,
         suggestion.user_id,
     )
     await db.flush()
-    return {"table": table_name, "id": record.id if record else None}
+    payload: dict = {
+        "table": materializer.table,
+        "id": result.record.id if result.record else None,
+    }
+    if suggestion.type == "task_action":
+        payload["dispatched"] = result.ok
+    return payload
 
 
 async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> int:
