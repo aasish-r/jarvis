@@ -23,9 +23,8 @@ export function WholeHealth() {
   const [domain, setDomain] = useState<HealthDomain | "all">("all");
   const [archive, setArchive] = useState(false);
   const [editor, setEditor] = useState(false);
-  const profileUserId = shared ? profile?.user_id : undefined;
-  const { items, loading, isError, refetch } = useHealthTimeline({ date_from: dateFrom, date_to: dateTo, status: archive ? "resolved" : "open" }, profileUserId);
-  const rail = useHealthCycleRail(dateFrom, dateTo, profileUserId, canSeePeriod);
+  const { items, loading, isError, refetch } = useHealthTimeline({ date_from: dateFrom, date_to: dateTo, status: archive ? "resolved" : "open" });
+  const rail = useHealthCycleRail(dateFrom, dateTo, canSeePeriod);
   const visibleItems = items.filter((item) => item.issue_status === (archive ? "resolved" : "open") && (domain === "all" || item.domain === domain));
   return <div className="max-w-6xl space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border-subtle pb-4"><div><p className="text-xs font-medium uppercase tracking-label text-text-muted">Wholistic Health View</p><h1 className="mt-1 font-serif text-2xl text-text-primary">{profile && shared ? `${profile.name}’s health record` : "Your health record"}</h1><p className="mt-1 text-sm text-text-muted">Physical and mental concerns, with cycle context kept alongside.</p></div><div className="flex items-center gap-2"><HealthProfileSelector />{canLogConcern && <button type="button" onClick={() => setEditor(!editor)} className="rounded-full bg-bg-chip px-3 py-1.5 text-sm text-text-primary">+ Log concern</button>}</div></header>

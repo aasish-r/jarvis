@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { getHealthConnectRail } from "../api/health";
+import { useHealthApi } from "./useHealthApi";
 
-export function useHealthCycleRail(dateFrom: string, dateTo: string, profileUserId?: string, enabled = true) {
+export function useHealthCycleRail(dateFrom: string, dateTo: string, enabled = true) {
+  const api = useHealthApi();
   const query = useQuery({
-    queryKey: ["health-connect", "rail", profileUserId, dateFrom, dateTo],
-    queryFn: () => getHealthConnectRail(dateFrom, dateTo, profileUserId),
+    queryKey: ["health-connect", "rail", api.profileUserId, dateFrom, dateTo],
+    queryFn: () => api.getHealthConnectRail(dateFrom, dateTo),
     enabled,
   });
   return { rail: query.data, loading: query.isLoading, isError: query.isError };

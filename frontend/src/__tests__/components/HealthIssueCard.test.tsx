@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getHealthIssueMock, patchHealthAttachmentMock, resolveHealthIssueMock, reopenHealthIssueMock, useHealthProfileMock } = vi.hoisted(() => ({ getHealthIssueMock: vi.fn(), patchHealthAttachmentMock: vi.fn(), resolveHealthIssueMock: vi.fn(), reopenHealthIssueMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../api/health", () => ({
-  getHealthIssue: getHealthIssueMock,
-  patchHealthAttachment: patchHealthAttachmentMock,
-  resolveHealthIssue: resolveHealthIssueMock,
-  reopenHealthIssue: reopenHealthIssueMock,
+  createHealthApi: (profileUserId?: string) => ({
+    profileUserId,
+    getHealthIssue: (id: string, params: unknown) => profileUserId ? getHealthIssueMock(id, params, profileUserId) : getHealthIssueMock(id, params),
+    patchHealthAttachment: (id: string, patch: unknown) => profileUserId ? patchHealthAttachmentMock(id, patch, profileUserId) : patchHealthAttachmentMock(id, patch),
+    resolveHealthIssue: (id: string) => profileUserId ? resolveHealthIssueMock(id, profileUserId) : resolveHealthIssueMock(id),
+    reopenHealthIssue: (id: string) => profileUserId ? reopenHealthIssueMock(id, profileUserId) : reopenHealthIssueMock(id),
+  }),
 }));
 vi.mock("../../api/comments", () => ({ viewUrl: vi.fn().mockResolvedValue({ url: "https://image" }) }));
 vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));

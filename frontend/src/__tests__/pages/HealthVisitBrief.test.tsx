@@ -2,7 +2,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { createMock, updateMock, regenerateMock, useHealthIssuesMock, listHealthProfilesMock } = vi.hoisted(() => ({ createMock: vi.fn(), updateMock: vi.fn(), regenerateMock: vi.fn(), useHealthIssuesMock: vi.fn(), listHealthProfilesMock: vi.fn() }));
-vi.mock("../../api/health", () => ({ createVisitBrief: createMock, updateVisitBrief: updateMock, regenerateVisitBrief: regenerateMock, getHealthIssue: vi.fn(), listHealthProfiles: listHealthProfilesMock, sharedProfileAccessChanged: (error: { response?: { status?: number } }, profileUserId?: string) => Boolean(profileUserId && error.response?.status === 404) }));
+vi.mock("../../api/health", () => ({
+  listHealthProfiles: listHealthProfilesMock,
+  createHealthApi: (profileUserId?: string) => ({
+    profileUserId,
+    getHealthIssue: vi.fn(),
+    createVisitBrief: (payload: unknown) => profileUserId ? createMock(payload, profileUserId) : createMock(payload),
+    updateVisitBrief: (id: string, patch: unknown) => profileUserId ? updateMock(id, patch, profileUserId) : updateMock(id, patch),
+    regenerateVisitBrief: (id: string) => profileUserId ? regenerateMock(id, profileUserId) : regenerateMock(id),
+    errorMessage: (error: { response?: { status?: number } }) => profileUserId && error?.response?.status === 404 ? "Access changed. Choose another profile." : "Couldn’t save",
+  }),
+}));
 vi.mock("../../hooks/useHealthIssues", () => ({ useHealthIssues: useHealthIssuesMock }));
 import { HealthProfileProvider } from "../../contexts/HealthProfileContext";
 import { HealthVisitBrief } from "../../pages/HealthVisitBrief";

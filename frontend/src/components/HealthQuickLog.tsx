@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { createHealthOccurrence, extractHealthQuickAdd, findExactHealthIssue, sharedProfileAccessChanged } from "../api/health";
 import { finalizeAttachment, signUpload, uploadFileToGcs } from "../api/comments";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
+import { useHealthApi } from "../hooks/useHealthApi";
 import type { HealthDomain, HealthQuickAddExtraction } from "../types/health";
 
 type Upload = { id: string; file: File; attachmentId?: string; uploading: boolean; error?: string };
@@ -13,9 +13,9 @@ const MENTAL_FIELDS: [keyof Draft, string, string][] = [["issue_name", "Feeling 
 const MENTAL_CATEGORIES = ["Anxiety and stress", "Mood and emotions", "Sleep", "Energy and motivation", "Attention and thought", "Other"];
 
 export function HealthQuickLog({ domain, onSaved }: { domain: HealthDomain; onSaved?: () => void }) {
-  const { profile, role, canAdd } = useHealthProfile();
+  const { role, canAdd } = useHealthProfile();
+  const api = useHealthApi();
   const shared = role !== "owner";
-  const profileUserId = shared ? profile?.user_id : undefined;
   const prompt = domain === "physical" ? "What are you noticing?" : "How are you feeling?";
   const saveLabel = domain === "physical" ? "Save issue" : "Save feeling";
   const inputClass = "mt-1 block w-full rounded border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold";
@@ -24,12 +24,12 @@ export function HealthQuickLog({ domain, onSaved }: { domain: HealthDomain; onSa
   const [matches, setMatches] = useState<{ id: string; display_name: string }[]>([]); const [issueId, setIssueId] = useState<string>(); const [review, setReview] = useState<{ candidate: { id: string; display_name: string } }>(); const [uploads, setUploads] = useState<Upload[]>([]); const [error, setError] = useState<string>();
   const change = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
 
-  async function lookup(value: string) { setText(value); setReady(false); setIssueId(undefined); setReview(undefined); setDraft(blankDraft(value)); if (!value.trim()) { setMatches([]); return; } try { setMatches(await findExactHealthIssue(domain, value, profileUserId)); } catch { setMatches([]); } }
+  async function lookup(value: string) { setText(value); setReady(false); setIssueId(undefined); setReview(undefined); setDraft(blankDraft(value)); if (!value.trim()) { setMatches([]); return; } try { setMatches(await api.findExactHealthIssue(domain, value)); } catch { setMatches([]); } }
   async function upload(item: Upload) { setUploads((all) => all.map((x) => x.id === item.id ? { ...x, uploading: true, error: undefined } : x)); try { const sig = await signUpload(item.file.name, item.file.type, item.file.size); await uploadFileToGcs(sig.upload_url, item.file); await finalizeAttachment(sig.attachment_id); setUploads((all) => all.map((x) => x.id === item.id ? { ...x, attachmentId: sig.attachment_id, uploading: false } : x)); } catch { setUploads((all) => all.map((x) => x.id === item.id ? { ...x, uploading: false, error: "Upload failed" } : x)); } }
   function addFiles(files: FileList | File[]) { Array.from(files).forEach((file) => { const item = { id: crypto.randomUUID(), file, uploading: true }; setUploads((all) => [...all, item]); void upload(item); }); }
   function reset() { setText(""); setDraft(blankDraft()); setReady(false); setMatches([]); setIssueId(undefined); setReview(undefined); setUploads([]); }
-  async function extract() { setError(undefined); try { const extracted = await extractHealthQuickAdd(domain, text.trim(), profileUserId); setDraft({ ...blankDraft(text), ...extracted, start_date: extracted.start_date ?? today() }); setReady(true); setMatches([]); } catch { setError("Couldn’t extract details"); } }
-  async function save(selectedIssueId = issueId, separate = false) { setError(undefined); try { const payload = { domain, issue_id: selectedIssueId, issue_name: selectedIssueId ? undefined : draft.issue_name.trim(), ...(draft.category && { category: draft.category }), ...(separate && { merge_resolution: "separate" as const }), start_date: draft.start_date ?? today(), end_date: draft.end_date, time_of_day: draft.time_of_day, duration_text: draft.duration_text, severity: draft.severity, body_area: draft.body_area, impact: draft.impact, accompanying: draft.accompanying, user_context: draft.user_context, things_tried: draft.things_tried, reported_response: draft.reported_response, note: draft.note, attachment_ids: uploads.flatMap((x) => x.attachmentId ? [x.attachmentId] : []) }; const result = profileUserId ? await createHealthOccurrence(payload, profileUserId) : await createHealthOccurrence(payload); if (result.status === "review") { setReview(result); return; } reset(); onSaved?.(); } catch (error) { setError(sharedProfileAccessChanged(error, profileUserId) ? "Access changed. Choose another profile." : "Couldn’t save"); } }
+  async function extract() { setError(undefined); try { const extracted = await api.extractHealthQuickAdd(domain, text.trim()); setDraft({ ...blankDraft(text), ...extracted, start_date: extracted.start_date ?? today() }); setReady(true); setMatches([]); } catch { setError("Couldn’t extract details"); } }
+  async function save(selectedIssueId = issueId, separate = false) { setError(undefined); try { const payload = { domain, issue_id: selectedIssueId, issue_name: selectedIssueId ? undefined : draft.issue_name.trim(), ...(draft.category && { category: draft.category }), ...(separate && { merge_resolution: "separate" as const }), start_date: draft.start_date ?? today(), end_date: draft.end_date, time_of_day: draft.time_of_day, duration_text: draft.duration_text, severity: draft.severity, body_area: draft.body_area, impact: draft.impact, accompanying: draft.accompanying, user_context: draft.user_context, things_tried: draft.things_tried, reported_response: draft.reported_response, note: draft.note, attachment_ids: uploads.flatMap((x) => x.attachmentId ? [x.attachmentId] : []) }; const result = await api.createHealthOccurrence(payload); if (result.status === "review") { setReview(result); return; } reset(); onSaved?.(); } catch (error) { setError(api.errorMessage(error)); } }
   const fields = domain === "physical" ? PHYSICAL_FIELDS : MENTAL_FIELDS;
 
   if (!canAdd) return null;

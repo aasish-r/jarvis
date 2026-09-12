@@ -36,7 +36,7 @@ describe("WholeHealth", () => {
     expect(screen.getByText("1 day before recorded period")).toBeVisible();
     expect(screen.getByText("Headache")).toBeVisible();
     expect(screen.queryByText("Resolved headache")).not.toBeInTheDocument();
-    expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: "open" }), undefined);
+    expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: "open" }));
     expect(screen.queryByText(/cycle at onset/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^period$/i)).not.toBeInTheDocument();
   });
@@ -46,13 +46,13 @@ describe("WholeHealth", () => {
     fireEvent.click(screen.getByRole("link", { name: /view archive/i }));
     expect(screen.getByText("Resolved headache")).toBeVisible();
     expect(screen.queryByText("Headache")).not.toBeInTheDocument();
-    expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: "resolved" }), undefined);
+    expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: "resolved" }));
   });
 
-  it("uses the selected shared profile for the timeline request", () => {
+  it("renders the selected shared profile's record", () => {
     useHealthProfileMock.mockReturnValue({ profiles: [], profile: { user_id: "owner-2", name: "Maya", role: "contributor" }, profileUserId: "owner-2", role: "contributor", canViewPeriod: true, canAdd: true, canAddPeriod: true, canManageBriefs: false, setProfileUserId: vi.fn() });
     renderPage();
-    expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.any(Object), "owner-2");
+    expect(useHealthTimelineMock).toHaveBeenLastCalledWith(expect.any(Object));
     expect(screen.getByRole("heading", { name: "Maya’s health record" })).toBeVisible();
   });
 
@@ -78,7 +78,7 @@ describe("WholeHealth", () => {
     useHealthProfileMock.mockReturnValue({ profiles: [], role: "viewer", canAdd: false, canViewPeriod: false, canManageBriefs: false, setProfileUserId: vi.fn() });
     renderPage();
     expect(screen.queryByRole("heading", { name: /cycle context/i })).not.toBeInTheDocument();
-    expect(useHealthCycleRailMock).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined, false);
+    expect(useHealthCycleRailMock).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), false);
   });
 
   it("shows an error instead of the empty state", () => {

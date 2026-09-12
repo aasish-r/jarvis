@@ -3,9 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { listMergeCandidatesMock, mergeHealthIssueMock, reverseHealthIssueMergeMock, useHealthProfileMock } = vi.hoisted(() => ({ listMergeCandidatesMock: vi.fn(), mergeHealthIssueMock: vi.fn(), reverseHealthIssueMergeMock: vi.fn(), useHealthProfileMock: vi.fn() }));
 vi.mock("../../api/health", () => ({
-  listMergeCandidates: listMergeCandidatesMock,
-  mergeHealthIssue: mergeHealthIssueMock,
-  reverseHealthIssueMerge: reverseHealthIssueMergeMock,
+  createHealthApi: (profileUserId?: string) => ({
+    profileUserId,
+    listMergeCandidates: (id: string, params: unknown) => profileUserId ? listMergeCandidatesMock(id, params, profileUserId) : listMergeCandidatesMock(id, params),
+    mergeHealthIssue: (id: string, payload: unknown) => profileUserId ? mergeHealthIssueMock(id, payload, profileUserId) : mergeHealthIssueMock(id, payload),
+    reverseHealthIssueMerge: (id: string) => profileUserId ? reverseHealthIssueMergeMock(id, profileUserId) : reverseHealthIssueMergeMock(id),
+  }),
 }));
 vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
 import { HealthMergeDialog } from "../../components/HealthMergeDialog";
