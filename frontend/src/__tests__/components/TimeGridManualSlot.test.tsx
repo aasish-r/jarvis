@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { TimeGrid } from "../../components/TimeGrid";
-import type { PlannerTaskSummary, PlannerTimeBlock } from "../../types/api";
+import type { TaskSummaryOut, TimeBlockOut } from "../../types/planner";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -17,7 +17,7 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
-const task: PlannerTaskSummary = {
+const task: TaskSummaryOut = {
   id: "task-1",
   title: "Write launch notes",
   priority: 2,
@@ -101,7 +101,7 @@ describe("TimeGrid manual slot creation", () => {
   });
 
   it("shows the block type tag for manual personal slots", () => {
-    const personalBlock: PlannerTimeBlock = {
+    const personalBlock: TimeBlockOut = {
       id: "slot-1",
       title: "Dinner",
       starts_at: "2026-05-28T18:00:00",
