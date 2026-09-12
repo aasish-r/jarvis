@@ -1,7 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useDeficitSeries } from "../hooks/useDeficitSeries";
+import { useTimeSeriesScale } from "../hooks/useTimeSeriesScale";
 import { buildDeficitSummary } from "../lib/buildDeficitSummary";
-import type { DeficitPoint, DeficitWindow } from "../types/api";
+import type { DeficitPoint, DeficitWindow } from "../types/fitness";
+import {
+  ChartTooltip,
+  HitTargets,
+  WindowToggles,
+  XAxisLabels,
+  YAxisGrid,
+  type AxisTick,
+  type XAxisLabel,
+} from "./charts/Chart";
+import {
+  dayTickLabel,
+  formatTooltipDate,
+  tickValuesFromZero,
+  weeklyLabelStep,
+} from "./charts/timeSeries";
 
 const WINDOWS: DeficitWindow[] = ["7d", "30d", "90d"];
 const W = 520;
@@ -18,37 +34,6 @@ const TITLES: Record<DeficitWindow, string> = {
 };
 
 const MIN_BELOW = 200;
-const DOW = ["S", "M", "T", "W", "T", "F", "S"];
-
-function parseLocalISODate(iso: string): Date {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, (m ?? 1) - 1, d ?? 1);
-}
-
-function niceStep(raw: number): number {
-  if (raw <= 0) return 1;
-  const exp = Math.pow(10, Math.floor(Math.log10(raw)));
-  const m = raw / exp;
-  let nice: number;
-  if (m < 1.5) nice = 1;
-  else if (m < 3.5) nice = 2;
-  else if (m < 7.5) nice = 5;
-  else nice = 10;
-  return nice * exp;
-}
-
-function tickValues(yMax: number, count: number): number[] {
-  const step = niceStep(yMax / Math.max(count, 1));
-  const ticks: number[] = [];
-  for (let v = 0; v <= yMax + step / 2; v += step) ticks.push(v);
-  return ticks;
-}
-
-function xLabelFor(date: string, window: DeficitWindow): string {
-  const d = parseLocalISODate(date);
-  if (window === "7d") return DOW[d.getDay()];
-  return String(d.getDate());
-}
 
 function tooltipBody(p: DeficitPoint): {
   total: number;
@@ -91,49 +76,59 @@ export function DeficitChart() {
       p.is_empty_day ? 0 : Math.max(0, p.diet_surplus - p.workout_burn),
     ),
   );
-  const ticksAbove = tickValues(rawYMaxAbove, 3);
-  const ticksBelow = tickValues(rawYMaxBelow, 2);
-  const yMaxAbove = ticksAbove[ticksAbove.length - 1] ?? rawYMaxAbove;
-  const yMaxBelow = ticksBelow[ticksBelow.length - 1] ?? rawYMaxBelow;
+  const ticksAbove = tickValuesFromZero(rawYMaxAbove, 3);
+  const ticksBelow = tickValuesFromZero(rawYMaxBelow, 2);
+  const yMaxAbove = ticksAbove.hi;
+  const yMaxBelow = ticksBelow.hi;
 
   const totalScale = yMaxAbove + yMaxBelow;
-  const plotH = H - PT - PB;
+
+  const {
+    activeIdx,
+    setActiveIdx,
+    active,
+    wrapRef,
+    xs,
+    slotWidth,
+    barW,
+    plotH,
+  } = useTimeSeriesScale({
+    items: points,
+    width: W,
+    height: H,
+    padTop: PT,
+    padBottom: PB,
+    padLeft: PL,
+    padRight: PR,
+    xLayout: "band",
+  });
+
   const zeroY = PT + plotH * (yMaxAbove / totalScale);
   const yForAbove = (v: number) =>
     zeroY - (v / yMaxAbove) * (plotH * (yMaxAbove / totalScale));
   const yForBelow = (v: number) =>
     zeroY + (v / yMaxBelow) * (plotH * (yMaxBelow / totalScale));
 
-  const plotW = W - PL - PR;
-  const xFor = (i: number) =>
-    PL + plotW * ((i + 0.5) / Math.max(points.length, 1));
-  const barW = points.length > 0 ? (plotW / points.length) * 0.55 : 0;
+  const step = weeklyLabelStep(window);
+  const xLabels: XAxisLabel[] = points.flatMap((p, i) => {
+    if (i % step !== 0 && i !== points.length - 1) return [];
+    return [{ key: p.date, x: xs[i], text: dayTickLabel(p.date, window) }];
+  });
 
-  const [activeIdx, setActiveIdx] = useState<number | null>(null);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (activeIdx === null) return;
-    function onPointerDown(e: PointerEvent) {
-      if (!wrapRef.current) return;
-      if (!wrapRef.current.contains(e.target as Node)) setActiveIdx(null);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setActiveIdx(null);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [activeIdx]);
-
-  const xLabelStep =
-    window === "7d" ? 1 : window === "30d" ? 5 : window === "90d" ? 10 : 1;
-
-  const active: DeficitPoint | null =
-    activeIdx !== null && activeIdx < points.length ? points[activeIdx] : null;
+  const yTicks: AxisTick[] = [
+    ...ticksAbove.ticks.map((t) => ({
+      key: `a-${t}`,
+      value: t,
+      y: yForAbove(t),
+      label: t === 0 ? "0" : `+${Math.round(t).toLocaleString()}`,
+    })),
+    ...ticksBelow.ticks.slice(1).map((t) => ({
+      key: `b-${t}`,
+      value: t,
+      y: yForBelow(t),
+      label: `−${Math.round(t).toLocaleString()}`,
+    })),
+  ];
 
   return (
     <section className="mb-6">
@@ -141,21 +136,7 @@ export function DeficitChart() {
         <h2 className="text-xs uppercase tracking-wide text-text-dim">
           Deficit
         </h2>
-        <div className="flex gap-1 text-xs">
-          {WINDOWS.map((w) => (
-            <button
-              key={w}
-              onClick={() => setWindow(w)}
-              className={
-                window === w
-                  ? "text-text-primary"
-                  : "text-text-dim hover:text-text-secondary"
-              }
-            >
-              {w}
-            </button>
-          ))}
-        </div>
+        <WindowToggles windows={WINDOWS} active={window} onChange={setWindow} />
       </header>
 
       <h3 className="font-serif text-2xl text-text-primary mb-1">
@@ -195,51 +176,12 @@ export function DeficitChart() {
               role="img"
               aria-label={TITLES[window]}
             >
-              {/* Gridlines + y-axis labels (above zero) */}
-              <g data-testid="deficit-y-axis">
-                {ticksAbove.map((t) => (
-                  <g key={`a-${t}`}>
-                    <line
-                      x1={PL}
-                      x2={W - PR}
-                      y1={yForAbove(t)}
-                      y2={yForAbove(t)}
-                      stroke="currentColor"
-                      strokeWidth={1}
-                      className="text-border-subtle"
-                    />
-                    <text
-                      x={PL - 6}
-                      y={yForAbove(t) + 3}
-                      textAnchor="end"
-                      className="fill-text-dim text-tiny"
-                    >
-                      {t === 0 ? "0" : `+${Math.round(t).toLocaleString()}`}
-                    </text>
-                  </g>
-                ))}
-                {ticksBelow.slice(1).map((t) => (
-                  <g key={`b-${t}`}>
-                    <line
-                      x1={PL}
-                      x2={W - PR}
-                      y1={yForBelow(t)}
-                      y2={yForBelow(t)}
-                      stroke="currentColor"
-                      strokeWidth={1}
-                      className="text-border-subtle"
-                    />
-                    <text
-                      x={PL - 6}
-                      y={yForBelow(t) + 3}
-                      textAnchor="end"
-                      className="fill-text-dim text-tiny"
-                    >
-                      −{Math.round(t).toLocaleString()}
-                    </text>
-                  </g>
-                ))}
-              </g>
+              <YAxisGrid
+                testId="deficit-y-axis"
+                ticks={yTicks}
+                left={PL}
+                right={W - PR}
+              />
 
               <g data-testid="deficit-savings-bars">
                 {points.map((p, i) => {
@@ -248,7 +190,7 @@ export function DeficitChart() {
                   return (
                     <rect
                       key={p.date}
-                      x={xFor(i) - barW / 2}
+                      x={xs[i] - barW / 2}
                       y={zeroY - h}
                       width={barW}
                       height={Math.max(1, h)}
@@ -277,7 +219,7 @@ export function DeficitChart() {
                   return (
                     <rect
                       key={p.date}
-                      x={xFor(i) - barW / 2}
+                      x={xs[i] - barW / 2}
                       y={baseTop - h}
                       width={barW}
                       height={Math.max(1, h)}
@@ -305,7 +247,7 @@ export function DeficitChart() {
                     <rect
                       key={p.date}
                       data-surplus="true"
-                      x={xFor(i) - barW / 2}
+                      x={xs[i] - barW / 2}
                       y={zeroY}
                       width={barW}
                       height={Math.max(1, h)}
@@ -326,7 +268,7 @@ export function DeficitChart() {
                   return (
                     <rect
                       key={p.date}
-                      x={xFor(i) - barW / 2}
+                      x={xs[i] - barW / 2}
                       y={zeroY - 8}
                       width={barW}
                       height={16}
@@ -349,66 +291,32 @@ export function DeficitChart() {
                 className="text-text-secondary"
               />
 
-              {/* Hit-targets for tooltip */}
-              <g>
-                {points.map((p, i) => (
-                  <rect
-                    key={`hit-${p.date}`}
-                    x={xFor(i) - plotW / Math.max(points.length, 1) / 2}
-                    y={PT}
-                    width={plotW / Math.max(points.length, 1)}
-                    height={plotH}
-                    fill="transparent"
-                    style={{ cursor: "pointer" }}
-                    onMouseEnter={() => setActiveIdx(i)}
-                    onMouseLeave={() => setActiveIdx(null)}
-                    onClick={() =>
-                      setActiveIdx((cur) => (cur === i ? null : i))
-                    }
-                  />
-                ))}
-              </g>
+              <HitTargets
+                xs={xs}
+                keys={points.map((p) => p.date)}
+                slotWidth={slotWidth}
+                top={PT}
+                height={plotH}
+                onEnter={setActiveIdx}
+                onLeave={() => setActiveIdx(null)}
+                onClick={(i) => setActiveIdx((cur) => (cur === i ? null : i))}
+              />
 
-              {/* X-axis labels */}
-              <g data-testid="deficit-x-axis">
-                {points.map((p, i) => {
-                  if (i % xLabelStep !== 0 && i !== points.length - 1)
-                    return null;
-                  return (
-                    <text
-                      key={p.date}
-                      x={xFor(i)}
-                      y={H - PB + 14}
-                      textAnchor="middle"
-                      className="fill-text-dim text-tiny"
-                    >
-                      {xLabelFor(p.date, window)}
-                    </text>
-                  );
-                })}
-              </g>
+              <XAxisLabels
+                testId="deficit-x-axis"
+                labels={xLabels}
+                y={H - PB + 14}
+              />
             </svg>
 
             {active && activeIdx !== null && (
-              <div
-                data-testid="deficit-tooltip"
-                role="tooltip"
-                className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md border border-border-default bg-bg-card px-3 py-2 text-xs shadow-floating"
-                style={{
-                  left: `${(xFor(activeIdx) / W) * 100}%`,
-                  top: `${(zeroY / H) * 100}%`,
-                  marginTop: -8,
-                }}
+              <ChartTooltip
+                testId="deficit-tooltip"
+                leftPct={(xs[activeIdx] / W) * 100}
+                topPct={(zeroY / H) * 100}
               >
                 <div className="font-medium text-text-primary">
-                  {parseLocalISODate(active.date).toLocaleDateString(
-                    undefined,
-                    {
-                      weekday: "short",
-                      month: "short",
-                      day: "numeric",
-                    },
-                  )}
+                  {formatTooltipDate(active.date)}
                 </div>
                 {active.is_empty_day ? (
                   <div className="text-text-dim">
@@ -433,7 +341,7 @@ export function DeficitChart() {
                     </div>
                   </>
                 )}
-              </div>
+              </ChartTooltip>
             )}
           </div>
         </>

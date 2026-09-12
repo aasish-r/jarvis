@@ -1,26 +1,16 @@
 import { useMemo, useState } from "react";
-import type { HeatmapDay } from "../types/api";
+import type { HeatmapDay } from "../types/fitness";
 import { useWorkoutHeatmap } from "../hooks/useWorkoutHeatmap";
+import {
+  MONTHS,
+  formatTooltipDate,
+  parseLocalISODate,
+} from "./charts/timeSeries";
 
 const CELL = 12;
 const GAP = 3;
 const LEFT_PAD = 24; // room for day-of-week labels (M/W/F)
 const TOP_PAD = 16; // room for month labels
-
-const MONTH_NAMES = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
 
 type Bucket = 0 | 1 | 2 | 3;
 
@@ -44,15 +34,6 @@ const BUCKET_LABEL: Record<Bucket, string> = {
   2: "steady",
   3: "heavy",
 };
-
-function formatDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  return d.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-}
 
 interface HoverState {
   day: HeatmapDay;
@@ -88,12 +69,12 @@ export function WorkoutHeatmap() {
     weeks.forEach((week, wi) => {
       const monday = week.days[0]?.date;
       if (!monday) return;
-      const m = new Date(`${monday}T00:00:00`).getMonth();
+      const m = parseLocalISODate(monday).getMonth();
       if (m !== lastMonth) {
         if (wi > 0) {
           labels.push({
             x: LEFT_PAD + wi * (CELL + GAP),
-            text: MONTH_NAMES[m],
+            text: MONTHS[m],
           });
         }
         lastMonth = m;
@@ -227,7 +208,7 @@ export function WorkoutHeatmap() {
                   onBlur={() => setHover(null)}
                   tabIndex={0}
                   style={{ cursor: "pointer", outline: "none" }}
-                  aria-label={`${formatDate(day.date)}: ${
+                  aria-label={`${formatTooltipDate(day.date)}: ${
                     day.duration_minutes
                   } minutes${
                     day.exercise_names.length
@@ -235,7 +216,7 @@ export function WorkoutHeatmap() {
                       : ""
                   }`}
                 >
-                  <title>{`${formatDate(day.date)} — ${
+                  <title>{`${formatTooltipDate(day.date)} — ${
                     day.duration_minutes > 0
                       ? `${day.duration_minutes} min${
                           day.exercise_names.length
@@ -262,7 +243,9 @@ export function WorkoutHeatmap() {
               whiteSpace: "nowrap",
             }}
           >
-            <div className="font-medium">{formatDate(hover.day.date)}</div>
+            <div className="font-medium">
+              {formatTooltipDate(hover.day.date)}
+            </div>
             <div className="font-mono opacity-80">
               {hover.day.duration_minutes > 0
                 ? `${hover.day.duration_minutes} min · ${
