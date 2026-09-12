@@ -30,12 +30,34 @@ describe("Health View Components", () => {
     expect(ids).toEqual(
       expect.arrayContaining([
         "fitness.weight_trend",
+        "fitness.deficit",
         "nutrition.log",
         "sleep.summary",
         "mental.mood",
       ]),
     );
     expect(getViewComponent("fitness.weight_trend")).toBeDefined();
+  });
+
+  it("renders the deficit summary supplied by Conversation", () => {
+    render(
+      <ViewComponentHost
+        componentId="fitness.deficit"
+        payload={{
+          window: "7d",
+          summary: {
+            total_kcal: 1240,
+            fat_kg: 0.16,
+            from_diet: 860,
+            from_workouts: 380,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId("deficit-view")).toHaveTextContent("1,240");
+    expect(screen.getByTestId("deficit-view")).toHaveTextContent("kcal saved");
+    expect(screen.getByTestId("deficit-view")).toHaveTextContent("860 kcal");
   });
 
   it("renders the interactive weight trend with axes and window toggles", async () => {

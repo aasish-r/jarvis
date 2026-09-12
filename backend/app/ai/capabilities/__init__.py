@@ -11,6 +11,7 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.capabilities.fitness import (
+    deficit_capability,
     delete_fitness_log_capability,
     log_weight_capability,
     log_workout_capability,
@@ -112,6 +113,7 @@ def build_default_registry() -> CapabilityRegistry:
             report_limitation_capability,
             log_workout_capability,
             weight_trend_capability,
+            deficit_capability,
             log_weight_capability,
             delete_fitness_log_capability,
             log_meal_capability,

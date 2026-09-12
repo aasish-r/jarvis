@@ -144,6 +144,14 @@ def test_weight_logging_request_exposes_the_log_weight_capability():
     assert "fitness.log_weight" in exposed
 
 
+def test_calorie_deficit_request_exposes_the_deficit_capability():
+    decision = CapabilityRouter().route(
+        "Show me how my calorie deficit is going", build_default_registry()
+    )
+
+    assert "fitness.deficit" in {capability.name for capability in decision.capabilities}
+
+
 def test_every_registered_namespace_is_reachable():
     registry = build_default_registry()
 
@@ -190,6 +198,25 @@ async def test_general_request_falls_back_to_all_tools_and_reaches_a_capability(
     )
     view_events = [event for event in events if event.type == "view"]
     assert [event.view.component_id for event in view_events] == ["tasks.list"]
+
+
+@pytest.mark.asyncio
+async def test_calorie_deficit_turn_returns_a_deficit_view(db, sample_user):
+    registry = build_default_registry()
+    capability = registry.get("fitness.deficit")
+    assert capability is not None
+    llm = RecordingToolLLM(capability.tool_name, {"window": "7d"})
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "Show me how my calorie deficit is going", llm, registry
+        )
+    ]
+
+    assert [event.view.component_id for event in events if event.type == "view"] == [
+        "fitness.deficit"
+    ]
 
 
 @pytest.mark.asyncio

@@ -55,6 +55,11 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         description="The user's weight over time, with a 7-day moving average.",
     ),
     ViewComponentSpec(
+        id="fitness.deficit",
+        title="Calorie deficit",
+        description="The user's calorie deficit, including diet and activity contributions.",
+    ),
+    ViewComponentSpec(
         id="nutrition.log",
         title="Nutrition log",
         description="The user's meals for a day with calorie totals.",

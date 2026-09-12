@@ -1,4 +1,5 @@
 import { ConfirmationCard, type ConfirmationPayload } from "./ConfirmationCard";
+import { DeficitView, type DeficitPayload } from "./DeficitView";
 import { DayPlanView, type DayPlanViewPayload } from "./DayPlanView";
 import { GoalListView, type GoalListViewPayload } from "./GoalListView";
 import { GuidelineListView, type GuidelineListViewPayload } from "./GuidelineListView";
@@ -25,6 +26,7 @@ export * from "./ConfirmationCard";
 export * from "./DayPlanView";
 export * from "./ViewActionsContext";
 export * from "./WeightTrendView";
+export * from "./DeficitView";
 export * from "./NutritionLogView";
 export * from "./SleepView";
 export * from "./MoodView";
@@ -80,6 +82,11 @@ function registerDefaultViewComponents(): void {
     id: "fitness.weight_trend",
     title: "Weight trend",
     component: WeightTrendView,
+  });
+  registerViewComponent<DeficitPayload>({
+    id: "fitness.deficit",
+    title: "Calorie deficit",
+    component: DeficitView,
   });
   registerViewComponent<NutritionLogPayload>({
     id: "nutrition.log",
