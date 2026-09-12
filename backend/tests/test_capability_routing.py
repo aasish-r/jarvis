@@ -105,7 +105,7 @@ def test_router_falls_back_to_the_full_catalog_when_nothing_matches():
 
     assert decision.matched is False
     assert {capability.name for capability in decision.capabilities} == {
-        capability.name for capability in registry.all()
+        capability.name for capability in registry.all() if not capability.hidden
     }
 
 
@@ -119,14 +119,22 @@ def test_router_discovers_namespaces_from_the_registry():
     assert {c.name for c in decision.capabilities if c.name.startswith("zebra.")} == {"zebra.track"}
 
 
-def test_router_keeps_cross_cutting_capabilities_available_when_routing():
+def test_router_keeps_only_safe_cross_cutting_capabilities_available_when_routing():
     registry = _registry_with(SLEEP, FITNESS)
 
     decision = CapabilityRouter().route("show my tasks", registry)
 
     exposed = {capability.name for capability in decision.capabilities}
     assert "assistant.report_limitation" in exposed
-    assert "view.show" in exposed
+    assert "view.show" not in exposed
+
+
+def test_goal_request_cannot_bypass_the_goal_capability_with_a_generic_view():
+    decision = CapabilityRouter().route("show me my goals", build_default_registry())
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert "goals.list" in exposed
+    assert "view.show" not in exposed
 
 
 def test_weight_logging_request_exposes_the_log_weight_capability():
@@ -140,6 +148,8 @@ def test_every_registered_namespace_is_reachable():
     registry = build_default_registry()
 
     for capability in registry.all():
+        if capability.hidden:
+            continue
         namespace = capability.name.split(".", 1)[0]
         decision = CapabilityRouter().route(f"please show me {namespace} information", registry)
         exposed = {c.name for c in decision.capabilities}
@@ -176,7 +186,7 @@ async def test_general_request_falls_back_to_all_tools_and_reaches_a_capability(
     ]
 
     assert _tool_names(llm.tools_seen[0]) == _tool_names(
-        [capability.tool_definition() for capability in registry.all()]
+        [capability.tool_definition() for capability in registry.all() if not capability.hidden]
     )
     view_events = [event for event in events if event.type == "view"]
     assert [event.view.component_id for event in view_events] == ["tasks.list"]
@@ -187,7 +197,6 @@ async def test_general_request_falls_back_to_all_tools_and_reaches_a_capability(
     ("capability_name", "message", "arguments"),
     [
         ("tasks.list", "show my tasks", {"status": "open"}),
-        ("view.show", "show me a view", {"component_id": "tasks.list"}),
         (
             "assistant.report_limitation",
             "help me with something new",

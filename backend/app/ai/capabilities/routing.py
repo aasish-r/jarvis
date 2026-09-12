@@ -170,7 +170,7 @@ class CapabilityRouter:
     """Routes a message to Capability namespaces by keyword matching."""
 
     def route(self, message: str, registry: CapabilityRegistry) -> RoutingDecision:
-        capabilities = registry.all()
+        capabilities = [capability for capability in registry.all() if not capability.hidden]
         cross_cutting_names = {
             capability.name for capability in capabilities if capability.always_available
         }

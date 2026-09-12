@@ -136,5 +136,5 @@ show_view_capability = Capability(
     output_schema=ShowViewOutput,
     permission_scope=PermissionScope.read,
     run=_run,
-    always_available=True,
+    hidden=True,
 )
