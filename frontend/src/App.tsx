@@ -38,6 +38,15 @@ const DesignSystem = import.meta.env.DEV
   ? lazy(() => import("./pages/DesignSystem"))
   : null;
 
+// PROTOTYPE — throwaway chat-first shell mock. Dev-only, unauthenticated.
+const PrototypeShell = import.meta.env.DEV
+  ? lazy(() =>
+      import("./pages/PrototypeShell").then((m) => ({
+        default: m.PrototypeShell,
+      })),
+    )
+  : null;
+
 function App() {
   const { user, loading, login, register, logout } = useAuth();
 
@@ -68,6 +77,16 @@ function App() {
               element={
                 <Suspense fallback={null}>
                   <DesignSystem />
+                </Suspense>
+              }
+            />
+          ) : null}
+          {PrototypeShell ? (
+            <Route
+              path="/prototype/shell"
+              element={
+                <Suspense fallback={null}>
+                  <PrototypeShell />
                 </Suspense>
               }
             />
