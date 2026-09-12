@@ -18,7 +18,7 @@ from app.ai.capabilities.contract import (
     ViewReference,
     typed_runner,
 )
-from app.domains.fitness.charts import weight_chart
+from app.domains.fitness.charts import deficit_chart, weight_chart
 from app.domains.fitness.service import (
     create_fitness_log,
     delete_fitness_log,
@@ -27,6 +27,7 @@ from app.domains.fitness.service import (
 from app.domains.fitness.weight_service import upsert_weight, validate_weight
 
 WEIGHT_TREND_COMPONENT_ID = "fitness.weight_trend"
+DEFICIT_COMPONENT_ID = "fitness.deficit"
 
 
 class LogWorkoutInput(BaseModel):
@@ -141,6 +142,57 @@ weight_trend_capability = Capability(
     output_schema=WeightTrendOutput,
     permission_scope=PermissionScope.read,
     run=_run_weight_trend,
+)
+
+
+class DeficitInput(BaseModel):
+    window: str = Field(
+        default="7d",
+        pattern="^(7d|30d|90d)$",
+        description="How far back to show the calorie-deficit summary.",
+    )
+
+
+class DeficitSummaryOutput(BaseModel):
+    total_kcal: int
+    fat_kg: float | None
+    from_diet: int
+    from_workouts: int
+
+
+class DeficitOutput(BaseModel):
+    window: str
+    summary: DeficitSummaryOutput
+    points: list[dict]
+
+
+@typed_runner(DeficitInput)
+async def _run_deficit(context: CapabilityContext, params: DeficitInput) -> CapabilityResult:
+    payload = DeficitOutput.model_validate(
+        await deficit_chart(context.db, context.user_id, params.window, Date.today())
+    ).model_dump(mode="json")
+    return CapabilityResult(
+        output=payload,
+        views=[
+            ViewReference(
+                component_id=DEFICIT_COMPONENT_ID,
+                title="Calorie deficit",
+                params=payload,
+            )
+        ],
+    )
+
+
+deficit_capability = Capability(
+    name="fitness.deficit",
+    description=(
+        "Show the user's calorie deficit or surplus over time, including diet and activity "
+        "contributions. Use this when the user asks how their calorie deficit is going."
+    ),
+    input_schema=DeficitInput,
+    output_schema=DeficitOutput,
+    permission_scope=PermissionScope.read,
+    run=_run_deficit,
 )
 
 

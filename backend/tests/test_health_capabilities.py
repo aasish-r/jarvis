@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext, PermissionScope
 from app.ai.capabilities.fitness import (
+    DeficitInput,
     DeleteFitnessLogInput,
     LogWeightInput,
     LogWorkoutInput,
@@ -63,7 +64,26 @@ def test_health_view_ids_are_registered_backend_side():
     from app.ai.capabilities.views import VIEW_COMPONENTS
 
     ids = {spec.id for spec in VIEW_COMPONENTS}
-    assert {"fitness.weight_trend", "nutrition.log", "sleep.summary", "mental.mood"} <= ids
+    assert {
+        "fitness.weight_trend",
+        "fitness.deficit",
+        "nutrition.log",
+        "sleep.summary",
+        "mental.mood",
+    } <= ids
+
+
+@pytest.mark.asyncio
+async def test_fitness_deficit_capability_returns_the_existing_chart_for_conversation(
+    db, sample_user
+):
+    capability = _registry().get("fitness.deficit")
+
+    result = await capability.run(_context(db, sample_user.id), DeficitInput())
+
+    assert result.output["window"] == "7d"
+    assert {"total_kcal", "from_diet", "from_workouts"} <= result.output["summary"].keys()
+    assert [view.component_id for view in result.views] == ["fitness.deficit"]
 
 
 @pytest.mark.asyncio
