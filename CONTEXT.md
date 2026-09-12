@@ -17,12 +17,24 @@ A discrete action or query the Assistant can perform on the user's behalf, spann
 _Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism).
 
 **View Component**:
-A frontend UI module the assistant can surface in a Conversation to render an answer, such as a weight-trend chart or a health-issue list. It opens in the side panel by default.
+A frontend UI module the assistant can surface in a Conversation to render an answer, such as a weight-trend chart or a health-issue list. It opens in the Side Panel by default.
 _Avoid_: Widget (reserve for the existing rail aggregations), component.
 
 **View Reference**:
 The compact preview left in the Conversation when a View Component is opened, so the user can find it again when scrolling back.
 _Avoid_: Card, link.
+
+**Side Panel**:
+The persistent zone beside the Conversation where the Assistant renders the View Components relevant to the current focus. It has two forms: the **Pane** (narrow) and the **Workspace** (expanded). The user does not navigate within it; to go deeper they ask again, which replaces the focus.
+_Avoid_: Drawer, canvas, panel stack.
+
+**Pane**:
+The narrow form of the Side Panel. Holds the composed set of View Components the Assistant judges relevant to the current focus.
+_Avoid_: Sidebar, drawer.
+
+**Workspace**:
+The expanded form of the Side Panel, used for surfaces that need room (the Planner grid, the Tasks board). When a Workspace is open the Conversation collapses to a slim rail but is never dismissed.
+_Avoid_: Page, full-screen view.
 
 **Limitation**:
 A distinct user intent the assistant could not fulfil because no Capability matched. Similar Limitations are auto-merged and counted by frequency to signal demand.
