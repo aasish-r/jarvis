@@ -5,8 +5,8 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.domains.health.journal import confirm_health_suggestion
-from app.domains.health.occurrence_router import occurrence_response
 from app.domains.health.schemas import HealthSuggestionConfirmRequest
+from app.domains.health.service import serialize_occurrence
 
 router = APIRouter(prefix="/api/health/suggestions", tags=["health"])
 
@@ -31,4 +31,4 @@ async def confirm_health_suggestion_route(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
-    return {"occurrence": await occurrence_response(db, occurrence)}
+    return {"occurrence": await serialize_occurrence(db, occurrence)}

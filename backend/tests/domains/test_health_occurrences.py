@@ -592,6 +592,41 @@ async def test_blank_exact_match_is_invalid(client, auth_headers):
     assert response.status_code == 422
 
 
+async def test_occurrence_mutations_are_exercisable_below_http(db, sample_user):
+    from app.domains.health.schemas import HealthOccurrenceUpdate
+    from app.domains.health.service import delete_occurrence, update_occurrence
+
+    issue = HealthIssue(
+        user_id=sample_user.id,
+        domain="physical",
+        display_name="Headache",
+        normalized_name="headache",
+        primary_category="Pain",
+    )
+    db.add(issue)
+    await db.flush()
+    occurrence = HealthOccurrence(
+        user_id=sample_user.id,
+        recorded_by_user_id=sample_user.id,
+        issue_id=issue.id,
+        start_date=date(2026, 7, 25),
+        source_type="direct",
+    )
+    db.add(occurrence)
+    await db.flush()
+
+    updated = await update_occurrence(
+        db,
+        owner_id=sample_user.id,
+        occurrence_id=occurrence.id,
+        payload=HealthOccurrenceUpdate(severity=8),
+    )
+    assert updated.severity == 8
+
+    await delete_occurrence(db, owner_id=sample_user.id, occurrence_id=occurrence.id)
+    assert await db.get(HealthOccurrence, occurrence.id) is None
+
+
 async def test_quick_add_extracts_editable_fields(client, auth_headers, monkeypatch):
     async def extract(*_args, **_kwargs):
         return {
