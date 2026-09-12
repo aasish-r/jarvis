@@ -319,6 +319,31 @@ async def test_turn_renders_a_health_view_from_real_data(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_turn_logs_a_weight_and_surfaces_the_trend(db, sample_user):
+    from app.domains.fitness.weight_models import WeightLog
+
+    llm = ToolCallingLLM("fitness__log_weight", {"weight_kg": 92.4})
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "Log today's weight as 92.4kg", llm, build_default_registry()
+        )
+    ]
+
+    logs = (
+        (await db.execute(select(WeightLog).where(WeightLog.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert [log.weight_kg for log in logs] == [92.4]
+
+    view_events = [e for e in events if e.type == "view"]
+    assert [e.view.component_id for e in view_events] == ["fitness.weight_trend"]
+    assert view_events[0].view.params["points"][0]["weight_kg"] == 92.4
+
+
+@pytest.mark.asyncio
 async def test_turn_persists_empty_view_references_when_no_capability_runs(db, sample_user):
     llm = FakeLLM(["Just prose"])
     await run_turn(db, sample_user.id, "hello", llm)

@@ -17,7 +17,6 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityRegistry,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
 )
 from app.ai.capabilities.routing import CapabilityRouter
@@ -38,7 +37,6 @@ def _stub_capability(name: str, description: str) -> Capability:
         description=description,
         input_schema=_NoopInput,
         permission_scope=PermissionScope.read,
-        model_tier=ModelTier.fast,
         run=_noop_run,
     )
 
@@ -129,6 +127,13 @@ def test_router_keeps_cross_cutting_capabilities_available_when_routing():
     exposed = {capability.name for capability in decision.capabilities}
     assert "assistant.report_limitation" in exposed
     assert "view.show" in exposed
+
+
+def test_weight_logging_request_exposes_the_log_weight_capability():
+    decision = CapabilityRouter().route("Log today's weight as 92.4kg", build_default_registry())
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert "fitness.log_weight" in exposed
 
 
 def test_every_registered_namespace_is_reachable():
