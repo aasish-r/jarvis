@@ -238,6 +238,13 @@ async def stream_turn(
                     if outcome.action is not None:
                         applied_actions.append(outcome.action)
                     for view in result.views:
+                        if any(existing.component_id == view.component_id for existing in views):
+                            logger.info(
+                                "Ignoring duplicate View Component user=%s component=%s",
+                                user_id,
+                                view.component_id,
+                            )
+                            continue
                         views.append(view)
                         yield AssistantEvent("view", view=view)
                     tool_content = result.output

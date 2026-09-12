@@ -108,7 +108,7 @@ async def test_turn_executes_a_capability_surfaces_view_and_persists(db, sample_
 
 
 @pytest.mark.asyncio
-async def test_turn_composes_multiple_view_references_in_one_answer(db, sample_user):
+async def test_turn_ignores_a_duplicate_view_reference_in_one_answer(db, sample_user):
     from app.domains.tasks.models import Task
 
     db.add(Task(user_id=sample_user.id, title="Ship ticket 24", status="confirmed"))
@@ -143,14 +143,11 @@ async def test_turn_composes_multiple_view_references_in_one_answer(db, sample_u
         )
     ]
 
-    assert [e.view.component_id for e in events if e.type == "view"] == [
-        "tasks.list",
-        "tasks.list",
-    ]
+    assert [e.view.component_id for e in events if e.type == "view"] == ["tasks.list"]
 
     conversation = await get_or_create_active(db, sample_user.id)
     messages = await list_messages(db, conversation.id)
-    assert [v["title"] for v in messages[-1].view_references] == ["Task list", "Open work"]
+    assert [v["title"] for v in messages[-1].view_references] == ["Task list"]
 
 
 @pytest.mark.asyncio
