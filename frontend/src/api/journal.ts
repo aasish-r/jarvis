@@ -1,13 +1,5 @@
 import axios from "axios";
-import type {
-  DailyReflection,
-  ExtractResponse,
-  JournalEntry,
-  JournalSaveResponse,
-  MonthlyReflection,
-  MonthlyReflectionPreview,
-  WeeklySummary,
-} from "../types/api";
+import type { DailyReflection, ExtractResponse, JournalEntry, JournalSaveResponse, MonthlyReflection, MonthlyReflectionPreview, WeeklySummary } from "../types/journal";
 import api from "./client";
 
 export async function saveEntry(

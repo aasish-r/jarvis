@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GridBlock } from "../../components/GridBlock";
 import { PlannerHeader } from "../../components/PlannerHeader";
-import type { PlannerTimeBlock } from "../../types/api";
+import type { TimeBlockOut } from "../../types/planner";
 
 vi.mock("@dnd-kit/core", () => ({
   useDraggable: () => ({
@@ -14,7 +14,7 @@ vi.mock("@dnd-kit/core", () => ({
   }),
 }));
 
-function runningBlock(): PlannerTimeBlock {
+function runningBlock(): TimeBlockOut {
   return {
     id: "focus-1",
     title: "Focus session",
@@ -27,15 +27,15 @@ function runningBlock(): PlannerTimeBlock {
     effort_category: null,
     notes: null,
     tasks: [],
-  } as unknown as PlannerTimeBlock;
+  } as unknown as TimeBlockOut;
 }
 
-function completedBlock(): PlannerTimeBlock {
+function completedBlock(): TimeBlockOut {
   return {
     ...runningBlock(),
     ends_at: "2026-09-05T09:30:00Z",
     status: "done",
-  } as PlannerTimeBlock;
+  } as TimeBlockOut;
 }
 
 describe("focus sessions", () => {

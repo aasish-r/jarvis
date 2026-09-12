@@ -8,7 +8,7 @@ import {
   streamTurn,
   undoAction as undoActionRequest,
 } from "../api/conversation";
-import type { ViewReference } from "../types/api";
+import type { ViewReference } from "../types/conversation";
 
 export function useConversation() {
   const queryClient = useQueryClient();

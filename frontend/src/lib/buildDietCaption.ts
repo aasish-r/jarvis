@@ -1,4 +1,4 @@
-import type { KcalPoint } from "../types/api";
+import type { KcalPoint } from "../types/fitness";
 
 const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { TaskCard } from "../../components/TaskCard";
-import type { Task } from "../../types/api";
+import type { TaskResponse } from "../../types/tasks";
 
-function makeTask(overrides: Partial<Task> = {}): Task {
+function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
     id: "t1",
     user_id: "u1",

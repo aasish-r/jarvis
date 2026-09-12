@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Goal, ParsedTask, Task } from "../types/api";
+import type { GoalResponse } from "../types/goals";
+import type { ParsedTaskResponse, TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
   parseTask: vi.fn(),
@@ -16,7 +17,7 @@ import { createTask, parseTask } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { QuickAddModal } from "../components/QuickAddModal";
 
-function makeGoal(overrides: Partial<Goal> = {}): Goal {
+function makeGoal(overrides: Partial<GoalResponse> = {}): GoalResponse {
   return {
     id: "g-" + Math.random().toString(36).slice(2),
     name: "Goal",
@@ -35,7 +36,7 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
   };
 }
 
-function makeParsed(overrides: Partial<ParsedTask> = {}): ParsedTask {
+function makeParsed(overrides: Partial<ParsedTaskResponse> = {}): ParsedTaskResponse {
   return {
     title: "Call amma",
     description: null,
@@ -71,7 +72,7 @@ describe("QuickAddModal goal-link pill", () => {
     vi.mocked(parseTask).mockReset();
     vi.mocked(createTask)
       .mockReset()
-      .mockResolvedValue({} as Task);
+      .mockResolvedValue({} as TaskResponse);
     vi.mocked(useGoals)
       .mockReset()
       .mockReturnValue({

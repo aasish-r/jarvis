@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Button } from "../ui";
-import type { Goal, LifeArea } from "../types/api";
+import type { LifeArea } from "../types/api";
+import type { GoalResponse } from "../types/goals";
 
 interface Props {
-  goals?: Goal[];
+  goals?: GoalResponse[];
   onSubmit: (data: {
     name: string;
     why: string;

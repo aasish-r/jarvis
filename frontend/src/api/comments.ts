@@ -1,4 +1,4 @@
-import type { Comment } from "../types/api";
+import type { Comment } from "../types/comments";
 import api from "./client";
 
 export async function listComments(taskId: string): Promise<Comment[]> {

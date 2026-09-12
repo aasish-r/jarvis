@@ -7,9 +7,9 @@ vi.mock("../hooks/useGoals", () => ({
 
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { useGoals } from "../hooks/useGoals";
-import type { Goal } from "../types/api";
+import type { GoalResponse } from "../types/goals";
 
-function makeGoal(overrides: Partial<Goal>): Goal {
+function makeGoal(overrides: Partial<GoalResponse>): GoalResponse {
   return {
     id: "g-" + Math.random().toString(36).slice(2),
     name: "A goal",
@@ -27,7 +27,7 @@ function makeGoal(overrides: Partial<Goal>): Goal {
   };
 }
 
-function mockGoals(goals: Goal[]) {
+function mockGoals(goals: GoalResponse[]) {
   vi.mocked(useGoals).mockReturnValue({
     data: goals,
     isLoading: false,

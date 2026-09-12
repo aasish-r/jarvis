@@ -7,12 +7,7 @@ import {
   patchNutritionLog,
   postNutritionSkip,
 } from "../api/fitness";
-import type {
-  FitnessLogUpdate,
-  NutritionLogUpdate,
-  NutritionSkipCreate,
-  PatchMealRequest,
-} from "../types/api";
+import type { FitnessLogUpdate, NutritionLogUpdate, NutritionSkipCreate, PatchMealRequest } from "../types/fitness";
 
 function useInvalidateFitness() {
   const qc = useQueryClient();

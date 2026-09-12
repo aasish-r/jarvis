@@ -1,4 +1,4 @@
-import type { ViewReference } from "../types/api";
+import type { ViewReference } from "../types/conversation";
 import { Drawer } from "../ui";
 import { ViewComponentHost } from "../viewComponents";
 

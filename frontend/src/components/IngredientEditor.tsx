@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useFoodsSearch } from "../hooks/useFoodsSearch";
 import { formatAmount, parseAmount } from "../lib/amount";
 import { saveUnitConversion, saveUserFoodCorrection } from "../api/foods";
-import type { MealIngredient } from "../types/api";
+import type { MealIngredient } from "../types/fitness";
 import {
   IngredientDetailsPanel,
   type DetailsPanelSaveArgs,

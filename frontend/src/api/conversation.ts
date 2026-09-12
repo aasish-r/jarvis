@@ -1,5 +1,5 @@
 import { parseSseFrame } from "../lib/sse";
-import type { Conversation, ConversationEvent } from "../types/api";
+import type { Conversation, ConversationEvent } from "../types/conversation";
 import api from "./client";
 
 export async function getConversation(): Promise<Conversation> {

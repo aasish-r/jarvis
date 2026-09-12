@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listBoardTasks } from "../api/tasks";
-import type { BoardTasks } from "../types/api";
+import type { BoardTasks } from "../types/tasks";
 
 const EMPTY_BOARD: BoardTasks = {
   pending_review: [],

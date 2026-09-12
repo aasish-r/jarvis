@@ -2,14 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useLearnings } from "../hooks/useLearnings";
 import { Heading, SectionLabel } from "../ui";
 import { todayLocalIso } from "../lib/dates";
-import type {
-  EvidenceCounts,
-  EvidencePolarity,
-  Learning,
-  LearningDetail,
-  LearningEvidence,
-  LearningPatch,
-} from "../types/api";
+import type { EvidenceCounts, EvidencePolarity, Learning, LearningDetail, LearningEvidence, LearningPatch } from "../types/learnings";
 
 const POLARITIES: EvidencePolarity[] = ["followed", "drifted", "noticed"];
 

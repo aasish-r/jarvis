@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useConversation } from "../hooks/useConversation";
-import type { ConversationAction, ViewReference } from "../types/api";
+import type { ConversationAction, ViewReference } from "../types/conversation";
 import { ViewPanel } from "./ViewPanel";
 import { ViewReferenceChip } from "./ViewReferenceChip";
 import {

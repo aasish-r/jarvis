@@ -4,7 +4,7 @@ import {
   sectionSubtotalKcal,
   SECTION_ORDER,
 } from "../../lib/mealSections";
-import type { NutritionLogWithIngredients } from "../../types/api";
+import type { NutritionLogWithIngredients } from "../../types/fitness";
 
 function makeMeal(
   overrides: Partial<NutritionLogWithIngredients>,

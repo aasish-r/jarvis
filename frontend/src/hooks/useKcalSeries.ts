@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getKcalSeries } from "../api/fitness";
-import type { KcalWindow } from "../types/api";
+import type { KcalWindow } from "../types/fitness";
 
 export function useKcalSeries(window: KcalWindow) {
   return useQuery({

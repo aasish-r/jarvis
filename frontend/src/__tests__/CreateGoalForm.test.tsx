@@ -1,9 +1,9 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CreateGoalForm } from "../components/CreateGoalForm";
-import type { Goal } from "../types/api";
+import type { GoalResponse } from "../types/goals";
 
-function makeGoal(overrides: Partial<Goal>): Goal {
+function makeGoal(overrides: Partial<GoalResponse>): GoalResponse {
   return {
     id: "g1",
     name: "Existing goal",

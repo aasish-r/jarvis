@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { GridBlock } from "../../components/GridBlock";
-import type { PlannerTimeBlock, RealityBlock } from "../../types/api";
+import type { RealityBlock, TimeBlockOut } from "../../types/planner";
 
 vi.mock("@dnd-kit/core", () => ({
   useDraggable: () => ({
@@ -54,8 +54,8 @@ function makeReality(overrides: Partial<RealityBlock> = {}): RealityBlock {
 }
 
 function makeBlock(
-  overrides: Partial<PlannerTimeBlock> = {},
-): PlannerTimeBlock {
+  overrides: Partial<TimeBlockOut> = {},
+): TimeBlockOut {
   return {
     id: "b1",
     title: "Deep work",

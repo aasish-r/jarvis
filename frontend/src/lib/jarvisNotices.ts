@@ -1,4 +1,5 @@
-import type { FitnessDashboard, UserProfile } from "../types/api";
+import type { FitnessDashboard } from "../types/fitness";
+import type { UserProfile } from "../types/profile";
 
 const KCAL_PER_KG_FAT = 7700;
 

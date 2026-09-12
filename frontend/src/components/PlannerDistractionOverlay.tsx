@@ -1,5 +1,5 @@
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
-import type { PlannerDigitalWellbeingSegment } from "../types/api";
+import type { PlannerDigitalWellbeingSegment } from "../types/planner";
 
 const SHORT_SESSION_MINUTES = 5;
 const DOT_THRESHOLD_PX = 4;

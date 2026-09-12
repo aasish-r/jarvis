@@ -11,7 +11,7 @@ import {
 } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { tasksPageStore } from "../stores/tasksPageStore";
-import type { Task, TaskEvent } from "../types/api";
+import type { TaskEvent, TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
 import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
@@ -19,7 +19,7 @@ import { CyclePill, GoalSelectPill, SelectPill } from "./pills";
 import { StatusMenu, type StatusMenuItem } from "./StatusMenu";
 
 interface Props {
-  task: Task;
+  task: TaskResponse;
   onClose: () => void;
   onUpdate: () => void;
 }
@@ -28,7 +28,7 @@ interface Props {
 // `scheduled` only if the task has a scheduled_date, otherwise `confirmed`.
 // Without this, a task with no date could land in status=scheduled + date=null,
 // which is an invalid state not produced by any other code path.
-function reactivateStatus(task: Task): "scheduled" | "confirmed" {
+function reactivateStatus(task: TaskResponse): "scheduled" | "confirmed" {
   return task.scheduled_date ? "scheduled" : "confirmed";
 }
 
@@ -64,7 +64,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   // Click-to-edit state: only one field at a time, plus a localTask snapshot
   // for optimistic updates and a save-error message for rollback feedback.
   const [editingField, setEditingField] = useState<EditField>(null);
-  const [localTask, setLocalTask] = useState<Task>(task);
+  const [localTask, setLocalTask] = useState<TaskResponse>(task);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   // Reset local edit state when the parent swaps to a different task
@@ -109,7 +109,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
 
   // Optimistic update for click-to-edit fields. On success, parent refetches
   // via onUpdate(); on failure, revert localTask and surface an inline alert.
-  async function commitPatch(patch: Partial<Task>) {
+  async function commitPatch(patch: Partial<TaskResponse>) {
     const before = localTask;
     setLocalTask({ ...localTask, ...patch });
     setEditingField(null);
@@ -123,11 +123,11 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     }
   }
 
-  async function commitField<K extends keyof Task>(
+  async function commitField<K extends keyof TaskResponse>(
     field: K,
-    newValue: Task[K],
+    newValue: TaskResponse[K],
   ) {
-    await commitPatch({ [field]: newValue } as Partial<Task>);
+    await commitPatch({ [field]: newValue } as Partial<TaskResponse>);
   }
 
   async function handleDelete() {

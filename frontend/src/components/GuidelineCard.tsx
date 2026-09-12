@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { Guideline } from "../types/api";
+import type { Guideline } from "../types/guidelines";
 import { MenuItem, Popover } from "../ui";
 import { DowChipPicker } from "./DowChipPicker";
 

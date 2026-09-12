@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { ProposedDayPlan } from "../types/api";
+import type { ProposedDayPlan } from "../types/planner";
 
 // ---- State shape ----
 

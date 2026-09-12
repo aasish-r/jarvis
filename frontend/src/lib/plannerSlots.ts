@@ -1,4 +1,4 @@
-import type { PlannerTaskSummary } from "../types/api";
+import type { TaskSummaryOut } from "../types/planner";
 
 export function timeToMinutes(time: string): number {
   const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
@@ -42,7 +42,7 @@ export function formatEffortCategory(category: string): string {
     .join(" ");
 }
 
-export function deriveTaskSlotTitle(task: PlannerTaskSummary): string {
+export function deriveTaskSlotTitle(task: TaskSummaryOut): string {
   if (task.effort_category) {
     return `${formatEffortCategory(task.effort_category)} Block`;
   }

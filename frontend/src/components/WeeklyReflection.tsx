@@ -1,4 +1,4 @@
-import type { WeeklySummary } from "../types/api";
+import type { WeeklySummary } from "../types/journal";
 import { SectionLabel, Text } from "../ui";
 
 export function WeeklyReflection({

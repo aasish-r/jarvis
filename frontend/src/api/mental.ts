@@ -1,5 +1,5 @@
 import api from "./client";
-import type { MentalFocusDashboard, MentalFocusOverview } from "../types/api";
+import type { MentalFocusDashboard, MentalFocusOverview } from "../types/mental";
 
 export async function getMentalFocusOverview(
   date: string,

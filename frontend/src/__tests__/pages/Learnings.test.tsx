@@ -9,11 +9,7 @@ import {
   updateLearning,
 } from "../../api/learnings";
 import { todayLocalIso } from "../../lib/dates";
-import type {
-  Learning,
-  LearningDetail,
-  LearningEvidence,
-} from "../../types/api";
+import type { Learning, LearningDetail, LearningEvidence } from "../../types/learnings";
 
 type EvidencePolarity = "followed" | "drifted" | "noticed";
 

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchDayPlan } from "../api/planner";
-import type { DayPlan } from "../types/api";
+import type { DayPlan } from "../types/planner";
 
 export function useDayPlan(date: string) {
   const {

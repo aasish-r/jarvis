@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { ProgressTransformationCalendar } from "../../components/ProgressTransformationCalendar";
-import type { TransformationCalendarResponse } from "../../types/api";
+import type { TransformationCalendarResponse } from "../../types/progress";
 
 const fixture: TransformationCalendarResponse = {
   goal: {

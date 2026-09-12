@@ -4,22 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import { LifeAreaChip } from "./LifeAreaChip";
-import type {
-  Goal,
-  GCalEvent,
-  PlannerTaskSummary,
-  PlannerTimeBlock,
-  SlotUpdateRequest,
-} from "../types/api";
+import type { GoalResponse } from "../types/goals";
+import type { GCalEvent, SlotUpdateRequest, TaskSummaryOut, TimeBlockOut } from "../types/planner";
 import { ResizeHandle } from "./ResizeHandle";
 import { SlotEditor } from "./SlotEditor";
 
 interface Props {
-  block: PlannerTimeBlock | GCalEvent;
+  block: TimeBlockOut | GCalEvent;
   type: "task" | "gcal";
   gridStartHour?: number;
-  tasks?: PlannerTaskSummary[];
-  goals?: Goal[];
+  tasks?: TaskSummaryOut[];
+  goals?: GoalResponse[];
   otherLinkedIds?: Set<string>;
   onDelete?: (id: string) => void;
   onResize?: (id: string, newEndsAt: string) => void;
@@ -30,11 +25,11 @@ interface Props {
 }
 
 function getBlockTimes(
-  block: PlannerTimeBlock | GCalEvent,
+  block: TimeBlockOut | GCalEvent,
   type: "task" | "gcal",
 ): { startsAt: string; endsAt: string | null } {
   if (type === "task") {
-    const tb = block as PlannerTimeBlock;
+    const tb = block as TimeBlockOut;
     return { startsAt: tb.starts_at, endsAt: tb.ends_at };
   }
   // GCal event — use start/end fields (ISO strings)
@@ -46,11 +41,11 @@ function getBlockTimes(
 }
 
 function getBlockTitle(
-  block: PlannerTimeBlock | GCalEvent,
+  block: TimeBlockOut | GCalEvent,
   type: "task" | "gcal",
 ): string {
   if (type === "task") {
-    const tb = block as PlannerTimeBlock;
+    const tb = block as TimeBlockOut;
     return tb.title;
   }
   const ev = block as GCalEvent;
@@ -58,11 +53,11 @@ function getBlockTitle(
 }
 
 function getBlockId(
-  block: PlannerTimeBlock | GCalEvent,
+  block: TimeBlockOut | GCalEvent,
   type: "task" | "gcal",
 ): string {
   if (type === "task") {
-    return (block as PlannerTimeBlock).id;
+    return (block as TimeBlockOut).id;
   }
   return (block as GCalEvent).id as string;
 }
@@ -71,14 +66,14 @@ function isPlannerBlock(type: "task" | "gcal"): type is "task" {
   return type === "task";
 }
 
-function formatBlockType(block: PlannerTimeBlock): string {
+function formatBlockType(block: TimeBlockOut): string {
   return block.block_type
     .split("_")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
 }
 
-function lifeAreaBorderColor(lifeArea?: PlannerTimeBlock["life_area"]): string {
+function lifeAreaBorderColor(lifeArea?: TimeBlockOut["life_area"]): string {
   if (lifeArea === "personal") return "#5e7056";
   if (lifeArea === "work") return "var(--color-accent-gold)";
   return "#bdbdbd";
@@ -103,7 +98,7 @@ function formatMinutes(seconds: number): string {
   return `${Math.round(seconds / 60)}m`;
 }
 
-function RealityOverlay({ block }: { block: PlannerTimeBlock }) {
+function RealityOverlay({ block }: { block: TimeBlockOut }) {
   const reality = block.reality;
   if (!reality) return null;
 
@@ -187,10 +182,10 @@ export function GridBlock({
   const title = getBlockTitle(block, type);
   const isTask = type === "task";
   const blockTypeLabel = isPlannerBlock(type)
-    ? formatBlockType(block as PlannerTimeBlock)
+    ? formatBlockType(block as TimeBlockOut)
     : null;
   const plannerBlock = isPlannerBlock(type)
-    ? (block as PlannerTimeBlock)
+    ? (block as TimeBlockOut)
     : null;
   const lifeArea =
     plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
@@ -481,7 +476,7 @@ export function GridBlock({
         editorRect &&
         createPortal(
           <SlotEditor
-            block={block as PlannerTimeBlock}
+            block={block as TimeBlockOut}
             anchorRect={editorRect}
             tasks={linkableTasks}
             goals={goals}

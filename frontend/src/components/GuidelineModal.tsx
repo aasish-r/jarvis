@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/api";
+import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/guidelines";
 import { Button, Modal } from "../ui";
 import { DowChipPicker } from "./DowChipPicker";
 

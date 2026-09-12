@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TaskBoard } from "../components/TaskBoard";
-import type { BoardTasks, Task } from "../types/api";
+import type { BoardTasks, TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
   listBoardTasks: vi.fn(),
@@ -10,7 +10,7 @@ vi.mock("../api/tasks", () => ({
   skipTask: vi.fn(),
 }));
 
-function makeTask(overrides: Partial<Task>): Task {
+function makeTask(overrides: Partial<TaskResponse>): TaskResponse {
   return {
     id: "t-" + Math.random().toString(36).slice(2),
     user_id: "u1",

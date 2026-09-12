@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createTask, parseTask } from "../api/tasks";
-import type { ParsedTask } from "../types/api";
+import type { ParsedTaskResponse } from "../types/tasks";
 
 interface Props {
   scheduledDate?: string;
@@ -10,7 +10,7 @@ interface Props {
 export function InlineTaskInput({ scheduledDate, onCreated }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [preview, setPreview] = useState<ParsedTask | null>(null);
+  const [preview, setPreview] = useState<ParsedTaskResponse | null>(null);
   const [parsing, setParsing] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 

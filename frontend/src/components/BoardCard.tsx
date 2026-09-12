@@ -1,13 +1,13 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { todayLocalIso } from "../lib/dates";
-import type { BoardStatus, Task } from "../types/api";
+import type { BoardStatus, TaskResponse } from "../types/tasks";
 import { LifeAreaChip } from "./LifeAreaChip";
 
 interface Props {
-  task: Task;
+  task: TaskResponse;
   column: BoardStatus;
-  onOpen: (task: Task) => void;
+  onOpen: (task: TaskResponse) => void;
   /**
    * When true, the card is in the process of being completed and renders the
    * fade-out completion animation (UI-SPEC I-03 / D-06). Defaults to false.

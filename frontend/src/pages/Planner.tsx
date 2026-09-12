@@ -22,14 +22,8 @@ import { todayLocalIso } from "../lib/dates";
 import { cancelSlot, snoozeSlot } from "../api/planner";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { plannerPageStore } from "../stores/plannerPageStore";
-import type {
-  AiPlanResponse,
-  PlannerTaskSummary,
-  PlannerTimeBlock,
-  SlotCreateRequest,
-  SlotUpdateRequest,
-  LifeArea,
-} from "../types/api";
+import type { LifeArea } from "../types/api";
+import type { AiPlanResponse, SlotCreateRequest, SlotUpdateRequest, TaskSummaryOut, TimeBlockOut } from "../types/planner";
 
 type LifeAreaFilter = "all" | LifeArea;
 
@@ -231,7 +225,7 @@ export function Planner() {
 
       // CASE 1: Rail-to-grid (create slot)
       if (source.type === "backlog" && target.zone === "grid-slot") {
-        const task = source.task as PlannerTaskSummary;
+        const task = source.task as TaskSummaryOut;
         const startsAt = target.startsAt as string; // e.g. "09:00"
         const starts_at = `${selectedDate}T${startsAt}:00`;
         const durationMin = task.estimated_minutes || 30;
@@ -261,7 +255,7 @@ export function Planner() {
         source.type === "scheduled" &&
         target.zone === "grid-slot"
       ) {
-        const block = source.block as PlannerTimeBlock;
+        const block = source.block as TimeBlockOut;
         if (block.status === "in_progress" || !block.ends_at) return;
         const newStartsAt = target.startsAt as string; // e.g. "11:00"
         const newStartsAtIso = `${selectedDate}T${newStartsAt}:00`;

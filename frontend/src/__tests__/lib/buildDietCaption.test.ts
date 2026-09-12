@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDietCaption } from "../../lib/buildDietCaption";
-import type { KcalPoint } from "../../types/api";
+import type { KcalPoint } from "../../types/fitness";
 
 function pt(date: string, kcal: number, target: number | null): KcalPoint {
   return { date, kcal, target, deficit_day: null, deficit_cum: 0 };

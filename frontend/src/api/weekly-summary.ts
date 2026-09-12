@@ -1,4 +1,4 @@
-import type { WeeklySummary, WeeklySummaryPreview } from "../types/api";
+import type { WeeklySummary, WeeklySummaryPreview } from "../types/journal";
 import api from "./client";
 
 export async function getHistory(): Promise<WeeklySummaryPreview[]> {

@@ -3,7 +3,7 @@ import {
   useDeleteFitnessLog,
   usePatchFitnessLog,
 } from "../hooks/useFitnessMutations";
-import type { FitnessWorkoutItem } from "../types/api";
+import type { FitnessWorkoutItem } from "../types/fitness";
 
 interface Props {
   workouts: FitnessWorkoutItem[];

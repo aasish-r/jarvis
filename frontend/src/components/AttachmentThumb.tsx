@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { viewUrl } from "../api/comments";
-import type { CommentAttachment } from "../types/api";
+import type { CommentAttachment } from "../types/comments";
 
 interface Props {
   attachment: CommentAttachment;

@@ -1,4 +1,4 @@
-import type { UserProfile } from "../types/api";
+import type { UserProfile } from "../types/profile";
 import api from "./client";
 
 export async function getProfile(): Promise<UserProfile> {

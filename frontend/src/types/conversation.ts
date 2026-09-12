@@ -1,0 +1,36 @@
+export interface ConversationAction {
+  id: string;
+  capability_name: string;
+  label: string;
+  status: "applied" | "undone" | string;
+  undoable: boolean;
+}
+
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  view_references?: ViewReference[];
+  actions?: ConversationAction[];
+  created_at: string;
+}
+
+export interface ViewReference {
+  component_id: string;
+  title: string;
+  params: Record<string, unknown>;
+}
+
+export interface Conversation {
+  id: string;
+  status: string;
+  messages: ConversationMessage[];
+}
+
+export type ConversationEvent =
+  | { type: "thinking" }
+  | { type: "token"; text: string }
+  | { type: "view"; view: ViewReference }
+  | { type: "confirmation"; view: ViewReference; pending_action_id: string }
+  | { type: "done"; message_id: string }
+  | { type: "error"; message: string };

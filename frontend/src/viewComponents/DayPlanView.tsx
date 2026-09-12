@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { ProposedDayPlan } from "../types/api";
+import type { ProposedDayPlan } from "../types/planner";
 import { useAuth } from "../hooks/useAuth";
 import { useAiPlan } from "../hooks/useAiPlan";
 import { proposalStore } from "../stores/proposalStore";

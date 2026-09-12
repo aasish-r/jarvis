@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { SessionResolutionPage } from "../../pages/SessionResolutionPage";
-import type { DayPlan } from "../../types/api";
+import type { DayPlan } from "../../types/planner";
 
 const mocks = vi.hoisted(() => ({
   useDayPlan: vi.fn(),

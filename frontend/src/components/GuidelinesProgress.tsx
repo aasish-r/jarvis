@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { GuidelineProgress as GuidelineProgressType } from "../types/api";
+import type { GuidelineProgress as GuidelineProgressType } from "../types/planner";
 
 interface Props {
   guidelines: GuidelineProgressType[];

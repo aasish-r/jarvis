@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { IngredientEditor } from "../../components/IngredientEditor";
-import type { MealIngredient } from "../../types/api";
+import type { MealIngredient } from "../../types/fitness";
 
 vi.mock("../../api/foods", () => ({
   searchFoods: vi.fn(async () => ({ items: [] })),

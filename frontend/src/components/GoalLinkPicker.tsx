@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import type { Goal, LifeArea } from "../types/api";
+import type { LifeArea } from "../types/api";
+import type { GoalResponse } from "../types/goals";
 
 interface GoalLinkPickerProps {
-  goals: Goal[];
+  goals: GoalResponse[];
   selectedGoalId: string | null;
   onChange: (goalId: string | null) => void;
   readOnly: boolean;

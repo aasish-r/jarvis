@@ -15,9 +15,9 @@ vi.mock("../../api/client", () => ({
 
 import { listGoals } from "../../api/goals";
 import { Goals } from "../../pages/Goals";
-import type { Goal } from "../../types/api";
+import type { GoalResponse } from "../../types/goals";
 
-function makeGoal(overrides: Partial<Goal>): Goal {
+function makeGoal(overrides: Partial<GoalResponse>): GoalResponse {
   return {
     id: "g1",
     name: "Parent goal",

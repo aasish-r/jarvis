@@ -1,11 +1,4 @@
-import type {
-  Learning,
-  LearningCreate,
-  LearningDetail,
-  LearningEvidence,
-  LearningEvidenceCreate,
-  LearningPatch,
-} from "../types/api";
+import type { Learning, LearningCreate, LearningDetail, LearningEvidence, LearningEvidenceCreate, LearningPatch } from "../types/learnings";
 import api from "./client";
 
 export async function listLearnings(

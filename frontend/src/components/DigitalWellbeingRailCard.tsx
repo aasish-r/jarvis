@@ -1,4 +1,4 @@
-import type { PlannerDigitalWellbeing } from "../types/api";
+import type { PlannerDigitalWellbeing } from "../types/planner";
 
 function minutesLabel(minutes: number): string {
   return minutes < 60

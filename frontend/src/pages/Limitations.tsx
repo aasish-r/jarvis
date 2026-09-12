@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLimitations } from "../hooks/useLimitations";
 import { Heading } from "../ui";
-import type { Limitation } from "../types/api";
+import type { Limitation } from "../types/limitations";
 
 function formatDay(value: string) {
   const date = new Date(value);

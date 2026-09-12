@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { IngredientDetailsPanel } from "../../components/IngredientDetailsPanel";
-import type { MealIngredient } from "../../types/api";
+import type { MealIngredient } from "../../types/fitness";
 
 function ing(over: Partial<MealIngredient> = {}): MealIngredient {
   return {

@@ -8,13 +8,7 @@ import {
   listLearnings,
   updateLearning,
 } from "../api/learnings";
-import type {
-  Learning,
-  LearningCreate,
-  LearningDetail,
-  LearningEvidenceCreate,
-  LearningPatch,
-} from "../types/api";
+import type { Learning, LearningCreate, LearningDetail, LearningEvidenceCreate, LearningPatch } from "../types/learnings";
 
 const LIST_KEY = ["learnings", "active"] as const;
 

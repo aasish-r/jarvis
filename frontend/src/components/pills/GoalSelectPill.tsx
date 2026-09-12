@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { Goal } from "../../types/api";
+import type { GoalResponse } from "../../types/goals";
 import { MenuItem, Popover } from "../../ui";
 import { pillActive, pillIdle } from "./pillTokens";
 
@@ -9,7 +9,7 @@ export function GoalSelectPill({
   onChange,
   placeholder = "goal",
 }: {
-  goals: Goal[];
+  goals: GoalResponse[];
   value: string | null;
   onChange: (id: string | null) => void;
   placeholder?: string;

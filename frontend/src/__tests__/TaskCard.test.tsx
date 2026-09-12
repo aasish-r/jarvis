@@ -2,13 +2,13 @@ import { DndContext } from "@dnd-kit/core";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TaskCard } from "../components/TaskCard";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
   completeTask: vi.fn(),
 }));
 
-function makeTask(overrides: Partial<Task>): Task {
+function makeTask(overrides: Partial<TaskResponse>): TaskResponse {
   return {
     id: "t-1",
     user_id: "u1",
@@ -36,7 +36,7 @@ function makeTask(overrides: Partial<Task>): Task {
   };
 }
 
-function renderCard(task: Task) {
+function renderCard(task: TaskResponse) {
   return render(
     <DndContext>
       <TaskCard task={task} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />

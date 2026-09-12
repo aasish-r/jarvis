@@ -1,10 +1,10 @@
-import type { PlannerTaskSummary, ProposedBlock } from "../types/api";
+import type { ProposedBlock, TaskSummaryOut } from "../types/planner";
 
 /**
  * Build a fast id-to-title lookup map from the unscheduled tasks array.
  */
 export function buildTaskMap(
-  tasks: PlannerTaskSummary[],
+  tasks: TaskSummaryOut[],
 ): Record<string, string> {
   const map: Record<string, string> = {};
   for (const t of tasks) {

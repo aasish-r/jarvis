@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Guidelines } from "../pages/Guidelines";
 import { GuidelineCard } from "../components/GuidelineCard";
 import { GuidelineModal } from "../components/GuidelineModal";
-import type { Guideline } from "../types/api";
+import type { Guideline } from "../types/guidelines";
 
 vi.mock("../hooks/useGuidelines", () => ({
   useGuidelines: () => ({

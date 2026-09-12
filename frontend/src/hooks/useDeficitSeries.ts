@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getDeficitSeries } from "../api/fitness";
-import type { DeficitWindow } from "../types/api";
+import type { DeficitWindow } from "../types/fitness";
 
 export function useDeficitSeries(window: DeficitWindow) {
   return useQuery({

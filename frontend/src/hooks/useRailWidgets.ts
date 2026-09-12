@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { PAGE_META } from "../lib/pages";
-import type { PageId, UserSettings } from "../types/api";
+import type { PageId } from "../types/api";
+import type { UserSettings } from "../types/settings";
 
 export function useRailWidgets(pageId: PageId, settings: UserSettings | null) {
   const visibleWidgets = useMemo(() => {

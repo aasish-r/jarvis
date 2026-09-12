@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { deleteComment, updateComment } from "../api/comments";
-import type { Comment } from "../types/api";
+import type { Comment } from "../types/comments";
 import { AttachmentLightbox } from "./AttachmentLightbox";
 import { AttachmentThumb } from "./AttachmentThumb";
 

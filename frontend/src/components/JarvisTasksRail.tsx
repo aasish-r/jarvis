@@ -10,7 +10,7 @@ import { usePlanWeek } from "../hooks/usePlanWeek";
 import { useScheduleTask } from "../hooks/useScheduleTask";
 import { formatLocalDate } from "../lib/dates";
 import { tasksPageStore, useTasksPageStore } from "../stores/tasksPageStore";
-import type { ArrangementItem, Task } from "../types/api";
+import type { ArrangementItem, TaskResponse } from "../types/tasks";
 import { DraggableTaskChip } from "./DraggableTaskChip";
 
 function getMonday(d: Date): Date {
@@ -149,7 +149,7 @@ export function JarvisTasksRail() {
     setWeekSummary(null);
   }
 
-  function handleChipClick(task: Task) {
+  function handleChipClick(task: TaskResponse) {
     openTaskDetail?.(task);
   }
 

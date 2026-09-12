@@ -1,15 +1,10 @@
-import type {
-  PlannerTimeBlock,
-  SessionFeedbackCreate,
-  SessionFeedbackOut,
-  SessionFeedbackUpdate,
-} from "../types/api";
+import type { SessionFeedbackCreate, SessionFeedbackOut, SessionFeedbackUpdate, TimeBlockOut } from "../types/planner";
 import api from "./client";
 
 export async function markSessionDone(
   blockId: string,
-): Promise<PlannerTimeBlock> {
-  const res = await api.post<PlannerTimeBlock>(
+): Promise<TimeBlockOut> {
+  const res = await api.post<TimeBlockOut>(
     `/planner/sessions/${blockId}/done`,
   );
   return res.data;
@@ -17,8 +12,8 @@ export async function markSessionDone(
 
 export async function markSessionMissed(
   blockId: string,
-): Promise<PlannerTimeBlock> {
-  const res = await api.post<PlannerTimeBlock>(
+): Promise<TimeBlockOut> {
+  const res = await api.post<TimeBlockOut>(
     `/planner/sessions/${blockId}/missed`,
   );
   return res.data;

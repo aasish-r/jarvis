@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import type { PlannerTaskSummary } from "../types/api";
+import type { TaskSummaryOut } from "../types/planner";
 
 interface TaskLinkPickerProps {
-  tasks: PlannerTaskSummary[];
+  tasks: TaskSummaryOut[];
   selectedIds: string[];
   onChange: (ids: string[]) => void;
   otherLinkedIds?: Set<string>;
@@ -10,7 +10,7 @@ interface TaskLinkPickerProps {
 
 const DROPDOWN_CAP = 6;
 
-function rank(task: PlannerTaskSummary): number {
+function rank(task: TaskSummaryOut): number {
   return task.priority;
 }
 
@@ -39,7 +39,7 @@ export function TaskLinkPicker({
     () =>
       selectedIds
         .map((id) => tasks.find((t) => t.id === id))
-        .filter((t): t is PlannerTaskSummary => Boolean(t)),
+        .filter((t): t is TaskSummaryOut => Boolean(t)),
     [selectedIds, tasks],
   );
 

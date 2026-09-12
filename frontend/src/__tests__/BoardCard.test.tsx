@@ -2,9 +2,9 @@ import { DndContext } from "@dnd-kit/core";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BoardCard } from "../components/BoardCard";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 
-function makeTask(overrides: Partial<Task>): Task {
+function makeTask(overrides: Partial<TaskResponse>): TaskResponse {
   return {
     id: "t-1",
     user_id: "u1",
@@ -34,7 +34,7 @@ function makeTask(overrides: Partial<Task>): Task {
 }
 
 function renderCard(props: {
-  task: Task;
+  task: TaskResponse;
   completing?: boolean;
   column?: "in_progress" | "scheduled" | "confirmed";
 }) {

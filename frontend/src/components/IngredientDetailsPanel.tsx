@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { MealIngredient } from "../types/api";
+import type { MealIngredient } from "../types/fitness";
 
 export interface DetailsPanelSaveArgs {
   rowPatch: {

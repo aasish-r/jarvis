@@ -2,12 +2,12 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { completeTask } from "../api/tasks";
 import { LifeAreaChip } from "./LifeAreaChip";
-import type { Task } from "../types/api";
+import type { TaskResponse } from "../types/tasks";
 
 interface Props {
-  task: Task;
+  task: TaskResponse;
   onUpdate: () => void;
-  onOpenDetail: (task: Task) => void;
+  onOpenDetail: (task: TaskResponse) => void;
 }
 
 export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {

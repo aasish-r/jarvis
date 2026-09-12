@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { streamTurn } from "../../api/conversation";
 import { useConversation } from "../../hooks/useConversation";
-import type { ConversationEvent } from "../../types/api";
+import type { ConversationEvent } from "../../types/conversation";
 
 vi.mock("../../api/conversation", () => ({
   getConversation: vi.fn(async () => ({

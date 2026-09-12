@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Button } from "../ui";
 import { LifeAreaChip } from "./LifeAreaChip";
-import type { Goal } from "../types/api";
+import type { GoalResponse } from "../types/goals";
 
 interface Props {
-  goal: Goal;
-  parentGoal?: Goal | null;
-  allGoals: Goal[];
+  goal: GoalResponse;
+  parentGoal?: GoalResponse | null;
+  allGoals: GoalResponse[];
   isExpanded: boolean;
   onExpand: () => void;
   onCollapse: () => void;
@@ -20,8 +20,8 @@ interface Props {
 }
 
 interface EditFormProps {
-  goal: Goal;
-  allGoals: Goal[];
+  goal: GoalResponse;
+  allGoals: GoalResponse[];
   onCollapse: () => void;
   onSave: (patch: {
     name: string;
@@ -34,7 +34,7 @@ interface EditFormProps {
 
 function getDescendantIds(
   goalId: string,
-  childrenByParentId: Map<string, Goal[]>,
+  childrenByParentId: Map<string, GoalResponse[]>,
 ): Set<string> {
   const ids = new Set<string>();
   const stack = childrenByParentId.get(goalId) ?? [];
@@ -60,7 +60,7 @@ function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
 
   // Memoize eligible parent computation to avoid rebuilding on every keystroke
   const eligibleParents = useMemo(() => {
-    const childrenByParentId = new Map<string, Goal[]>();
+    const childrenByParentId = new Map<string, GoalResponse[]>();
     for (const g of allGoals) {
       const pid = g.parent_goal_id;
       if (pid) {

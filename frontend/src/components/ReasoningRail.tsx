@@ -1,9 +1,4 @@
-import type {
-  GuidelineProgress,
-  PlannerDigitalWellbeing,
-  PlannerTaskSummary,
-  ProposedDayPlan,
-} from "../types/api";
+import type { GuidelineProgress, PlannerDigitalWellbeing, ProposedDayPlan, TaskSummaryOut } from "../types/planner";
 import { DigitalWellbeingRailCard } from "./DigitalWellbeingRailCard";
 import { GuidelinesProgress } from "./GuidelinesProgress";
 import { PlanMyDayButton } from "./PlanMyDayButton";
@@ -21,7 +16,7 @@ interface Props {
   /** Per-block status map */
   blockStatuses?: Record<number, "pending" | "accepted" | "rejected"> | null;
   /** All unscheduled tasks (used for title lookup) */
-  unscheduledTasks?: PlannerTaskSummary[];
+  unscheduledTasks?: TaskSummaryOut[];
   /** Callback for hovering a timeline item (bidirectional highlight) */
   onHoverBlock?: (index: number | null) => void;
   /** Currently highlighted block index */

@@ -1,12 +1,9 @@
+import type { LifeArea } from "../types/api";
+import { lifeAreaLabel } from "../lib/lifeArea";
 import { Chip } from "./Chip";
 import { cn } from "./cn";
 
-export type LifeArea = "work" | "personal";
-
-const LABELS: Record<LifeArea, string> = {
-  work: "Work",
-  personal: "Personal",
-};
+export type { LifeArea };
 
 const CLASSES: Record<LifeArea, string> = {
   work: "border border-life-work-border bg-life-work-bg text-life-work-text",
@@ -22,7 +19,7 @@ interface Props {
 export function LifeAreaChip({ lifeArea, className }: Props) {
   return (
     <Chip variant="plain" size="sm" micro className={cn(CLASSES[lifeArea], className)}>
-      {LABELS[lifeArea]}
+      {lifeAreaLabel(lifeArea)}
     </Chip>
   );
 }

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ProposedBlock } from "../../components/ProposedBlock";
-import type { ProposedBlock as ProposedBlockType } from "../../types/api";
+import type { ProposedBlock as ProposedBlockType } from "../../types/planner";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,

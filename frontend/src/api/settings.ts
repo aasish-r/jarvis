@@ -1,4 +1,4 @@
-import type { UserSettings, UserSettingsUpdate } from "../types/api";
+import type { UserSettings, UserSettingsUpdate } from "../types/settings";
 import api from "./client";
 
 export async function getSettings(): Promise<UserSettings> {

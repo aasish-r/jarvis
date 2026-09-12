@@ -1,4 +1,4 @@
-import type { ViewReference } from "../types/api";
+import type { ViewReference } from "../types/conversation";
 
 export function ViewReferenceChip({
   view,

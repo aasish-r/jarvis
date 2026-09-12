@@ -1,12 +1,12 @@
 import { useMemo } from "react";
-import type { PlannerTaskSummary, ProposedBlock } from "../types/api";
+import type { ProposedBlock, TaskSummaryOut } from "../types/planner";
 import { buildTaskMap, resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { TimelineItem } from "./TimelineItem";
 
 interface Props {
   blocks: ProposedBlock[];
   blockStatuses: Record<number, "pending" | "accepted" | "rejected">;
-  unscheduledTasks: PlannerTaskSummary[];
+  unscheduledTasks: TaskSummaryOut[];
   visibleProposedBlockIndices?: number[];
   onHoverBlock: (index: number | null) => void;
   highlightedBlockIndex: number | null;

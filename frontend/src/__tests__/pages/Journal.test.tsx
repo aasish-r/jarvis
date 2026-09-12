@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MonthlyReflectionPreview, WeeklySummaryPreview } from "../../types/api";
+import type { MonthlyReflectionPreview, WeeklySummaryPreview } from "../../types/journal";
 
 const { getDailyReflection, getWeeklySummary, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummaryHistory } = vi.hoisted(() => ({
   getDailyReflection: vi.fn(),

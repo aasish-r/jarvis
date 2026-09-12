@@ -3,7 +3,7 @@ import { GuidelineCard } from "../components/GuidelineCard";
 import { GuidelineModal } from "../components/GuidelineModal";
 import { useGuidelines } from "../hooks/useGuidelines";
 import { Heading } from "../ui";
-import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/api";
+import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/guidelines";
 
 const ARCHIVE_PROMPT =
   "Archive this guideline? It will stop affecting plans. You can restore it later from the archived list.";

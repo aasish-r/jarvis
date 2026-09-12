@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CommentAttachment } from "../types/api";
+import type { CommentAttachment } from "../types/comments";
 import type { VisitBrief } from "../types/health";
 import { AttachmentLightbox } from "./AttachmentLightbox";
 import { AttachmentThumb } from "./AttachmentThumb";

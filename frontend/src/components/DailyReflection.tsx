@@ -1,4 +1,4 @@
-import type { DailyReflection as DailyReflectionData } from "../types/api";
+import type { DailyReflection as DailyReflectionData } from "../types/journal";
 import { SectionLabel, Text } from "../ui";
 
 export function DailyReflection({ reflection }: { reflection: DailyReflectionData }) {

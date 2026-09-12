@@ -1,8 +1,8 @@
-import type { PlannerTaskSummary, SkippedTask } from "../types/api";
+import type { SkippedTask, TaskSummaryOut } from "../types/planner";
 
 interface Props {
   skippedTasks: SkippedTask[];
-  allTasks: PlannerTaskSummary[];
+  allTasks: TaskSummaryOut[];
 }
 
 export function SkippedTasksSection({ skippedTasks, allTasks }: Props) {
