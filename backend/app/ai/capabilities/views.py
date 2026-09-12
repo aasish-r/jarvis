@@ -13,9 +13,9 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     ViewReference,
+    typed_runner,
 )
 
 
@@ -108,8 +108,8 @@ class ShowViewOutput(BaseModel):
     title: str
 
 
-async def _run(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, ShowViewInput)
+@typed_runner(ShowViewInput)
+async def _run(context: CapabilityContext, params: ShowViewInput) -> CapabilityResult:
     spec = _VIEWS_BY_ID.get(params.component_id)
     if spec is None:
         raise ValueError(
@@ -128,13 +128,13 @@ show_view_capability = Capability(
     name="view.show",
     description=(
         "Render a View Component in the side panel by id and typed params. "
-        "Use this to answer with a visual the registry knows. Registered "
-        f"components: {_REGISTERED_IDS}."
+        "Use this only when no domain tool already renders the view you need. "
+        "Registered components: "
+        f"{_REGISTERED_IDS}."
     ),
     input_schema=ShowViewInput,
     output_schema=ShowViewOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run,
     always_available=True,
 )

@@ -5,13 +5,14 @@ from app.ai.capabilities.contract import (
     CapabilityContext,
     CapabilityRegistry,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.ai.capabilities.fitness import (
     delete_fitness_log_capability,
+    log_weight_capability,
     log_workout_capability,
     weight_trend_capability,
 )
@@ -71,13 +72,13 @@ __all__ = [
     "CapabilityRegistry",
     "CapabilityResult",
     "CapabilityRouter",
-    "ModelTier",
     "PermissionScope",
     "RoutingDecision",
     "UndoSpec",
     "ViewReference",
     "build_default_registry",
     "get_capability_registry",
+    "typed_runner",
 ]
 
 
@@ -111,6 +112,7 @@ def build_default_registry() -> CapabilityRegistry:
             report_limitation_capability,
             log_workout_capability,
             weight_trend_capability,
+            log_weight_capability,
             delete_fitness_log_capability,
             log_meal_capability,
             nutrition_log_capability,

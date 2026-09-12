@@ -13,10 +13,10 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
-    ModelTier,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_runner,
 )
 from app.domains.fitness.charts import weight_chart
 from app.domains.fitness.service import (
@@ -24,6 +24,7 @@ from app.domains.fitness.service import (
     delete_fitness_log,
     get_fitness_log,
 )
+from app.domains.fitness.weight_service import upsert_weight, validate_weight
 
 WEIGHT_TREND_COMPONENT_ID = "fitness.weight_trend"
 
@@ -61,8 +62,8 @@ def _workout_summary(
     return "Logged " + " ".join(parts)
 
 
-async def _run_log_workout(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, LogWorkoutInput)
+@typed_runner(LogWorkoutInput)
+async def _run_log_workout(context: CapabilityContext, params: LogWorkoutInput) -> CapabilityResult:
     day = params.date or Date.today()
     data = params.model_dump(exclude_none=True)
     data["date"] = day
@@ -87,7 +88,6 @@ log_workout_capability = Capability(
     input_schema=LogWorkoutInput,
     output_schema=LogWorkoutOutput,
     permission_scope=PermissionScope.write,
-    model_tier=ModelTier.fast,
     run=_run_log_workout,
 )
 
@@ -111,8 +111,10 @@ class WeightTrendOutput(BaseModel):
     points: list[WeightPoint]
 
 
-async def _run_weight_trend(context: CapabilityContext, params: BaseModel) -> CapabilityResult:
-    assert isinstance(params, WeightTrendInput)
+@typed_runner(WeightTrendInput)
+async def _run_weight_trend(
+    context: CapabilityContext, params: WeightTrendInput
+) -> CapabilityResult:
     chart = await weight_chart(context.db, context.user_id, params.window, Date.today())
     output = WeightTrendOutput.model_validate(chart)
     payload = output.model_dump(mode="json")
@@ -132,13 +134,76 @@ weight_trend_capability = Capability(
     name="fitness.weight_trend",
     description=(
         "Show the user's weight trend over time as a chart. Use this when the user asks "
-        "to see their weight, weight trend, or progress on the scale."
+        "to see their weight, weight trend, or progress on the scale. This tool renders "
+        "the chart itself, so do not also call view.show for it."
     ),
     input_schema=WeightTrendInput,
     output_schema=WeightTrendOutput,
     permission_scope=PermissionScope.read,
-    model_tier=ModelTier.fast,
     run=_run_weight_trend,
+)
+
+
+class LogWeightInput(BaseModel):
+    weight_kg: float = Field(description="The user's body weight in kilograms.")
+    date: Date | None = Field(default=None, description="Date of the weigh-in; defaults to today.")
+    notes: str | None = Field(default=None, description="Optional note about the weigh-in.")
+
+
+class LogWeightOutput(BaseModel):
+    log_id: str
+    weight_kg: float
+    date: str
+    summary: str
+
+
+@typed_runner(LogWeightInput)
+async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) -> CapabilityResult:
+    day = params.date or Date.today()
+    error = validate_weight(params.weight_kg)
+    if error:
+        raise ValueError(error)
+    log = await upsert_weight(
+        context.db,
+        context.user_id,
+        params.weight_kg,
+        day,
+        notes=params.notes,
+        replace_source=True,
+    )
+    summary = f"Logged {log.weight_kg:g} kg on {day.isoformat()}"
+    output = LogWeightOutput(
+        log_id=log.id,
+        weight_kg=log.weight_kg,
+        date=day.isoformat(),
+        summary=summary,
+    )
+    # Surface the refreshed trend so the user sees the new point immediately.
+    chart = await weight_chart(context.db, context.user_id, "30d", day)
+    payload = WeightTrendOutput.model_validate(chart).model_dump(mode="json")
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[
+            ViewReference(
+                component_id=WEIGHT_TREND_COMPONENT_ID,
+                title="Weight trend",
+                params=payload,
+            )
+        ],
+    )
+
+
+log_weight_capability = Capability(
+    name="fitness.log_weight",
+    description=(
+        "Log the user's body weight (a weigh-in) for a given day. Use this whenever the "
+        "user says they weighed themselves or gives their weight for today. The write "
+        "applies immediately and surfaces the updated weight trend."
+    ),
+    input_schema=LogWeightInput,
+    output_schema=LogWeightOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_log_weight,
 )
 
 
@@ -151,10 +216,10 @@ class DeleteFitnessLogOutput(BaseModel):
     log_id: str
 
 
+@typed_runner(DeleteFitnessLogInput)
 async def _run_delete_fitness_log(
-    context: CapabilityContext, params: BaseModel
+    context: CapabilityContext, params: DeleteFitnessLogInput
 ) -> CapabilityResult:
-    assert isinstance(params, DeleteFitnessLogInput)
     log = await get_fitness_log(context.db, context.user_id, params.log_id)
     if log is None:
         raise ValueError(f"Workout log '{params.log_id}' was not found.")
@@ -172,6 +237,5 @@ delete_fitness_log_capability = Capability(
     input_schema=DeleteFitnessLogInput,
     output_schema=DeleteFitnessLogOutput,
     permission_scope=PermissionScope.destructive,
-    model_tier=ModelTier.fast,
     run=_run_delete_fitness_log,
 )

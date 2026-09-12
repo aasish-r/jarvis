@@ -1,11 +1,28 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import type { ReactNode } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
 import {
   getViewComponent,
   registeredViewComponentIds,
 } from "../../viewComponents/registry";
 import { ViewComponentHost } from "../../viewComponents/ViewComponentHost";
 import "../../viewComponents";
+
+vi.mock("../../api/fitness", () => ({
+  getWeightSeries: vi.fn(async (window: string) => ({
+    window,
+    points: [
+      { date: "2026-09-01", weight_kg: 82.0, ma7: null },
+      { date: "2026-09-08", weight_kg: 80.5, ma7: 81.1 },
+    ],
+  })),
+}));
+
+function wrap(children: ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+}
 
 describe("Health View Components", () => {
   it("registers each health view id", () => {
@@ -21,24 +38,83 @@ describe("Health View Components", () => {
     expect(getViewComponent("fitness.weight_trend")).toBeDefined();
   });
 
-  it("renders the weight trend from real points", () => {
+  it("renders the interactive weight trend with axes and window toggles", async () => {
     render(
-      <ViewComponentHost
-        componentId="fitness.weight_trend"
-        payload={{
-          window: "30d",
-          points: [
-            { date: "2026-09-01", weight_kg: 82.0, ma7: null },
-            { date: "2026-09-08", weight_kg: 80.5, ma7: 81.1 },
-          ],
-        }}
-      />,
+      wrap(
+        <ViewComponentHost
+          componentId="fitness.weight_trend"
+          payload={{
+            window: "30d",
+            points: [
+              { date: "2026-09-01", weight_kg: 82.0, ma7: null },
+              { date: "2026-09-08", weight_kg: 80.5, ma7: 81.1 },
+            ],
+          }}
+        />,
+      ),
     );
 
-    expect(screen.getByTestId("weight-trend-view")).toHaveTextContent(
+    expect(screen.getByTestId("weight-trend-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("weight-line")).toBeInTheDocument();
+    expect(screen.getByTestId("weight-y-axis")).toBeInTheDocument();
+    expect(screen.getByTestId("weight-x-axis")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "90d" })).toBeInTheDocument();
+  });
+
+  it("shows a tooltip on hover", async () => {
+    render(
+      wrap(
+        <ViewComponentHost
+          componentId="fitness.weight_trend"
+          payload={{
+            window: "30d",
+            points: [
+              { date: "2026-09-01", weight_kg: 82.0, ma7: null },
+              { date: "2026-09-08", weight_kg: 80.5, ma7: 81.1 },
+            ],
+          }}
+        />,
+      ),
+    );
+
+    await screen.findByTestId("weight-line");
+    fireEvent.mouseEnter(screen.getAllByTestId("weight-hit")[1]);
+
+    expect(await screen.findByTestId("weight-tooltip")).toHaveTextContent(
       "80.5 kg",
     );
-    expect(screen.getByTestId("weight-trend-line")).toBeInTheDocument();
+  });
+
+  it("fetches points when the view payload has none", async () => {
+    render(
+      wrap(
+        <ViewComponentHost
+          componentId="fitness.weight_trend"
+          payload={{ window: "30d" }}
+        />,
+      ),
+    );
+
+    // The second, data-less view reference is no longer a dead link: the
+    // component loads the series itself.
+    expect(await screen.findByTestId("weight-line")).toBeInTheDocument();
+  });
+
+  it("switches the window and refetches", async () => {
+    const { getWeightSeries } = await import("../../api/fitness");
+    render(
+      wrap(
+        <ViewComponentHost
+          componentId="fitness.weight_trend"
+          payload={{ window: "30d" }}
+        />,
+      ),
+    );
+
+    await screen.findByTestId("weight-line");
+    fireEvent.click(screen.getByRole("button", { name: "90d" }));
+
+    expect(getWeightSeries).toHaveBeenLastCalledWith("90d");
   });
 
   it("renders the nutrition log from real meals", () => {

@@ -12,9 +12,10 @@ import pytest
 from sqlalchemy import select
 
 from app.ai.capabilities import build_default_registry
-from app.ai.capabilities.contract import CapabilityContext, ModelTier, PermissionScope
+from app.ai.capabilities.contract import CapabilityContext, PermissionScope
 from app.ai.capabilities.fitness import (
     DeleteFitnessLogInput,
+    LogWeightInput,
     LogWorkoutInput,
     WeightTrendInput,
 )
@@ -29,6 +30,7 @@ from app.domains.sleep.models import SleepLog
 
 LOGGING_CAPABILITIES = (
     "fitness.log_workout",
+    "fitness.log_weight",
     "nutrition.log_meal",
     "sleep.log",
     "mental.log_session",
@@ -55,7 +57,6 @@ def test_health_logging_capabilities_declare_write_scope():
         capability = registry.get(name)
         assert capability is not None, name
         assert capability.permission_scope is PermissionScope.write, name
-        assert capability.model_tier is ModelTier.fast, name
 
 
 def test_health_view_ids_are_registered_backend_side():
@@ -120,6 +121,47 @@ async def test_fitness_weight_trend_reads_real_weight_rows(db, sample_user):
     view = result.views[0]
     assert view.component_id == "fitness.weight_trend"
     assert [p["weight_kg"] for p in view.params["points"]] == [80.5]
+
+
+@pytest.mark.asyncio
+async def test_fitness_log_weight_persists_a_weigh_in_and_surfaces_the_trend(db, sample_user):
+    capability = _registry().get("fitness.log_weight")
+
+    result = await capability.run(
+        _context(db, sample_user.id),
+        LogWeightInput(weight_kg=92.4),
+    )
+
+    logs = await _rows(db, WeightLog, sample_user.id)
+    assert len(logs) == 1
+    assert logs[0].weight_kg == 92.4
+    assert logs[0].date == date.today()
+    assert logs[0].status == "confirmed"
+    assert result.output["weight_kg"] == 92.4
+    # The freshly logged weight shows up in the trend the view renders.
+    assert [v.component_id for v in result.views] == ["fitness.weight_trend"]
+    assert [p["weight_kg"] for p in result.views[0].params["points"]] == [92.4]
+
+
+@pytest.mark.asyncio
+async def test_fitness_log_weight_updates_the_same_day_entry(db, sample_user):
+    capability = _registry().get("fitness.log_weight")
+
+    await capability.run(_context(db, sample_user.id), LogWeightInput(weight_kg=92.4))
+    await capability.run(_context(db, sample_user.id), LogWeightInput(weight_kg=92.1))
+
+    logs = await _rows(db, WeightLog, sample_user.id)
+    assert [log.weight_kg for log in logs] == [92.1]
+
+
+@pytest.mark.asyncio
+async def test_fitness_log_weight_rejects_an_implausible_value(db, sample_user):
+    capability = _registry().get("fitness.log_weight")
+
+    with pytest.raises(ValueError):
+        await capability.run(_context(db, sample_user.id), LogWeightInput(weight_kg=5))
+
+    assert await _rows(db, WeightLog, sample_user.id) == []
 
 
 @pytest.mark.asyncio
