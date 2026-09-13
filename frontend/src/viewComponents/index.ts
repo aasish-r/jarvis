@@ -77,12 +77,20 @@ function registerDefaultViewComponents(): void {
     title: "Goal list",
     form: "both",
     component: GoalListView,
+    actions: {
+      status: { capability: "goals.update", label: "Toggle status" },
+      delete: { capability: "goals.delete", label: "Delete" },
+    },
   });
   registerViewComponent<GuidelineListViewPayload>({
     id: "guidelines.list",
     title: "Guideline list",
     form: "both",
     component: GuidelineListView,
+    actions: {
+      toggle: { capability: "guidelines.update", label: "Toggle strictness" },
+      archive: { capability: "guidelines.archive", label: "Archive" },
+    },
   });
   registerViewComponent<ConfirmationPayload>({
     id: CONFIRMATION_COMPONENT_ID,

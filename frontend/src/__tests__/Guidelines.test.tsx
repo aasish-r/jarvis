@@ -123,4 +123,12 @@ describe("Guidelines page", () => {
     expect(screen.queryByRole("button", { name: /Rule/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Custom guideline/i })).not.toBeInTheDocument();
   });
+
+  it("composes the shared guidelines.list View Component", () => {
+    render(<Guidelines />);
+
+    expect(screen.getByTestId("guidelines-list-view")).toHaveTextContent(
+      "Sleep by 12:00 AM",
+    );
+  });
 });
