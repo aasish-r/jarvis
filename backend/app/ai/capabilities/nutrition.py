@@ -6,6 +6,7 @@ log View Component is built from real `NutritionLog` rows.
 """
 
 from datetime import date as Date
+from datetime import time
 
 from pydantic import BaseModel, Field
 
@@ -21,9 +22,11 @@ from app.ai.capabilities.contract import (
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.service import (
     create_nutrition_log,
+    create_skip,
     delete_nutrition_log,
     get_nutrition_log,
     list_nutrition_logs_for_day,
+    update_nutrition_log,
 )
 
 NUTRITION_LOG_COMPONENT_ID = "nutrition.log"
@@ -138,6 +141,99 @@ log_meal_capability = Capability(
     output_schema=LogMealOutput,
     permission_scope=PermissionScope.write,
     run=_run_log_meal,
+)
+
+
+def _undo_value(value):
+    return value.isoformat() if isinstance(value, Date | time) else value
+
+
+class UpdateNutritionLogInput(BaseModel):
+    log_id: str = Field(description="Id of the meal to update.")
+    date: Date | None = None
+    meal_type: str | None = None
+    description: str | None = Field(default=None, min_length=1)
+    meal_name: str | None = None
+    consumed_at_time: time | None = None
+    total_kcal: float | None = Field(default=None, ge=0)
+    total_protein_g: float | None = Field(default=None, ge=0)
+    total_carbs_g: float | None = Field(default=None, ge=0)
+    total_fat_g: float | None = Field(default=None, ge=0)
+    total_fiber_g: float | None = Field(default=None, ge=0)
+    water_ml: int | None = Field(default=None, ge=0)
+    is_cheat_meal: bool | None = None
+    notes: str | None = None
+    status: str | None = None
+
+
+class UpdateNutritionLogOutput(BaseModel):
+    log_id: str
+
+
+@typed_runner(UpdateNutritionLogInput)
+async def _run_update_log(
+    context: CapabilityContext, params: UpdateNutritionLogInput
+) -> CapabilityResult:
+    log = await get_nutrition_log(context.db, context.user_id, params.log_id)
+    if log is None:
+        raise ValueError(f"Meal '{params.log_id}' was not found.")
+    changed = params.model_fields_set - {"log_id"}
+    undo: dict = {"log_id": log.id}
+    for field in changed:
+        undo[field] = _undo_value(getattr(log, field))
+    data = params.model_dump(exclude_unset=True, exclude={"log_id"})
+    await update_nutrition_log(context.db, log, data)
+    view_result = await _build_log_view(context, log.date)
+    return CapabilityResult(
+        output=UpdateNutritionLogOutput(log_id=log.id).model_dump(),
+        views=view_result.views,
+        undo=UndoSpec(capability="nutrition.update_log", params=undo),
+    )
+
+
+update_nutrition_log_capability = Capability(
+    name="nutrition.update_log",
+    description=(
+        "Update a logged meal — its description, meal type, time, macros, notes, or "
+        "status. Use this to correct or edit what the user ate. The write applies "
+        "immediately and can be undone."
+    ),
+    input_schema=UpdateNutritionLogInput,
+    output_schema=UpdateNutritionLogOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_update_log,
+)
+
+
+class SkipMealInput(BaseModel):
+    date: Date = Field(description="Date of the skipped meal.")
+    meal_type: str = Field(
+        description="Meal slot to skip: 'breakfast', 'lunch', 'dinner', or 'snack'."
+    )
+
+
+@typed_runner(SkipMealInput)
+async def _run_skip_meal(context: CapabilityContext, params: SkipMealInput) -> CapabilityResult:
+    log = await create_skip(context.db, context.user_id, params.date, params.meal_type)
+    output = LogMealOutput(log_id=log.id, summary=f"Skipped {params.meal_type}")
+    view_result = await _build_log_view(context, params.date)
+    return CapabilityResult(
+        output=output.model_dump(),
+        views=view_result.views,
+        undo=UndoSpec(capability="nutrition.delete_log", params={"log_id": log.id}),
+    )
+
+
+skip_meal_capability = Capability(
+    name="nutrition.skip_meal",
+    description=(
+        "Mark a meal slot as skipped for a day, e.g. skipping breakfast. Use this when "
+        "the user says they skipped a meal. The write applies immediately and can be undone."
+    ),
+    input_schema=SkipMealInput,
+    output_schema=LogMealOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_skip_meal,
 )
 
 

@@ -125,6 +125,9 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         form="both",
         actions={
             "log_meal": ViewComponentAction("nutrition.log_meal", "Log meal"),
+            "edit": ViewComponentAction("nutrition.update_log", "Edit meal"),
+            "skip": ViewComponentAction("nutrition.skip_meal", "Skip meal"),
+            "delete": ViewComponentAction("nutrition.delete_log", "Delete meal"),
         },
     ),
     ViewComponentSpec(

@@ -161,6 +161,9 @@ function registerDefaultViewComponents(): void {
     component: NutritionLogView,
     actions: {
       log_meal: { capability: "nutrition.log_meal", label: "Log meal" },
+      edit: { capability: "nutrition.update_log", label: "Edit meal" },
+      skip: { capability: "nutrition.skip_meal", label: "Skip meal" },
+      delete: { capability: "nutrition.delete_log", label: "Delete meal" },
     },
   });
   registerViewComponent<SleepViewPayload>({
