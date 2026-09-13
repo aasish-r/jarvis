@@ -21,6 +21,15 @@ export interface ViewReference {
   params: Record<string, unknown>;
 }
 
+export interface InvokeActionResult {
+  status: "executed" | "pending" | "blocked" | string;
+  pending_action_id?: string | null;
+  message_id?: string | null;
+  views?: ViewReference[];
+  output?: Record<string, unknown> | null;
+  message?: string;
+}
+
 export interface Conversation {
   id: string;
   status: string;

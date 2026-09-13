@@ -61,7 +61,8 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
-def _summarize(capability: Capability, params) -> str:
+def summarize(capability: Capability, params) -> str:
+    """A short, user-facing one-liner describing a Capability invocation."""
     if capability.summarize is not None:
         summary = capability.summarize(params).strip().rstrip(".")
         if summary:
@@ -143,7 +144,7 @@ async def execute(
             )
             logger.info("Destructive capability blocked user=%s cap=%s", user_id, capability.name)
             return TrustResult(TrustOutcome.blocked, message=message)
-        summary = _summarize(capability, params)
+        summary = summarize(capability, params)
         pending = await actions_service.create_pending(
             db,
             user_id=user_id,

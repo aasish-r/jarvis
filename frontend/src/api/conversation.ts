@@ -1,5 +1,9 @@
 import { parseSseFrame } from "../lib/sse";
-import type { Conversation, ConversationEvent } from "../types/conversation";
+import type {
+  Conversation,
+  ConversationEvent,
+  InvokeActionResult,
+} from "../types/conversation";
 import api from "./client";
 
 export async function getConversation(): Promise<Conversation> {
@@ -41,6 +45,24 @@ export async function undoAction(
   const res = await api.post<PendingActionResolution>(
     `/conversation/actions/${actionId}/undo`,
   );
+  return res.data;
+}
+
+/**
+ * Invoke a View Component action's allowlisted Capability. The backend resolves
+ * the component + action against its allowlist, validates params, and routes
+ * through the same trust spine as an assistant tool call.
+ */
+export async function invokeAction(
+  componentId: string,
+  actionId: string,
+  params: Record<string, unknown>,
+): Promise<InvokeActionResult> {
+  const res = await api.post<InvokeActionResult>("/conversation/actions/invoke", {
+    component_id: componentId,
+    action_id: actionId,
+    params,
+  });
   return res.data;
 }
 

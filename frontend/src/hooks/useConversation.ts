@@ -4,6 +4,7 @@ import {
   approvePendingAction,
   clearConversation,
   getConversation,
+  invokeAction as invokeActionRequest,
   rejectPendingAction,
   streamTurn,
   undoAction as undoActionRequest,
@@ -60,6 +61,25 @@ export function useConversation() {
     async (actionId: string) => {
       await undoActionRequest(actionId);
       await refreshConversation();
+    },
+    [refreshConversation],
+  );
+
+  const invokeAction = useCallback(
+    async (
+      componentId: string,
+      actionId: string,
+      params: Record<string, unknown>,
+    ) => {
+      const result = await invokeActionRequest(componentId, actionId, params);
+      // A destructive action returns the confirmation View Reference; open it
+      // in the Side Panel. Writes come back with the persisted thread marker
+      // after the refresh below.
+      if (result.views?.length) {
+        setActiveView(result.views[0]);
+      }
+      await refreshConversation();
+      return result;
     },
     [refreshConversation],
   );
@@ -133,5 +153,6 @@ export function useConversation() {
     approvePending,
     rejectPending,
     undoAction,
+    invokeAction,
   };
 }

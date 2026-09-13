@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { InvokeActionResult } from "../types/conversation";
 
 /**
  * The actions a View Component may invoke back into the Conversation. Injected
@@ -9,6 +10,11 @@ export interface ViewActions {
   approvePending: (pendingId: string) => Promise<void>;
   rejectPending: (pendingId: string) => Promise<void>;
   undoAction: (actionId: string) => Promise<void>;
+  invokeAction: (
+    componentId: string,
+    actionId: string,
+    params: Record<string, unknown>,
+  ) => Promise<InvokeActionResult>;
 }
 
 const ViewActionsContext = createContext<ViewActions | null>(null);

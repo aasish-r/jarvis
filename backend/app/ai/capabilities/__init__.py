@@ -64,7 +64,13 @@ from app.ai.capabilities.tasks import (
     skip_task_capability,
     update_task_capability,
 )
-from app.ai.capabilities.views import VIEW_COMPONENTS, show_view_capability
+from app.ai.capabilities.views import (
+    VIEW_COMPONENTS,
+    ViewComponentAction,
+    ViewComponentSpec,
+    get_view_component_spec,
+    show_view_capability,
+)
 
 __all__ = [
     "VIEW_COMPONENTS",
@@ -76,9 +82,12 @@ __all__ = [
     "PermissionScope",
     "RoutingDecision",
     "UndoSpec",
+    "ViewComponentAction",
+    "ViewComponentSpec",
     "ViewReference",
     "build_default_registry",
     "get_capability_registry",
+    "get_view_component_spec",
     "typed_runner",
 ]
 

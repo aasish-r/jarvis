@@ -27,6 +27,7 @@ vi.mock("../hooks/useConversation", () => ({
     approvePending: vi.fn(),
     rejectPending: vi.fn(),
     undoAction: vi.fn(),
+    invokeAction: vi.fn(),
   }),
 }));
 
