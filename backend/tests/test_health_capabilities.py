@@ -22,7 +22,12 @@ from app.ai.capabilities.fitness import (
     WeightTrendInput,
 )
 from app.ai.capabilities.mental import LogMentalSessionInput, MoodInput
-from app.ai.capabilities.nutrition import LogMealInput, NutritionLogInput
+from app.ai.capabilities.nutrition import (
+    LogMealInput,
+    NutritionLogInput,
+    SkipMealInput,
+    UpdateNutritionLogInput,
+)
 from app.ai.capabilities.sleep import LogSleepInput, SleepSummaryInput
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
@@ -303,6 +308,51 @@ async def test_nutrition_log_capability_persists_a_meal_and_surfaces_the_log(db,
     assert result.undo.params == {"log_id": logs[0].id}
     assert [v.component_id for v in result.views] == ["nutrition.log"]
     assert result.views[0].params["meals"][0]["description"] == "Chicken salad"
+
+
+@pytest.mark.asyncio
+async def test_nutrition_update_log_edits_a_meal_and_is_undoable(db, sample_user):
+    log = NutritionLog(
+        user_id=sample_user.id,
+        date=date.today(),
+        meal_type="lunch",
+        description="Chicken salad",
+        status="confirmed",
+    )
+    db.add(log)
+    await db.flush()
+
+    capability = _registry().get("nutrition.update_log")
+    result = await capability.run(
+        _context(db, sample_user.id),
+        UpdateNutritionLogInput(log_id=log.id, description="Chicken salad bowl", total_kcal=520),
+    )
+
+    await db.refresh(log)
+    assert log.description == "Chicken salad bowl"
+    assert log.total_kcal == 520
+    assert result.undo is not None
+    assert result.undo.capability == "nutrition.update_log"
+    assert result.undo.params["log_id"] == log.id
+    assert result.undo.params["description"] == "Chicken salad"
+    assert [v.component_id for v in result.views] == ["nutrition.log"]
+
+
+@pytest.mark.asyncio
+async def test_nutrition_skip_meal_creates_a_skipped_log_and_is_undoable(db, sample_user):
+    capability = _registry().get("nutrition.skip_meal")
+    result = await capability.run(
+        _context(db, sample_user.id),
+        SkipMealInput(date=date.today(), meal_type="breakfast"),
+    )
+
+    logs = await _rows(db, NutritionLog, sample_user.id)
+    assert len(logs) == 1
+    assert logs[0].is_skipped is True
+    assert result.undo is not None
+    assert result.undo.capability == "nutrition.delete_log"
+    assert result.undo.params == {"log_id": logs[0].id}
+    assert [v.component_id for v in result.views] == ["nutrition.log"]
 
 
 @pytest.mark.asyncio

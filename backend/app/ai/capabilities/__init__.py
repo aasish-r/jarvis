@@ -40,6 +40,8 @@ from app.ai.capabilities.nutrition import (
     delete_nutrition_log_capability,
     log_meal_capability,
     nutrition_log_capability,
+    skip_meal_capability,
+    update_nutrition_log_capability,
 )
 from app.ai.capabilities.planner import (
     accept_block_capability,
@@ -152,6 +154,8 @@ def build_default_registry() -> CapabilityRegistry:
             restore_weight_capability,
             delete_fitness_log_capability,
             log_meal_capability,
+            update_nutrition_log_capability,
+            skip_meal_capability,
             nutrition_log_capability,
             delete_nutrition_log_capability,
             log_sleep_capability,
