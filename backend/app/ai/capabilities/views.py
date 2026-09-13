@@ -5,7 +5,7 @@ catalog can grow without adding a Capability per view (ADR-0001).
 """
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -18,6 +18,9 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 
+ViewForm = Literal["pane", "workspace", "both"]
+RenderableForm = Literal["pane", "workspace"]
+
 
 @dataclass(frozen=True)
 class ViewComponentSpec:
@@ -26,6 +29,7 @@ class ViewComponentSpec:
     id: str
     title: str
     description: str
+    form: ViewForm
 
 
 VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
@@ -33,66 +37,88 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         id="tasks.list",
         title="Task list",
         description="A list of the user's tasks with status and scheduling.",
+        form="both",
     ),
     ViewComponentSpec(
         id="tasks.board",
         title="Task board",
         description="The user's tasks grouped into status columns.",
+        form="both",
     ),
     ViewComponentSpec(
         id="tasks.backlog",
         title="Task backlog",
         description="Unscheduled and overdue tasks waiting to be planned.",
+        form="pane",
     ),
     ViewComponentSpec(
         id="tasks.today",
         title="Today's tasks",
         description="The tasks scheduled for the user's current day.",
+        form="both",
     ),
     ViewComponentSpec(
         id="fitness.weight_trend",
         title="Weight trend",
         description="The user's weight over time, with a 7-day moving average.",
+        form="both",
     ),
     ViewComponentSpec(
         id="fitness.deficit",
         title="Calorie deficit",
         description="The user's calorie deficit, including diet and activity contributions.",
+        form="both",
     ),
     ViewComponentSpec(
         id="nutrition.log",
         title="Nutrition log",
         description="The user's meals for a day with calorie totals.",
+        form="both",
     ),
     ViewComponentSpec(
         id="sleep.summary",
         title="Sleep",
         description="The user's recent sleep with quality and naps.",
+        form="both",
     ),
     ViewComponentSpec(
         id="mental.mood",
         title="Mood",
         description="The user's recent mood and mental fitness sessions.",
+        form="both",
     ),
     ViewComponentSpec(
         id="planner.dayPlan",
         title="Your day plan",
         description="A proposed day plan with accept/reject controls per block.",
+        form="pane",
     ),
     ViewComponentSpec(
         id="goals.list",
         title="Goal list",
         description="A list of the user's goals with status and progress.",
+        form="both",
     ),
     ViewComponentSpec(
         id="guidelines.list",
         title="Guideline list",
         description="A list of the user's guidelines and when they apply.",
+        form="both",
     ),
 )
 
 _VIEWS_BY_ID = {spec.id: spec for spec in VIEW_COMPONENTS}
 _REGISTERED_IDS = ", ".join(spec.id for spec in VIEW_COMPONENTS)
+
+
+def get_view_component_spec(component_id: str) -> ViewComponentSpec | None:
+    """The spec for a registered View Component, or None when unknown."""
+    return _VIEWS_BY_ID.get(component_id)
+
+
+def views_by_form(form: RenderableForm) -> tuple[ViewComponentSpec, ...]:
+    """Every spec that may render in the given form; a `both` spec always matches."""
+    return tuple(spec for spec in VIEW_COMPONENTS if spec.form in (form, "both"))
 
 
 class ShowViewInput(BaseModel):

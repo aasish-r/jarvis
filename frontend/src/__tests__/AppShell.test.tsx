@@ -1,5 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
 
@@ -49,6 +55,37 @@ vi.mock("../components/TopNav", () => ({
     </header>
   ),
 }));
+
+function NavHarness() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (
+    <div>
+      <span data-testid="loc-path">{location.pathname}</span>
+      <span data-testid="loc-key">{location.key}</span>
+      <button onClick={() => navigate("/goals")}>Open goals</button>
+      <button onClick={() => navigate("/")}>Open home</button>
+      <button onClick={() => navigate(-1)}>Go back</button>
+    </div>
+  );
+}
+
+function renderShell(initialEntry: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <NavHarness />
+      <Routes>
+        <Route
+          path="/"
+          element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+        >
+          <Route index element={<div>Home</div>} />
+          <Route path="goals" element={<div>Goals workspace</div>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 
 describe("AppShell", () => {
   beforeEach(() => {
@@ -122,5 +159,65 @@ describe("AppShell", () => {
     );
     expect(screen.queryByTestId("view-reference")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+  });
+
+  it("lands on the Workspace collapsed when a module route is deep-linked", () => {
+    renderShell("/goals");
+
+    expect(screen.getByText("Goals workspace")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+  });
+
+  it("opens a Workspace via the URL and Back closes it", () => {
+    renderShell("/");
+
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+    expect(screen.queryByText("Goals workspace")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Open goals"));
+
+    expect(screen.getByText("Goals workspace")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Go back"));
+
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+    expect(screen.queryByText("Goals workspace")).not.toBeInTheDocument();
+  });
+
+  it("re-expands a Workspace the user expanded when returning via Back", () => {
+    renderShell("/");
+
+    fireEvent.click(screen.getByText("Open goals"));
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Open home"));
+    expect(screen.queryByText("Goals workspace")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Go back"));
+
+    expect(screen.getByText("Goals workspace")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+  });
+
+  it("toggles the Conversation without adding it to history", () => {
+    renderShell("/");
+
+    const pathBefore = screen.getByTestId("loc-path").textContent;
+    const keyBefore = screen.getByTestId("loc-key").textContent;
+
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
+
+    expect(
+      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("loc-path").textContent).toBe(pathBefore);
+    expect(screen.getByTestId("loc-key").textContent).toBe(keyBefore);
   });
 });
