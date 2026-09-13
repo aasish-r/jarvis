@@ -37,10 +37,6 @@ vi.mock("../hooks/useConversation", () => ({
   }),
 }));
 
-vi.mock("../stores/tasksPageStore", () => ({
-  useTasksPageStore: () => ({ onDragEnd: undefined }),
-}));
-
 vi.mock("../stores/plannerPageStore", () => ({
   usePlannerPageStore: () => ({ onDragEnd: undefined }),
 }));

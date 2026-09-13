@@ -10,7 +10,6 @@ import {
 import { useState, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { usePlannerPageStore } from "../stores/plannerPageStore";
-import { useTasksPageStore } from "../stores/tasksPageStore";
 import type { TaskResponse } from "../types/tasks";
 import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
@@ -27,7 +26,6 @@ interface Props {
 
 export function AppShell({ userName, onLogout }: Props) {
   const location = useLocation();
-  const { onDragEnd } = useTasksPageStore();
   const { onDragEnd: plannerOnDragEnd } = usePlannerPageStore();
   const [homeConversationCollapsed, setHomeConversationCollapsed] = useState(false);
   // Workspace expand/collapse is keyed by the history entry, so every newly
@@ -71,7 +69,8 @@ export function AppShell({ userName, onLogout }: Props) {
 
   function handleDragEnd(event: DragEndEvent) {
     setActiveDragData(null);
-    onDragEnd?.(event);
+    // The Tasks Workspace owns its own drag surface (WorkspaceDnd). Only the
+    // Planner still bridges drags through the shell until its Workspace lands.
     plannerOnDragEnd?.(event);
   }
 

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { TaskBoard } from "../components/TaskBoard";
+import { TaskBoardView } from "../viewComponents/TaskBoardView";
 import type { BoardTasks, TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
@@ -8,6 +8,7 @@ vi.mock("../api/tasks", () => ({
   updateTask: vi.fn(),
   scheduleTask: vi.fn(),
   skipTask: vi.fn(),
+  reorderTask: vi.fn(),
 }));
 
 function makeTask(overrides: Partial<TaskResponse>): TaskResponse {
@@ -49,12 +50,10 @@ const emptyBoard: BoardTasks = {
 
 function renderBoard(board: BoardTasks) {
   return render(
-    <TaskBoard
-      board={board}
-      setBoard={vi.fn()}
-      loading={false}
-      refresh={vi.fn().mockResolvedValue(undefined)}
+    <TaskBoardView
+      payload={{ board }}
       onOpenDetail={vi.fn()}
+      onActionComplete={vi.fn()}
     />,
   );
 }

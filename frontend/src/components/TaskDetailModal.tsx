@@ -9,8 +9,8 @@ import {
   startTask,
   updateTask,
 } from "../api/tasks";
+import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
 import { useGoals } from "../hooks/useGoals";
-import { tasksPageStore } from "../stores/tasksPageStore";
 import type { TaskEvent, TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
 import { ClickToEditField } from "./ClickToEditField";
@@ -54,6 +54,7 @@ type EditField =
   | null;
 
 export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
+  const { flashCompleting } = useTasksWorkspace();
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [deferDate, setDeferDate] = useState("");
   const [deferReason, setDeferReason] = useState("");
@@ -103,7 +104,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   // card to fade out for 200ms before the data refetch removes it. Safe
   // no-op when TaskBoard isn't mounted (e.g. Week view).
   function completeWithFade() {
-    tasksPageStore.getSnapshot().flashCompleting?.(task.id);
+    flashCompleting(task.id);
     return runAndClose(() => completeTask(task.id));
   }
 
