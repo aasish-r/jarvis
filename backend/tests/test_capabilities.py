@@ -24,6 +24,7 @@ from app.ai.capabilities.tasks import (
     ReorderTaskInput,
     RescheduleTaskInput,
     SkipTaskInput,
+    StartTaskInput,
     UpdateTaskInput,
 )
 from app.ai.capabilities.views import ShowViewInput
@@ -246,6 +247,7 @@ def test_task_write_capabilities_declare_write_scope_and_are_undoable():
         "tasks.reschedule",
         "tasks.complete",
         "tasks.skip",
+        "tasks.start",
         "tasks.defer",
         "tasks.reorder",
     ):
@@ -345,6 +347,25 @@ async def test_skip_task_capability_skips_and_is_reversible(db, sample_user):
 
     updated = await get_task(db, sample_user.id, task.id)
     assert updated.status == "skipped"
+
+    await _apply_undo(db, sample_user, result)
+
+    assert (await get_task(db, sample_user.id, task.id)).status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_start_task_capability_moves_to_in_progress_and_is_reversible(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Begin it", "status": "confirmed"})
+
+    capability = build_default_registry().get("tasks.start")
+    result = await capability.run(_context(db, sample_user), StartTaskInput(task_id=task.id))
+
+    updated = await get_task(db, sample_user.id, task.id)
+    assert updated.status == "in_progress"
+    assert result.output["task_id"] == task.id
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.restore"
+    assert result.undo.params["status"] == "confirmed"
 
     await _apply_undo(db, sample_user, result)
 

@@ -15,6 +15,7 @@ from app.ai.capabilities.fitness import (
     delete_fitness_log_capability,
     log_weight_capability,
     log_workout_capability,
+    restore_weight_capability,
     weight_trend_capability,
 )
 from app.ai.capabilities.goals import (
@@ -62,6 +63,7 @@ from app.ai.capabilities.tasks import (
     reschedule_task_capability,
     restore_task_capability,
     skip_task_capability,
+    start_task_capability,
     update_task_capability,
 )
 from app.ai.capabilities.views import (
@@ -106,6 +108,7 @@ def build_default_registry() -> CapabilityRegistry:
             reschedule_task_capability,
             complete_task_capability,
             skip_task_capability,
+            start_task_capability,
             defer_task_capability,
             reorder_task_capability,
             delete_task_capability,
@@ -129,6 +132,7 @@ def build_default_registry() -> CapabilityRegistry:
             weight_trend_capability,
             deficit_capability,
             log_weight_capability,
+            restore_weight_capability,
             delete_fitness_log_capability,
             log_meal_capability,
             nutrition_log_capability,

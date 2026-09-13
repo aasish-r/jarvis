@@ -393,6 +393,30 @@ skip_task_capability = Capability(
 )
 
 
+class StartTaskInput(BaseModel):
+    task_id: str = Field(description="Id of the task to start.")
+
+
+@typed_runner(StartTaskInput)
+async def _run_start(context: CapabilityContext, params: StartTaskInput) -> CapabilityResult:
+    task = await _load_task(context, params.task_id)
+    undo = _snapshot(task, ("status",))
+    await tasks_service.start_task(context.db, task)
+    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+
+
+start_task_capability = Capability(
+    name="tasks.start",
+    description=(
+        "Start working on a task by moving it to in progress. Apps immediately and can be undone."
+    ),
+    input_schema=StartTaskInput,
+    output_schema=TaskMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_start,
+)
+
+
 class DeferTaskInput(BaseModel):
     task_id: str = Field(description="Id of the task to defer.")
     new_date: date | None = Field(

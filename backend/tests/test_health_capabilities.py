@@ -18,6 +18,7 @@ from app.ai.capabilities.fitness import (
     DeleteFitnessLogInput,
     LogWeightInput,
     LogWorkoutInput,
+    RestoreWeightInput,
     WeightTrendInput,
 )
 from app.ai.capabilities.mental import LogMentalSessionInput, MoodInput
@@ -201,6 +202,76 @@ async def test_fitness_log_weight_updates_the_same_day_entry(db, sample_user):
 
     logs = await _rows(db, WeightLog, sample_user.id)
     assert [log.weight_kg for log in logs] == [92.1]
+
+
+@pytest.mark.asyncio
+async def test_fitness_log_weight_records_an_undo_marker(db, sample_user):
+    capability = _registry().get("fitness.log_weight")
+
+    result = await capability.run(_context(db, sample_user.id), LogWeightInput(weight_kg=92.4))
+
+    log = (await _rows(db, WeightLog, sample_user.id))[0]
+    assert result.undo is not None
+    assert result.undo.capability == "fitness.restore_weight"
+    assert result.undo.params == {"log_id": log.id, "existed_before": False}
+
+
+@pytest.mark.asyncio
+async def test_restore_weight_removes_a_newly_created_weigh_in(db, sample_user):
+    capability = _registry().get("fitness.log_weight")
+    result = await capability.run(_context(db, sample_user.id), LogWeightInput(weight_kg=92.4))
+
+    capability = _registry().get("fitness.restore_weight")
+    await capability.run(
+        _context(db, sample_user.id),
+        RestoreWeightInput.model_validate(result.undo.params),
+    )
+
+    assert await _rows(db, WeightLog, sample_user.id) == []
+
+
+@pytest.mark.asyncio
+async def test_restore_weight_reverts_to_the_previous_weigh_in(db, sample_user):
+    db.add(
+        WeightLog(
+            user_id=sample_user.id,
+            date=date.today(),
+            weight_kg=93.0,
+            notes="morning",
+            status="confirmed",
+        )
+    )
+    await db.flush()
+
+    capability = _registry().get("fitness.log_weight")
+    result = await capability.run(
+        _context(db, sample_user.id), LogWeightInput(weight_kg=92.4, notes="after gym")
+    )
+
+    assert result.undo is not None
+    assert result.undo.params["existed_before"] is True
+    assert result.undo.params["weight_kg"] == 93.0
+
+    capability = _registry().get("fitness.restore_weight")
+    await capability.run(
+        _context(db, sample_user.id),
+        RestoreWeightInput.model_validate(result.undo.params),
+    )
+
+    rows = await _rows(db, WeightLog, sample_user.id)
+    assert len(rows) == 1
+    assert rows[0].weight_kg == 93.0
+    assert rows[0].notes == "morning"
+
+
+def test_restore_weight_capability_is_registered_but_hidden_from_the_model():
+    registry = _registry()
+
+    capability = registry.get("fitness.restore_weight")
+    assert capability is not None
+    assert capability.permission_scope is PermissionScope.write
+    tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
+    assert "fitness__restore_weight" not in tool_names
 
 
 @pytest.mark.asyncio

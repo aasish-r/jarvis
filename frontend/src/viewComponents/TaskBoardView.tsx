@@ -4,6 +4,7 @@ import {
   reorderTask,
   scheduleTask,
   skipTask,
+  startTask,
   updateTask,
 } from "../api/tasks";
 import { BoardCard } from "../components/BoardCard";
@@ -242,9 +243,9 @@ export function TaskBoardView({
           }),
         );
       } else {
-        // "in_progress" has no Capability yet; apply the status directly.
-        await updateTask(task.id, { status: toColumn });
-        refresh?.();
+        await invokeWrite("start", { task_id: task.id }, () =>
+          startTask(task.id),
+        );
       }
     } catch {
       flashRejected(task.id);
