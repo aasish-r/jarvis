@@ -27,10 +27,9 @@ const VERBS = [
     items: [
       { label: "Physical", path: "/fitness" },
       { label: "Mental", path: "/mental-health" },
-      { label: "Sleep", path: "/sleep" },
       { label: "Wholistic Health View", path: "/health" },
     ],
-    matchPaths: ["/fitness", "/mental-health", "/sleep", "/health"],
+    matchPaths: ["/fitness", "/mental-health", "/health"],
   },
   {
     label: "Planner",

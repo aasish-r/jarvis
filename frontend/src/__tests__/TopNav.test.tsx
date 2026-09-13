@@ -44,11 +44,7 @@ describe("TopNav", () => {
   it("groups existing destinations under Health and Planner", () => {
     render(
       <MemoryRouter>
-        <TopNav
-          userName="Test User"
-          onLogout={vi.fn()}
-          bellSlot={<div />}
-        />
+        <TopNav userName="Test User" onLogout={vi.fn()} bellSlot={<div />} />
       </MemoryRouter>,
     );
 
@@ -58,13 +54,29 @@ describe("TopNav", () => {
       "href",
       "/fitness",
     );
-    expect(screen.getByRole("link", { name: "Mental" })).toHaveAttribute("href", "/mental-health");
-    expect(screen.getByRole("link", { name: "Sleep" })).toHaveAttribute("href", "/sleep");
-    expect(screen.getByRole("link", { name: "Wholistic Health View" })).toHaveAttribute("href", "/health");
+    expect(screen.getByRole("link", { name: "Mental" })).toHaveAttribute(
+      "href",
+      "/mental-health",
+    );
+    expect(
+      screen.queryByRole("link", { name: "Sleep" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Wholistic Health View" }),
+    ).toHaveAttribute("href", "/health");
 
     fireEvent.mouseEnter(screen.getByRole("link", { name: /planner/i }));
-    expect(screen.getByRole("link", { name: "Calendar" })).toHaveAttribute("href", "/planner");
-    expect(screen.getByRole("link", { name: "Goals" })).toHaveAttribute("href", "/goals");
-    expect(screen.getByRole("link", { name: "Progress" })).toHaveAttribute("href", "/progress");
+    expect(screen.getByRole("link", { name: "Calendar" })).toHaveAttribute(
+      "href",
+      "/planner",
+    );
+    expect(screen.getByRole("link", { name: "Goals" })).toHaveAttribute(
+      "href",
+      "/goals",
+    );
+    expect(screen.getByRole("link", { name: "Progress" })).toHaveAttribute(
+      "href",
+      "/progress",
+    );
   });
 });

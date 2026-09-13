@@ -15,7 +15,8 @@ interface Props {
 
 export function AppShell({ userName, onLogout }: Props) {
   const location = useLocation();
-  const [homeConversationCollapsed, setHomeConversationCollapsed] = useState(false);
+  const [homeConversationCollapsed, setHomeConversationCollapsed] =
+    useState(false);
   // Workspace expand/collapse is keyed by the history entry, so every newly
   // opened Workspace starts collapsed and Back/forward restore the zone the
   // entry was last in. The Conversation lives at `/` and is never its own entry.
@@ -44,7 +45,7 @@ export function AppShell({ userName, onLogout }: Props) {
   }
 
   return (
-    <div className="min-h-screen bg-bg-page flex flex-col">
+    <div className="flex h-screen flex-col bg-bg-page">
       <TopNav
         userName={userName}
         onLogout={onLogout}
@@ -74,8 +75,13 @@ export function AppShell({ userName, onLogout }: Props) {
               </div>
             )}
           </aside>
-          <main className={`${conversationCollapsed ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-1`}>
-            <SidePanel workspace={location.pathname === "/" ? null : <Outlet />} />
+          <main
+            className={`${conversationCollapsed ? "flex" : "hidden md:flex"} group min-h-0 min-w-0 flex-1`}
+            data-conversation={conversationCollapsed ? "collapsed" : "open"}
+          >
+            <SidePanel
+              workspace={location.pathname === "/" ? null : <Outlet />}
+            />
           </main>
         </div>
       </ConversationSpineProvider>
@@ -92,7 +98,9 @@ function SidePanel({ workspace }: { workspace: ReactNode }) {
   // The Panel Set is ephemeral and never overrides an active Workspace.
   if (workspace) {
     return (
-      <aside className="flex min-w-0 flex-1 bg-bg-rail">{workspace}</aside>
+      <aside className="flex min-w-0 flex-1 bg-bg-rail">
+        <div className="min-h-0 min-w-0 flex-1">{workspace}</div>
+      </aside>
     );
   }
 

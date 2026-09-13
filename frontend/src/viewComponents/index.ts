@@ -2,14 +2,15 @@ import { ConfirmationCard, type ConfirmationPayload } from "./ConfirmationCard";
 import { DeficitView, type DeficitPayload } from "./DeficitView";
 import { DayPlanView, type DayPlanViewPayload } from "./DayPlanView";
 import { GoalListView, type GoalListViewPayload } from "./GoalListView";
-import { GuidelineListView, type GuidelineListViewPayload } from "./GuidelineListView";
-import { MoodView, type MoodViewPayload } from "./MoodView";
+import {
+  GuidelineListView,
+  type GuidelineListViewPayload,
+} from "./GuidelineListView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
 import {
   SessionResolutionView,
   type SessionResolutionPayload,
 } from "./SessionResolutionView";
-import { SleepView, type SleepViewPayload } from "./SleepView";
 import { TaskBacklogView, type TaskBacklogPayload } from "./TaskBacklogView";
 import { TaskBoardView, type TaskBoardPayload } from "./TaskBoardView";
 import { TaskListView, type TaskListViewPayload } from "./TaskListView";
@@ -34,8 +35,6 @@ export * from "./WeightTrendView";
 export * from "./DeficitView";
 export * from "./NutritionLogView";
 export * from "./SessionResolutionView";
-export * from "./SleepView";
-export * from "./MoodView";
 
 export const CONFIRMATION_COMPONENT_ID = "assistant.confirmation";
 
@@ -139,18 +138,12 @@ function registerDefaultViewComponents(): void {
     title: "Weight trend",
     form: "both",
     component: WeightTrendView,
-    actions: {
-      log_weight: { capability: "fitness.log_weight", label: "Log weight" },
-    },
   });
   registerViewComponent<DeficitPayload>({
     id: "fitness.deficit",
     title: "Calorie deficit",
     form: "both",
     component: DeficitView,
-    actions: {
-      log_workout: { capability: "fitness.log_workout", label: "Log workout" },
-    },
   });
   registerViewComponent<NutritionLogPayload>({
     id: "nutrition.log",
@@ -158,28 +151,9 @@ function registerDefaultViewComponents(): void {
     form: "both",
     component: NutritionLogView,
     actions: {
-      log_meal: { capability: "nutrition.log_meal", label: "Log meal" },
       edit: { capability: "nutrition.update_log", label: "Edit meal" },
       skip: { capability: "nutrition.skip_meal", label: "Skip meal" },
       delete: { capability: "nutrition.delete_log", label: "Delete meal" },
-    },
-  });
-  registerViewComponent<SleepViewPayload>({
-    id: "sleep.summary",
-    title: "Sleep",
-    form: "both",
-    component: SleepView,
-    actions: {
-      log: { capability: "sleep.log", label: "Log sleep" },
-    },
-  });
-  registerViewComponent<MoodViewPayload>({
-    id: "mental.mood",
-    title: "Mood",
-    form: "both",
-    component: MoodView,
-    actions: {
-      log: { capability: "mental.log_session", label: "Log session" },
     },
   });
   registerViewComponent<SessionResolutionPayload>({
@@ -188,7 +162,10 @@ function registerDefaultViewComponents(): void {
     form: "pane",
     component: SessionResolutionView,
     actions: {
-      resolve: { capability: "planner.resolve_session", label: "Resolve session" },
+      resolve: {
+        capability: "planner.resolve_session",
+        label: "Resolve session",
+      },
     },
   });
 }
