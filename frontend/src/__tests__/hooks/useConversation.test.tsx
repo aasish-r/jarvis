@@ -1,10 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { getConversation, streamTurn } from "../../api/conversation";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearConversation,
+  getConversation,
+  streamTurn,
+} from "../../api/conversation";
 import { useConversation } from "../../hooks/useConversation";
-import type { ConversationEvent } from "../../types/conversation";
+import type { ConversationEvent, ViewReference } from "../../types/conversation";
 
 vi.mock("../../api/conversation", () => ({
   getConversation: vi.fn(async () => ({
@@ -27,40 +31,164 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
+function view(componentId: string, title = componentId): ViewReference {
+  return { component_id: componentId, title, params: {} };
+}
+
+function persistedConversation(...viewReferences: ViewReference[][]) {
+  return {
+    id: "c1",
+    status: "active",
+    messages: viewReferences.map((refs, index) => ({
+      id: `m${index + 1}`,
+      role: "assistant" as const,
+      content: `turn ${index + 1}`,
+      created_at: `2026-09-13T10:0${index}:00Z`,
+      view_references: refs,
+    })),
+  };
+}
+
+function componentIds(result: { current: { panelSet: ViewReference[] } }) {
+  return result.current.panelSet.map((reference) => reference.component_id);
+}
+
+/** Captures the stream callback so a test can drive events by hand. */
+function controllableStream() {
+  let emit!: (event: ConversationEvent) => void;
+  let finish!: () => void;
+  vi.mocked(streamTurn).mockImplementation(
+    (_message, onEvent) =>
+      new Promise<void>((resolve) => {
+        emit = onEvent;
+        finish = resolve;
+      }),
+  );
+  return {
+    emit: (event: ConversationEvent) => emit(event),
+    finish: () => finish(),
+  };
+}
+
 describe("useConversation", () => {
-  it("re-surfaces the latest persisted panel view after reload", async () => {
-    vi.mocked(getConversation).mockResolvedValueOnce({
+  beforeEach(() => {
+    vi.mocked(getConversation).mockResolvedValue({
       id: "c1",
       status: "active",
-      messages: [
-        {
-          id: "m1",
-          role: "assistant",
-          content: "Here are your tasks.",
-          created_at: "2026-09-13T10:00:00Z",
-          view_references: [
-            { component_id: "tasks.list", title: "Task list", params: {} },
-          ],
-        },
-      ],
+      messages: [],
     });
+    vi.mocked(clearConversation).mockResolvedValue({
+      id: "c2",
+      status: "active",
+      messages: [],
+    });
+    vi.mocked(streamTurn).mockReset();
+  });
+
+  it("rebuilds the last Panel Set from the most recent assistant turn on reload", async () => {
+    vi.mocked(getConversation).mockResolvedValue(
+      persistedConversation([view("goals.list")], [
+        view("tasks.list"),
+        view("fitness.weight_trend"),
+      ]),
+    );
 
     const { result } = renderHook(() => useConversation(), { wrapper });
+
     await waitFor(() =>
-      expect(result.current.activeView?.component_id).toBe("tasks.list"),
+      expect(componentIds(result)).toEqual([
+        "tasks.list",
+        "fitness.weight_trend",
+      ]),
     );
   });
 
-  it("accumulates streamed tokens while a turn is in flight", async () => {
-    let emit!: (event: ConversationEvent) => void;
-    let finish!: () => void;
-    vi.mocked(streamTurn).mockImplementation(
-      (_message, onEvent) =>
-        new Promise<void>((resolve) => {
-          emit = onEvent;
-          finish = resolve;
-        }),
+  it("replaces the Panel Set when a turn emits views", async () => {
+    vi.mocked(getConversation).mockResolvedValue(
+      persistedConversation([view("goals.list")]),
     );
+    const stream = controllableStream();
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(componentIds(result)).toEqual(["goals.list"]));
+
+    let sendPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      sendPromise = result.current.send("show my tasks");
+    });
+    act(() => {
+      stream.emit({ type: "view", view: view("tasks.list") });
+    });
+
+    expect(componentIds(result)).toEqual(["tasks.list"]);
+
+    await act(async () => {
+      stream.finish();
+      await sendPromise;
+    });
+    expect(componentIds(result)).toEqual(["tasks.list"]);
+  });
+
+  it("retains the Panel Set when a turn emits no views", async () => {
+    vi.mocked(getConversation).mockResolvedValue(
+      persistedConversation([view("goals.list")]),
+    );
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(componentIds(result)).toEqual(["goals.list"]));
+
+    vi.mocked(streamTurn).mockImplementation(async (_message, onEvent) => {
+      onEvent({ type: "token", text: "Just chatting." });
+    });
+
+    await act(async () => {
+      await result.current.send("hello");
+    });
+
+    expect(componentIds(result)).toEqual(["goals.list"]);
+  });
+
+  it("dedupes a turn's views by component, preserving order", async () => {
+    const stream = controllableStream();
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let sendPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      sendPromise = result.current.send("show things");
+    });
+    act(() => {
+      stream.emit({ type: "view", view: view("tasks.list") });
+      stream.emit({ type: "view", view: view("goals.list") });
+      stream.emit({ type: "view", view: view("tasks.list") });
+    });
+
+    expect(componentIds(result)).toEqual(["tasks.list", "goals.list"]);
+
+    await act(async () => {
+      stream.finish();
+      await sendPromise;
+    });
+  });
+
+  it("resets the Panel Set to idle on explicit clear", async () => {
+    vi.mocked(getConversation).mockResolvedValue(
+      persistedConversation([view("goals.list")]),
+    );
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(componentIds(result)).toEqual(["goals.list"]));
+
+    await act(async () => {
+      await result.current.clear();
+    });
+
+    expect(result.current.panelSet).toEqual([]);
+  });
+
+  it("accumulates streamed tokens while a turn is in flight", async () => {
+    const stream = controllableStream();
 
     const { result } = renderHook(() => useConversation(), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -71,54 +199,18 @@ describe("useConversation", () => {
     });
 
     act(() => {
-      emit({ type: "token", text: "Hel" });
-      emit({ type: "token", text: "lo" });
+      stream.emit({ type: "token", text: "Hel" });
+      stream.emit({ type: "token", text: "lo" });
     });
     expect(result.current.streamingText).toBe("Hello");
 
     await act(async () => {
-      emit({ type: "done", message_id: "m1" });
-      finish();
+      stream.emit({ type: "done", message_id: "m1" });
+      stream.finish();
       await sendPromise;
     });
     expect(result.current.isStreaming).toBe(false);
     expect(result.current.error).toBeNull();
-  });
-
-  it("collects View References streamed during a turn", async () => {
-    let emit!: (event: ConversationEvent) => void;
-    let finish!: () => void;
-    vi.mocked(streamTurn).mockImplementation(
-      (_message, onEvent) =>
-        new Promise<void>((resolve) => {
-          emit = onEvent;
-          finish = resolve;
-        }),
-    );
-
-    const { result } = renderHook(() => useConversation(), { wrapper });
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    let sendPromise: Promise<void> = Promise.resolve();
-    act(() => {
-      sendPromise = result.current.send("show my tasks");
-    });
-
-    act(() => {
-      emit({
-        type: "view",
-        view: { component_id: "tasks.list", title: "Task list", params: {} },
-      });
-    });
-    expect(result.current.liveViews).toEqual([
-      { component_id: "tasks.list", title: "Task list", params: {} },
-    ]);
-
-    await act(async () => {
-      finish();
-      await sendPromise;
-    });
-    expect(result.current.liveViews).toEqual([]);
   });
 
   it("surfaces an error event from the stream", async () => {
