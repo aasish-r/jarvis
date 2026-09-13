@@ -4,12 +4,12 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
 import { useBacklog } from "../hooks/useBacklog";
 import { useInsights } from "../hooks/useInsights";
 import { usePlanWeek } from "../hooks/usePlanWeek";
 import { useScheduleTask } from "../hooks/useScheduleTask";
 import { formatLocalDate } from "../lib/dates";
-import { tasksPageStore, useTasksPageStore } from "../stores/tasksPageStore";
 import type { ArrangementItem, TaskResponse } from "../types/tasks";
 import { DraggableTaskChip } from "./DraggableTaskChip";
 
@@ -34,7 +34,7 @@ export function JarvisTasksRail() {
   const { insights } = useInsights(weekStart);
   const planWeek = usePlanWeek();
   const { schedule } = useScheduleTask(weekStart);
-  const { openTaskDetail } = useTasksPageStore();
+  const { openTaskDetail, register } = useTasksWorkspace();
 
   const [suggestions, setSuggestions] = useState<ArrangementItem[]>([]);
   const [weekSummary, setWeekSummary] = useState<string | null>(null);
@@ -46,9 +46,9 @@ export function JarvisTasksRail() {
   }, []);
 
   useEffect(() => {
-    tasksPageStore.register({ removeSuggestion });
-    return () => tasksPageStore.register({ removeSuggestion: null });
-  }, [removeSuggestion]);
+    register({ removeSuggestion });
+    return () => register({ removeSuggestion: () => {} });
+  }, [register, removeSuggestion]);
 
   const { setNodeRef: setBacklogDropRef, isOver: isBacklogOver } = useDroppable(
     {
