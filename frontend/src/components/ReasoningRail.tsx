@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { GuidelineProgress, PlannerDigitalWellbeing, ProposedDayPlan, TaskSummaryOut } from "../types/planner";
 import { DigitalWellbeingRailCard } from "./DigitalWellbeingRailCard";
 import { GuidelinesProgress } from "./GuidelinesProgress";
@@ -32,6 +33,12 @@ interface Props {
   softWarnings?: Array<{ guideline_id: string; detail: string }>;
   question?: { prompt: string; choices: Array<{ id: string; label: string }> } | null;
   onAnswerQuestion?: (answer: string) => void;
+  /**
+   * The composed `planner.dayPlan` View Component. When provided (the Planner
+   * Workspace passes it) it replaces the bespoke proposal timeline so the Pane
+   * and the Workspace share one day-plan implementation.
+   */
+  proposalView?: ReactNode;
 }
 
 export function ReasoningRail({
@@ -50,6 +57,7 @@ export function ReasoningRail({
   softWarnings = [],
   question,
   onAnswerQuestion,
+  proposalView,
 }: Props) {
   const hasActiveProposal = proposal !== null && proposal !== undefined;
 
@@ -79,28 +87,32 @@ export function ReasoningRail({
           </div>
         ) : hasActiveProposal ? (
           <>
-            <StrategyCard summary={proposal.plan_summary} />
-            {softWarnings.map((warning) => (
-              <div
-                key={`${warning.guideline_id}-${warning.detail}`}
-                className="mb-3 rounded-md border border-accent-gold-pale bg-accent-gold/5 p-3 text-xs leading-relaxed text-text-secondary"
-              >
-                {warning.detail}
-              </div>
-            ))}
-            <ReasoningTimeline
-              blocks={proposal.blocks}
-              blockStatuses={
-                (blockStatuses as Record<
-                  number,
-                  "pending" | "accepted" | "rejected"
-                >) ?? {}
-              }
-              unscheduledTasks={unscheduledTasks}
-              visibleProposedBlockIndices={visibleProposedBlockIndices}
-              onHoverBlock={onHoverBlock ?? (() => {})}
-              highlightedBlockIndex={highlightedBlockIndex ?? null}
-            />
+            {proposalView ?? (
+              <>
+                <StrategyCard summary={proposal.plan_summary} />
+                {softWarnings.map((warning) => (
+                  <div
+                    key={`${warning.guideline_id}-${warning.detail}`}
+                    className="mb-3 rounded-md border border-accent-gold-pale bg-accent-gold/5 p-3 text-xs leading-relaxed text-text-secondary"
+                  >
+                    {warning.detail}
+                  </div>
+                ))}
+                <ReasoningTimeline
+                  blocks={proposal.blocks}
+                  blockStatuses={
+                    (blockStatuses as Record<
+                      number,
+                      "pending" | "accepted" | "rejected"
+                    >) ?? {}
+                  }
+                  unscheduledTasks={unscheduledTasks}
+                  visibleProposedBlockIndices={visibleProposedBlockIndices}
+                  onHoverBlock={onHoverBlock ?? (() => {})}
+                  highlightedBlockIndex={highlightedBlockIndex ?? null}
+                />
+              </>
+            )}
             <SkippedTasksSection
               skippedTasks={proposal.skipped_tasks}
               allTasks={unscheduledTasks}

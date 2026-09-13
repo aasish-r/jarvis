@@ -38,10 +38,6 @@ vi.mock("../hooks/useConversation", () => ({
   }),
 }));
 
-vi.mock("../stores/plannerPageStore", () => ({
-  usePlannerPageStore: () => ({ onDragEnd: undefined }),
-}));
-
 vi.mock("../components/BellDropdown", () => ({
   BellDropdown: () => <div data-testid="bell" />,
 }));
