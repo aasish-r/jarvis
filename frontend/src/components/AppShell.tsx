@@ -16,9 +16,9 @@ import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
 import { ConversationSpineProvider } from "./ConversationSpine";
 import { DraggableTaskChip } from "./DraggableTaskChip";
+import { PanelSet } from "./PanelSet";
 import { TopNav } from "./TopNav";
 import { useConversationSpine } from "./useConversationSpine";
-import { ViewPanel } from "./ViewPanel";
 
 interface Props {
   userName: string;
@@ -126,9 +126,10 @@ export function AppShell({ userName, onLogout }: Props) {
 }
 
 function SidePanel({ workspace }: { workspace: ReactNode }) {
-  const { activeView } = useConversationSpine();
+  const { panelSet, idleViews } = useConversationSpine();
+  const views = panelSet.length > 0 ? panelSet : idleViews;
 
-  if (!activeView) {
+  if (views.length === 0) {
     return (
       <aside className="flex min-w-0 flex-1 bg-bg-rail">
         {workspace ?? (
@@ -142,7 +143,7 @@ function SidePanel({ workspace }: { workspace: ReactNode }) {
 
   return (
     <aside className="flex min-w-0 flex-1 bg-bg-rail">
-      <ViewPanel view={activeView} />
+      <PanelSet views={views} />
     </aside>
   );
 }
