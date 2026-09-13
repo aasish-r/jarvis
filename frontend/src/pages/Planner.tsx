@@ -1,5 +1,5 @@
 import type { DragEndEvent } from "@dnd-kit/core";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
@@ -11,6 +11,7 @@ import { PlannerSetupCard } from "../components/PlannerSetupCard";
 import { ReasoningRail } from "../components/ReasoningRail";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
+import { WorkspaceDnd } from "../components/WorkspaceDnd";
 import { useAiPlan } from "../hooks/useAiPlan";
 import { useAuth } from "../hooks/useAuth";
 import { useDayPlan } from "../hooks/useDayPlan";
@@ -21,7 +22,7 @@ import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
 import { cancelSlot, snoozeSlot } from "../api/planner";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
-import { plannerPageStore } from "../stores/plannerPageStore";
+import { DayPlanView, getViewComponent } from "../viewComponents";
 import type { LifeArea } from "../types/api";
 import type { AiPlanResponse, SlotCreateRequest, SlotUpdateRequest, TaskSummaryOut, TimeBlockOut } from "../types/planner";
 
@@ -42,6 +43,23 @@ function matchesLifeAreaFilter(
   filter: LifeAreaFilter,
 ): boolean {
   return filter === "all" || (lifeArea ?? "personal") === filter;
+}
+
+/**
+ * The drag overlay for a scheduled planner slot. Backlog tasks return `null` so
+ * `WorkspaceDnd` falls back to its default task chip; scheduled blocks render a
+ * small slot preview because a task chip would be misleading.
+ */
+function renderPlannerOverlay(active: Record<string, unknown>): ReactNode {
+  const block = active.block as TimeBlockOut | undefined;
+  if (!block) return null;
+  return (
+    <div className="rotate-2 shadow-floating">
+      <div className="rounded-md border border-accent-gold-pale bg-bg-card px-3 py-2">
+        <span className="text-label text-text-primary">{block.title}</span>
+      </div>
+    </div>
+  );
 }
 
 export function Planner() {
@@ -212,6 +230,10 @@ export function Planner() {
 
   const showSetupCard = settings?.show_planner_setup !== false;
 
+  // Compose the registered `planner.dayPlan` Pane so the Workspace and the
+  // Conversation render the same day-plan review surface.
+  const dayPlanDef = getViewComponent("planner.dayPlan");
+
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       const source = event.active.data.current as
@@ -287,11 +309,6 @@ export function Planner() {
     [selectedDate, createSlot, updateSlot],
   );
 
-  useEffect(() => {
-    plannerPageStore.register({ onDragEnd: handleDragEnd });
-    return () => plannerPageStore.clear();
-  }, [handleDragEnd]);
-
   if (loading || !dayPlan) {
     return (
       <div className="flex h-[calc(100vh-56px)] items-center justify-center">
@@ -321,7 +338,9 @@ export function Planner() {
 
   return (
     <div className="relative h-[calc(100vh-56px)]">
-      {/* Main planner layout */}
+      {/* Main planner layout. The Workspace owns drag-and-drop; a Pane that
+          renders `planner.dayPlan` carries no drag affordances. */}
+      <WorkspaceDnd onDragEnd={handleDragEnd} renderOverlay={renderPlannerOverlay}>
       <div
         className={`flex h-full ${showSetupCard ? "opacity-25" : "opacity-100"} transition-opacity duration-300`}
       >
@@ -469,8 +488,24 @@ export function Planner() {
           softWarnings={generateResult?.soft_warnings}
           question={generateResult?.question}
           onAnswerQuestion={(answer) => generate(answer)}
+          proposalView={
+            proposal && dayPlanDef ? (
+              <DayPlanView
+                payload={{
+                  date: selectedDate,
+                  proposal,
+                  task_titles: taskMap,
+                  soft_warnings: generateResult?.soft_warnings,
+                  visible_block_indices: visibleProposedBlockIndices,
+                }}
+                componentId={dayPlanDef.id}
+                actions={dayPlanDef.actions}
+              />
+            ) : null
+          }
         />
       </div>
+      </WorkspaceDnd>
 
       {/* Setup card overlay */}
       {showSetupCard && (

@@ -15,6 +15,12 @@ export interface DayPlanViewPayload extends Record<string, unknown> {
   proposal: ProposedDayPlan;
   task_titles?: Record<string, string>;
   soft_warnings?: DayPlanViewWarning[];
+  /**
+   * Original indices of the blocks to show. Omitted renders every block; a
+   * Workspace that composes this Pane (the Planner) narrows it to the blocks
+   * matching the active life-area filter without renumbering accept/reject.
+   */
+  visible_block_indices?: number[];
 }
 
 function humanize(value: string): string {
@@ -70,7 +76,15 @@ export function DayPlanView({ payload }: ViewComponentProps<DayPlanViewPayload>)
   const blocks = active?.blocks ?? [];
   const taskTitles = payload.task_titles ?? {};
   const statusOf = (index: number) => blockStatuses[index] ?? "pending";
-  const pendingCount = blocks.filter((_, index) => statusOf(index) === "pending").length;
+  const visibleIndices = payload.visible_block_indices
+    ? new Set(payload.visible_block_indices)
+    : null;
+  const renderIndices = blocks
+    .map((_, index) => index)
+    .filter((index) => !visibleIndices || visibleIndices.has(index));
+  const pendingCount = renderIndices.filter(
+    (index) => statusOf(index) === "pending",
+  ).length;
 
   if (blocks.length === 0) {
     return (
@@ -87,7 +101,8 @@ export function DayPlanView({ payload }: ViewComponentProps<DayPlanViewPayload>)
       )}
 
       <ul className="space-y-2">
-        {blocks.map((block, index) => {
+        {renderIndices.map((index) => {
+          const block = blocks[index];
           const status = statusOf(index);
           return (
             <li
