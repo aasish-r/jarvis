@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { todayLocalIso } from "../../lib/dates";
-import { plannerPageStore } from "../../stores/plannerPageStore";
+import { proposalStore } from "../../stores/proposalStore";
 import type { AiPlanResponse, DayPlan, TimeBlockOut } from "../../types/planner";
 
 Object.defineProperty(window, "matchMedia", {
@@ -49,6 +50,23 @@ const mocks = vi.hoisted(() => ({
     rejectBlock: ReturnType<typeof vi.fn>;
     approveAll: ReturnType<typeof vi.fn>;
     rejectAll: ReturnType<typeof vi.fn>;
+  },
+}));
+
+const dnd = vi.hoisted(() => ({
+  onDragEnd: null as ((event: unknown) => void) | null,
+}));
+
+vi.mock("../../components/WorkspaceDnd", () => ({
+  WorkspaceDnd: ({
+    children,
+    onDragEnd,
+  }: {
+    children: ReactNode;
+    onDragEnd: (event: unknown) => void;
+  }) => {
+    dnd.onDragEnd = onDragEnd;
+    return <div data-testid="workspace-dnd">{children}</div>;
   },
 }));
 
@@ -199,6 +217,8 @@ beforeEach(() => {
   mocks.rejectAll.mockReset();
   mocks.updateSettings.mockReset();
   mocks.dayPlanDate = "";
+  dnd.onDragEnd = null;
+  proposalStore.clear();
 
   mocks.dayPlan = {
     dayPlan: {
@@ -434,17 +454,23 @@ describe("Planner", () => {
     expect(screen.queryByText("Personal task")).not.toBeInTheDocument();
   });
 
-  it("includes the task life area when dragging a backlog task into the grid", async () => {
+  it("composes the registered planner.dayPlan Pane in the Workspace", () => {
+    renderPlanner();
+
+    expect(screen.getByTestId("workspace-dnd")).toBeInTheDocument();
+    expect(screen.getByTestId("day-plan-view")).toHaveTextContent(
+      "Two clean blocks.",
+    );
+    expect(screen.getByTestId("day-plan-view")).toHaveTextContent("Work task");
+  });
+
+  it("owns drag-and-drop in the Workspace and creates a slot on drop", async () => {
     renderPlanner();
     const today = todayLocalIso();
 
-    await waitFor(() =>
-      expect(plannerPageStore.getSnapshot().onDragEnd).not.toBeNull(),
-    );
+    await waitFor(() => expect(dnd.onDragEnd).not.toBeNull());
 
-    const dragEnd = plannerPageStore.getSnapshot().onDragEnd;
-
-    dragEnd?.({
+    dnd.onDragEnd?.({
       active: {
         data: {
           current: {
@@ -466,7 +492,7 @@ describe("Planner", () => {
           },
         },
       },
-    } as never);
+    });
 
     expect(mocks.createSlot).toHaveBeenCalledWith(
       expect.objectContaining({

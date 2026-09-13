@@ -17,9 +17,11 @@ export interface WorkspaceDndProps {
   onDragStart?: (event: DragStartEvent) => void;
   onDragCancel?: () => void;
   /**
-   * Optional custom drag overlay, given the active draggable's `data`. Defaults
-   * to rendering the dragged task chip, which covers the Tasks Workspace; the
-   * Planner Workspace can pass its own overlay (e.g. a slot) and reuse the rest.
+   * Optional custom drag overlay, given the active draggable's `data`. Return a
+   * node to render that overlay; return `null` to fall back to the default
+   * `DraggableTaskChip` overlay (which covers the Tasks Workspace). This lets
+   * the Planner Workspace customise only its slot drags and reuse the task
+   * overlay for backlog drags.
    */
   renderOverlay?: (active: Record<string, unknown>) => ReactNode;
 }
@@ -89,9 +91,9 @@ export function WorkspaceDnd({
       {children}
       <DragOverlay>
         {activeDragData
-          ? renderOverlay
-            ? renderOverlay(activeDragData)
-            : <DefaultTaskOverlay active={activeDragData} />
+          ? renderOverlay?.(activeDragData) ?? (
+              <DefaultTaskOverlay active={activeDragData} />
+            )
           : null}
       </DragOverlay>
     </DndContext>

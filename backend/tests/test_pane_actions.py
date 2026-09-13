@@ -565,3 +565,19 @@ async def test_board_action_unknown_params_are_rejected(client, db, sample_user)
 
     assert response.status_code == 422
     assert (await db.get(Task, task.id)).status == "confirmed"
+
+
+# --- Planner Workspace allowlists (issue #54) ------------------------------
+
+
+def test_planner_views_declare_their_allowlists():
+    session = get_view_component_spec("planner.sessionResolution")
+    assert session is not None
+    assert session.actions["resolve"].capability == "planner.resolve_session"
+
+    # Accept/reject and slot create/update/delete are Workspace-owned REST
+    # calls, not Capabilities, so `planner.dayPlan` declares no inline actions
+    # yet. This pins the known gap until those Capabilities exist.
+    day_plan = get_view_component_spec("planner.dayPlan")
+    assert day_plan is not None
+    assert day_plan.actions == {}
