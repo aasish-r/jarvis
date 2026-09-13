@@ -73,6 +73,23 @@ def test_health_view_ids_are_registered_backend_side():
     } <= ids
 
 
+def test_health_view_components_allowlist_inline_logging():
+    from app.ai.capabilities.views import get_view_component_spec
+
+    assert (
+        get_view_component_spec("fitness.weight_trend").actions["log_weight"].capability
+        == "fitness.log_weight"
+    )
+    assert (
+        get_view_component_spec("fitness.deficit").actions["log_workout"].capability
+        == "fitness.log_workout"
+    )
+    assert (
+        get_view_component_spec("nutrition.log").actions["log_meal"].capability
+        == "nutrition.log_meal"
+    )
+
+
 @pytest.mark.asyncio
 async def test_fitness_deficit_capability_returns_the_existing_chart_for_conversation(
     db, sample_user

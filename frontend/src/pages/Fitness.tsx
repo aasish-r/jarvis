@@ -1,25 +1,25 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { DayMealsList } from "../components/DayMealsList";
 import { DayWorkoutsList } from "../components/DayWorkoutsList";
+import { DietChart } from "../components/DietChart";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
 import { FitnessHeader } from "../components/FitnessHeader";
 import { FitnessStatRow } from "../components/FitnessStatRow";
-import { DeficitChart } from "../components/DeficitChart";
-import { DietChart } from "../components/DietChart";
 import { MealDatePicker } from "../components/MealDatePicker";
 import { PendingMealCard } from "../components/PendingMealCard";
 import { ProfileSetupBanner } from "../components/ProfileSetupBanner";
-import { WeightChart } from "../components/WeightChart";
 import { WorkoutHeatmap } from "../components/WorkoutHeatmap";
 import { useApproveSuggestion } from "../hooks/useApproveSuggestion";
 import { useCapture } from "../hooks/useCapture";
+import { useDeficitSeries } from "../hooks/useDeficitSeries";
 import { useFitnessDashboard } from "../hooks/useFitnessDashboard";
 import { useMealsByDate } from "../hooks/useMealsByDate";
 import { useProfile } from "../hooks/useProfile";
 import { useUpdateSuggestion } from "../hooks/useUpdateSuggestion";
+import { ViewComponentHost, type NutritionLogMeal } from "../viewComponents";
 import api from "../api/client";
 import { todayLocalIso } from "../lib/dates";
+import type { NutritionLogWithIngredients } from "../types/fitness";
 import type { Suggestion } from "../types/api";
 
 function todayIso() {
@@ -28,6 +28,28 @@ function todayIso() {
 
 function isValidIsoDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+// The Workspace and the Pane render the same `nutrition.log` View Component;
+// this only reshapes the richer day response into its payload contract.
+function toNutritionLogMeals(
+  meals: NutritionLogWithIngredients[],
+): NutritionLogMeal[] {
+  return meals.map((meal) => ({
+    id: meal.id,
+    date: meal.date,
+    meal_type: meal.meal_type,
+    meal_name: meal.meal_name,
+    description:
+      meal.ingredients
+        .map((ingredient) => ingredient.name)
+        .filter(Boolean)
+        .join(", ") ||
+      meal.meal_name ||
+      meal.meal_type,
+    total_kcal: meal.total_kcal,
+    is_skipped: meal.is_skipped,
+  }));
 }
 
 export function Fitness() {
@@ -53,6 +75,7 @@ export function Fitness() {
   }
 
   const { data: dashboard } = useFitnessDashboard(selectedDate);
+  const { data: deficit } = useDeficitSeries("7d");
 
   // Meal list query follows the selected physical day. Returns full
   // NutritionLogWithIngredients per /api/fitness/meals.
@@ -65,9 +88,9 @@ export function Fitness() {
   const [pending, setPending] = useState<Suggestion[]>([]);
 
   const showProfileBanner = profile && !profile.is_complete;
-  // Pass the full NutritionLogWithIngredients[] from /api/fitness/meals straight
-  // through. No reshaping — DayMealsList expects this shape directly. While the
-  // fetch is in flight, render an empty list so the picker stays responsive.
+  // The full NutritionLogWithIngredients[] from /api/fitness/meals is mapped to
+  // the nutrition.log View Component's payload. While the fetch is in flight,
+  // render an empty list so the picker stays responsive.
   const meals = mealDayMeals?.meals ?? [];
 
   return (
@@ -130,22 +153,43 @@ export function Fitness() {
               }
             />
           )}
-          <WeightChart />
+
+          <section className="mb-6" data-testid="fitness-weight-trend-section">
+            <ViewComponentHost
+              componentId="fitness.weight_trend"
+              payload={{ window: "30d" }}
+            />
+          </section>
+
+          <section className="mb-6" data-testid="fitness-deficit-section">
+            <ViewComponentHost
+              componentId="fitness.deficit"
+              payload={{ window: "7d", summary: deficit?.summary }}
+            />
+          </section>
+
           <DietChart />
-          <DeficitChart />
           <WorkoutHeatmap />
-          <DayMealsList
-            selectedDate={selectedDate}
-            today={today}
-            headerControl={
+
+          <section className="mb-6" data-testid="fitness-nutrition-log-section">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xs uppercase tracking-wide text-text-dim">
+                Meals
+              </h2>
               <MealDatePicker
                 selectedDate={selectedDate}
                 today={today}
                 onSelect={setSelectedDate}
               />
-            }
-            meals={mealsLoading ? [] : meals}
-          />
+            </div>
+            <ViewComponentHost
+              componentId="nutrition.log"
+              payload={{
+                date: selectedDate,
+                meals: mealsLoading ? [] : toNutritionLogMeals(meals),
+              }}
+            />
+          </section>
       </>
     </div>
   );

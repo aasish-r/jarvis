@@ -8,6 +8,10 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import {
+  ViewActionsProvider,
+  type ViewActions,
+} from "../../viewComponents/ViewActionsContext";
 
 vi.mock("../../api/fitness", () => ({
   getDashboard: vi.fn(async () => ({
@@ -166,6 +170,25 @@ function wrap(initial = "/fitness") {
   );
 }
 
+function wrapWithActions(invokeAction: ViewActions["invokeAction"]) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const actions: ViewActions = {
+    approvePending: vi.fn(async () => {}),
+    rejectPending: vi.fn(async () => {}),
+    undoAction: vi.fn(async () => {}),
+    invokeAction,
+  };
+  return (
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/fitness"]}>
+        <ViewActionsProvider value={actions}>
+          <Fitness />
+        </ViewActionsProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
 describe("Fitness page", () => {
   it("shows imported daily steps in the Physical dashboard", async () => {
     vi.mocked(getDashboard).mockResolvedValueOnce({
@@ -217,11 +240,10 @@ describe("Fitness page", () => {
     expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
   });
 
-  it("opens the editor on a portioned meal with the parenthetical and recipe-view ingredients", async () => {
+  it("renders the nutrition.log View Component from the day's meals", async () => {
     // Override the default `{ meals: [] }` mock for this case only — assert that
-    // the full NutritionLogWithIngredients (with non-null portion fields and
-    // populated ingredients) flows from /api/fitness/meals -> useMealsByDate
-    // -> Fitness.tsx -> DayMealsList -> MealIngredientEditForm.
+    // the full NutritionLogWithIngredients flows from /api/fitness/meals ->
+    // useMealsByDate -> Fitness.tsx -> the registered nutrition.log component.
     vi.mocked(getMeals).mockResolvedValueOnce({
       meals: [
         {
@@ -263,27 +285,12 @@ describe("Fitness page", () => {
 
     render(wrap("/fitness?date=2026-05-20"));
 
-    // Wait for the meal title to appear (proves the hook delivered data).
+    // The meal title proves the hook delivered data into the registered view.
     const mealTitle = await screen.findByText(/paneer salad/i);
     expect(mealTitle).toBeInTheDocument();
-
-    // Click the meal row to expand the ingredients/edit panel.
-    fireEvent.click(mealTitle);
-
-    // Click Edit to open the editor.
-    const editBtn = await screen.findByRole("button", { name: /^edit$/i });
-    fireEvent.click(editBtn);
-
-    // Parenthetical proves prepared_total_g + consumed_g made it through. Source
-    // value is "250g of 501.5g"; JS Math.round(501.5) === 502, so the rendered
-    // text is "(250g of 502g)". Assert on the rendered (rounded) form.
-    expect(await screen.findByText(/250g of 502g/)).toBeInTheDocument();
-
-    // The ingredient row is visible — proves ingredients[] is no longer empty.
-    // (Match by exact text "paneer" within the ingredient list span; the meal
-    // title above contains "paneer salad" which is a different element.)
-    const ingredientName = await screen.findByText("paneer");
-    expect(ingredientName).toBeInTheDocument();
+    expect(screen.getByTestId("nutrition-log-view")).toHaveTextContent(
+      "414.8 kcal",
+    );
   });
 
   it("uses the selected date for the physical day dashboard and capture submission", async () => {
@@ -321,7 +328,8 @@ describe("Fitness page", () => {
 
     render(wrap("/fitness?date=2026-05-20"));
 
-    expect(await screen.findByText(/meals · wed, may 20/i)).toBeInTheDocument();
+    expect(await screen.findByTestId("nutrition-log-view")).toBeInTheDocument();
+    expect(screen.getByLabelText("Pick meal date")).toHaveValue("2026-05-20");
     await waitFor(() =>
       expect(getDashboard).toHaveBeenCalledWith("2026-05-20"),
     );
@@ -351,5 +359,33 @@ describe("Fitness page", () => {
     });
     expect(getDashboard).toHaveBeenCalledWith("2026-05-20");
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
+  });
+
+  it("composes the registered health View Components in the Workspace", async () => {
+    render(wrap());
+
+    expect(await screen.findByTestId("weight-trend-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("deficit-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("nutrition-log-view")).toBeInTheDocument();
+  });
+
+  it("logs weight inline from the Workspace through the trust spine", async () => {
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+
+    render(wrapWithActions(invokeAction));
+
+    fireEvent.change(
+      await screen.findByLabelText("Log today's weight (kg)"),
+      { target: { value: "80.2" } },
+    );
+    fireEvent.click(screen.getByTestId("weight-log-submit"));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "fitness.weight_trend",
+        "log_weight",
+        { weight_kg: 80.2 },
+      ),
+    );
   });
 });
