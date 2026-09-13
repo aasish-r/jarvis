@@ -41,7 +41,17 @@ from app.ai.capabilities.nutrition import (
     log_meal_capability,
     nutrition_log_capability,
 )
-from app.ai.capabilities.planner import plan_day_capability, resolve_session_capability
+from app.ai.capabilities.planner import (
+    accept_block_capability,
+    create_slot_capability,
+    delete_slot_capability,
+    plan_day_capability,
+    reject_block_capability,
+    resolve_session_capability,
+    restore_session_capability,
+    restore_slot_capability,
+    update_slot_capability,
+)
 from app.ai.capabilities.routing import CapabilityRouter, RoutingDecision
 from app.ai.capabilities.settings import (
     read_settings_capability,
@@ -115,6 +125,13 @@ def build_default_registry() -> CapabilityRegistry:
             restore_task_capability,
             plan_day_capability,
             resolve_session_capability,
+            create_slot_capability,
+            update_slot_capability,
+            delete_slot_capability,
+            restore_slot_capability,
+            accept_block_capability,
+            reject_block_capability,
+            restore_session_capability,
             list_goals_capability,
             create_goal_capability,
             update_goal_capability,
