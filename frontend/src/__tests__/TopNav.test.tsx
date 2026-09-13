@@ -59,6 +59,7 @@ describe("TopNav", () => {
       "/fitness",
     );
     expect(screen.getByRole("link", { name: "Mental" })).toHaveAttribute("href", "/mental-health");
+    expect(screen.getByRole("link", { name: "Sleep" })).toHaveAttribute("href", "/sleep");
     expect(screen.getByRole("link", { name: "Wholistic Health View" })).toHaveAttribute("href", "/health");
 
     fireEvent.mouseEnter(screen.getByRole("link", { name: /planner/i }));

@@ -15,7 +15,9 @@ from app.domains.assistant_actions.models import AssistantAction, PendingAction
 from app.domains.fitness.weight_models import WeightLog
 from app.domains.goals import service as goals_service
 from app.domains.guidelines import service as guidelines_service
+from app.domains.mental.models import MentalFitnessLog
 from app.domains.settings.service import get_or_create
+from app.domains.sleep.models import SleepLog
 from app.domains.tasks.models import Task
 
 
@@ -198,6 +200,93 @@ async def test_unknown_params_are_rejected(client, db, sample_user):
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_sleep_log_action_is_allowlisted_and_applies(client, db, sample_user):
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="sleep.summary",
+        action_id="log",
+        params={"quality_score": 4, "bed_time": "23:00", "wake_time": "07:00"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "executed"
+    assert [view["component_id"] for view in body["views"]] == ["sleep.summary"]
+
+    logs = (
+        (await db.execute(select(SleepLog).where(SleepLog.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(logs) == 1
+    assert logs[0].quality_score == 4
+    assert logs[0].status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_mental_log_action_is_allowlisted_and_applies(client, db, sample_user):
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="mental.mood",
+        action_id="log",
+        params={"session_type": "meditation", "mood_score": 7},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "executed"
+    assert [view["component_id"] for view in body["views"]] == ["mental.mood"]
+
+    logs = (
+        (
+            await db.execute(
+                select(MentalFitnessLog).where(MentalFitnessLog.user_id == sample_user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(logs) == 1
+    assert logs[0].session_type == "meditation"
+    assert logs[0].mood_score == 7
+
+
+@pytest.mark.asyncio
+async def test_non_allowlisted_action_on_sleep_view_is_rejected(client, db, sample_user):
+    # `sleep.delete_log` exists, but only `log` is on sleep.summary's allowlist.
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="sleep.summary",
+        action_id="delete",
+        params={"log_id": "whatever"},
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_unknown_params_on_sleep_log_action_are_rejected(client, db, sample_user):
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="sleep.summary",
+        action_id="log",
+        params={"quality_score": 4, "bogus": True},
+    )
+
+    assert response.status_code == 422
+    logs = (
+        (await db.execute(select(SleepLog).where(SleepLog.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert logs == []
 
 
 @pytest.mark.asyncio
