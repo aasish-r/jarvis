@@ -25,6 +25,7 @@ export * from "./GuidelineListView";
 export * from "./ConfirmationCard";
 export * from "./DayPlanView";
 export * from "./ViewActionsContext";
+export * from "./WorkspaceView";
 export * from "./WeightTrendView";
 export * from "./DeficitView";
 export * from "./NutritionLogView";
@@ -130,12 +131,18 @@ function registerDefaultViewComponents(): void {
     title: "Sleep",
     form: "both",
     component: SleepView,
+    actions: {
+      log: { capability: "sleep.log", label: "Log sleep" },
+    },
   });
   registerViewComponent<MoodViewPayload>({
     id: "mental.mood",
     title: "Mood",
     form: "both",
     component: MoodView,
+    actions: {
+      log: { capability: "mental.log_session", label: "Log session" },
+    },
   });
 }
 

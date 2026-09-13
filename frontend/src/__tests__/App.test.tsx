@@ -21,6 +21,10 @@ vi.mock("../pages/HealthVisitBrief", () => ({
   HealthVisitBrief: () => <h1>Visit brief page</h1>,
 }));
 
+vi.mock("../pages/Sleep", () => ({
+  Sleep: () => <h1>Sleep workspace page</h1>,
+}));
+
 describe("App", () => {
   it("routes authenticated visit briefs to their page", () => {
     window.history.pushState({}, "", "/health/visit-brief?domain=physical");
@@ -29,6 +33,16 @@ describe("App", () => {
 
     expect(
       screen.getByRole("heading", { name: "Visit brief page" }),
+    ).toBeInTheDocument();
+  });
+
+  it("routes the Sleep workspace deep link to its page", () => {
+    window.history.pushState({}, "", "/sleep");
+
+    render(<App />);
+
+    expect(
+      screen.getByRole("heading", { name: "Sleep workspace page" }),
     ).toBeInTheDocument();
   });
 });
