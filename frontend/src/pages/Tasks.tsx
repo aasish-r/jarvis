@@ -1,207 +1,282 @@
-import { useQuery } from "@tanstack/react-query";
+import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { listOpenTasks } from "../api/tasks";
+import { reorderTask } from "../api/tasks";
+import { DaySection } from "../components/DaySection";
+import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
 import { TaskDetailModal } from "../components/TaskDetailModal";
+import { WeekStrip } from "../components/WeekStrip";
+import { WorkspaceDnd } from "../components/WorkspaceDnd";
 import { TasksWorkspaceProvider } from "../contexts/TasksWorkspaceContext";
-import { useBacklog } from "../hooks/useBacklog";
 import { useBoardTasks } from "../hooks/useBoardTasks";
+import { useScheduleTask } from "../hooks/useScheduleTask";
+import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
-import type { TaskResponse } from "../types/tasks";
-import type { TaskListViewItem } from "../viewComponents";
+import type { LifeArea } from "../types/api";
+import type { BoardTasks, TaskResponse } from "../types/tasks";
 import {
   getViewComponent,
-  TaskBacklogView,
   TaskBoardView,
-  TaskListView,
-  TaskTodayView,
   WorkspaceView,
 } from "../viewComponents";
 
-type TasksWorkspaceView = "list" | "board" | "backlog" | "today";
-
-const VIEWS: { key: TasksWorkspaceView; label: string }[] = [
-  { key: "list", label: "List" },
-  { key: "board", label: "Board" },
-  { key: "backlog", label: "Backlog" },
-  { key: "today", label: "Today" },
-];
-
-function parseView(value: string | null): TasksWorkspaceView {
-  return value === "list" ||
-    value === "board" ||
-    value === "backlog" ||
-    value === "today"
-    ? value
-    : "board";
+function getMonday(date: Date): Date {
+  const day = date.getDay();
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate() - day + (day === 0 ? -6 : 1),
+  );
 }
 
-/**
- * The Tasks Workspace. It composes the registered `tasks.list` / `tasks.board` /
- * `tasks.backlog` / `tasks.today` View Components so the Pane and the Workspace
- * share one implementation; the heavy affordances (detail editor, quick add,
- * and drag-and-drop) live only here. The route deep-links into it and `?view=`
- * selects the section.
- */
+function matchesLifeArea(
+  task: { life_area?: LifeArea },
+  area: LifeArea | null,
+) {
+  return area === null || (task.life_area ?? "personal") === area;
+}
+
+function filterBoard(
+  board: BoardTasks,
+  goalId: string | null,
+  area: LifeArea | null,
+): BoardTasks {
+  const matches = (task: TaskResponse) =>
+    (!goalId || task.goal_id === goalId) && matchesLifeArea(task, area);
+  return {
+    pending_review: board.pending_review.filter(matches),
+    confirmed: board.confirmed.filter(matches),
+    scheduled: board.scheduled.filter(matches),
+    in_progress: board.in_progress.filter(matches),
+    done: board.done.filter(matches),
+    skipped: board.skipped.filter(matches),
+  };
+}
+
 export function Tasks() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const view = parseView(searchParams.get("view"));
-  const today = formatLocalDate(new Date());
-
-  const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
-  const [showQuickAdd, setShowQuickAdd] = useState(false);
-
-  const {
-    data: openTasks = [],
-    isLoading: listLoading,
-    refetch: refreshList,
-  } = useQuery({ queryKey: ["openTasks"], queryFn: listOpenTasks });
-
+  const view = searchParams.get("view") === "board" ? "board" : "week";
+  const isBoard = view === "board";
+  const goalFilter = searchParams.get("goal");
+  const areaParam = searchParams.get("area");
+  const lifeAreaFilter: LifeArea | null =
+    areaParam === "work" || areaParam === "personal" ? areaParam : null;
+  const monday = useMemo(() => getMonday(new Date()), []);
+  const weekStart = formatLocalDate(monday);
+  const { tasks, loading, refresh: refreshWeek } = useWeekTasks(weekStart);
   const {
     board,
     loading: boardLoading,
     refresh: refreshBoard,
   } = useBoardTasks();
+  const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
+  const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const today = formatLocalDate(new Date());
+  const boardDef = getViewComponent("tasks.board");
 
-  const {
-    tasks: backlog,
-    loading: backlogLoading,
-    refresh: refreshBacklog,
-  } = useBacklog();
-
-  const todayTasks = useMemo(
-    () => (board.scheduled ?? []).filter((t) => t.scheduled_date === today),
-    [board.scheduled, today],
+  const days = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, index) => {
+        const date = new Date(monday);
+        date.setDate(date.getDate() + index);
+        return formatLocalDate(date);
+      }),
+    [monday],
+  );
+  const tasksByDay = useMemo(() => {
+    const result: Record<string, TaskResponse[]> = Object.fromEntries(
+      days.map((date) => [date, []]),
+    );
+    for (const task of tasks) {
+      if (
+        task.status !== "skipped" &&
+        (!goalFilter || task.goal_id === goalFilter) &&
+        matchesLifeArea(task, lifeAreaFilter) &&
+        task.scheduled_date &&
+        result[task.scheduled_date]
+      )
+        result[task.scheduled_date].push(task);
+    }
+    return result;
+  }, [days, goalFilter, lifeAreaFilter, tasks]);
+  const filteredBoard = useMemo(
+    () => filterBoard(board, goalFilter, lifeAreaFilter),
+    [board, goalFilter, lifeAreaFilter],
   );
 
-  const refreshAll = useCallback(() => {
-    void refreshList();
-    void refreshBoard();
-    void refreshBacklog();
-  }, [refreshList, refreshBoard, refreshBacklog]);
-
-  const openTaskDetail = useCallback((task: TaskListViewItem) => {
-    setDetailTask(task as TaskResponse);
-  }, []);
-
-  function setView(next: TasksWorkspaceView) {
+  function setView(next: "week" | "board") {
     const params = new URLSearchParams(searchParams);
-    if (next === "board") params.delete("view");
-    else params.set("view", next);
+    if (next === "board") params.set("view", "board");
+    else params.delete("view");
     setSearchParams(params, { replace: true });
   }
 
-  const listDef = getViewComponent("tasks.list");
-  const boardDef = getViewComponent("tasks.board");
-  const backlogDef = getViewComponent("tasks.backlog");
-  const todayDef = getViewComponent("tasks.today");
+  function setGoalFilter(goalId: string | null) {
+    const params = new URLSearchParams(searchParams);
+    if (goalId) params.set("goal", goalId);
+    else params.delete("goal");
+    setSearchParams(params, { replace: true });
+  }
+
+  function setLifeAreaFilter(area: LifeArea | null) {
+    const params = new URLSearchParams(searchParams);
+    if (area) params.set("area", area);
+    else params.delete("area");
+    setSearchParams(params, { replace: true });
+  }
+
+  const handleWeekDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      const source = event.active.data.current as
+        | Record<string, unknown>
+        | undefined;
+      const target = event.over?.data.current as
+        | Record<string, unknown>
+        | undefined;
+      if (!source || !target) return;
+      const task = source.task as TaskResponse;
+      const targetTask = target.task as TaskResponse | undefined;
+      if (
+        source.type === "scheduled" &&
+        target.type === "scheduled" &&
+        targetTask &&
+        targetTask.scheduled_date === task.scheduled_date &&
+        targetTask.id !== task.id
+      ) {
+        const dayTasks = tasksByDay[task.scheduled_date ?? ""] ?? [];
+        const fromIndex = dayTasks.findIndex((item) => item.id === task.id);
+        const toIndex = dayTasks.findIndex((item) => item.id === targetTask.id);
+        if (fromIndex >= 0 && toIndex >= 0)
+          await reorderTask(
+            task.id,
+            toIndex > fromIndex
+              ? { after_task_id: targetTask.id }
+              : { before_task_id: targetTask.id },
+          );
+        return;
+      }
+      if (target.zone === "day") {
+        const date = target.date as string;
+        if (source.type === "backlog") schedule({ task, date });
+        else if (source.type === "scheduled" && task.scheduled_date !== date)
+          reschedule({ task, date });
+      } else if (target.zone === "backlog" && source.type === "scheduled") {
+        unschedule({ task });
+      }
+    },
+    [reschedule, schedule, tasksByDay, unschedule],
+  );
 
   return (
-    <TasksWorkspaceProvider openTaskDetail={openTaskDetail}>
-      <div
-        className={
-          view === "board"
-            ? "flex flex-col h-[calc(100vh-100px)]"
-            : "max-w-[640px] mx-auto"
-        }
-      >
-        <div className="mb-4 flex items-center justify-between gap-4">
-          <div
-            className="flex items-baseline gap-1"
-            role="tablist"
-            aria-label="Tasks view"
-          >
-            {VIEWS.map(({ key, label }) => (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={view === key}
-                onClick={() => setView(key)}
-                className={`font-serif text-hero font-normal tracking-tight px-1 transition-colors ${
-                  view === key
-                    ? "text-text-primary"
-                    : "text-text-disabled hover:text-text-muted"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+    <TasksWorkspaceProvider openTaskDetail={setDetailTask}>
+      <div className={isBoard ? "flex h-full min-h-0 flex-col" : "py-8"}>
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-baseline gap-4">
+            <div
+              className="hidden items-baseline gap-1 md:flex"
+              role="tablist"
+              aria-label="Tasks view"
+            >
+              {(["week", "board"] as const).map((option) => (
+                <button
+                  key={option}
+                  role="tab"
+                  aria-selected={view === option}
+                  onClick={() => setView(option)}
+                  className={`px-1 font-serif text-hero font-normal tracking-tight transition-colors ${view === option ? "text-text-primary" : "text-text-disabled hover:text-text-muted"}`}
+                >
+                  {option === "week" ? "Week" : "Board"}
+                </button>
+              ))}
+            </div>
+            {isBoard && (
+              <span className="text-xs text-text-dim">by status</span>
+            )}
           </div>
           <button
             onClick={() => setShowQuickAdd(true)}
-            className="bg-text-primary text-bg-page px-4 py-2 rounded-md text-xs font-medium"
+            className="rounded-md bg-text-primary px-4 py-2 text-xs font-medium text-bg-page"
           >
             + Add
           </button>
         </div>
-
-        <WorkspaceView onAction={refreshAll}>
-          {view === "list" &&
-            (listLoading ? (
-              <p className="text-text-dim text-sm italic">Loading tasks…</p>
-            ) : (
-              <TaskListView
-                payload={{ tasks: openTasks }}
-                componentId={listDef?.id}
-                actions={listDef?.actions}
-                onOpenDetail={openTaskDetail}
-                onActionComplete={refreshAll}
-              />
-            ))}
-
-          {view === "board" &&
-            (boardLoading ? (
-              <p className="text-text-dim text-sm italic">Loading board…</p>
+        <div className="mb-4 flex items-center gap-2">
+          {([null, "work", "personal"] as const).map((area) => (
+            <button
+              key={area ?? "all"}
+              type="button"
+              onClick={() => setLifeAreaFilter(area)}
+              className={`rounded-full border px-3 py-1.5 text-label transition-colors ${lifeAreaFilter === area ? "border-accent-gold bg-accent-gold-pale text-text-primary" : "border-transparent bg-bg-chip text-text-muted hover:bg-border-subtle"}`}
+            >
+              {area === null ? "All" : area === "work" ? "Work" : "Personal"}
+            </button>
+          ))}
+        </div>
+        <GoalFilterBar
+          value={goalFilter}
+          onChange={setGoalFilter}
+          lifeArea={lifeAreaFilter}
+        />
+        {isBoard ? (
+          <WorkspaceView onAction={() => void refreshBoard()}>
+            {boardLoading ? (
+              <p className="text-sm italic text-text-dim">Loading tasks…</p>
             ) : (
               <TaskBoardView
-                payload={{ board }}
+                payload={{ board: filteredBoard }}
                 componentId={boardDef?.id}
                 actions={boardDef?.actions}
-                onOpenDetail={openTaskDetail}
-                onActionComplete={refreshAll}
+                onOpenDetail={setDetailTask}
+                onActionComplete={() => void refreshBoard()}
               />
-            ))}
-
-          {view === "backlog" &&
-            (backlogLoading ? (
-              <p className="text-text-dim text-sm italic">Loading backlog…</p>
-            ) : (
-              <TaskBacklogView
-                payload={{ tasks: backlog }}
-                componentId={backlogDef?.id}
-                actions={backlogDef?.actions}
-                onOpenDetail={openTaskDetail}
-                onActionComplete={refreshAll}
-              />
-            ))}
-
-          {view === "today" && (
-            <TaskTodayView
-              payload={{ date: today, tasks: todayTasks }}
-              componentId={todayDef?.id}
-              actions={todayDef?.actions}
-              onOpenDetail={openTaskDetail}
-              onActionComplete={refreshAll}
-            />
-          )}
-        </WorkspaceView>
-
+            )}
+          </WorkspaceView>
+        ) : (
+          <WorkspaceDnd onDragEnd={handleWeekDragEnd}>
+            <div className="mx-auto max-w-[640px]">
+              <WeekStrip weekStart={monday} />
+              {loading ? (
+                <p className="text-sm italic text-text-dim">Loading tasks…</p>
+              ) : (
+                days
+                  .filter(
+                    (date) =>
+                      (tasksByDay[date]?.length ?? 0) > 0 || date >= today,
+                  )
+                  .map((date) => (
+                    <DaySection
+                      key={date}
+                      date={date}
+                      tasks={tasksByDay[date] ?? []}
+                      isToday={date === today}
+                      onUpdate={() => void refreshWeek()}
+                      onOpenDetail={setDetailTask}
+                    />
+                  ))
+              )}
+            </div>
+          </WorkspaceDnd>
+        )}
         {showQuickAdd && (
           <QuickAddModal
             onClose={() => setShowQuickAdd(false)}
             onCreated={() => {
               setShowQuickAdd(false);
-              refreshAll();
+              void refreshBoard();
+              void refreshWeek();
             }}
           />
         )}
-
         {detailTask && (
           <TaskDetailModal
             task={detailTask}
             onClose={() => setDetailTask(null)}
-            onUpdate={refreshAll}
+            onUpdate={() => {
+              void refreshBoard();
+              void refreshWeek();
+            }}
           />
         )}
       </div>
@@ -209,5 +284,4 @@ export function Tasks() {
   );
 }
 
-// Retained for the route's default export contract.
 export default Tasks;

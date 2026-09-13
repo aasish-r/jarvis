@@ -32,11 +32,18 @@ describe("Health View Components", () => {
         "fitness.weight_trend",
         "fitness.deficit",
         "nutrition.log",
-        "sleep.summary",
-        "mental.mood",
       ]),
     );
     expect(getViewComponent("fitness.weight_trend")).toBeDefined();
+    expect(
+      getViewComponent("fitness.weight_trend")?.actions?.log_weight,
+    ).toBeUndefined();
+    expect(
+      getViewComponent("fitness.deficit")?.actions?.log_workout,
+    ).toBeUndefined();
+    expect(
+      getViewComponent("nutrition.log")?.actions?.log_meal,
+    ).toBeUndefined();
   });
 
   it("renders the deficit summary supplied by Conversation", () => {
@@ -163,48 +170,5 @@ describe("Health View Components", () => {
     expect(screen.getByTestId("nutrition-log-view")).toHaveTextContent(
       "450 kcal",
     );
-  });
-
-  it("renders sleep from real logs", () => {
-    render(
-      <ViewComponentHost
-        componentId="sleep.summary"
-        payload={{
-          logs: [
-            {
-              id: "s1",
-              date: "2026-09-11",
-              bed_time: "23:00",
-              wake_time: "07:00",
-              quality_score: 4,
-            },
-          ],
-        }}
-      />,
-    );
-
-    expect(screen.getByTestId("sleep-view")).toHaveTextContent("quality 4/5");
-    expect(screen.getByTestId("sleep-view")).toHaveTextContent("23:00");
-  });
-
-  it("renders mood from real logs", () => {
-    render(
-      <ViewComponentHost
-        componentId="mental.mood"
-        payload={{
-          logs: [
-            {
-              id: "x1",
-              date: "2026-09-11",
-              session_type: "meditation",
-              mood_score: 7,
-            },
-          ],
-        }}
-      />,
-    );
-
-    expect(screen.getByTestId("mood-view")).toHaveTextContent("meditation");
-    expect(screen.getByTestId("mood-view")).toHaveTextContent("mood 7/10");
   });
 });

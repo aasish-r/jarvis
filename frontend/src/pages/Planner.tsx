@@ -1,5 +1,12 @@
 import type { DragEndEvent } from "@dnd-kit/core";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
@@ -24,7 +31,13 @@ import { cancelSlot, snoozeSlot } from "../api/planner";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { DayPlanView, getViewComponent } from "../viewComponents";
 import type { LifeArea } from "../types/api";
-import type { AiPlanResponse, SlotCreateRequest, SlotUpdateRequest, TaskSummaryOut, TimeBlockOut } from "../types/planner";
+import type {
+  AiPlanResponse,
+  SlotCreateRequest,
+  SlotUpdateRequest,
+  TaskSummaryOut,
+  TimeBlockOut,
+} from "../types/planner";
 
 type LifeAreaFilter = "all" | LifeArea;
 
@@ -85,8 +98,16 @@ export function Planner() {
   );
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
-  const { createSlot, updateSlot, updateSlotAsync, deleteSlot } = usePlannerSlots(selectedDate);
-  const { startFocus, finishFocus, isStarting, isFinishing, startError, finishError } = useFocusSession(selectedDate);
+  const { createSlot, updateSlot, updateSlotAsync, deleteSlot } =
+    usePlannerSlots(selectedDate);
+  const {
+    startFocus,
+    finishFocus,
+    isStarting,
+    isFinishing,
+    startError,
+    finishError,
+  } = useFocusSession(selectedDate);
   const { settings, update: updateSettings } = useSettings();
   const { user } = useAuth();
   const { data: goals = [] } = useGoals();
@@ -106,7 +127,12 @@ export function Planner() {
   } = useAiPlan(selectedDate, user?.id ?? "");
 
   useEffect(() => {
-    if (searchParams.get("from") !== "journal" || generatedFromJournal.current || !dayPlan) return;
+    if (
+      searchParams.get("from") !== "journal" ||
+      generatedFromJournal.current ||
+      !dayPlan
+    )
+      return;
     generatedFromJournal.current = true;
     generate();
   }, [dayPlan, generate, searchParams]);
@@ -152,9 +178,13 @@ export function Planner() {
   >(null);
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
   const [feedbackTarget, setFeedbackTarget] = useState<number | null>(null);
-  const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const [notificationMessage, setNotificationMessage] = useState<string | null>(
+    null,
+  );
   const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
-  const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(null);
+  const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(
+    null,
+  );
   const handledNotificationAction = useRef<string | null>(null);
   const notificationSlotId = searchParams.get("slot_id");
   const notificationAction = searchParams.get("action");
@@ -167,23 +197,27 @@ export function Planner() {
       !notificationSlotId ||
       !notificationAction ||
       notificationAction === "checkin"
-    ) return;
+    )
+      return;
     if (notificationAction !== "snooze" && notificationAction !== "cancel") {
       queueMicrotask(() =>
-        setNotificationMessage("This notification action is no longer available."),
+        setNotificationMessage(
+          "This notification action is no longer available.",
+        ),
       );
       return;
     }
     const key = `${notificationSlotId}:${notificationAction}`;
     if (handledNotificationAction.current === key) return;
     handledNotificationAction.current = key;
-    const run = notificationAction === "snooze"
-      ? snoozeSlot(notificationSlotId).then((result) =>
-          result.recommend_replan
-            ? "Moved 10 minutes later. Consider cancelling or replanning this slot."
-            : "Moved 10 minutes later.",
-        )
-      : cancelSlot(notificationSlotId).then(() => "Slot cancelled.");
+    const run =
+      notificationAction === "snooze"
+        ? snoozeSlot(notificationSlotId).then((result) =>
+            result.recommend_replan
+              ? "Moved 10 minutes later. Consider cancelling or replanning this slot."
+              : "Moved 10 minutes later.",
+          )
+        : cancelSlot(notificationSlotId).then(() => "Slot cancelled.");
     run
       .then((message) => {
         setNotificationMessage(message);
@@ -193,13 +227,27 @@ export function Planner() {
   }, [notificationAction, notificationSlotId, refetch]);
 
   useEffect(() => {
-    if (!notificationSlotId || notificationAction !== "checkin" || !dayPlan) return;
-    if (notificationBlock?.block_type === "focus" && notificationBlock.status === "planned") return;
-    queueMicrotask(() => setNotificationMessage("This slot was already changed."));
+    if (!notificationSlotId || notificationAction !== "checkin" || !dayPlan)
+      return;
+    if (
+      notificationBlock?.block_type === "focus" &&
+      notificationBlock.status === "planned"
+    )
+      return;
+    queueMicrotask(() =>
+      setNotificationMessage("This slot was already changed."),
+    );
     const next = new URLSearchParams(searchParams);
     next.delete("action");
     setSearchParams(next, { replace: true });
-  }, [dayPlan, notificationAction, notificationBlock, notificationSlotId, searchParams, setSearchParams]);
+  }, [
+    dayPlan,
+    notificationAction,
+    notificationBlock,
+    notificationSlotId,
+    searchParams,
+    setSearchParams,
+  ]);
 
   // Derive AI plan error from generateError or error response (no effect needed)
   // Hide while generating or dismissed
@@ -311,7 +359,7 @@ export function Planner() {
 
   if (loading || !dayPlan) {
     return (
-      <div className="flex h-[calc(100vh-56px)] items-center justify-center">
+      <div className="flex h-full min-h-0 items-center justify-center">
         <p className="text-label text-text-muted">Loading planner...</p>
       </div>
     );
@@ -330,181 +378,191 @@ export function Planner() {
     });
   };
 
-  const handleFinishedSlotUpdate = async (id: string, data: SlotUpdateRequest) => {
+  const handleFinishedSlotUpdate = async (
+    id: string,
+    data: SlotUpdateRequest,
+  ) => {
     await updateSlotAsync({ id, data });
     setFinishedBlockId(null);
     setFocusCheckinBlockId(id);
   };
 
   return (
-    <div className="relative h-[calc(100vh-56px)]">
+    <div className="relative h-full min-h-0">
       {/* Main planner layout. The Workspace owns drag-and-drop; a Pane that
           renders `planner.dayPlan` carries no drag affordances. */}
-      <WorkspaceDnd onDragEnd={handleDragEnd} renderOverlay={renderPlannerOverlay}>
-      <div
-        className={`flex h-full ${showSetupCard ? "opacity-25" : "opacity-100"} transition-opacity duration-300`}
+      <WorkspaceDnd
+        onDragEnd={handleDragEnd}
+        renderOverlay={renderPlannerOverlay}
       >
-        {/* Left: Task Rail */}
-        <TaskRail
-          unscheduledTasks={filteredTaskRailTasks}
-          guidelines={dayPlan.guidelines}
-          selectedDate={selectedDate}
-        />
-
-        {/* Center: Time Grid */}
-        <div className="flex-1 min-w-0 bg-bg-page flex flex-col relative">
-          <PlannerHeader
-            selectedDate={selectedDate}
-            onSelectDate={setSelectedDate}
-            onStartFocus={startFocus}
-            hasRunningFocus={hasRunningFocus}
-            isStartingFocus={isStarting}
-            startFocusError={startError}
-            runningFocusId={runningFocus?.id}
-            onFinishFocus={handleFinishFocus}
-            isFinishingFocus={isFinishing}
-            finishFocusError={finishError}
-          />
-
-          <div className="border-b border-border-subtle px-4 py-2">
-            <div className="flex items-center gap-2">
-              <span className="text-micro uppercase tracking-wider text-text-dim">
-                View
-              </span>
-              {LIFE_AREA_FILTERS.map((filter) => (
-                <button
-                  key={filter.value}
-                  type="button"
-                  onClick={() => setLifeAreaFilter(filter.value)}
-                  className={`rounded-full border px-3 py-1 text-label transition-colors ${
-                    lifeAreaFilter === filter.value
-                      ? "border-accent-gold bg-bg-card text-text-primary shadow-sm"
-                      : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
-                  }`}
-                  aria-pressed={lifeAreaFilter === filter.value}
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
+        <div
+          className={`flex h-full ${showSetupCard ? "opacity-25" : "opacity-100"} transition-opacity duration-300`}
+        >
+          {/* Left: Task Rail */}
+          <div className="hidden md:block group-data-[conversation=open]:hidden">
+            <TaskRail
+              unscheduledTasks={filteredTaskRailTasks}
+              guidelines={dayPlan.guidelines}
+              selectedDate={selectedDate}
+            />
           </div>
 
-          {/* Loading state */}
-          {loading && (
-            <div className="flex-1 flex items-center justify-center">
-              <p className="text-label text-text-muted">Loading...</p>
-            </div>
-          )}
+          {/* Center: Time Grid */}
+          <div className="flex-1 min-w-0 bg-bg-page flex flex-col relative">
+            <PlannerHeader
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              onStartFocus={startFocus}
+              hasRunningFocus={hasRunningFocus}
+              isStartingFocus={isStarting}
+              startFocusError={startError}
+              runningFocusId={runningFocus?.id}
+              onFinishFocus={handleFinishFocus}
+              isFinishingFocus={isFinishing}
+              finishFocusError={finishError}
+            />
 
-          {/* Error state (day plan load error) */}
-          {!loading && error && (
-            <div className="flex-1 flex items-center justify-center px-6">
-              <div className="bg-bg-card border border-border-default rounded-md p-4 max-w-sm">
-                <h2 className="text-accent-red font-medium text-sm">
-                  Couldn&apos;t load your plan
-                </h2>
-                <p className="text-sm text-text-muted mt-1">
-                  Check your connection and try again.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => refetch()}
-                  className="text-xs text-accent-gold hover:underline mt-2"
-                >
-                  Retry
-                </button>
+            <div className="border-b border-border-subtle px-4 py-2">
+              <div className="flex items-center gap-2">
+                <span className="text-micro uppercase tracking-wider text-text-dim">
+                  View
+                </span>
+                {LIFE_AREA_FILTERS.map((filter) => (
+                  <button
+                    key={filter.value}
+                    type="button"
+                    onClick={() => setLifeAreaFilter(filter.value)}
+                    className={`rounded-full border px-3 py-1 text-label transition-colors ${
+                      lifeAreaFilter === filter.value
+                        ? "border-accent-gold bg-bg-card text-text-primary shadow-sm"
+                        : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
+                    }`}
+                    aria-pressed={lifeAreaFilter === filter.value}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
 
-          {/* AI plan error card */}
-          {!loading && !error && aiPlanError && (
-            <PlanErrorCard
-              violations={aiPlanError.violations ?? []}
-              message={aiPlanError.message}
-              onRetry={() => {
-                setAiPlanDismissed(false); // Allow new errors to show after retry
-                generate();
-              }}
-              onDismiss={() => setAiPlanDismissed(true)}
-            />
-          )}
+            {/* Loading state */}
+            {loading && (
+              <div className="flex-1 flex items-center justify-center">
+                <p className="text-label text-text-muted">Loading...</p>
+              </div>
+            )}
 
-          {/* Bulk approve bar */}
-          {!loading && !error && proposal && hasPendingBlocks && (
-            <BulkApproveBar
-              totalBlocks={proposal.blocks.length}
-              resolvedCount={resolvedCount}
-              onApproveAll={approveAll}
-              onRejectAll={rejectAll}
-            />
-          )}
+            {/* Error state (day plan load error) */}
+            {!loading && error && (
+              <div className="flex-1 flex items-center justify-center px-6">
+                <div className="bg-bg-card border border-border-default rounded-md p-4 max-w-sm">
+                  <h2 className="text-accent-red font-medium text-sm">
+                    Couldn&apos;t load your plan
+                  </h2>
+                  <p className="text-sm text-text-muted mt-1">
+                    Check your connection and try again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => refetch()}
+                    className="text-xs text-accent-gold hover:underline mt-2"
+                  >
+                    Retry
+                  </button>
+                </div>
+              </div>
+            )}
 
-          {/* Time grid with data */}
-          {!loading && !error && (
-            <TimeGrid
-              scheduledBlocks={filteredScheduledBlocks}
-              gcalEvents={dayPlan?.gcal_events ?? []}
-              digitalWellbeing={dayPlan?.digital_wellbeing}
-              selectedDate={selectedDate}
-              goals={goals}
-              onCreateSlot={createSlot}
-              onDeleteBlock={deleteSlot}
-              onResizeBlock={(id, newEndsAt) =>
-                updateSlot({ id, data: { ends_at: newEndsAt } })
-              }
-              onUpdateBlock={(id, data) => updateSlot({ id, data })}
-              finishedBlockId={finishedBlockId}
-              onFinishedEditorClosed={() => setFinishedBlockId(null)}
-              onFinishedSlotUpdate={handleFinishedSlotUpdate}
-              proposedBlocks={proposal?.blocks}
-              visibleProposedBlockIndices={visibleProposedBlockIndices}
-              blockStatuses={blockStatuses}
-              onAcceptBlock={acceptBlock}
-              onRejectBlock={(index) => setFeedbackTarget(index)}
-              onHoverProposedBlock={setHighlightedBlockIndex}
-              highlightedBlockIndex={highlightedBlockIndex}
-              taskMap={taskMap}
-            />
-          )}
-
-          {/* Loading overlay during AI generation */}
-          <PlanLoadingOverlay visible={isGenerating} />
-        </div>
-
-        {/* Right: Reasoning Rail with Plan My Day button + proposal reasoning */}
-        <ReasoningRail
-          guidelines={dayPlan.guidelines}
-          digitalWellbeing={dayPlan.digital_wellbeing}
-          proposal={proposal}
-          blockStatuses={blockStatuses}
-          unscheduledTasks={dayPlan.unscheduled_tasks}
-          visibleProposedBlockIndices={visibleProposedBlockIndices}
-          onHoverBlock={setHighlightedBlockIndex}
-          highlightedBlockIndex={highlightedBlockIndex}
-          onGenerate={() => generate()}
-          isGenerating={isGenerating}
-          hasProposal={!!proposal}
-          softWarnings={generateResult?.soft_warnings}
-          question={generateResult?.question}
-          onAnswerQuestion={(answer) => generate(answer)}
-          proposalView={
-            proposal && dayPlanDef ? (
-              <DayPlanView
-                payload={{
-                  date: selectedDate,
-                  proposal,
-                  task_titles: taskMap,
-                  soft_warnings: generateResult?.soft_warnings,
-                  visible_block_indices: visibleProposedBlockIndices,
+            {/* AI plan error card */}
+            {!loading && !error && aiPlanError && (
+              <PlanErrorCard
+                violations={aiPlanError.violations ?? []}
+                message={aiPlanError.message}
+                onRetry={() => {
+                  setAiPlanDismissed(false); // Allow new errors to show after retry
+                  generate();
                 }}
-                componentId={dayPlanDef.id}
-                actions={dayPlanDef.actions}
+                onDismiss={() => setAiPlanDismissed(true)}
               />
-            ) : null
-          }
-        />
-      </div>
+            )}
+
+            {/* Bulk approve bar */}
+            {!loading && !error && proposal && hasPendingBlocks && (
+              <BulkApproveBar
+                totalBlocks={proposal.blocks.length}
+                resolvedCount={resolvedCount}
+                onApproveAll={approveAll}
+                onRejectAll={rejectAll}
+              />
+            )}
+
+            {/* Time grid with data */}
+            {!loading && !error && (
+              <TimeGrid
+                scheduledBlocks={filteredScheduledBlocks}
+                gcalEvents={dayPlan?.gcal_events ?? []}
+                digitalWellbeing={dayPlan?.digital_wellbeing}
+                selectedDate={selectedDate}
+                goals={goals}
+                onCreateSlot={createSlot}
+                onDeleteBlock={deleteSlot}
+                onResizeBlock={(id, newEndsAt) =>
+                  updateSlot({ id, data: { ends_at: newEndsAt } })
+                }
+                onUpdateBlock={(id, data) => updateSlot({ id, data })}
+                finishedBlockId={finishedBlockId}
+                onFinishedEditorClosed={() => setFinishedBlockId(null)}
+                onFinishedSlotUpdate={handleFinishedSlotUpdate}
+                proposedBlocks={proposal?.blocks}
+                visibleProposedBlockIndices={visibleProposedBlockIndices}
+                blockStatuses={blockStatuses}
+                onAcceptBlock={acceptBlock}
+                onRejectBlock={(index) => setFeedbackTarget(index)}
+                onHoverProposedBlock={setHighlightedBlockIndex}
+                highlightedBlockIndex={highlightedBlockIndex}
+                taskMap={taskMap}
+              />
+            )}
+
+            {/* Loading overlay during AI generation */}
+            <PlanLoadingOverlay visible={isGenerating} />
+          </div>
+
+          {/* Right: Reasoning Rail with Plan My Day button + proposal reasoning */}
+          <div className="hidden md:block group-data-[conversation=open]:hidden">
+            <ReasoningRail
+              guidelines={dayPlan.guidelines}
+              digitalWellbeing={dayPlan.digital_wellbeing}
+              proposal={proposal}
+              blockStatuses={blockStatuses}
+              unscheduledTasks={dayPlan.unscheduled_tasks}
+              visibleProposedBlockIndices={visibleProposedBlockIndices}
+              onHoverBlock={setHighlightedBlockIndex}
+              highlightedBlockIndex={highlightedBlockIndex}
+              onGenerate={() => generate()}
+              isGenerating={isGenerating}
+              hasProposal={!!proposal}
+              softWarnings={generateResult?.soft_warnings}
+              question={generateResult?.question}
+              onAnswerQuestion={(answer) => generate(answer)}
+              proposalView={
+                proposal && dayPlanDef ? (
+                  <DayPlanView
+                    payload={{
+                      date: selectedDate,
+                      proposal,
+                      task_titles: taskMap,
+                      soft_warnings: generateResult?.soft_warnings,
+                      visible_block_indices: visibleProposedBlockIndices,
+                    }}
+                    componentId={dayPlanDef.id}
+                    actions={dayPlanDef.actions}
+                  />
+                ) : null
+              }
+            />
+          </div>
+        </div>
       </WorkspaceDnd>
 
       {/* Setup card overlay */}
@@ -540,10 +598,15 @@ export function Planner() {
       {notificationBlock && !notificationAction && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
           <div className="w-full max-w-sm rounded-lg border border-border-default bg-bg-card p-4 shadow-floating">
-            <p className="text-tiny uppercase tracking-wider text-text-dim">Scheduled slot</p>
-            <p className="mt-1 text-base font-medium text-text-primary">{notificationBlock.title}</p>
+            <p className="text-tiny uppercase tracking-wider text-text-dim">
+              Scheduled slot
+            </p>
+            <p className="mt-1 text-base font-medium text-text-primary">
+              {notificationBlock.title}
+            </p>
             <p className="mt-1 text-sm text-text-muted">
-              {notificationBlock.starts_at.slice(11, 16)} – {notificationBlock.ends_at?.slice(11, 16) ?? "Running"}
+              {notificationBlock.starts_at.slice(11, 16)} –{" "}
+              {notificationBlock.ends_at?.slice(11, 16) ?? "Running"}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
