@@ -10,11 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
 
 const mockedConversation = vi.hoisted(() => ({
-  activeView: null as {
+  panelSet: [] as {
     component_id: string;
     title: string;
     params: Record<string, unknown>;
-  } | null,
+  }[],
 }));
 
 vi.mock("../hooks/useConversation", () => ({
@@ -26,10 +26,10 @@ vi.mock("../hooks/useConversation", () => ({
     thinking: false,
     error: null,
     isStreaming: false,
-    activeView: mockedConversation.activeView,
+    panelSet: mockedConversation.panelSet,
+    idleViews: [],
     send: vi.fn(),
     clear: vi.fn(),
-    closeView: vi.fn(),
     approvePending: vi.fn(),
     rejectPending: vi.fn(),
     undoAction: vi.fn(),
@@ -91,7 +91,7 @@ function renderShell(initialEntry: string) {
 describe("AppShell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedConversation.activeView = null;
+    mockedConversation.panelSet = [];
   });
 
   it("keeps the Conversation present alongside a workspace route", () => {
@@ -137,11 +137,13 @@ describe("AppShell", () => {
   });
 
   it("renders a destructive confirmation in the persistent Side Panel", () => {
-    mockedConversation.activeView = {
-      component_id: "assistant.confirmation",
-      title: "Confirm action",
-      params: { pending_action_id: "pending", summary: "Delete this task" },
-    };
+    mockedConversation.panelSet = [
+      {
+        component_id: "assistant.confirmation",
+        title: "Confirm action",
+        params: { pending_action_id: "pending", summary: "Delete this task" },
+      },
+    ];
     render(
       <MemoryRouter initialEntries={["/"]}>
         <Routes>
@@ -220,5 +222,29 @@ describe("AppShell", () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId("loc-path").textContent).toBe(pathBefore);
     expect(screen.getByTestId("loc-key").textContent).toBe(keyBefore);
+  });
+
+  it("renders every view in the Panel Set, in order", () => {
+    mockedConversation.panelSet = [
+      { component_id: "tasks.list", title: "Task list", params: { tasks: [] } },
+      { component_id: "goals.list", title: "Goal list", params: { goals: [] } },
+    ];
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route
+            path="/"
+            element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+          >
+            <Route index element={<div />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const panels = screen.getAllByTestId("view-panel");
+    expect(panels).toHaveLength(2);
+    expect(panels[0]).toHaveAttribute("data-component-id", "tasks.list");
+    expect(panels[1]).toHaveAttribute("data-component-id", "goals.list");
   });
 });

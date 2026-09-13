@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   approvePendingAction,
   clearConversation,
@@ -10,6 +10,25 @@ import {
   undoAction as undoActionRequest,
 } from "../api/conversation";
 import type { ViewReference } from "../types/conversation";
+
+/**
+ * Idle Panel Set seam. When the Side Panel is idle it renders the re-surfaced
+ * Companion Rail Widgets that already have View Component parity. Full rail
+ * parity is deferred to a later ticket, so this is intentionally empty for now;
+ * the Side Panel falls back to its empty prompt when both the Panel Set and
+ * this list are empty.
+ */
+const IDLE_VIEWS: ViewReference[] = [];
+
+/** Ordered, deduped by component id — a Panel Set holds at most one of each. */
+function dedupeByComponent(views: ViewReference[]): ViewReference[] {
+  const seen = new Set<string>();
+  return views.filter((view) => {
+    if (seen.has(view.component_id)) return false;
+    seen.add(view.component_id);
+    return true;
+  });
+}
 
 export function useConversation() {
   const queryClient = useQueryClient();
@@ -23,18 +42,26 @@ export function useConversation() {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [liveViews, setLiveViews] = useState<ViewReference[]>([]);
+  const [livePanelSet, setLivePanelSet] = useState<ViewReference[] | null>(null);
   const [liveConfirmations, setLiveConfirmations] = useState<ViewReference[]>([]);
-  const [activeView, setActiveView] = useState<ViewReference | null>(null);
-  const persistedView = conversation?.messages
-    .slice()
-    .reverse()
-    .find((message) => message.view_references?.length)?.view_references
-    ?.at(-1) ?? null;
-  const panelView = activeView ?? persistedView;
 
-  const selectView = useCallback((view: ViewReference) => setActiveView(view), []);
-  const closeView = useCallback(() => setActiveView(null), []);
+  // Reload rebuilds the Panel Set from the most recent assistant turn that
+  // rendered views — every view it emitted, in order, not just the last one.
+  const persistedPanelSet = useMemo(() => {
+    const lastViewTurn = conversation?.messages
+      .slice()
+      .reverse()
+      .find(
+        (message) =>
+          message.role === "assistant" &&
+          (message.view_references?.length ?? 0) > 0,
+      );
+    return dedupeByComponent(lastViewTurn?.view_references ?? []);
+  }, [conversation]);
+
+  // `livePanelSet` is null until a turn replaces the Panel Set; otherwise a
+  // text-only turn would blank a reloaded Panel Set instead of retaining it.
+  const panelSet = livePanelSet ?? persistedPanelSet;
 
   const refreshConversation = useCallback(
     () => queryClient.invalidateQueries({ queryKey: ["conversation"] }),
@@ -72,11 +99,11 @@ export function useConversation() {
       params: Record<string, unknown>,
     ) => {
       const result = await invokeActionRequest(componentId, actionId, params);
-      // A destructive action returns the confirmation View Reference; open it
-      // in the Side Panel. Writes come back with the persisted thread marker
-      // after the refresh below.
+      // A destructive action returns the confirmation View Reference; replace
+      // the Panel Set with it, mirroring a streamed confirmation. Writes come
+      // back with the persisted thread marker after the refresh below.
       if (result.views?.length) {
-        setActiveView(result.views[0]);
+        setLivePanelSet(dedupeByComponent(result.views));
       }
       await refreshConversation();
       return result;
@@ -90,9 +117,11 @@ export function useConversation() {
       setPendingUser(message);
       setThinking(true);
       setStreamingText("");
-      setLiveViews([]);
       setLiveConfirmations([]);
       setIsStreaming(true);
+      // The Panel Set is replaced once the first view of this turn arrives;
+      // a turn that emits none leaves the current set untouched.
+      const turnViews: ViewReference[] = [];
       try {
         await streamTurn(message, (event) => {
           if (event.type === "thinking") {
@@ -101,12 +130,11 @@ export function useConversation() {
             setThinking(false);
             setStreamingText((prev) => prev + event.text);
           } else if (event.type === "view") {
-            setLiveViews((prev) => [...prev, event.view]);
-            // Open the newest View Component in the side panel as it arrives.
-            setActiveView(event.view);
+            turnViews.push(event.view);
+            setLivePanelSet(dedupeByComponent(turnViews));
           } else if (event.type === "confirmation") {
             setLiveConfirmations((prev) => [...prev, event.view]);
-            setActiveView(event.view);
+            setLivePanelSet([event.view]);
           } else if (event.type === "error") {
             setError(event.message);
           }
@@ -121,7 +149,6 @@ export function useConversation() {
         setPendingUser(null);
         setStreamingText("");
         setThinking(false);
-        setLiveViews([]);
         setLiveConfirmations([]);
         setIsStreaming(false);
       }
@@ -131,7 +158,7 @@ export function useConversation() {
 
   const clear = useCallback(async () => {
     const fresh = await clearConversation();
-    setActiveView(null);
+    setLivePanelSet(null);
     queryClient.setQueryData(["conversation"], fresh);
   }, [queryClient]);
 
@@ -143,11 +170,9 @@ export function useConversation() {
     thinking,
     error,
     isStreaming,
-    liveViews,
     liveConfirmations,
-    activeView: panelView,
-    selectView,
-    closeView,
+    panelSet,
+    idleViews: IDLE_VIEWS,
     send,
     clear,
     approvePending,
