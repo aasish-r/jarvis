@@ -24,7 +24,13 @@ from app.domains.fitness.service import (
     delete_fitness_log,
     get_fitness_log,
 )
-from app.domains.fitness.weight_service import upsert_weight, validate_weight
+from app.domains.fitness.weight_service import (
+    delete_weight_log,
+    get_confirmed_weight_for_date,
+    get_weight_log,
+    upsert_weight,
+    validate_weight,
+)
 
 WEIGHT_TREND_COMPONENT_ID = "fitness.weight_trend"
 DEFICIT_COMPONENT_ID = "fitness.deficit"
@@ -215,6 +221,12 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
     error = validate_weight(params.weight_kg)
     if error:
         raise ValueError(error)
+    # Snapshot the day's prior weigh-in before the upsert mutates it, so the
+    # undo can restore the old value (or delete a freshly created row).
+    prior = await get_confirmed_weight_for_date(context.db, context.user_id, day)
+    prior_state = (
+        {"weight_kg": prior.weight_kg, "notes": prior.notes} if prior is not None else None
+    )
     log = await upsert_weight(
         context.db,
         context.user_id,
@@ -230,6 +242,15 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
         date=day.isoformat(),
         summary=summary,
     )
+    if prior_state is None:
+        undo_params: dict = {"log_id": log.id, "existed_before": False}
+    else:
+        undo_params = {
+            "log_id": log.id,
+            "existed_before": True,
+            "weight_kg": prior_state["weight_kg"],
+            "notes": prior_state["notes"],
+        }
     # Surface the refreshed trend so the user sees the new point immediately.
     chart = await weight_chart(context.db, context.user_id, "30d", day)
     payload = WeightTrendOutput.model_validate(chart).model_dump(mode="json")
@@ -242,6 +263,7 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
                 params=payload,
             )
         ],
+        undo=UndoSpec(capability="fitness.restore_weight", params=undo_params),
     )
 
 
@@ -290,4 +312,63 @@ delete_fitness_log_capability = Capability(
     output_schema=DeleteFitnessLogOutput,
     permission_scope=PermissionScope.destructive,
     run=_run_delete_fitness_log,
+)
+
+
+class RestoreWeightInput(BaseModel):
+    """Internal inverse of ``fitness.log_weight``.
+
+    Not offered to the model (``hidden``); only referenced by that write's
+    ``UndoSpec``, so the Conversation's undo route can restore the day's prior
+    weigh-in — or delete the row when no weigh-in existed before.
+    """
+
+    log_id: str = Field(description="Id of the weigh-in created or updated by the write.")
+    existed_before: bool = Field(
+        default=False,
+        description="Whether a confirmed weigh-in already existed for the day.",
+    )
+    weight_kg: float | None = Field(default=None, description="The prior weight to restore.")
+    notes: str | None = Field(default=None, description="The prior notes to restore.")
+
+
+class RestoreWeightOutput(BaseModel):
+    log_id: str
+    restored: bool
+
+
+@typed_runner(RestoreWeightInput)
+async def _run_restore_weight(
+    context: CapabilityContext, params: RestoreWeightInput
+) -> CapabilityResult:
+    log = await get_weight_log(context.db, context.user_id, params.log_id)
+    if log is None:
+        # Already gone (e.g. a second undo); nothing left to reverse.
+        return CapabilityResult(
+            output=RestoreWeightOutput(log_id=params.log_id, restored=False).model_dump()
+        )
+    if params.existed_before:
+        if params.weight_kg is not None:
+            log.weight_kg = params.weight_kg
+        log.notes = params.notes
+        await context.db.flush()
+        await context.db.refresh(log)
+    else:
+        await delete_weight_log(context.db, log)
+    return CapabilityResult(
+        output=RestoreWeightOutput(log_id=params.log_id, restored=True).model_dump()
+    )
+
+
+restore_weight_capability = Capability(
+    name="fitness.restore_weight",
+    description=(
+        "Internal: restore a weigh-in to its prior value, or remove it when it did "
+        "not exist. Used only to undo fitness.log_weight and never called directly."
+    ),
+    input_schema=RestoreWeightInput,
+    output_schema=RestoreWeightOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_weight,
+    hidden=True,
 )
