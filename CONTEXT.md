@@ -25,16 +25,20 @@ The compact preview left in the Conversation when a View Component is opened, so
 _Avoid_: Card, link.
 
 **Side Panel**:
-The persistent zone beside the Conversation where the Assistant renders the View Components relevant to the current focus. It has two forms: the **Pane** (narrow) and the **Workspace** (expanded). The user does not navigate within it; to go deeper they ask again, which replaces the focus.
+The persistent zone beside the Conversation where the Assistant renders the View Components relevant to the current line of thought. It has two forms: the **Pane** (narrow) and the **Workspace** (expanded). The user does not navigate within it; to go deeper they ask again, which replaces the Panel Set.
 _Avoid_: Drawer, canvas, panel stack.
 
 **Pane**:
-The narrow form of the Side Panel. Holds the composed set of View Components the Assistant judges relevant to the current focus.
+The narrow form of the Side Panel. Holds the Panel Set.
 _Avoid_: Sidebar, drawer.
 
 **Workspace**:
 The expanded form of the Side Panel, used for surfaces that need room (the Planner grid, the Tasks board). When a Workspace is open the Conversation collapses to a slim rail but is never dismissed.
 _Avoid_: Page, full-screen view.
+
+**Panel Set**:
+The set of View Components the Assistant currently shows in the Side Panel for the current line of thought. A turn that renders any View Component replaces it; a turn that renders none leaves it in place.
+_Avoid_: Focus, view set, results (Focus collides with focus sessions).
 
 **Limitation**:
 A distinct user intent the assistant could not fulfil because no Capability matched. Similar Limitations are auto-merged and counted by frequency to signal demand.
