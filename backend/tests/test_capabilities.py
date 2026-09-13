@@ -162,6 +162,30 @@ def test_view_component_specs_declare_a_form():
     assert "assistant.confirmation" not in pane_ids
 
 
+def test_goals_and_guidelines_view_components_declare_action_allowlists():
+    from app.ai.capabilities.views import get_view_component_spec
+
+    registry = build_default_registry()
+
+    goals = get_view_component_spec("goals.list")
+    assert goals is not None
+    assert goals.actions["status"].capability == "goals.update"
+    assert goals.actions["delete"].capability == "goals.delete"
+
+    guidelines = get_view_component_spec("guidelines.list")
+    assert guidelines is not None
+    assert guidelines.actions["toggle"].capability == "guidelines.update"
+    assert guidelines.actions["archive"].capability == "guidelines.archive"
+
+    for capability_name in (
+        "goals.update",
+        "goals.delete",
+        "guidelines.update",
+        "guidelines.archive",
+    ):
+        assert registry.get(capability_name) is not None, capability_name
+
+
 def test_write_and_destructive_capabilities_declare_their_scopes():
     registry = build_default_registry()
 

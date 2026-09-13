@@ -12,6 +12,8 @@ from sqlalchemy import select
 
 from app.core.auth.service import create_token
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
+from app.domains.goals import service as goals_service
+from app.domains.guidelines import service as guidelines_service
 from app.domains.settings.service import get_or_create
 from app.domains.tasks.models import Task
 
@@ -213,3 +215,100 @@ async def test_write_leaves_an_undo_marker_in_the_thread(client, db, sample_user
     message = next(message for message in thread.json()["messages"] if message["id"] == message_id)
     assert message["actions"][0]["capability_name"] == "tasks.complete"
     assert message["actions"][0]["undoable"] is True
+
+
+@pytest.mark.asyncio
+async def test_goal_status_action_updates_and_records_an_undoable_action(client, db, sample_user):
+    goal = await goals_service.create_goal(
+        db, sample_user.id, {"name": "Ship the goals workspace", "category": "general"}
+    )
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="goals.list",
+        action_id="status",
+        params={"goal_id": goal.id, "status": "inactive"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "executed"
+    assert body["message_id"]
+
+    await db.refresh(goal)
+    assert goal.status == "inactive"
+
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    assert action.capability_name == "goals.update"
+    assert action.undo_capability_name == "goals.update"
+    assert action.status == "applied"
+
+
+@pytest.mark.asyncio
+async def test_guideline_toggle_action_updates_and_is_undoable(client, db, sample_user):
+    guideline = await guidelines_service.create_guideline(
+        db, sample_user.id, {"text": "No deep work after 6pm"}
+    )
+    assert guideline.is_hard is False
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="guidelines.list",
+        action_id="toggle",
+        params={"guideline_id": guideline.id, "is_hard": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "executed"
+
+    await db.refresh(guideline)
+    assert guideline.is_hard is True
+
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    assert action.capability_name == "guidelines.update"
+    assert action.undo_capability_name == "guidelines.update"
+
+
+@pytest.mark.asyncio
+async def test_action_outside_a_component_allowlist_is_rejected(client, db, sample_user):
+    # `goals.create` is a real Capability but not in goals.list's allowlist.
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="goals.list",
+        action_id="create",
+        params={"name": "Nope"},
+    )
+
+    assert response.status_code == 404
+    goals = await goals_service.list_goals(db, sample_user.id)
+    assert goals == []
+
+
+@pytest.mark.asyncio
+async def test_unknown_params_are_rejected_for_goals_actions(client, db, sample_user):
+    goal = await goals_service.create_goal(
+        db, sample_user.id, {"name": "Keep me", "category": "general"}
+    )
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="goals.list",
+        action_id="status",
+        params={"goal_id": goal.id, "status": "inactive", "bogus": True},
+    )
+
+    assert response.status_code == 422
+    await db.refresh(goal)
+    assert goal.status == "active"

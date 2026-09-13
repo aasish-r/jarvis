@@ -1,16 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../api/goals", () => ({
   createGoal: vi.fn(),
   listGoals: vi.fn(),
   updateGoal: vi.fn(),
-}));
-
-vi.mock("../../api/client", () => ({
-  default: {
-    patch: vi.fn(),
-  },
 }));
 
 import { listGoals } from "../../api/goals";
@@ -37,34 +31,29 @@ function makeGoal(overrides: Partial<GoalResponse>): GoalResponse {
   };
 }
 
-describe("Goals page", () => {
-  it("renders parent goals before their children with the child indented beneath", async () => {
+describe("Goals Workspace", () => {
+  it("composes the shared goals.list View Component", async () => {
     vi.mocked(listGoals).mockResolvedValue([
-      makeGoal({
-        id: "g-child",
-        name: "Child goal",
-        parent_goal_id: "g-parent",
-      }),
       makeGoal({ id: "g-parent", name: "Parent goal" }),
-      makeGoal({
-        id: "g-inactive",
-        name: "Inactive goal",
-        status: "inactive",
-      }),
+      makeGoal({ id: "g-inactive", name: "Inactive goal", status: "inactive" }),
     ]);
 
     render(<Goals />);
 
-    const parentTitle = await screen.findByText("Parent goal");
-    const childTitle = await screen.findByText("Child goal");
+    const list = await screen.findByTestId("goals-list-view");
+    expect(list).toHaveTextContent("Parent goal");
+    expect(list).toHaveTextContent("Inactive goal");
+  });
 
-    expect(
-      parentTitle.compareDocumentPosition(childTitle) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-    expect(childTitle.closest("button")?.parentElement?.className).toContain(
-      "ml-4",
-    );
-    expect(screen.getByText("Inactive goal")).toBeInTheDocument();
+  it("opens the heavy edit form for a goal", async () => {
+    vi.mocked(listGoals).mockResolvedValue([
+      makeGoal({ id: "g1", name: "Parent goal" }),
+    ]);
+
+    render(<Goals />);
+
+    fireEvent.click(await screen.findByTestId("goal-action-edit-g1"));
+
+    expect(await screen.findByDisplayValue("Parent goal")).toBeInTheDocument();
   });
 });
