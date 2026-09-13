@@ -46,6 +46,8 @@ function registerDefaultViewComponents(): void {
     component: TaskListView,
     actions: {
       complete: { capability: "tasks.complete", label: "Complete" },
+      skip: { capability: "tasks.skip", label: "Skip" },
+      defer: { capability: "tasks.defer", label: "Defer" },
       delete: { capability: "tasks.delete", label: "Delete" },
     },
   });
@@ -54,18 +56,40 @@ function registerDefaultViewComponents(): void {
     title: "Task board",
     form: "both",
     component: TaskBoardView,
+    actions: {
+      complete: { capability: "tasks.complete", label: "Complete" },
+      skip: { capability: "tasks.skip", label: "Skip" },
+      defer: { capability: "tasks.defer", label: "Defer" },
+      reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
+      update: { capability: "tasks.update", label: "Update" },
+      reorder: { capability: "tasks.reorder", label: "Reorder" },
+    },
   });
   registerViewComponent<TaskBacklogPayload>({
     id: "tasks.backlog",
     title: "Task backlog",
     form: "pane",
     component: TaskBacklogView,
+    actions: {
+      complete: { capability: "tasks.complete", label: "Complete" },
+      skip: { capability: "tasks.skip", label: "Skip" },
+      defer: { capability: "tasks.defer", label: "Defer" },
+      reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
+      reorder: { capability: "tasks.reorder", label: "Reorder" },
+    },
   });
   registerViewComponent<TaskTodayPayload>({
     id: "tasks.today",
     title: "Today's tasks",
     form: "both",
     component: TaskTodayView,
+    actions: {
+      complete: { capability: "tasks.complete", label: "Complete" },
+      skip: { capability: "tasks.skip", label: "Skip" },
+      defer: { capability: "tasks.defer", label: "Defer" },
+      reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
+      reorder: { capability: "tasks.reorder", label: "Reorder" },
+    },
   });
   registerViewComponent<DayPlanViewPayload>({
     id: "planner.dayPlan",

@@ -10,6 +10,7 @@ staged destructive, allowlist and param rejection).
 import pytest
 from sqlalchemy import select
 
+from app.ai.capabilities.views import get_view_component_spec
 from app.core.auth.service import create_token
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
 from app.domains.fitness.weight_models import WeightLog
@@ -454,3 +455,113 @@ async def test_health_action_unknown_params_are_rejected(client, db, sample_user
     )
 
     assert response.status_code == 422
+
+
+# --- Tasks Workspace allowlists (issue #53) --------------------------------
+
+
+def test_tasks_views_declare_inline_write_allowlists():
+    board = get_view_component_spec("tasks.board")
+    assert board is not None
+    assert board.actions["complete"].capability == "tasks.complete"
+    assert board.actions["skip"].capability == "tasks.skip"
+    assert board.actions["defer"].capability == "tasks.defer"
+    assert board.actions["reschedule"].capability == "tasks.reschedule"
+    assert board.actions["update"].capability == "tasks.update"
+    assert board.actions["reorder"].capability == "tasks.reorder"
+
+    task_list = get_view_component_spec("tasks.list")
+    assert task_list is not None
+    assert task_list.actions["complete"].capability == "tasks.complete"
+    assert task_list.actions["skip"].capability == "tasks.skip"
+    assert task_list.actions["defer"].capability == "tasks.defer"
+    assert task_list.actions["delete"].capability == "tasks.delete"
+
+    backlog = get_view_component_spec("tasks.backlog")
+    assert backlog is not None
+    assert backlog.actions["reschedule"].capability == "tasks.reschedule"
+
+    today = get_view_component_spec("tasks.today")
+    assert today is not None
+    assert today.actions["reorder"].capability == "tasks.reorder"
+
+
+@pytest.mark.asyncio
+async def test_board_skip_action_is_allowlisted_and_applies(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Skip me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="tasks.board",
+        action_id="skip",
+        params={"task_id": task.id},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "executed"
+    assert (await db.get(Task, task.id)).status == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_board_reorder_action_is_allowlisted_and_applies(client, db, sample_user):
+    first = Task(
+        user_id=sample_user.id, title="First", status="confirmed", priority=3, sort_rank=1024
+    )
+    second = Task(
+        user_id=sample_user.id, title="Second", status="confirmed", priority=3, sort_rank=2048
+    )
+    db.add_all([first, second])
+    await db.flush()
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="tasks.board",
+        action_id="reorder",
+        params={"task_id": first.id, "after_task_id": second.id},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "executed"
+
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    assert action.capability_name == "tasks.reorder"
+
+
+@pytest.mark.asyncio
+async def test_board_action_outside_its_allowlist_is_rejected(client, db, sample_user):
+    # `create` is a real Capability but not in tasks.board's allowlist.
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="tasks.board",
+        action_id="create",
+        params={"title": "Nope"},
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_board_action_unknown_params_are_rejected(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Keep me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="tasks.board",
+        action_id="complete",
+        params={"task_id": task.id, "bogus": True},
+    )
+
+    assert response.status_code == 422
+    assert (await db.get(Task, task.id)).status == "confirmed"
