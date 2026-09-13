@@ -45,4 +45,13 @@ describe("App", () => {
       screen.getByRole("heading", { name: "Sleep workspace page" }),
     ).toBeInTheDocument();
   });
+
+  it("no longer routes /planner/sessions/:blockId to a resolution page", () => {
+    window.history.pushState({}, "", "/planner/sessions/block-1");
+
+    render(<App />);
+
+    expect(screen.queryByText("Loading session...")).not.toBeInTheDocument();
+    expect(screen.queryByText("Post-session check-in")).not.toBeInTheDocument();
+  });
 });
