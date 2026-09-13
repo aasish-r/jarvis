@@ -48,6 +48,7 @@ vi.mock("../../api/conversation", () => ({
   approvePendingAction: vi.fn(async () => ({ status: "approved" })),
   rejectPendingAction: vi.fn(async () => ({ status: "rejected" })),
   undoAction: vi.fn(async () => ({ status: "undone" })),
+  invokeAction: vi.fn(async () => ({ status: "executed" })),
 }));
 
 import {

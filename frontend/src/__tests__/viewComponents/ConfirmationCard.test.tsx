@@ -11,6 +11,7 @@ function renderCard() {
     approvePending: vi.fn(async () => {}),
     rejectPending: vi.fn(async () => {}),
     undoAction: vi.fn(async () => {}),
+    invokeAction: vi.fn(async () => ({ status: "executed" })),
   };
   render(
     <ViewActionsProvider value={actions}>

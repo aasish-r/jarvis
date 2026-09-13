@@ -1,0 +1,215 @@
+"""Seam 4: pane actions — generic capability invocation from a View Component.
+
+A View Component action names an allowlisted Capability, the endpoint validates
+params against its ``input_schema``, and the call runs through the same trust
+spine as an assistant tool call. These tests drive the HTTP route against the
+real test database and assert the observable effects (write + undo marker,
+staged destructive, allowlist and param rejection).
+"""
+
+import pytest
+from sqlalchemy import select
+
+from app.core.auth.service import create_token
+from app.domains.assistant_actions.models import AssistantAction, PendingAction
+from app.domains.settings.service import get_or_create
+from app.domains.tasks.models import Task
+
+
+def _headers(user_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_token(user_id)}"}
+
+
+async def _invoke(
+    client,
+    user_id: str,
+    *,
+    component_id: str = "tasks.list",
+    action_id: str,
+    params: dict | None = None,
+):
+    return await client.post(
+        "/api/conversation/actions/invoke",
+        headers=_headers(user_id),
+        json={
+            "component_id": component_id,
+            "action_id": action_id,
+            "params": params or {},
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_allowlisted_write_applies_and_records_an_undoable_action(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Complete me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client, sample_user.id, action_id="complete", params={"task_id": task.id}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "executed"
+    assert body["message_id"]
+
+    updated = await db.get(Task, task.id)
+    assert updated.status == "done"
+
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    assert action.capability_name == "tasks.complete"
+    assert action.undo_capability_name == "tasks.restore"
+    assert action.status == "applied"
+    # The action is linked to the appended message so the thread can show undo.
+    assert action.message_id == body["message_id"]
+
+
+@pytest.mark.asyncio
+async def test_allowlisted_write_can_be_undone(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Undo me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client, sample_user.id, action_id="complete", params={"task_id": task.id}
+    )
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+
+    undo = await client.post(
+        f"/api/conversation/actions/{action.id}/undo",
+        headers=_headers(sample_user.id),
+    )
+
+    assert undo.status_code == 200
+    assert (await db.get(Task, task.id)).status == "confirmed"
+    await db.refresh(action)
+    assert action.status == "undone"
+    assert response.json()["message_id"]
+
+
+@pytest.mark.asyncio
+async def test_destructive_action_stages_a_pending_action(client, db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    task = Task(user_id=sample_user.id, title="Delete me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client, sample_user.id, action_id="delete", params={"task_id": task.id}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "pending"
+    assert body["pending_action_id"]
+    assert [view["component_id"] for view in body["views"]] == ["assistant.confirmation"]
+
+    # Nothing executed yet.
+    assert await db.get(Task, task.id) is not None
+    pending = (
+        (
+            await db.execute(
+                select(PendingAction).where(PendingAction.id == body["pending_action_id"])
+            )
+        )
+        .scalars()
+        .one()
+    )
+    assert pending.capability_name == "tasks.delete"
+
+
+@pytest.mark.asyncio
+async def test_destructive_action_is_blocked_when_not_allowed(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Keep me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client, sample_user.id, action_id="delete", params={"task_id": task.id}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "blocked"
+    assert await db.get(Task, task.id) is not None
+    pending = (
+        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert pending == []
+
+
+@pytest.mark.asyncio
+async def test_non_allowlisted_action_is_rejected(client, db, sample_user):
+    # `create` is a real Capability but not in tasks.list's allowlist.
+    response = await _invoke(client, sample_user.id, action_id="create", params={"title": "Nope"})
+
+    assert response.status_code == 404
+    tasks = (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+    assert tasks == []
+
+
+@pytest.mark.asyncio
+async def test_action_on_an_unknown_component_is_rejected(client, db, sample_user):
+    response = await _invoke(
+        client, sample_user.id, component_id="does.not.exist", action_id="complete"
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_invalid_params_are_rejected(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Missing id", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    # `task_id` is required by tasks.complete.
+    response = await _invoke(client, sample_user.id, action_id="complete", params={})
+
+    assert response.status_code == 422
+    assert (await db.get(Task, task.id)).status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_unknown_params_are_rejected(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Extra params", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        action_id="complete",
+        params={"task_id": task.id, "bogus": True},
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_write_leaves_an_undo_marker_in_the_thread(client, db, sample_user):
+    task = Task(user_id=sample_user.id, title="Threaded", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client, sample_user.id, action_id="complete", params={"task_id": task.id}
+    )
+    message_id = response.json()["message_id"]
+
+    thread = await client.get("/api/conversation", headers=_headers(sample_user.id))
+    assert thread.status_code == 200
+    message = next(message for message in thread.json()["messages"] if message["id"] == message_id)
+    assert message["actions"][0]["capability_name"] == "tasks.complete"
+    assert message["actions"][0]["undoable"] is True

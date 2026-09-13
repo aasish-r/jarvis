@@ -9,12 +9,26 @@ export type ViewPayload = Record<string, unknown>;
 
 export interface ViewComponentProps<P extends ViewPayload = ViewPayload> {
   payload: P;
+  /** The registered component id, injected by the host for action invocation. */
+  componentId?: string;
+  /** The component's action allowlist, injected by the host from its registry entry. */
+  actions?: Record<string, ViewComponentAction>;
+}
+
+/**
+ * One action a View Component may invoke. The capability name mirrors the
+ * backend allowlist; the label is presentation only.
+ */
+export interface ViewComponentAction {
+  capability: string;
+  label: string;
 }
 
 export interface ViewComponentDef<P extends ViewPayload = ViewPayload> {
   id: string;
   title: string;
   component: ComponentType<ViewComponentProps<P>>;
+  actions?: Record<string, ViewComponentAction>;
 }
 
 const registry = new Map<string, ViewComponentDef>();

@@ -8,7 +8,8 @@ function humanize(value: string): string {
 
 /**
  * A read-only list of task summaries shared by the list, backlog, and today
- * View Components. Presentational only — actions live in the Conversation.
+ * View Components. Presentational only — interactive actions are declared by
+ * the owning View Component's registry allowlist.
  */
 export function TaskSummaryList({
   tasks,

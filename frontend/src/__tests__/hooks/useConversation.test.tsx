@@ -18,6 +18,7 @@ vi.mock("../../api/conversation", () => ({
     messages: [],
   })),
   streamTurn: vi.fn(),
+  invokeAction: vi.fn(async () => ({ status: "executed" })),
 }));
 
 function wrapper({ children }: { children: ReactNode }) {

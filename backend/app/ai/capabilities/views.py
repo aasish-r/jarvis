@@ -4,7 +4,8 @@ One Capability renders every registered View Component by id + params, so the
 catalog can grow without adding a Capability per view (ADR-0001).
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -20,12 +21,25 @@ from app.ai.capabilities.contract import (
 
 
 @dataclass(frozen=True)
+class ViewComponentAction:
+    """One action a View Component may invoke, resolved to a Capability name.
+
+    The action id is the frontend-facing name (e.g. ``"complete"``); the
+    capability name is the trust-routed Capability the endpoint resolves.
+    """
+
+    capability: str
+    label: str = ""
+
+
+@dataclass(frozen=True)
 class ViewComponentSpec:
     """A backend-side description of a View Component the frontend can render."""
 
     id: str
     title: str
     description: str
+    actions: Mapping[str, ViewComponentAction] = field(default_factory=dict)
 
 
 VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
@@ -33,6 +47,10 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         id="tasks.list",
         title="Task list",
         description="A list of the user's tasks with status and scheduling.",
+        actions={
+            "complete": ViewComponentAction("tasks.complete", "Complete"),
+            "delete": ViewComponentAction("tasks.delete", "Delete"),
+        },
     ),
     ViewComponentSpec(
         id="tasks.board",
@@ -93,6 +111,11 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
 
 _VIEWS_BY_ID = {spec.id: spec for spec in VIEW_COMPONENTS}
 _REGISTERED_IDS = ", ".join(spec.id for spec in VIEW_COMPONENTS)
+
+
+def get_view_component_spec(component_id: str) -> ViewComponentSpec | None:
+    """Resolve a registered View Component by id, for the pane-action endpoint."""
+    return _VIEWS_BY_ID.get(component_id)
 
 
 class ShowViewInput(BaseModel):
