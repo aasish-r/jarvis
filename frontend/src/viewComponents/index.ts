@@ -43,6 +43,10 @@ function registerDefaultViewComponents(): void {
     title: "Task list",
     form: "both",
     component: TaskListView,
+    actions: {
+      complete: { capability: "tasks.complete", label: "Complete" },
+      delete: { capability: "tasks.delete", label: "Delete" },
+    },
   });
   registerViewComponent<TaskBoardPayload>({
     id: "tasks.board",

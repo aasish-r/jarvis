@@ -4,11 +4,18 @@ from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import trust
-from app.ai.assistant import AssistantEvent, get_assistant_llm, stream_turn
-from app.ai.capabilities import get_capability_registry
+from app.ai.assistant import (
+    CONFIRMATION_COMPONENT_ID,
+    AssistantEvent,
+    get_assistant_llm,
+    stream_turn,
+)
+from app.ai.capabilities import get_capability_registry, get_view_component_spec
+from app.ai.capabilities.contract import ViewReference
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
@@ -18,6 +25,8 @@ from app.domains.conversation.models import Conversation
 from app.domains.conversation.schemas import (
     ActionOut,
     ConversationOut,
+    InvokeActionRequest,
+    InvokeActionResponse,
     MessageOut,
     TurnRequest,
 )
@@ -28,6 +37,7 @@ from app.domains.conversation.service import (
     get_or_create_active,
     list_messages,
 )
+from app.domains.settings.service import get_or_create as get_or_create_settings
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +130,102 @@ async def turn_route(
         event_stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _unknown_params(input_schema, params: dict) -> list[str]:
+    """Param keys the Capability's input schema does not declare."""
+    return sorted(set(params) - set(input_schema.model_fields))
+
+
+@router.post("/actions/invoke", response_model=InvokeActionResponse)
+async def invoke_action_route(
+    req: InvokeActionRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    registry=Depends(get_capability_registry),
+):
+    """Invoke a View Component action's allowlisted Capability through trust.
+
+    The View Component's registry entry is the allowlist: an action id absent
+    from it is rejected even when the Capability exists. Params are validated
+    against the Capability's ``input_schema`` before the trust spine runs, so
+    write auto-applies (and records undo) and destructive stages a pending
+    action exactly as an assistant tool call would.
+    """
+    spec = get_view_component_spec(req.component_id)
+    if spec is None:
+        raise HTTPException(status_code=404, detail="Unknown View Component")
+    action = spec.actions.get(req.action_id)
+    if action is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Action '{req.action_id}' is not available on '{req.component_id}'",
+        )
+    capability = registry.get(action.capability)
+    if capability is None:
+        raise HTTPException(status_code=409, detail="That capability is no longer available")
+
+    unknown = _unknown_params(capability.input_schema, req.params)
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown parameter(s): {', '.join(unknown)}")
+    try:
+        params = capability.input_schema.model_validate(req.params)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Invalid action parameters") from exc
+
+    user_settings = await get_or_create_settings(db, current_user.id)
+    conversation = await get_or_create_active(db, current_user.id)
+    outcome = await trust.execute(
+        db,
+        user_id=current_user.id,
+        conversation_id=conversation.id,
+        capability=capability,
+        params=params,
+        allow_destructive=user_settings.allow_destructive_actions,
+    )
+
+    if outcome.outcome is trust.TrustOutcome.blocked:
+        return InvokeActionResponse(status="blocked", message=outcome.message)
+
+    if outcome.outcome is trust.TrustOutcome.staged:
+        pending = outcome.pending
+        view = ViewReference(
+            component_id=CONFIRMATION_COMPONENT_ID,
+            title="Confirm action",
+            params={
+                "pending_action_id": pending.id,
+                "capability": pending.capability_name,
+                "summary": pending.summary,
+            },
+        )
+        return InvokeActionResponse(
+            status="pending",
+            pending_action_id=pending.id,
+            views=[view.to_dict()],
+        )
+
+    result = outcome.result
+    views = [view.to_dict() for view in result.views]
+    message_id: str | None = None
+    if outcome.action is not None:
+        # Link the recorded write to a quiet marker in the thread so the user
+        # can undo it, mirroring how a turn persists its assistant message.
+        message = await append_message(
+            db,
+            conversation.id,
+            "assistant",
+            f"{trust.summarize(capability, params)}.",
+            view_references=views,
+        )
+        outcome.action.message_id = message.id
+        await db.flush()
+        message_id = message.id
+    return InvokeActionResponse(
+        status="executed",
+        message_id=message_id,
+        views=views,
+        output=result.output,
     )
 
 

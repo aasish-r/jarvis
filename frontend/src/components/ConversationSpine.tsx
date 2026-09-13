@@ -13,6 +13,7 @@ export function ConversationSpineProvider({ children }: { children: ReactNode })
           approvePending: conversation.approvePending,
           rejectPending: conversation.rejectPending,
           undoAction: conversation.undoAction,
+          invokeAction: conversation.invokeAction,
         }}
       >
         {children}

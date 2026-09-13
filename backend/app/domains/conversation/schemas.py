@@ -33,3 +33,20 @@ class ConversationOut(BaseModel):
 
 class TurnRequest(BaseModel):
     message: str
+
+
+class InvokeActionRequest(BaseModel):
+    """A View Component action asking to invoke its allowlisted Capability."""
+
+    component_id: str
+    action_id: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class InvokeActionResponse(BaseModel):
+    status: str
+    pending_action_id: str | None = None
+    message_id: str | None = None
+    views: list[dict[str, Any]] = Field(default_factory=list)
+    output: dict[str, Any] | None = None
+    message: str = ""

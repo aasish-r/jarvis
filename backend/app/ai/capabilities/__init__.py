@@ -66,6 +66,7 @@ from app.ai.capabilities.tasks import (
 )
 from app.ai.capabilities.views import (
     VIEW_COMPONENTS,
+    ViewComponentAction,
     ViewComponentSpec,
     ViewForm,
     get_view_component_spec,
@@ -83,6 +84,7 @@ __all__ = [
     "PermissionScope",
     "RoutingDecision",
     "UndoSpec",
+    "ViewComponentAction",
     "ViewComponentSpec",
     "ViewForm",
     "ViewReference",
