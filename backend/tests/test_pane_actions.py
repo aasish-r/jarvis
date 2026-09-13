@@ -420,7 +420,8 @@ async def test_allowlisted_weight_log_action_writes_through_the_trust_spine(
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "executed"
-    # Weight logging upserts the day's weigh-in, so it carries no undo marker.
+    assert body["message_id"]
+    # Weight logging now records a hidden restore-style undo.
     assert [view["component_id"] for view in body["views"]] == ["fitness.weight_trend"]
 
     logs = (
@@ -429,6 +430,46 @@ async def test_allowlisted_weight_log_action_writes_through_the_trust_spine(
         .all()
     )
     assert [log.weight_kg for log in logs] == [82.4]
+
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    assert action.capability_name == "fitness.log_weight"
+    assert action.undo_capability_name == "fitness.restore_weight"
+
+
+@pytest.mark.asyncio
+async def test_allowlisted_weight_log_action_can_be_undone(client, db, sample_user):
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="fitness.weight_trend",
+        action_id="log_weight",
+        params={"weight_kg": 82.4},
+    )
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+
+    undo = await client.post(
+        f"/api/conversation/actions/{action.id}/undo",
+        headers=_headers(sample_user.id),
+    )
+
+    assert undo.status_code == 200
+    logs = (
+        (await db.execute(select(WeightLog).where(WeightLog.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert logs == []
+    await db.refresh(action)
+    assert action.status == "undone"
+    assert response.json()["message_id"]
 
 
 @pytest.mark.asyncio
@@ -465,6 +506,7 @@ def test_tasks_views_declare_inline_write_allowlists():
     assert board is not None
     assert board.actions["complete"].capability == "tasks.complete"
     assert board.actions["skip"].capability == "tasks.skip"
+    assert board.actions["start"].capability == "tasks.start"
     assert board.actions["defer"].capability == "tasks.defer"
     assert board.actions["reschedule"].capability == "tasks.reschedule"
     assert board.actions["update"].capability == "tasks.update"
@@ -503,6 +545,37 @@ async def test_board_skip_action_is_allowlisted_and_applies(client, db, sample_u
     assert response.status_code == 200
     assert response.json()["status"] == "executed"
     assert (await db.get(Task, task.id)).status == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_board_start_action_is_allowlisted_and_records_an_undoable_action(
+    client, db, sample_user
+):
+    task = Task(user_id=sample_user.id, title="Start me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="tasks.board",
+        action_id="start",
+        params={"task_id": task.id},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "executed"
+    await db.refresh(task)
+    assert task.status == "in_progress"
+
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    assert action.capability_name == "tasks.start"
+    assert action.undo_capability_name == "tasks.restore"
+    assert action.status == "applied"
 
 
 @pytest.mark.asyncio

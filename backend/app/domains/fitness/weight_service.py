@@ -60,6 +60,28 @@ async def upsert_weight(
     return log
 
 
+async def get_confirmed_weight_for_date(
+    db: AsyncSession, user_id: str, day: date_type
+) -> WeightLog | None:
+    """The user's confirmed weigh-in for a specific day, if one exists."""
+    stmt = select(WeightLog).where(
+        WeightLog.user_id == user_id,
+        WeightLog.date == day,
+        WeightLog.status == "confirmed",
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def get_weight_log(db: AsyncSession, user_id: str, log_id: str) -> WeightLog | None:
+    stmt = select(WeightLog).where(WeightLog.id == log_id, WeightLog.user_id == user_id)
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def delete_weight_log(db: AsyncSession, log: WeightLog) -> None:
+    await db.delete(log)
+    await db.flush()
+
+
 async def list_weights_in_range(
     db: AsyncSession, user_id: str, start: date_type, end: date_type
 ) -> list[WeightLog]:
