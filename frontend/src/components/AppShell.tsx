@@ -7,32 +7,18 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { useCallback, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { useSettings } from "../hooks/useSettings";
-import { PAGE_META } from "../lib/pages";
 import { usePlannerPageStore } from "../stores/plannerPageStore";
 import { useTasksPageStore } from "../stores/tasksPageStore";
-import type { PageId } from "../types/api";
 import type { TaskResponse } from "../types/tasks";
 import { BellDropdown } from "./BellDropdown";
-import { CompanionRail } from "./CompanionRail";
+import { AssistantConversation } from "./AssistantConversation";
+import { ConversationSpineProvider } from "./ConversationSpine";
 import { DraggableTaskChip } from "./DraggableTaskChip";
 import { TopNav } from "./TopNav";
-
-const PATH_TO_PAGE: Record<string, PageId> = {
-  "/": "today",
-  "/journal": "journal",
-  "/learnings": "learnings",
-  "/limitations": "settings",
-  "/goals": "goals",
-  "/progress": "progress",
-  "/tasks": "tasks",
-  "/planner": "planner",
-  "/settings": "settings",
-  "/mental-health": "mental_health",
-  "/health": "whole_health",
-};
+import { useConversationSpine } from "./useConversationSpine";
+import { ViewPanel } from "./ViewPanel";
 
 interface Props {
   userName: string;
@@ -40,31 +26,33 @@ interface Props {
 }
 
 export function AppShell({ userName, onLogout }: Props) {
+  const location = useLocation();
   const { onDragEnd } = useTasksPageStore();
   const { onDragEnd: plannerOnDragEnd } = usePlannerPageStore();
-  const location = useLocation();
-  const isPlannerRoute = location.pathname.startsWith("/planner");
-  const pageId = isPlannerRoute
-    ? "planner"
-    : (PATH_TO_PAGE[location.pathname] ?? "today");
-  const pageMeta = PAGE_META[pageId] ?? PAGE_META.today;
-  const { settings, update } = useSettings();
-  const railCollapsed = settings?.rail_collapsed_by_page[pageId] ?? false;
-  const showRail = pageId !== "planner" && pageMeta.supportedWidgets.length > 0;
+  const [homeConversationCollapsed, setHomeConversationCollapsed] = useState(false);
+  const [expandedWorkspacePath, setExpandedWorkspacePath] = useState<string | null>(null);
+  const isWorkspace = location.pathname !== "/";
+  const conversationCollapsed = isWorkspace
+    ? expandedWorkspacePath !== location.pathname
+    : homeConversationCollapsed;
 
-  const toggleRail = useCallback(async () => {
-    await update({
-      rail_collapsed_by_page: {
-        ...settings?.rail_collapsed_by_page,
-        [pageId]: !railCollapsed,
-      },
-    });
-  }, [update, settings, pageId, railCollapsed]);
-
+  function toggleConversation() {
+    if (isWorkspace) {
+      setExpandedWorkspacePath(
+        conversationCollapsed ? location.pathname : null,
+      );
+    } else {
+      setHomeConversationCollapsed((collapsed) => !collapsed);
+    }
+  }
   const [activeDragData, setActiveDragData] = useState<Record<
     string,
     unknown
   > | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  );
+  const dragTask = activeDragData?.task as TaskResponse | undefined;
 
   function handleDragStart(event: DragStartEvent) {
     setActiveDragData(event.active.data.current as Record<string, unknown>);
@@ -76,36 +64,46 @@ export function AppShell({ userName, onLogout }: Props) {
     plannerOnDragEnd?.(event);
   }
 
-  const dragTask = activeDragData?.task as TaskResponse | undefined;
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-  );
-
   return (
     <div className="min-h-screen bg-bg-page flex flex-col">
       <TopNav
         userName={userName}
         onLogout={onLogout}
         bellSlot={<BellDropdown />}
-        railCollapsed={showRail ? railCollapsed : undefined}
-        onToggleRail={showRail ? toggleRail : undefined}
+        railCollapsed={conversationCollapsed}
+        onToggleRail={toggleConversation}
       />
       <DndContext
         sensors={sensors}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        {isPlannerRoute ? (
-          <Outlet />
-        ) : (
-          <div className="flex flex-col md:flex-row flex-1">
-            <main className="flex-1 min-w-0 px-6 py-8 md:px-12 md:py-10">
-              <Outlet />
+        <ConversationSpineProvider>
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+            <aside
+              className={`${conversationCollapsed ? "hidden md:flex md:w-14" : "flex md:w-[min(42%,440px)]"} min-h-0 shrink-0 border-b border-border-subtle bg-bg-card transition-[width] md:border-b-0 md:border-r`}
+            >
+              {conversationCollapsed ? (
+                <button
+                  type="button"
+                  onClick={toggleConversation}
+                  className="hidden w-14 items-start justify-center pt-5 text-sm text-text-muted hover:text-text-primary md:flex"
+                  aria-label="Expand Jarvis conversation"
+                  title="Expand Jarvis conversation"
+                >
+                  J
+                </button>
+              ) : (
+                <div className="flex min-h-0 flex-1 px-6 py-8 md:px-8 md:py-10">
+                  <AssistantConversation />
+                </div>
+              )}
+            </aside>
+            <main className={`${conversationCollapsed ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-1`}>
+              <SidePanel workspace={location.pathname === "/" ? null : <Outlet />} />
             </main>
-            {showRail ? <CompanionRail /> : null}
           </div>
-        )}
+        </ConversationSpineProvider>
         <DragOverlay>
           {dragTask && (
             <div className="rotate-2 shadow-floating">
@@ -124,5 +122,27 @@ export function AppShell({ userName, onLogout }: Props) {
         </DragOverlay>
       </DndContext>
     </div>
+  );
+}
+
+function SidePanel({ workspace }: { workspace: ReactNode }) {
+  const { activeView } = useConversationSpine();
+
+  if (!activeView) {
+    return (
+      <aside className="flex min-w-0 flex-1 bg-bg-rail">
+        {workspace ?? (
+          <p className="m-auto px-6 py-8 text-sm text-text-dim">
+            Ask Jarvis to bring something into view.
+          </p>
+        )}
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="flex min-w-0 flex-1 bg-bg-rail">
+      <ViewPanel view={activeView} />
+    </aside>
   );
 }

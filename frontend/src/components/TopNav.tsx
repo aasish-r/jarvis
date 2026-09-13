@@ -127,7 +127,7 @@ export function TopNav({
         {onToggleRail && (
           <button
             onClick={onToggleRail}
-            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-label transition-colors ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-label transition-colors ${
               railCollapsed
                 ? "text-text-muted hover:text-accent-gold hover:bg-accent-gold-pale/40"
                 : "text-accent-gold bg-accent-gold-pale/30 hover:bg-accent-gold-pale/50"

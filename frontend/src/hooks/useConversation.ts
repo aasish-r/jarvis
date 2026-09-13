@@ -25,6 +25,12 @@ export function useConversation() {
   const [liveViews, setLiveViews] = useState<ViewReference[]>([]);
   const [liveConfirmations, setLiveConfirmations] = useState<ViewReference[]>([]);
   const [activeView, setActiveView] = useState<ViewReference | null>(null);
+  const persistedView = conversation?.messages
+    .slice()
+    .reverse()
+    .find((message) => message.view_references?.length)?.view_references
+    ?.at(-1) ?? null;
+  const panelView = activeView ?? persistedView;
 
   const selectView = useCallback((view: ViewReference) => setActiveView(view), []);
   const closeView = useCallback(() => setActiveView(null), []);
@@ -79,8 +85,8 @@ export function useConversation() {
             // Open the newest View Component in the side panel as it arrives.
             setActiveView(event.view);
           } else if (event.type === "confirmation") {
-            // Confirmations render inline in the transcript, not in the panel.
             setLiveConfirmations((prev) => [...prev, event.view]);
+            setActiveView(event.view);
           } else if (event.type === "error") {
             setError(event.message);
           }
@@ -105,6 +111,7 @@ export function useConversation() {
 
   const clear = useCallback(async () => {
     const fresh = await clearConversation();
+    setActiveView(null);
     queryClient.setQueryData(["conversation"], fresh);
   }, [queryClient]);
 
@@ -118,7 +125,7 @@ export function useConversation() {
     isStreaming,
     liveViews,
     liveConfirmations,
-    activeView,
+    activeView: panelView,
     selectView,
     closeView,
     send,

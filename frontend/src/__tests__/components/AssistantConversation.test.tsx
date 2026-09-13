@@ -56,41 +56,33 @@ import {
 } from "../../api/conversation";
 import "../../viewComponents";
 import { AssistantConversation } from "../../components/AssistantConversation";
+import { ConversationSpineProvider } from "../../components/ConversationSpine";
 
 function renderConversation() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <AssistantConversation />
+      <ConversationSpineProvider>
+        <AssistantConversation />
+      </ConversationSpineProvider>
     </QueryClientProvider>,
   );
 }
 
-describe("AssistantConversation View References", () => {
-  it("leaves a View Reference in the transcript and opens it in the side panel", async () => {
+describe("AssistantConversation", () => {
+  it("keeps View References out of the transcript", async () => {
     renderConversation();
 
-    const reference = await screen.findByTestId("view-reference");
-    expect(reference).toHaveTextContent("Task list");
-    expect(screen.queryByTestId("view-panel")).not.toBeInTheDocument();
-
-    fireEvent.click(reference);
-
-    expect(screen.getByTestId("view-panel")).toBeInTheDocument();
-    expect(screen.getByText("Ship ticket 24")).toBeInTheDocument();
+    await screen.findByText("Here are your tasks.");
+    expect(screen.queryByTestId("view-reference")).not.toBeInTheDocument();
   });
 
-  it("renders a destructive confirmation inline and approves it", async () => {
+  it("keeps destructive confirmations out of the transcript", async () => {
     renderConversation();
 
-    const card = await screen.findByTestId("confirmation-card");
-    expect(card).toHaveTextContent("Permanently delete a task");
-
-    fireEvent.click(screen.getByTestId("confirm-approve"));
-
-    await waitFor(() =>
-      expect(approvePendingAction).toHaveBeenCalledWith("pending-1"),
-    );
+    await screen.findByText("Here are your tasks.");
+    expect(screen.queryByTestId("confirmation-card")).not.toBeInTheDocument();
+    expect(approvePendingAction).not.toHaveBeenCalled();
   });
 
   it("offers an undo affordance for a reversible write", async () => {

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { streamTurn } from "../../api/conversation";
+import { getConversation, streamTurn } from "../../api/conversation";
 import { useConversation } from "../../hooks/useConversation";
 import type { ConversationEvent } from "../../types/conversation";
 
@@ -28,6 +28,29 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe("useConversation", () => {
+  it("re-surfaces the latest persisted panel view after reload", async () => {
+    vi.mocked(getConversation).mockResolvedValueOnce({
+      id: "c1",
+      status: "active",
+      messages: [
+        {
+          id: "m1",
+          role: "assistant",
+          content: "Here are your tasks.",
+          created_at: "2026-09-13T10:00:00Z",
+          view_references: [
+            { component_id: "tasks.list", title: "Task list", params: {} },
+          ],
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() =>
+      expect(result.current.activeView?.component_id).toBe("tasks.list"),
+    );
+  });
+
   it("accumulates streamed tokens while a turn is in flight", async () => {
     let emit!: (event: ConversationEvent) => void;
     let finish!: () => void;
