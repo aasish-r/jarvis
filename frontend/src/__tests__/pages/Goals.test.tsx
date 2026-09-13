@@ -45,6 +45,26 @@ describe("Goals Workspace", () => {
     expect(list).toHaveTextContent("Inactive goal");
   });
 
+  it("renders nested parent/child goals in the Workspace tree", async () => {
+    vi.mocked(listGoals).mockResolvedValue([
+      makeGoal({ id: "g-parent", name: "Parent goal" }),
+      makeGoal({
+        id: "g-child",
+        name: "Child goal",
+        parent_goal_id: "g-parent",
+      }),
+    ]);
+
+    render(<Goals />);
+
+    const list = await screen.findByTestId("goals-list-view");
+    expect(list).toHaveTextContent("Parent goal");
+
+    const children = screen.getByTestId("goal-children-g-parent");
+    expect(children).toHaveTextContent("Child goal");
+    expect(screen.getByText("Child goal").closest("ul")).toBe(children);
+  });
+
   it("opens the heavy edit form for a goal", async () => {
     vi.mocked(listGoals).mockResolvedValue([
       makeGoal({ id: "g1", name: "Parent goal" }),
