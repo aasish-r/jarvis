@@ -5,6 +5,10 @@ import { GoalListView, type GoalListViewPayload } from "./GoalListView";
 import { GuidelineListView, type GuidelineListViewPayload } from "./GuidelineListView";
 import { MoodView, type MoodViewPayload } from "./MoodView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
+import {
+  SessionResolutionView,
+  type SessionResolutionPayload,
+} from "./SessionResolutionView";
 import { SleepView, type SleepViewPayload } from "./SleepView";
 import { TaskBacklogView, type TaskBacklogPayload } from "./TaskBacklogView";
 import { TaskBoardView, type TaskBoardPayload } from "./TaskBoardView";
@@ -29,6 +33,7 @@ export * from "./WorkspaceView";
 export * from "./WeightTrendView";
 export * from "./DeficitView";
 export * from "./NutritionLogView";
+export * from "./SessionResolutionView";
 export * from "./SleepView";
 export * from "./MoodView";
 
@@ -166,6 +171,15 @@ function registerDefaultViewComponents(): void {
     component: MoodView,
     actions: {
       log: { capability: "mental.log_session", label: "Log session" },
+    },
+  });
+  registerViewComponent<SessionResolutionPayload>({
+    id: "planner.sessionResolution",
+    title: "Session check-in",
+    form: "pane",
+    component: SessionResolutionView,
+    actions: {
+      resolve: { capability: "planner.resolve_session", label: "Resolve session" },
     },
   });
 }

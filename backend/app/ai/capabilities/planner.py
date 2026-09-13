@@ -12,6 +12,7 @@ writes a slot itself.
 """
 
 from datetime import date as date_type
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -28,8 +29,23 @@ from app.ai.llm import LiteLLMClient
 from app.config import settings
 from app.core.time import today
 from app.domains.planner.compute_day import compute_day
+from app.domains.planner.models import SessionFeedback, TimeBlock
+from app.domains.planner.schemas import MissedReason
+from app.domains.planner.service import (
+    create_session_feedback,
+    get_session_feedback,
+    get_slot,
+    mark_session_done,
+    mark_session_missed,
+    update_session_feedback,
+)
 
 PLAN_DAY_COMPONENT_ID = "planner.dayPlan"
+SESSION_RESOLUTION_COMPONENT_ID = "planner.sessionResolution"
+SESSION_RESOLUTION_TITLE = "Session check-in"
+
+_RESOLVABLE_STATUSES = ("planned", "done", "missed")
+_RESOLVABLE_BLOCK_TYPES = ("focus", "task")
 
 
 class PlanDayInput(BaseModel):
@@ -146,4 +162,131 @@ plan_day_capability = Capability(
     output_schema=PlanDayOutput,
     permission_scope=PermissionScope.read,
     run=_run,
+)
+
+
+def _iso(value) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def build_session_resolution_payload(
+    block: TimeBlock, feedback: SessionFeedback | None
+) -> dict[str, Any]:
+    """The `planner.sessionResolution` payload.
+
+    Shared by the notification seed and by the resolve action's refreshed view,
+    so both render from the same block + feedback shape.
+    """
+    return {
+        "block": {
+            "id": block.id,
+            "title": block.title,
+            "starts_at": _iso(block.starts_at),
+            "ends_at": _iso(block.ends_at),
+            "block_type": block.block_type,
+            "effort_category": block.effort_category,
+            "life_area": block.life_area,
+            "status": block.status,
+            "notes": block.notes,
+        },
+        "feedback": (
+            None
+            if feedback is None
+            else {
+                "focus_rating": feedback.focus_rating,
+                "work_rating": feedback.work_rating,
+                "missed_reason": feedback.missed_reason,
+                "note": feedback.note,
+            }
+        ),
+    }
+
+
+def session_resolution_view(block: TimeBlock, feedback: SessionFeedback | None) -> ViewReference:
+    """The View Reference that puts the session-resolution Pane in the panel."""
+    return ViewReference(
+        component_id=SESSION_RESOLUTION_COMPONENT_ID,
+        title=SESSION_RESOLUTION_TITLE,
+        params=build_session_resolution_payload(block, feedback),
+    )
+
+
+class ResolveSessionInput(BaseModel):
+    block_id: str = Field(description="Id of the slot/session to resolve.")
+    outcome: Literal["done", "missed"] = Field(
+        description="Whether the session was completed or missed."
+    )
+    focus_rating: int | None = Field(default=None, ge=1, le=5)
+    work_rating: int | None = Field(default=None, ge=1, le=5)
+    missed_reason: MissedReason | None = None
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class ResolveSessionOutput(BaseModel):
+    block_id: str
+    outcome: str
+    summary: str
+
+
+@typed_runner(ResolveSessionInput)
+async def _run_resolve_session(
+    context: CapabilityContext, params: ResolveSessionInput
+) -> CapabilityResult:
+    block = await get_slot(context.db, context.user_id, params.block_id)
+    if block is None:
+        raise ValueError(f"Session '{params.block_id}' was not found.")
+    if block.block_type not in _RESOLVABLE_BLOCK_TYPES:
+        raise ValueError(f"Session resolution is not available for {block.block_type} blocks.")
+    if block.status not in _RESOLVABLE_STATUSES:
+        raise ValueError(f"Session is {block.status} and can no longer be resolved.")
+
+    if block.status == "planned":
+        if params.outcome == "done":
+            await mark_session_done(context.db, context.user_id, block)
+        else:
+            await mark_session_missed(context.db, context.user_id, block)
+
+    existing = await get_session_feedback(context.db, context.user_id, block.id)
+    if existing is not None:
+        feedback = await update_session_feedback(
+            context.db,
+            block,
+            existing,
+            focus_rating=params.focus_rating,
+            work_rating=params.work_rating,
+            missed_reason=params.missed_reason,
+            note=params.note,
+        )
+    else:
+        feedback = await create_session_feedback(
+            context.db,
+            context.user_id,
+            block,
+            focus_rating=params.focus_rating,
+            work_rating=params.work_rating,
+            missed_reason=params.missed_reason,
+            note=params.note,
+        )
+
+    summary = f"Resolved '{block.title}' as {block.status}."
+    output = ResolveSessionOutput(block_id=block.id, outcome=block.status, summary=summary)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[session_resolution_view(block, feedback)],
+    )
+
+
+resolve_session_capability = Capability(
+    name="planner.resolve_session",
+    description=(
+        "Resolve a focus or task session from its check-in: mark it done or missed, "
+        "with ratings, a missed reason, and an optional note. The write applies "
+        "immediately and refreshes the session-resolution Pane. Invoked by the "
+        "session-resolution View Component rather than the model."
+    ),
+    input_schema=ResolveSessionInput,
+    output_schema=ResolveSessionOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_resolve_session,
+    hidden=True,
 )

@@ -151,6 +151,15 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         form="pane",
     ),
     ViewComponentSpec(
+        id="planner.sessionResolution",
+        title="Session check-in",
+        description="Resolve a focus or task session: mark it done or missed with a note.",
+        form="pane",
+        actions={
+            "resolve": ViewComponentAction("planner.resolve_session", "Resolve session"),
+        },
+    ),
+    ViewComponentSpec(
         id="goals.list",
         title="Goal list",
         description="A list of the user's goals with status and progress.",

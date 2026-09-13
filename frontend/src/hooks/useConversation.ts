@@ -6,6 +6,7 @@ import {
   getConversation,
   invokeAction as invokeActionRequest,
   rejectPendingAction,
+  seedSessionResolution,
   streamTurn,
   undoAction as undoActionRequest,
 } from "../api/conversation";
@@ -162,6 +163,20 @@ export function useConversation() {
     queryClient.setQueryData(["conversation"], fresh);
   }, [queryClient]);
 
+  // A session notification is a conversation starter: seed the assistant turn
+  // that renders the session-resolution Pane, then surface it immediately.
+  const startSessionResolution = useCallback(
+    async (slotId: string) => {
+      const result = await seedSessionResolution(slotId);
+      if (result.views?.length) {
+        setLivePanelSet(dedupeByComponent(result.views));
+      }
+      await refreshConversation();
+      return result;
+    },
+    [refreshConversation],
+  );
+
   return {
     conversation,
     loading,
@@ -175,6 +190,7 @@ export function useConversation() {
     idleViews: IDLE_VIEWS,
     send,
     clear,
+    startSessionResolution,
     approvePending,
     rejectPending,
     undoAction,
