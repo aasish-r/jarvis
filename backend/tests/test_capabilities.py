@@ -138,6 +138,30 @@ async def test_show_view_capability_rejects_an_unregistered_component(db, sample
         )
 
 
+def test_view_component_specs_declare_a_form():
+    from app.ai.capabilities.views import (
+        VIEW_COMPONENTS,
+        get_view_component_spec,
+        views_by_form,
+    )
+
+    assert VIEW_COMPONENTS
+    for spec in VIEW_COMPONENTS:
+        assert spec.form in ("pane", "workspace", "both"), spec.id
+
+    assert get_view_component_spec("tasks.board").form == "both"
+    assert get_view_component_spec("planner.dayPlan").form == "pane"
+    assert get_view_component_spec("does.not.exist") is None
+
+    workspace_ids = {spec.id for spec in views_by_form("workspace")}
+    assert "tasks.board" in workspace_ids
+    assert "planner.dayPlan" not in workspace_ids
+
+    pane_ids = {spec.id for spec in views_by_form("pane")}
+    assert {"planner.dayPlan", "tasks.backlog"} <= pane_ids
+    assert "assistant.confirmation" not in pane_ids
+
+
 def test_write_and_destructive_capabilities_declare_their_scopes():
     registry = build_default_registry()
 
