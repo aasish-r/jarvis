@@ -19,5 +19,11 @@ export function ViewComponentHost({
     );
   }
   const Component = def.component;
-  return <Component payload={payload} />;
+  return (
+    <Component
+      payload={payload}
+      componentId={def.id}
+      actions={def.actions}
+    />
+  );
 }

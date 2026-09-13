@@ -4,7 +4,8 @@ One Capability renders every registered View Component by id + params, so the
 catalog can grow without adding a Capability per view (ADR-0001).
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -23,6 +24,18 @@ RenderableForm = Literal["pane", "workspace"]
 
 
 @dataclass(frozen=True)
+class ViewComponentAction:
+    """One action a View Component may invoke, resolved to a Capability name.
+
+    The action id is the frontend-facing name (e.g. ``"complete"``); the
+    capability name is the trust-routed Capability the endpoint resolves.
+    """
+
+    capability: str
+    label: str = ""
+
+
+@dataclass(frozen=True)
 class ViewComponentSpec:
     """A backend-side description of a View Component the frontend can render."""
 
@@ -30,6 +43,7 @@ class ViewComponentSpec:
     title: str
     description: str
     form: ViewForm
+    actions: Mapping[str, ViewComponentAction] = field(default_factory=dict)
 
 
 VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
@@ -38,6 +52,10 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Task list",
         description="A list of the user's tasks with status and scheduling.",
         form="both",
+        actions={
+            "complete": ViewComponentAction("tasks.complete", "Complete"),
+            "delete": ViewComponentAction("tasks.delete", "Delete"),
+        },
     ),
     ViewComponentSpec(
         id="tasks.board",
