@@ -64,6 +64,7 @@ function registerDefaultViewComponents(): void {
     actions: {
       complete: { capability: "tasks.complete", label: "Complete" },
       skip: { capability: "tasks.skip", label: "Skip" },
+      start: { capability: "tasks.start", label: "Start" },
       defer: { capability: "tasks.defer", label: "Defer" },
       reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
       update: { capability: "tasks.update", label: "Update" },

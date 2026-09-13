@@ -1,6 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TaskBoardView } from "../viewComponents/TaskBoardView";
+import {
+  ViewActionsProvider,
+  type ViewActions,
+} from "../viewComponents/ViewActionsContext";
 import type { BoardTasks, TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
@@ -8,7 +13,25 @@ vi.mock("../api/tasks", () => ({
   updateTask: vi.fn(),
   scheduleTask: vi.fn(),
   skipTask: vi.fn(),
+  startTask: vi.fn(),
   reorderTask: vi.fn(),
+}));
+
+const dnd = vi.hoisted(() => ({
+  onDragEnd: null as ((event: unknown) => void) | null,
+}));
+
+vi.mock("../components/WorkspaceDnd", () => ({
+  WorkspaceDnd: ({
+    children,
+    onDragEnd,
+  }: {
+    children: ReactNode;
+    onDragEnd: (event: unknown) => void;
+  }) => {
+    dnd.onDragEnd = onDragEnd;
+    return <>{children}</>;
+  },
 }));
 
 function makeTask(overrides: Partial<TaskResponse>): TaskResponse {
@@ -56,6 +79,30 @@ function renderBoard(board: BoardTasks) {
       onActionComplete={vi.fn()}
     />,
   );
+}
+
+function renderWorkspaceBoard(
+  board: BoardTasks,
+  invokeAction: ViewActions["invokeAction"],
+) {
+  const actions: ViewActions = {
+    approvePending: vi.fn(async () => {}),
+    rejectPending: vi.fn(async () => {}),
+    undoAction: vi.fn(async () => {}),
+    invokeAction,
+  };
+  render(
+    <ViewActionsProvider value={actions}>
+      <TaskBoardView
+        payload={{ board }}
+        componentId="tasks.board"
+        actions={{ start: { capability: "tasks.start", label: "Start" } }}
+        onOpenDetail={vi.fn()}
+        onActionComplete={vi.fn()}
+      />
+    </ViewActionsProvider>,
+  );
+  return invokeAction;
 }
 
 describe("TaskBoard", () => {
@@ -307,5 +354,25 @@ describe("TaskBoard", () => {
     renderBoard(board);
     const cards = screen.getAllByText(/^[ABC]$/);
     expect(cards.map((c) => c.textContent)).toEqual(["C", "B", "A"]);
+  });
+
+  it("routes the in-progress move through the board's start capability", async () => {
+    const task = makeTask({ title: "Move me", status: "scheduled" });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderWorkspaceBoard({ ...emptyBoard, scheduled: [task] }, invokeAction);
+
+    await act(async () => {
+      dnd.onDragEnd?.({
+        active: {
+          data: { current: { task, fromColumn: "scheduled" } },
+          rect: { current: { translated: null, initial: null } },
+        },
+        over: { data: { current: { columnStatus: "in_progress" } } },
+      });
+    });
+
+    expect(invokeAction).toHaveBeenCalledWith("tasks.board", "start", {
+      task_id: task.id,
+    });
   });
 });

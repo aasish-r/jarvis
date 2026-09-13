@@ -67,6 +67,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         actions={
             "complete": ViewComponentAction("tasks.complete", "Complete"),
             "skip": ViewComponentAction("tasks.skip", "Skip"),
+            "start": ViewComponentAction("tasks.start", "Start"),
             "defer": ViewComponentAction("tasks.defer", "Defer"),
             "reschedule": ViewComponentAction("tasks.reschedule", "Reschedule"),
             "update": ViewComponentAction("tasks.update", "Update"),
