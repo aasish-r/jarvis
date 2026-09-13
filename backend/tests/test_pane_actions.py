@@ -7,7 +7,7 @@ real test database and assert the observable effects (write + undo marker,
 staged destructive, allowlist and param rejection).
 """
 
-from datetime import date, datetime
+from datetime import datetime
 
 import pytest
 from sqlalchemy import select
@@ -650,90 +650,12 @@ def test_planner_views_declare_their_allowlists():
     assert session is not None
     assert session.actions["resolve"].capability == "planner.resolve_session"
 
-    # The day-plan Pane now routes its decisions and slot writes through the
-    # trust spine instead of Workspace-owned REST calls.
+    # The day-plan Pane exposes its slot writes through the trust spine.
     day_plan = get_view_component_spec("planner.dayPlan")
     assert day_plan is not None
-    assert day_plan.actions["accept"].capability == "planner.accept_block"
-    assert day_plan.actions["reject"].capability == "planner.reject_block"
     assert day_plan.actions["create_slot"].capability == "planner.create_slot"
     assert day_plan.actions["update_slot"].capability == "planner.update_slot"
     assert day_plan.actions["delete_slot"].capability == "planner.delete_slot"
-
-
-@pytest.mark.asyncio
-async def test_planner_accept_action_creates_a_slot_and_records_an_undoable_action(
-    client, db, sample_user
-):
-    response = await _invoke(
-        client,
-        sample_user.id,
-        component_id="planner.dayPlan",
-        action_id="accept",
-        params={
-            "date": "2026-09-20",
-            "block_index": 0,
-            "block_type": "focus",
-            "starts_at": "2026-09-20T09:00:00",
-            "ends_at": "2026-09-20T10:00:00",
-            "life_area": "work",
-            "effort_category": "deep_work",
-            "task_ids": [],
-        },
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "executed"
-    assert body["message_id"]
-
-    from app.domains.planner.service import list_slots_for_day
-
-    slots = await list_slots_for_day(db, sample_user.id, date(2026, 9, 20))
-    assert len(slots) == 1
-    assert slots[0].source == "ai"
-
-    action = (
-        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
-        .scalars()
-        .one()
-    )
-    assert action.capability_name == "planner.accept_block"
-    assert action.undo_capability_name == "planner.delete_slot"
-
-
-@pytest.mark.asyncio
-async def test_planner_reject_action_records_feedback_without_a_slot(client, db, sample_user):
-    response = await _invoke(
-        client,
-        sample_user.id,
-        component_id="planner.dayPlan",
-        action_id="reject",
-        params={"date": "2026-09-20", "block_index": 1, "reason": "Not today"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "executed"
-
-    from app.domains.planner.service import list_slots_for_day
-
-    assert await list_slots_for_day(db, sample_user.id, date(2026, 9, 20)) == []
-
-    from app.domains.audit.models import AiAuditLog
-
-    logs = (
-        (
-            await db.execute(
-                select(AiAuditLog).where(
-                    AiAuditLog.user_id == sample_user.id,
-                    AiAuditLog.action_type == "day_plan_feedback",
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert logs[0].output_data["action"] == "reject"
 
 
 @pytest.mark.asyncio
@@ -789,8 +711,13 @@ async def test_planner_action_unknown_params_are_rejected(client, db, sample_use
         client,
         sample_user.id,
         component_id="planner.dayPlan",
-        action_id="reject",
-        params={"date": "2026-09-20", "block_index": 0, "bogus": True},
+        action_id="create_slot",
+        params={
+            "block_type": "focus",
+            "starts_at": "2026-09-20T09:00:00",
+            "ends_at": "2026-09-20T10:00:00",
+            "bogus": True,
+        },
     )
 
     assert response.status_code == 422
@@ -798,13 +725,13 @@ async def test_planner_action_unknown_params_are_rejected(client, db, sample_use
 
 @pytest.mark.asyncio
 async def test_planner_action_invalid_params_are_rejected(client, db, sample_user):
-    # `block_index` is required by planner.reject_block.
+    # `starts_at`/`ends_at` are required by planner.create_slot.
     response = await _invoke(
         client,
         sample_user.id,
         component_id="planner.dayPlan",
-        action_id="reject",
-        params={"date": "2026-09-20"},
+        action_id="create_slot",
+        params={"block_type": "focus"},
     )
 
     assert response.status_code == 422

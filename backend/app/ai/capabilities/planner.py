@@ -20,7 +20,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.ai.audit import log_llm_call
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
@@ -592,127 +591,6 @@ restore_slot_capability = Capability(
     permission_scope=PermissionScope.write,
     run=_run_restore_slot,
     hidden=True,
-)
-
-
-# --- AI day-plan decisions --------------------------------------------------
-
-
-async def _record_plan_feedback(
-    context: CapabilityContext,
-    *,
-    action: str,
-    date: str,
-    block_index: int,
-    reason: str | None = None,
-) -> None:
-    """Log an accept/reject/modify decision for a proposed block (D-05)."""
-    await log_llm_call(
-        db=context.db,
-        user_id=context.user_id,
-        action_type="day_plan_feedback",
-        input_summary=f"block {block_index} {action}",
-        output_data={
-            "action": action,
-            "block_index": block_index,
-            "reason": reason,
-            "date": date,
-        },
-        model_used="user_action",
-    )
-
-
-class AcceptBlockInput(BaseModel):
-    date: str = Field(description="The plan's day as YYYY-MM-DD (for feedback logging).")
-    block_index: int = Field(ge=0, description="Index of the block in the proposal.")
-    block_type: BlockType
-    starts_at: datetime
-    ends_at: datetime
-    life_area: LifeArea | None = None
-    effort_category: EffortCategory | None = None
-    task_ids: list[str] = Field(default_factory=list)
-    title: str | None = Field(default=None, max_length=255)
-    goal_id: str | None = None
-
-
-@typed_runner(AcceptBlockInput)
-async def _run_accept_block(
-    context: CapabilityContext, params: AcceptBlockInput
-) -> CapabilityResult:
-    data: dict[str, Any] = {
-        "block_type": params.block_type,
-        "starts_at": params.starts_at,
-        "ends_at": params.ends_at,
-        "life_area": params.life_area,
-        "source": "ai",
-        "effort_category": params.effort_category,
-        "task_ids": params.task_ids,
-    }
-    if params.title is not None:
-        data["title"] = params.title
-    if params.goal_id is not None:
-        data["goal_id"] = params.goal_id
-
-    block = await create_slot(context.db, context.user_id, data)
-    await _record_plan_feedback(
-        context, action="accept", date=params.date, block_index=params.block_index
-    )
-    return CapabilityResult(
-        output=_slot_output(block),
-        undo=UndoSpec(capability="planner.delete_slot", params={"block_id": block.id}),
-    )
-
-
-accept_block_capability = Capability(
-    name="planner.accept_block",
-    description=(
-        "Accept one proposed day-plan block by committing it as a real planner "
-        "slot. Apps immediately and can be undone."
-    ),
-    input_schema=AcceptBlockInput,
-    output_schema=SlotMutationOutput,
-    permission_scope=PermissionScope.write,
-    run=_run_accept_block,
-)
-
-
-class RejectBlockInput(BaseModel):
-    date: str = Field(description="The plan's day as YYYY-MM-DD.")
-    block_index: int = Field(ge=0, description="Index of the block in the proposal.")
-    reason: str | None = Field(default=None, max_length=1000, description="Optional reason.")
-
-
-class PlanDecisionOutput(BaseModel):
-    action: str
-    block_index: int
-    date: str
-
-
-@typed_runner(RejectBlockInput)
-async def _run_reject_block(
-    context: CapabilityContext, params: RejectBlockInput
-) -> CapabilityResult:
-    await _record_plan_feedback(
-        context,
-        action="reject",
-        date=params.date,
-        block_index=params.block_index,
-        reason=params.reason,
-    )
-    output = PlanDecisionOutput(action="reject", block_index=params.block_index, date=params.date)
-    return CapabilityResult(output=output.model_dump(mode="json"))
-
-
-reject_block_capability = Capability(
-    name="planner.reject_block",
-    description=(
-        "Reject one proposed day-plan block, recording the decision so the "
-        "planner learns from it. No slot is created."
-    ),
-    input_schema=RejectBlockInput,
-    output_schema=PlanDecisionOutput,
-    permission_scope=PermissionScope.write,
-    run=_run_reject_block,
 )
 
 

@@ -12,7 +12,6 @@ from datetime import datetime
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
 
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import (
@@ -20,15 +19,12 @@ from app.ai.capabilities.contract import (
     PermissionScope,
 )
 from app.ai.capabilities.planner import (
-    AcceptBlockInput,
     CreateSlotInput,
     DeleteSlotInput,
     PlanDayInput,
-    RejectBlockInput,
     ResolveSessionInput,
     UpdateSlotInput,
 )
-from app.domains.audit.models import AiAuditLog
 from app.domains.planner.schemas import SlotCreateRequest
 from app.domains.planner.service import (
     create_slot,
@@ -200,24 +196,12 @@ async def _create_slot(db, sample_user, **overrides):
     )
 
 
-async def _feedback_logs(db, sample_user):
-    result = await db.execute(
-        select(AiAuditLog).where(
-            AiAuditLog.user_id == sample_user.id,
-            AiAuditLog.action_type == "day_plan_feedback",
-        )
-    )
-    return list(result.scalars().all())
-
-
 def test_slot_and_plan_capabilities_declare_their_scopes_and_schemas():
     registry = _registry()
 
     for name in (
         "planner.create_slot",
         "planner.update_slot",
-        "planner.accept_block",
-        "planner.reject_block",
     ):
         capability = registry.get(name)
         assert capability is not None, name
@@ -249,15 +233,6 @@ def test_slot_capability_input_schemas_require_their_key_fields():
         UpdateSlotInput()  # missing block_id
     with pytest.raises(ValidationError):
         DeleteSlotInput()  # missing block_id
-    with pytest.raises(ValidationError):
-        AcceptBlockInput(
-            date="2026-09-20",
-            block_index=0,
-            block_type="focus",
-            starts_at=datetime(2026, 9, 20, 9, 0),
-        )  # missing ends_at
-    with pytest.raises(ValidationError):
-        RejectBlockInput(date="2026-09-20")  # missing block_index
 
 
 @pytest.mark.asyncio
@@ -337,62 +312,6 @@ async def test_delete_slot_capability_cancels_and_undo_restores(db, sample_user)
     restored = await get_slot(db, sample_user.id, block_id)
     assert restored.status == "planned"
     assert restored.cancellation_reason is None
-
-
-@pytest.mark.asyncio
-async def test_accept_block_capability_creates_the_slot_and_logs_feedback(db, sample_user):
-    result = (
-        await _registry()
-        .get("planner.accept_block")
-        .run(
-            _context(db, sample_user),
-            AcceptBlockInput(
-                date="2026-09-20",
-                block_index=0,
-                block_type="focus",
-                starts_at=datetime(2026, 9, 20, 9, 0),
-                ends_at=datetime(2026, 9, 20, 10, 0),
-                life_area="work",
-                effort_category="deep_work",
-            ),
-        )
-    )
-
-    block = await get_slot(db, sample_user.id, result.output["block_id"])
-    assert block is not None
-    assert block.source == "ai"
-    assert result.undo is not None
-    assert result.undo.capability == "planner.delete_slot"
-
-    logs = await _feedback_logs(db, sample_user)
-    assert len(logs) == 1
-    assert logs[0].output_data["action"] == "accept"
-    assert logs[0].output_data["block_index"] == 0
-
-
-@pytest.mark.asyncio
-async def test_reject_block_capability_records_feedback_without_a_slot(db, sample_user):
-    result = (
-        await _registry()
-        .get("planner.reject_block")
-        .run(
-            _context(db, sample_user),
-            RejectBlockInput(date="2026-09-20", block_index=2, reason="Too late in the day"),
-        )
-    )
-
-    assert result.output == {"action": "reject", "block_index": 2, "date": "2026-09-20"}
-    assert result.undo is None
-    assert await list_slots_for_day(db, sample_user.id, date_type(2026, 9, 20)) == []
-
-    logs = await _feedback_logs(db, sample_user)
-    assert len(logs) == 1
-    assert logs[0].output_data == {
-        "action": "reject",
-        "block_index": 2,
-        "reason": "Too late in the day",
-        "date": "2026-09-20",
-    }
 
 
 @pytest.mark.asyncio

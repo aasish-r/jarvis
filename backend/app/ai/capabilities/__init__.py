@@ -44,11 +44,9 @@ from app.ai.capabilities.nutrition import (
     update_nutrition_log_capability,
 )
 from app.ai.capabilities.planner import (
-    accept_block_capability,
     create_slot_capability,
     delete_slot_capability,
     plan_day_capability,
-    reject_block_capability,
     resolve_session_capability,
     restore_session_capability,
     restore_slot_capability,
@@ -131,8 +129,6 @@ def build_default_registry() -> CapabilityRegistry:
             update_slot_capability,
             delete_slot_capability,
             restore_slot_capability,
-            accept_block_capability,
-            reject_block_capability,
             restore_session_capability,
             list_goals_capability,
             create_goal_capability,

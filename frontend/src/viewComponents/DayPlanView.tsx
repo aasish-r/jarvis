@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { ProposedDayPlan } from "../types/planner";
 import { useAuth } from "../hooks/useAuth";
-import { useAiPlan, type PlanActionInvoker } from "../hooks/useAiPlan";
+import { useAiPlan } from "../hooks/useAiPlan";
 import { proposalStore } from "../stores/proposalStore";
 import type { ViewComponentProps } from "./registry";
-import { useViewActions } from "./ViewActionsContext";
 
 export interface DayPlanViewWarning {
   guideline_id?: string;
@@ -44,36 +43,14 @@ function BlockLabel({
 
 /**
  * The proposed day plan, rendered from the Conversation. Blocks accept or
- * reject individually. When hosted by the Conversation the decisions run
- * through the trust spine (`planner.accept_block` / `planner.reject_block`);
- * outside it they fall back to the REST slot-creation and feedback endpoints.
+ * reject individually; accepting commits the block through the existing slot
+ * creation path via the shared `useAiPlan` machinery, while rejecting only
+ * records the decision.
  */
-export function DayPlanView({
-  payload,
-  componentId,
-  actions,
-}: ViewComponentProps<DayPlanViewPayload>) {
+export function DayPlanView({ payload }: ViewComponentProps<DayPlanViewPayload>) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
   const date = payload.date;
-  const viewActions = useViewActions();
-  // When the Pane is hosted by the Conversation it has a component id and an
-  // allowlisted `accept`/`reject` pair, so decisions go through the trust spine
-  // (write auto-applies + records undo). Outside the Conversation (e.g. the
-  // Planner Workspace) there is no invoker and the hook keeps its REST path.
-  const canInvoke = Boolean(
-    componentId &&
-      viewActions &&
-      actions?.accept &&
-      actions?.reject,
-  );
-  const invoker = useMemo<PlanActionInvoker | undefined>(() => {
-    if (!canInvoke || !componentId || !viewActions) return undefined;
-    return {
-      invoke: (actionId, params) =>
-        viewActions.invokeAction(componentId, actionId, params),
-    };
-  }, [canInvoke, componentId, viewActions]);
   const {
     proposal,
     blockStatuses,
@@ -81,7 +58,7 @@ export function DayPlanView({
     rejectBlock,
     approveAll,
     rejectAll,
-  } = useAiPlan(date, userId, invoker);
+  } = useAiPlan(date, userId);
 
   // Seed the shared proposal store once per distinct plan so the Planner page
   // and this view act on the same proposal without a refetch resetting the
