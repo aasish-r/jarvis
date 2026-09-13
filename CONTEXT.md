@@ -20,10 +20,6 @@ _Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism
 A frontend UI module the assistant can surface in a Conversation to render an answer, such as a weight-trend chart or a health-issue list. It opens in the Side Panel by default.
 _Avoid_: Widget (reserve for the existing rail aggregations), component.
 
-**View Reference**:
-The compact preview left in the Conversation when a View Component is opened, so the user can find it again when scrolling back.
-_Avoid_: Card, link.
-
 **Side Panel**:
 The persistent zone beside the Conversation where the Assistant renders the View Components relevant to the current line of thought. It has two forms: the **Pane** (narrow) and the **Workspace** (expanded). The user does not navigate within it; to go deeper they ask again, which replaces the Panel Set.
 _Avoid_: Drawer, canvas, panel stack.
