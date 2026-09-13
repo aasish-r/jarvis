@@ -12,13 +12,34 @@ import {
   getPendingBlocks,
 } from "../stores/proposalStore";
 
+export type PlanActionId = "accept" | "reject";
+
+/**
+ * Routes a proposed-block decision through the Conversation's trust spine when
+ * the `planner.dayPlan` Pane is rendered from a View Component; when it is
+ * rendered outside the Conversation the hook falls back to the REST endpoints.
+ */
+export interface PlanActionInvoker {
+  invoke: (
+    actionId: PlanActionId,
+    params: Record<string, unknown>,
+  ) => Promise<unknown>;
+}
+
 /**
  * Hook managing the full AI plan lifecycle: generate, persist,
  * accept/reject individual blocks, approve-all/reject-all.
  *
  * Hydrates proposal from localStorage on mount; discards on date change.
+ * When `actionInvoker` is supplied, accept/reject run through the trust spine
+ * (Capabilities `planner.accept_block` / `planner.reject_block`) instead of the
+ * REST slot-creation and feedback endpoints.
  */
-export function useAiPlan(date: string, userId: string) {
+export function useAiPlan(
+  date: string,
+  userId: string,
+  actionInvoker?: PlanActionInvoker,
+) {
   const queryClient = useQueryClient();
   const proposalState = useProposalStore();
   const prevDateRef = useRef(date);
@@ -50,6 +71,18 @@ export function useAiPlan(date: string, userId: string) {
     const block = proposalState.proposal?.blocks[index];
     if (!block) return;
 
+    if (actionInvoker) {
+      // Trust-spine path: the capability creates the slot and records feedback.
+      try {
+        await actionInvoker.invoke("accept", blockInvokeParams(block, index, date));
+        await queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
+      } catch {
+        // Keep parity with the REST path: still mark accepted for feedback.
+      }
+      proposalStore.acceptBlock(index);
+      return;
+    }
+
     // Persist the real time_block first so the dayPlan query has it before we
     // unmount the proposed overlay; otherwise the grid briefly shows nothing.
     const slotData = blockToSlotRequest(block, date);
@@ -72,6 +105,20 @@ export function useAiPlan(date: string, userId: string) {
 
   // --- Reject a single block ---
   async function rejectBlock(index: number, reason?: string) {
+    if (actionInvoker) {
+      try {
+        await actionInvoker.invoke("reject", {
+          date,
+          block_index: index,
+          reason: reason ?? null,
+        });
+      } catch {
+        // Keep parity with the REST path: still mark rejected for feedback.
+      }
+      proposalStore.rejectBlock(index);
+      return;
+    }
+
     proposalStore.rejectBlock(index);
 
     // Log feedback (fire-and-forget)
@@ -87,6 +134,19 @@ export function useAiPlan(date: string, userId: string) {
   async function approveAll() {
     const pending = getPendingBlocks(proposalState);
     if (pending.length === 0) return;
+
+    if (actionInvoker) {
+      await Promise.all(
+        pending.map(({ block, index }) =>
+          actionInvoker
+            .invoke("accept", blockInvokeParams(block, index, date))
+            .catch(() => null),
+        ),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
+      proposalStore.approveAll();
+      return;
+    }
 
     // Create all slots and wait for the dayPlan query to refresh before
     // marking them accepted, so the overlays don't unmount before the real
@@ -112,6 +172,18 @@ export function useAiPlan(date: string, userId: string) {
   // --- Reject all pending blocks ---
   async function rejectAll() {
     const pending = getPendingBlocks(proposalState);
+    if (actionInvoker) {
+      await Promise.all(
+        pending.map(({ index }) =>
+          actionInvoker
+            .invoke("reject", { date, block_index: index, reason: null })
+            .catch(() => null),
+        ),
+      );
+      proposalStore.rejectAll();
+      return;
+    }
+
     proposalStore.rejectAll();
 
     // Log feedback for each (fire-and-forget)
@@ -140,6 +212,26 @@ export function useAiPlan(date: string, userId: string) {
 }
 
 // ---- Helpers ----
+
+/**
+ * Map a ProposedBlock to the params `planner.accept_block` validates.
+ */
+export function blockInvokeParams(
+  block: ProposedBlock,
+  index: number,
+  date: string,
+): Record<string, unknown> {
+  return {
+    date,
+    block_index: index,
+    block_type: block.block_type,
+    starts_at: `${date}T${block.starts_at}:00`,
+    ends_at: `${date}T${block.ends_at}:00`,
+    life_area: block.life_area ?? "personal",
+    effort_category: block.effort_category ?? null,
+    task_ids: block.task_ids,
+  };
+}
 
 /**
  * Convert a ProposedBlock (HH:MM times) into a SlotCreateRequest (ISO datetime).

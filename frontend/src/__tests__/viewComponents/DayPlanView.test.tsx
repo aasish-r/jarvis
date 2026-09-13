@@ -21,6 +21,12 @@ vi.mock("../../hooks/useAuth", () => ({
 import { createSlot, submitAiPlanFeedback } from "../../api/planner";
 import { proposalStore } from "../../stores/proposalStore";
 import { DayPlanView, type DayPlanViewPayload } from "../../viewComponents/DayPlanView";
+import {
+  ViewActionsProvider,
+  type ViewActions,
+} from "../../viewComponents/ViewActionsContext";
+import { ViewComponentHost } from "../../viewComponents/ViewComponentHost";
+import "../../viewComponents";
 
 const payload: DayPlanViewPayload = {
   date: "2026-05-28",
@@ -58,6 +64,30 @@ function renderView(overrides: Partial<DayPlanViewPayload> = {}) {
   return render(
     <QueryClientProvider client={client}>
       <DayPlanView payload={{ ...payload, ...overrides }} />
+    </QueryClientProvider>,
+  );
+}
+
+/** Render as the Conversation does: registry-injected id/actions + view actions. */
+function renderHosted(
+  invokeAction: ViewActions["invokeAction"],
+  overrides: Partial<DayPlanViewPayload> = {},
+) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const actions: ViewActions = {
+    approvePending: vi.fn(async () => {}),
+    rejectPending: vi.fn(async () => {}),
+    undoAction: vi.fn(async () => {}),
+    invokeAction,
+  };
+  return render(
+    <QueryClientProvider client={client}>
+      <ViewActionsProvider value={actions}>
+        <ViewComponentHost
+          componentId="planner.dayPlan"
+          payload={{ ...payload, ...overrides }}
+        />
+      </ViewActionsProvider>
     </QueryClientProvider>,
   );
 }
@@ -111,5 +141,66 @@ describe("DayPlanView", () => {
         expect.objectContaining({ action: "reject", block_index: 0, date: "2026-05-28" }),
       ),
     );
+  });
+
+  it("routes accept through the trust spine when hosted by the Conversation", async () => {
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderHosted(invokeAction);
+
+    fireEvent.click(screen.getAllByTestId("plan-accept")[0]);
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "planner.dayPlan",
+        "accept",
+        expect.objectContaining({
+          date: "2026-05-28",
+          block_index: 0,
+          block_type: "focus",
+          starts_at: "2026-05-28T09:00:00",
+          ends_at: "2026-05-28T10:00:00",
+          life_area: "work",
+          effort_category: "deep_work",
+          task_ids: ["t1"],
+        }),
+      ),
+    );
+    // The capability creates the slot; the REST path must not also fire.
+    expect(createSlot).not.toHaveBeenCalled();
+    expect(submitAiPlanFeedback).not.toHaveBeenCalled();
+    expect(await screen.findByText("Accepted")).toBeInTheDocument();
+  });
+
+  it("routes reject through the trust spine when hosted by the Conversation", async () => {
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderHosted(invokeAction);
+
+    fireEvent.click(screen.getAllByTestId("plan-reject")[0]);
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("planner.dayPlan", "reject", {
+        date: "2026-05-28",
+        block_index: 0,
+        reason: null,
+      }),
+    );
+    expect(createSlot).not.toHaveBeenCalled();
+    expect(submitAiPlanFeedback).not.toHaveBeenCalled();
+    expect(await screen.findByText("Rejected")).toBeInTheDocument();
+  });
+
+  it("accepts all pending blocks through the trust spine", async () => {
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderHosted(invokeAction);
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept all" }));
+
+    await waitFor(() => expect(invokeAction).toHaveBeenCalledTimes(2));
+    expect(invokeAction).toHaveBeenCalledWith(
+      "planner.dayPlan",
+      "accept",
+      expect.objectContaining({ block_index: 1, block_type: "break" }),
+    );
+    expect(createSlot).not.toHaveBeenCalled();
   });
 });
