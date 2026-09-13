@@ -98,12 +98,18 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Sleep",
         description="The user's recent sleep with quality and naps.",
         form="both",
+        actions={
+            "log": ViewComponentAction("sleep.log", "Log sleep"),
+        },
     ),
     ViewComponentSpec(
         id="mental.mood",
         title="Mood",
         description="The user's recent mood and mental fitness sessions.",
         form="both",
+        actions={
+            "log": ViewComponentAction("mental.log_session", "Log session"),
+        },
     ),
     ViewComponentSpec(
         id="planner.dayPlan",

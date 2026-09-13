@@ -73,6 +73,18 @@ def test_health_view_ids_are_registered_backend_side():
     } <= ids
 
 
+def test_sleep_and_mental_views_allowlist_their_logging_capabilities():
+    from app.ai.capabilities.views import get_view_component_spec
+
+    sleep = get_view_component_spec("sleep.summary")
+    assert sleep is not None
+    assert sleep.actions["log"].capability == "sleep.log"
+
+    mental = get_view_component_spec("mental.mood")
+    assert mental is not None
+    assert mental.actions["log"].capability == "mental.log_session"
+
+
 @pytest.mark.asyncio
 async def test_fitness_deficit_capability_returns_the_existing_chart_for_conversation(
     db, sample_user
