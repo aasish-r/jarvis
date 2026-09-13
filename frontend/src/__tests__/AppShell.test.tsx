@@ -30,6 +30,7 @@ vi.mock("../hooks/useConversation", () => ({
     idleViews: [],
     send: vi.fn(),
     clear: vi.fn(),
+    startSessionResolution: vi.fn(),
     approvePending: vi.fn(),
     rejectPending: vi.fn(),
     undoAction: vi.fn(),
@@ -110,24 +111,24 @@ describe("AppShell", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps the Conversation present on nested planner routes", () => {
+  it("keeps the Conversation present on nested workspace routes", () => {
     render(
-        <MemoryRouter initialEntries={["/planner/sessions/block-1"]}>
+        <MemoryRouter initialEntries={["/health/access"]}>
           <Routes>
             <Route
               path="/"
               element={<AppShell userName="Test User" onLogout={vi.fn()} />}
             >
               <Route
-                path="planner/sessions/:blockId"
-                element={<div>Resolution page</div>}
+                path="health/access"
+                element={<div>Health access page</div>}
               />
             </Route>
           </Routes>
         </MemoryRouter>,
     );
 
-    expect(screen.getByText("Resolution page")).toBeInTheDocument();
+    expect(screen.getByText("Health access page")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
   });

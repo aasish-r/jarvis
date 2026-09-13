@@ -40,7 +40,7 @@ from app.ai.capabilities.nutrition import (
     log_meal_capability,
     nutrition_log_capability,
 )
-from app.ai.capabilities.planner import plan_day_capability
+from app.ai.capabilities.planner import plan_day_capability, resolve_session_capability
 from app.ai.capabilities.routing import CapabilityRouter, RoutingDecision
 from app.ai.capabilities.settings import (
     read_settings_capability,
@@ -111,6 +111,7 @@ def build_default_registry() -> CapabilityRegistry:
             delete_task_capability,
             restore_task_capability,
             plan_day_capability,
+            resolve_session_capability,
             list_goals_capability,
             create_goal_capability,
             update_goal_capability,

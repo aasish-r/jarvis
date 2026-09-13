@@ -67,6 +67,20 @@ export async function invokeAction(
 }
 
 /**
+ * Seed an assistant turn that renders the session-resolution Pane for a slot.
+ * The focus-check-in notification deep-links to `/` with `slot_id`; this starts
+ * the check-in as a conversation instead of a route.
+ */
+export async function seedSessionResolution(
+  slotId: string,
+): Promise<InvokeActionResult> {
+  const res = await api.post<InvokeActionResult>("/conversation/session-resolution", {
+    slot_id: slotId,
+  });
+  return res.data;
+}
+
+/**
  * POST a turn and consume the SSE response. `fetch` is used rather than the
  * axios client because we need to set the Authorization header while reading a
  * streamed body, which EventSource cannot do.

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearConversation,
   getConversation,
+  seedSessionResolution,
   streamTurn,
 } from "../../api/conversation";
 import { useConversation } from "../../hooks/useConversation";
@@ -23,6 +24,7 @@ vi.mock("../../api/conversation", () => ({
   })),
   streamTurn: vi.fn(),
   invokeAction: vi.fn(async () => ({ status: "executed" })),
+  seedSessionResolution: vi.fn(async () => ({ status: "executed" })),
 }));
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -212,6 +214,26 @@ describe("useConversation", () => {
     });
     expect(result.current.isStreaming).toBe(false);
     expect(result.current.error).toBeNull();
+  });
+
+  it("seeds a session-resolution turn and surfaces its view", async () => {
+    vi.mocked(seedSessionResolution).mockResolvedValue({
+      status: "executed",
+      message_id: "m-seed",
+      views: [
+        view("planner.sessionResolution", "Session check-in"),
+      ],
+    });
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.startSessionResolution("block-1");
+    });
+
+    expect(seedSessionResolution).toHaveBeenCalledWith("block-1");
+    expect(componentIds(result)).toEqual(["planner.sessionResolution"]);
   });
 
   it("surfaces an error event from the stream", async () => {

@@ -75,13 +75,17 @@ async def sync_slot_notifications(
             await cancel_by_ref(db, block.user_id, kind, block.id)
     for kind, send_at, body in reminders:
         if _as_utc(send_at) > now:
+            # The focus check-in opens the Conversation (a conversation starter),
+            # so its tap seeds the session-resolution turn at `/`. The lead/start
+            # reminders still deep-link to the Planner for snooze/cancel.
+            path = "/" if kind == "focus_checkin" else "/planner"
             await schedule(
                 db,
                 block.user_id,
                 kind=kind,
                 title=block.title,
                 body=body,
-                deep_link=f"/planner?slot_id={block.id}",
+                deep_link=f"{path}?slot_id={block.id}",
                 send_at=send_at,
                 ref_id=block.id,
             )

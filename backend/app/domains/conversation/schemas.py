@@ -43,6 +43,12 @@ class InvokeActionRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class SessionResolutionSeedRequest(BaseModel):
+    """A focus-check-in notification asking to start a session-resolution turn."""
+
+    slot_id: str
+
+
 class InvokeActionResponse(BaseModel):
     status: str
     pending_action_id: str | None = None
