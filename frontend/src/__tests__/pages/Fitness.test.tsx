@@ -9,10 +9,6 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import {
-  ViewActionsProvider,
-  type ViewActions,
-} from "../../viewComponents/ViewActionsContext";
 
 vi.mock("../../api/fitness", () => ({
   getDashboard: vi.fn(async () => ({
@@ -171,39 +167,45 @@ function wrap(initial = "/fitness") {
   );
 }
 
-function wrapWithActions(invokeAction: ViewActions["invokeAction"]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const actions: ViewActions = {
-    approvePending: vi.fn(async () => {}),
-    rejectPending: vi.fn(async () => {}),
-    undoAction: vi.fn(async () => {}),
-    invokeAction,
-  };
-  return (
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/fitness"]}>
-        <ViewActionsProvider value={actions}>
-          <Fitness />
-        </ViewActionsProvider>
-      </MemoryRouter>
-    </QueryClientProvider>
-  );
-}
-
 describe("Fitness page", () => {
   it("shows imported daily steps in the Physical dashboard", async () => {
     vi.mocked(getDashboard).mockResolvedValueOnce({
-      date: "2026-05-11", weight: null,
-      kcal: { consumed: 0, target: null, deficit_today: null, deficit_week_cum: 0, deficit_week_needed: null, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
-      workout: null, cheat_budget: { meals_used: 0, meals_limit: 2, workouts_skipped_used: 0, workouts_skipped_limit: 1, week_start: "2026-05-11" }, meals: [], workouts: [], activity: { steps: 7412, source_label: "Health Connect" },
+      date: "2026-05-11",
+      weight: null,
+      kcal: {
+        consumed: 0,
+        target: null,
+        deficit_today: null,
+        deficit_week_cum: 0,
+        deficit_week_needed: null,
+        protein_g: 0,
+        carbs_g: 0,
+        fat_g: 0,
+        fiber_g: 0,
+      },
+      workout: null,
+      cheat_budget: {
+        meals_used: 0,
+        meals_limit: 2,
+        workouts_skipped_used: 0,
+        workouts_skipped_limit: 1,
+        week_start: "2026-05-11",
+      },
+      meals: [],
+      workouts: [],
+      activity: { steps: 7412, source_label: "Health Connect" },
     } as never);
     render(wrap());
-    expect(await screen.findByText("7,412 steps · Health Connect")).toBeVisible();
+    expect(
+      await screen.findByText("7,412 steps · Health Connect"),
+    ).toBeVisible();
   });
 
   it("renders the Fitness tab by default with stat row + capture box", async () => {
     render(wrap());
-    expect(await screen.findByRole("heading", { name: "Physical" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Physical" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByPlaceholderText(/log a meal, weight, workout/i),
     ).toBeInTheDocument();
@@ -212,34 +214,65 @@ describe("Fitness page", () => {
 
   it("keeps the Fitness dashboard for the legacy issues query", async () => {
     vi.mocked(getProfile).mockResolvedValueOnce({
-      user_id: "u1", sex_at_birth: "female", birth_year: 1990, height_cm: 178,
-      primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: false,
+      user_id: "u1",
+      sex_at_birth: "female",
+      birth_year: 1990,
+      height_cm: 178,
+      primary_goal_id: null,
+      weekly_cheat_meals_limit: 2,
+      weekly_cheat_workouts_limit: 1,
+      is_complete: false,
     });
 
     render(wrap("/fitness?tab=issues"));
 
-    expect(await screen.findByRole("heading", { name: "Physical" })).toBeInTheDocument();
-    expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Physical" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByPlaceholderText(/log a meal, weight, workout/i),
+    ).toBeInTheDocument();
   });
 
   it("keeps the Fitness dashboard for the legacy period query", async () => {
     vi.mocked(getProfile).mockResolvedValueOnce({
-      user_id: "u1", sex_at_birth: "female", birth_year: 1990, height_cm: 178,
-      primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
+      user_id: "u1",
+      sex_at_birth: "female",
+      birth_year: 1990,
+      height_cm: 178,
+      primary_goal_id: null,
+      weekly_cheat_meals_limit: 2,
+      weekly_cheat_workouts_limit: 1,
+      is_complete: true,
     });
     render(wrap("/fitness?tab=period"));
-    expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^period$/i })).not.toBeInTheDocument();
+    expect(
+      await screen.findByPlaceholderText(/log a meal, weight, workout/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^period$/i }),
+    ).not.toBeInTheDocument();
   });
 
-  it.each(["male", "other", null] as const)("keeps Fitness for %s profiles", async (sex_at_birth) => {
-    vi.mocked(getProfile).mockResolvedValueOnce({
-      user_id: "u1", sex_at_birth, birth_year: 1990, height_cm: 178,
-      primary_goal_id: null, weekly_cheat_meals_limit: 2, weekly_cheat_workouts_limit: 1, is_complete: true,
-    });
-    render(wrap("/fitness?tab=period"));
-    expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
-  });
+  it.each(["male", "other", null] as const)(
+    "keeps Fitness for %s profiles",
+    async (sex_at_birth) => {
+      vi.mocked(getProfile).mockResolvedValueOnce({
+        user_id: "u1",
+        sex_at_birth,
+        birth_year: 1990,
+        height_cm: 178,
+        primary_goal_id: null,
+        weekly_cheat_meals_limit: 2,
+        weekly_cheat_workouts_limit: 1,
+        is_complete: true,
+      });
+      render(wrap("/fitness?tab=period"));
+      expect(
+        await screen.findByPlaceholderText(/log a meal, weight, workout/i),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("renders the rich DayMealsList editor for the Workspace nutrition section", async () => {
     // Override the default `{ meals: [] }` mock for this case only — assert that
@@ -366,7 +399,9 @@ describe("Fitness page", () => {
       date: "2026-05-20",
     });
     expect(getDashboard).toHaveBeenCalledWith("2026-05-20");
-    expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /approve/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("composes the registered health View Components and the rich meals editor in the Workspace", async () => {
@@ -377,23 +412,16 @@ describe("Fitness page", () => {
     expect(await screen.findByTestId("day-meals-list")).toBeInTheDocument();
   });
 
-  it("logs weight inline from the Workspace through the trust spine", async () => {
-    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+  it("keeps one natural-language capture box instead of separate logging inputs", async () => {
+    render(wrap());
 
-    render(wrapWithActions(invokeAction));
-
-    fireEvent.change(
-      await screen.findByLabelText("Log today's weight (kg)"),
-      { target: { value: "80.2" } },
-    );
-    fireEvent.click(screen.getByTestId("weight-log-submit"));
-
-    await waitFor(() =>
-      expect(invokeAction).toHaveBeenCalledWith(
-        "fitness.weight_trend",
-        "log_weight",
-        { weight_kg: 80.2 },
-      ),
-    );
+    expect(
+      await screen.findByPlaceholderText(/log a meal, weight, workout/i),
+    ).toBeVisible();
+    expect(
+      screen.queryByLabelText("Log today's weight (kg)"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Log activity")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Log a meal")).not.toBeInTheDocument();
   });
 });
