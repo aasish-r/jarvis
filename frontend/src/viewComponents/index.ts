@@ -103,18 +103,27 @@ function registerDefaultViewComponents(): void {
     title: "Weight trend",
     form: "both",
     component: WeightTrendView,
+    actions: {
+      log_weight: { capability: "fitness.log_weight", label: "Log weight" },
+    },
   });
   registerViewComponent<DeficitPayload>({
     id: "fitness.deficit",
     title: "Calorie deficit",
     form: "both",
     component: DeficitView,
+    actions: {
+      log_workout: { capability: "fitness.log_workout", label: "Log workout" },
+    },
   });
   registerViewComponent<NutritionLogPayload>({
     id: "nutrition.log",
     title: "Nutrition log",
     form: "both",
     component: NutritionLogView,
+    actions: {
+      log_meal: { capability: "nutrition.log_meal", label: "Log meal" },
+    },
   });
   registerViewComponent<SleepViewPayload>({
     id: "sleep.summary",

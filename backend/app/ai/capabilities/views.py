@@ -80,18 +80,27 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Weight trend",
         description="The user's weight over time, with a 7-day moving average.",
         form="both",
+        actions={
+            "log_weight": ViewComponentAction("fitness.log_weight", "Log weight"),
+        },
     ),
     ViewComponentSpec(
         id="fitness.deficit",
         title="Calorie deficit",
         description="The user's calorie deficit, including diet and activity contributions.",
         form="both",
+        actions={
+            "log_workout": ViewComponentAction("fitness.log_workout", "Log workout"),
+        },
     ),
     ViewComponentSpec(
         id="nutrition.log",
         title="Nutrition log",
         description="The user's meals for a day with calorie totals.",
         form="both",
+        actions={
+            "log_meal": ViewComponentAction("nutrition.log_meal", "Log meal"),
+        },
     ),
     ViewComponentSpec(
         id="sleep.summary",

@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.core.auth.service import create_token
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
+from app.domains.fitness.weight_models import WeightLog
 from app.domains.goals import service as goals_service
 from app.domains.guidelines import service as guidelines_service
 from app.domains.settings.service import get_or_create
@@ -312,3 +313,55 @@ async def test_unknown_params_are_rejected_for_goals_actions(client, db, sample_
     assert response.status_code == 422
     await db.refresh(goal)
     assert goal.status == "active"
+
+
+@pytest.mark.asyncio
+async def test_allowlisted_weight_log_action_writes_through_the_trust_spine(
+    client, db, sample_user
+):
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="fitness.weight_trend",
+        action_id="log_weight",
+        params={"weight_kg": 82.4},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "executed"
+    # Weight logging upserts the day's weigh-in, so it carries no undo marker.
+    assert [view["component_id"] for view in body["views"]] == ["fitness.weight_trend"]
+
+    logs = (
+        (await db.execute(select(WeightLog).where(WeightLog.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert [log.weight_kg for log in logs] == [82.4]
+
+
+@pytest.mark.asyncio
+async def test_unlisted_action_on_a_health_view_is_rejected(client, db, sample_user):
+    # `delete` is a real Capability but not in fitness.weight_trend's allowlist.
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="fitness.weight_trend",
+        action_id="delete",
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_health_action_unknown_params_are_rejected(client, db, sample_user):
+    response = await _invoke(
+        client,
+        sample_user.id,
+        component_id="nutrition.log",
+        action_id="log_meal",
+        params={"description": "Chicken salad", "bogus": True},
+    )
+
+    assert response.status_code == 422
