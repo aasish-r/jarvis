@@ -223,7 +223,98 @@ function IdleWidget({
   );
 }
 
+function SessionResolution() {
+  const [outcome, setOutcome] = useState<"done" | "missed" | null>(null);
+  const [rating, setRating] = useState(0);
+  const [note, setNote] = useState("");
+  const reasons = ["Tired", "Interrupted", "Avoiding", "Unclear", "Something else"];
+  return (
+    <Card padding="lg" className="space-y-5">
+      <div className="space-y-1">
+        <SectionLabel>Post-session check-in</SectionLabel>
+        <Heading variant="rail">Deep work — agent loop</Heading>
+        <Text variant="muted">14:00 – 15:30 · deep work · work</Text>
+      </div>
+
+      <div className="space-y-2">
+        <Text variant="label">How did it go?</Text>
+        <div className="flex gap-2">
+          <Button
+            variant={outcome === "done" ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => setOutcome("done")}
+          >
+            Done
+          </Button>
+          <Button
+            variant={outcome === "missed" ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => setOutcome("missed")}
+          >
+            Missed
+          </Button>
+        </div>
+      </div>
+
+      {outcome === "missed" && (
+        <div className="space-y-2">
+          <Text variant="label">What got in the way?</Text>
+          <div className="flex flex-wrap gap-1.5">
+            {reasons.map((r) => (
+              <button key={r} className="hover:opacity-70">
+                <Chip variant="outline" shape="rail">
+                  {r}
+                </Chip>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Text variant="label">Focus quality</Text>
+        <div className="flex gap-1.5">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              onClick={() => setRating(n)}
+              className={
+                n <= rating
+                  ? "h-7 w-7 rounded-full bg-accent-gold text-micro text-text-oncard-dark"
+                  : "h-7 w-7 rounded-full border border-border-default text-micro text-text-dim hover:border-border-focus"
+              }
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Text variant="label">Reflection (optional)</Text>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={2}
+          placeholder="What helped, what didn't…"
+          className="w-full resize-none rounded-md border border-border-default bg-bg-edit px-3 py-2 text-sm text-text-primary outline-none focus:border-border-focus"
+        />
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button size="sm" disabled={!outcome}>
+          Save check-in
+        </Button>
+        <Button variant="ghost" size="sm">
+          Skip
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 const VIEWS: Record<string, () => ReactElement> = {
+  "planner.sessionResolution": SessionResolution,
   "goals.list": GoalList,
   "goals.progress": GoalProgress,
   "journal.entry": JournalEntry,
@@ -264,6 +355,11 @@ function respondTo(prompt: string): FocusResponse {
       text: "Opening your planner. I've kept the thread here if you need me.",
       focus: [],
       workspace: "planner",
+    };
+  if (p.includes("session") || p.includes("check-in") || p.includes("checkin"))
+    return {
+      text: "Let's close it out. How did the session go?",
+      focus: ["planner.sessionResolution"],
     };
   if (p.includes("journal"))
     return {
@@ -330,6 +426,26 @@ function useSim() {
     }
   }
 
+  function startCheckin() {
+    setMessages((m) => [
+      ...m,
+      {
+        id: nextId.v++,
+        role: "user",
+        content: "Log how my 2pm deep-work block went",
+      },
+      {
+        id: nextId.v++,
+        role: "assistant",
+        content: "Let's close it out. How did the session go?",
+        refs: ["planner.sessionResolution"],
+      },
+    ]);
+    setFocus(["planner.sessionResolution"]);
+    setWorkspace(null);
+    setCollapsed(false);
+  }
+
   function recall(ids: string[]) {
     setFocus(ids);
     setWorkspace(null);
@@ -344,6 +460,7 @@ function useSim() {
     collapsed,
     setCollapsed,
     send,
+    startCheckin,
     recall,
   };
 }
@@ -379,22 +496,6 @@ function Transcript({
           >
             {m.content}
           </div>
-          {m.refs && m.refs.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {m.refs.map((id) => (
-                <button
-                  key={id}
-                  onClick={() => sim.recall([id])}
-                  className="transition-opacity hover:opacity-70"
-                  title="Recall this view"
-                >
-                  <Chip variant="outline" shape="rail">
-                    ◫ {id}
-                  </Chip>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       ))}
     </div>
@@ -441,6 +542,7 @@ const QUICK = [
   "How is the remodel doing?",
   "Add to my journal: felt great after the run",
   "Help me schedule tomorrow",
+  "Log my 2pm session",
   "Open my planner",
 ];
 
@@ -834,14 +936,15 @@ function PrototypeSwitcher({
   );
 }
 
-function FakeTopNav() {
+function FakeTopNav({ sim }: { sim: Sim }) {
+  const [bellOpen, setBellOpen] = useState(false);
   const groups = [
     { label: "Reflect", items: ["Journal", "Learnings"] },
     { label: "Health", items: ["Physical", "Mental", "Whole"] },
     { label: "Planner", items: ["Tasks", "Calendar", "Goals", "Progress"] },
   ];
   return (
-    <header className="flex items-center gap-6 border-b border-border-default bg-bg-page px-6 py-3">
+    <header className="relative flex items-center gap-6 border-b border-border-default bg-bg-page px-6 py-3">
       <span className="font-serif text-lg text-text-primary">Jarvis</span>
       <nav className="flex flex-1 items-center gap-5">
         {groups.map((g) => (
@@ -858,7 +961,56 @@ function FakeTopNav() {
           </div>
         ))}
       </nav>
-      <Text variant="muted">Aarav</Text>
+      <div className="flex items-center gap-3">
+        <div className="relative">
+          <button
+            onClick={() => setBellOpen((o) => !o)}
+            aria-label="Notifications"
+            className="relative text-text-muted hover:text-text-primary"
+          >
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.6}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+              />
+            </svg>
+            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-accent-gold" />
+          </button>
+          {bellOpen && (
+            <div className="absolute right-0 top-8 z-50 w-72 space-y-3 rounded-lg border border-border-default bg-bg-card p-4 shadow-floating">
+              <div className="flex items-center justify-between">
+                <SectionLabel>Notification</SectionLabel>
+                <Text variant="micro">Just now</Text>
+              </div>
+              <div className="space-y-1">
+                <Text variant="body-strong" as="div">
+                  Session finished
+                </Text>
+                <Text variant="muted" as="div">
+                  How did your 2pm deep-work block go?
+                </Text>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setBellOpen(false);
+                  sim.startCheckin();
+                }}
+              >
+                Log it
+              </Button>
+            </div>
+          )}
+        </div>
+        <Text variant="muted">Aarav</Text>
+      </div>
     </header>
   );
 }
@@ -876,7 +1028,7 @@ export function PrototypeShell() {
 
   return (
     <div className="flex h-screen flex-col bg-bg-page">
-      <FakeTopNav />
+      <FakeTopNav sim={sim} />
       <div className="flex min-h-0 flex-1">
         {variant === "B" ? (
           <VariantB sim={sim} />
