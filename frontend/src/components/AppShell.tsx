@@ -30,17 +30,28 @@ export function AppShell({ userName, onLogout }: Props) {
   const { onDragEnd } = useTasksPageStore();
   const { onDragEnd: plannerOnDragEnd } = usePlannerPageStore();
   const [homeConversationCollapsed, setHomeConversationCollapsed] = useState(false);
-  const [expandedWorkspacePath, setExpandedWorkspacePath] = useState<string | null>(null);
+  // Workspace expand/collapse is keyed by the history entry, so every newly
+  // opened Workspace starts collapsed and Back/forward restore the zone the
+  // entry was last in. The Conversation lives at `/` and is never its own entry.
+  const [expandedWorkspaceKeys, setExpandedWorkspaceKeys] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const isWorkspace = location.pathname !== "/";
   const conversationCollapsed = isWorkspace
-    ? expandedWorkspacePath !== location.pathname
+    ? !expandedWorkspaceKeys.has(location.key)
     : homeConversationCollapsed;
 
   function toggleConversation() {
     if (isWorkspace) {
-      setExpandedWorkspacePath(
-        conversationCollapsed ? location.pathname : null,
-      );
+      setExpandedWorkspaceKeys((keys) => {
+        const next = new Set(keys);
+        if (next.has(location.key)) {
+          next.delete(location.key);
+        } else {
+          next.add(location.key);
+        }
+        return next;
+      });
     } else {
       setHomeConversationCollapsed((collapsed) => !collapsed);
     }
