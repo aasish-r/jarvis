@@ -116,6 +116,7 @@ export function Goals() {
           payload={{ goals: goals.map(toViewItem) }}
           componentId={listDef?.id}
           actions={listDef?.actions}
+          nested
           onEdit={(goal) => setEditingGoalId(goal.id)}
           onActionComplete={refresh}
         />

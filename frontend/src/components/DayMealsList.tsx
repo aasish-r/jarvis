@@ -75,7 +75,7 @@ export function DayMealsList({
   const buckets = bucketMealsBySection(meals);
 
   return (
-    <section>
+    <section data-testid="day-meals-list">
       <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
         <h2 className="text-xs uppercase tracking-wide text-text-dim">
           {heading}

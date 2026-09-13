@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { DayMealsList } from "../components/DayMealsList";
 import { DayWorkoutsList } from "../components/DayWorkoutsList";
 import { DietChart } from "../components/DietChart";
 import { FitnessCaptureBox } from "../components/FitnessCaptureBox";
@@ -16,10 +17,9 @@ import { useFitnessDashboard } from "../hooks/useFitnessDashboard";
 import { useMealsByDate } from "../hooks/useMealsByDate";
 import { useProfile } from "../hooks/useProfile";
 import { useUpdateSuggestion } from "../hooks/useUpdateSuggestion";
-import { ViewComponentHost, type NutritionLogMeal } from "../viewComponents";
+import { ViewComponentHost } from "../viewComponents";
 import api from "../api/client";
 import { todayLocalIso } from "../lib/dates";
-import type { NutritionLogWithIngredients } from "../types/fitness";
 import type { Suggestion } from "../types/api";
 
 function todayIso() {
@@ -28,28 +28,6 @@ function todayIso() {
 
 function isValidIsoDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
-
-// The Workspace and the Pane render the same `nutrition.log` View Component;
-// this only reshapes the richer day response into its payload contract.
-function toNutritionLogMeals(
-  meals: NutritionLogWithIngredients[],
-): NutritionLogMeal[] {
-  return meals.map((meal) => ({
-    id: meal.id,
-    date: meal.date,
-    meal_type: meal.meal_type,
-    meal_name: meal.meal_name,
-    description:
-      meal.ingredients
-        .map((ingredient) => ingredient.name)
-        .filter(Boolean)
-        .join(", ") ||
-      meal.meal_name ||
-      meal.meal_type,
-    total_kcal: meal.total_kcal,
-    is_skipped: meal.is_skipped,
-  }));
 }
 
 export function Fitness() {
@@ -88,9 +66,10 @@ export function Fitness() {
   const [pending, setPending] = useState<Suggestion[]>([]);
 
   const showProfileBanner = profile && !profile.is_complete;
-  // The full NutritionLogWithIngredients[] from /api/fitness/meals is mapped to
-  // the nutrition.log View Component's payload. While the fetch is in flight,
-  // render an empty list so the picker stays responsive.
+  // The Workspace renders the rich DayMealsList editor (ingredients, portions,
+  // skip, delete) directly from the /api/fitness/meals response. The Pane still
+  // renders the read-only `nutrition.log` View Component. While the fetch is in
+  // flight, render an empty list so the picker stays responsive.
   const meals = mealDayMeals?.meals ?? [];
 
   return (
@@ -172,22 +151,17 @@ export function Fitness() {
           <WorkoutHeatmap />
 
           <section className="mb-6" data-testid="fitness-nutrition-log-section">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xs uppercase tracking-wide text-text-dim">
-                Meals
-              </h2>
-              <MealDatePicker
-                selectedDate={selectedDate}
-                today={today}
-                onSelect={setSelectedDate}
-              />
-            </div>
-            <ViewComponentHost
-              componentId="nutrition.log"
-              payload={{
-                date: selectedDate,
-                meals: mealsLoading ? [] : toNutritionLogMeals(meals),
-              }}
+            <DayMealsList
+              meals={mealsLoading ? [] : meals}
+              selectedDate={selectedDate}
+              today={today}
+              headerControl={
+                <MealDatePicker
+                  selectedDate={selectedDate}
+                  today={today}
+                  onSelect={setSelectedDate}
+                />
+              }
             />
           </section>
       </>
