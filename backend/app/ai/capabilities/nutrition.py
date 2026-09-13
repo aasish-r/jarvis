@@ -133,9 +133,9 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
 log_meal_capability = Capability(
     name="nutrition.log_meal",
     description=(
-        "Log a meal, snack, or drink the user ate. Use this whenever the user describes "
-        "food they ate or want to record what they consumed. The write applies immediately "
-        "and can be undone, and the nutrition log view is shown."
+        "Log a breakfast, lunch, dinner, meal, snack, or drink the user ate. Use this whenever "
+        "the user describes food they ate or want to record what they consumed. "
+        "The write applies immediately and can be undone, and the nutrition log view is shown."
     ),
     input_schema=LogMealInput,
     output_schema=LogMealOutput,
