@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -240,10 +241,10 @@ describe("Fitness page", () => {
     expect(await screen.findByPlaceholderText(/log a meal, weight, workout/i)).toBeInTheDocument();
   });
 
-  it("renders the nutrition.log View Component from the day's meals", async () => {
+  it("renders the rich DayMealsList editor for the Workspace nutrition section", async () => {
     // Override the default `{ meals: [] }` mock for this case only — assert that
     // the full NutritionLogWithIngredients flows from /api/fitness/meals ->
-    // useMealsByDate -> Fitness.tsx -> the registered nutrition.log component.
+    // useMealsByDate -> Fitness.tsx -> the rich DayMealsList editor.
     vi.mocked(getMeals).mockResolvedValueOnce({
       meals: [
         {
@@ -285,12 +286,19 @@ describe("Fitness page", () => {
 
     render(wrap("/fitness?date=2026-05-20"));
 
-    // The meal title proves the hook delivered data into the registered view.
-    const mealTitle = await screen.findByText(/paneer salad/i);
-    expect(mealTitle).toBeInTheDocument();
-    expect(screen.getByTestId("nutrition-log-view")).toHaveTextContent(
-      "414.8 kcal",
+    // The meal title proves the hook delivered data into the rich editor.
+    const list = await screen.findByTestId("day-meals-list");
+    expect(within(list).getByText("Dinner")).toBeInTheDocument();
+    expect(await within(list).findByText(/paneer salad/i)).toBeInTheDocument();
+    expect(within(list).getAllByText("414.8 kcal").length).toBeGreaterThan(0);
+
+    // Expanding a meal exposes the inline Edit affordance (ingredient editor).
+    fireEvent.click(
+      await within(list).findByRole("button", { name: /paneer salad/i }),
     );
+    expect(
+      await within(list).findByRole("button", { name: "Edit" }),
+    ).toBeInTheDocument();
   });
 
   it("uses the selected date for the physical day dashboard and capture submission", async () => {
@@ -328,7 +336,7 @@ describe("Fitness page", () => {
 
     render(wrap("/fitness?date=2026-05-20"));
 
-    expect(await screen.findByTestId("nutrition-log-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("day-meals-list")).toBeInTheDocument();
     expect(screen.getByLabelText("Pick meal date")).toHaveValue("2026-05-20");
     await waitFor(() =>
       expect(getDashboard).toHaveBeenCalledWith("2026-05-20"),
@@ -361,12 +369,12 @@ describe("Fitness page", () => {
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
   });
 
-  it("composes the registered health View Components in the Workspace", async () => {
+  it("composes the registered health View Components and the rich meals editor in the Workspace", async () => {
     render(wrap());
 
     expect(await screen.findByTestId("weight-trend-view")).toBeInTheDocument();
     expect(await screen.findByTestId("deficit-view")).toBeInTheDocument();
-    expect(await screen.findByTestId("nutrition-log-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("day-meals-list")).toBeInTheDocument();
   });
 
   it("logs weight inline from the Workspace through the trust spine", async () => {
