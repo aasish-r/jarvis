@@ -247,4 +247,14 @@ describe("AppShell", () => {
     expect(panels[0]).toHaveAttribute("data-component-id", "tasks.list");
     expect(panels[1]).toHaveAttribute("data-component-id", "goals.list");
   });
+
+  it("keeps the Workspace in the right zone even when a Panel Set exists", () => {
+    mockedConversation.panelSet = [
+      { component_id: "tasks.list", title: "Task list", params: { tasks: [] } },
+    ];
+    renderShell("/goals");
+
+    expect(screen.getByText("Goals workspace")).toBeInTheDocument();
+    expect(screen.queryByTestId("view-panel")).not.toBeInTheDocument();
+  });
 });

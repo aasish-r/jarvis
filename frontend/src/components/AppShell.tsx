@@ -140,14 +140,21 @@ function SidePanel({ workspace }: { workspace: ReactNode }) {
   const { panelSet, idleViews } = useConversationSpine();
   const views = panelSet.length > 0 ? panelSet : idleViews;
 
+  // The URL owns the right zone: a module route is a Workspace deep-link and
+  // keeps the zone until you navigate away; `/` shows the Panel Set (or idle).
+  // The Panel Set is ephemeral and never overrides an active Workspace.
+  if (workspace) {
+    return (
+      <aside className="flex min-w-0 flex-1 bg-bg-rail">{workspace}</aside>
+    );
+  }
+
   if (views.length === 0) {
     return (
       <aside className="flex min-w-0 flex-1 bg-bg-rail">
-        {workspace ?? (
-          <p className="m-auto px-6 py-8 text-sm text-text-dim">
-            Ask Jarvis to bring something into view.
-          </p>
-        )}
+        <p className="m-auto px-6 py-8 text-sm text-text-dim">
+          Ask Jarvis to bring something into view.
+        </p>
       </aside>
     );
   }
