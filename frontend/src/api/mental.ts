@@ -1,6 +1,24 @@
 import api from "./client";
 import type { MentalFocusDashboard, MentalFocusOverview } from "../types/mental";
 
+export interface MentalLogResponse {
+  id: string;
+  date: string;
+  session_type: string;
+  duration_minutes: number | null;
+  mood_score: number | null;
+  energy_level: number | null;
+  distraction_count: number | null;
+  flow_state: boolean | null;
+  emotional_notes: string | null;
+  status: string;
+}
+
+export async function getMentalLogs(): Promise<MentalLogResponse[]> {
+  const res = await api.get<MentalLogResponse[]>("/mental/logs");
+  return res.data;
+}
+
 export async function getMentalFocusOverview(
   date: string,
   weeks = 2,

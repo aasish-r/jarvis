@@ -28,6 +28,7 @@ import { Planner } from "./pages/Planner";
 import { SessionResolutionPage } from "./pages/SessionResolutionPage";
 import { Progress } from "./pages/Progress";
 import { Register } from "./pages/Register";
+import { Sleep } from "./pages/Sleep";
 import { Today } from "./pages/Today";
 import Settings from "./pages/Settings";
 import Tasks from "./pages/Tasks";
@@ -101,6 +102,7 @@ function App() {
             >
               <Route path="/fitness" element={<Fitness />} />
               <Route path="/mental-health" element={<MentalHealth />} />
+              <Route path="/sleep" element={<Sleep />} />
               <Route path="/health" element={<WholeHealth />} />
               <Route path="/health/access" element={<HealthAccess />} />
               <Route
