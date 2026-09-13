@@ -101,6 +101,13 @@ function registerDefaultViewComponents(): void {
     title: "Your day plan",
     form: "pane",
     component: DayPlanView,
+    actions: {
+      accept: { capability: "planner.accept_block", label: "Accept" },
+      reject: { capability: "planner.reject_block", label: "Reject" },
+      create_slot: { capability: "planner.create_slot", label: "Create slot" },
+      update_slot: { capability: "planner.update_slot", label: "Update slot" },
+      delete_slot: { capability: "planner.delete_slot", label: "Delete slot" },
+    },
   });
   registerViewComponent<GoalListViewPayload>({
     id: "goals.list",

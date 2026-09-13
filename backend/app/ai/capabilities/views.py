@@ -149,6 +149,13 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Your day plan",
         description="A proposed day plan with accept/reject controls per block.",
         form="pane",
+        actions={
+            "accept": ViewComponentAction("planner.accept_block", "Accept"),
+            "reject": ViewComponentAction("planner.reject_block", "Reject"),
+            "create_slot": ViewComponentAction("planner.create_slot", "Create slot"),
+            "update_slot": ViewComponentAction("planner.update_slot", "Update slot"),
+            "delete_slot": ViewComponentAction("planner.delete_slot", "Delete slot"),
+        },
     ),
     ViewComponentSpec(
         id="planner.sessionResolution",
