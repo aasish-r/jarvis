@@ -152,6 +152,16 @@ def test_calorie_deficit_request_exposes_the_deficit_capability():
     assert "fitness.deficit" in {capability.name for capability in decision.capabilities}
 
 
+def test_dinner_statement_routes_to_nutrition_without_the_full_catalog():
+    decision = CapabilityRouter().route(
+        "Had 240g watermelon also for dinner", build_default_registry()
+    )
+
+    assert decision.matched is True
+    assert set(decision.namespaces) == {"assistant", "nutrition"}
+    assert "nutrition.log_meal" in {capability.name for capability in decision.capabilities}
+
+
 def test_every_registered_namespace_is_reachable():
     registry = build_default_registry()
 
