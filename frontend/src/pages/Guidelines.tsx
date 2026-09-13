@@ -1,12 +1,17 @@
 import { useState } from "react";
-import { GuidelineCard } from "../components/GuidelineCard";
 import { GuidelineModal } from "../components/GuidelineModal";
 import { useGuidelines } from "../hooks/useGuidelines";
 import { Heading } from "../ui";
-import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/guidelines";
-
-const ARCHIVE_PROMPT =
-  "Archive this guideline? It will stop affecting plans. You can restore it later from the archived list.";
+import {
+  getViewComponent,
+  GuidelineListView,
+  type GuidelineListViewItem,
+} from "../viewComponents";
+import type {
+  Guideline,
+  GuidelineCreate,
+  GuidelinePatch,
+} from "../types/guidelines";
 
 interface ModalState {
   open: boolean;
@@ -15,7 +20,7 @@ interface ModalState {
 }
 
 export function Guidelines() {
-  const { guidelines, loading, isError, refetch, create, update, archive } =
+  const { guidelines, loading, isError, refetch, create, update } =
     useGuidelines();
 
   const [draft, setDraft] = useState("");
@@ -43,16 +48,6 @@ export function Guidelines() {
     }
   }
 
-  async function handleArchive(g: Guideline) {
-    if (window.confirm(ARCHIVE_PROMPT)) {
-      try {
-        await archive(g.id);
-      } catch (err) {
-        console.error("Archive failed", err);
-      }
-    }
-  }
-
   async function handleQuickAdd() {
     const text = draft.trim();
     if (!text) {
@@ -70,6 +65,18 @@ export function Guidelines() {
       setSubmitting(false);
     }
   }
+
+  // The Workspace composes the registered `guidelines.list` View Component so
+  // the Pane and the Workspace share one list implementation; the heavy
+  // quick-add and edit form stay here.
+  const listDef = getViewComponent("guidelines.list");
+  const viewItems: GuidelineListViewItem[] = guidelines.map((g) => ({
+    id: g.id,
+    text: g.text,
+    is_hard: g.is_hard,
+    dow_mask: g.dow_mask,
+    status: g.status,
+  }));
 
   return (
     <div className="max-w-[640px] mx-auto">
@@ -166,17 +173,16 @@ export function Guidelines() {
       )}
 
       {!loading && !isError && guidelines.length > 0 && (
-        <div className="space-y-3">
-          {guidelines.map((g) => (
-            <GuidelineCard
-              key={g.id}
-              guideline={g}
-              onEdit={() => openEditModal(g)}
-              onTogglePill={() => void update({ id: g.id, patch: { is_hard: !g.is_hard } })}
-              onArchive={() => void handleArchive(g)}
-            />
-          ))}
-        </div>
+        <GuidelineListView
+          payload={{ guidelines: viewItems }}
+          componentId={listDef?.id}
+          actions={listDef?.actions}
+          onEdit={(item) => {
+            const guideline = guidelines.find((g) => g.id === item.id);
+            if (guideline) openEditModal(guideline);
+          }}
+          onActionComplete={() => void refetch()}
+        />
       )}
 
       <GuidelineModal

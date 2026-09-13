@@ -116,12 +116,20 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Goal list",
         description="A list of the user's goals with status and progress.",
         form="both",
+        actions={
+            "status": ViewComponentAction("goals.update", "Toggle status"),
+            "delete": ViewComponentAction("goals.delete", "Delete"),
+        },
     ),
     ViewComponentSpec(
         id="guidelines.list",
         title="Guideline list",
         description="A list of the user's guidelines and when they apply.",
         form="both",
+        actions={
+            "toggle": ViewComponentAction("guidelines.update", "Toggle strictness"),
+            "archive": ViewComponentAction("guidelines.archive", "Archive"),
+        },
     ),
 )
 
