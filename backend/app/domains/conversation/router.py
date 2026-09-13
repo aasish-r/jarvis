@@ -16,6 +16,7 @@ from app.ai.assistant import (
 )
 from app.ai.capabilities import get_capability_registry, get_view_component_spec
 from app.ai.capabilities.contract import ViewReference
+from app.ai.capabilities.planner import session_resolution_view
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
@@ -28,6 +29,7 @@ from app.domains.conversation.schemas import (
     InvokeActionRequest,
     InvokeActionResponse,
     MessageOut,
+    SessionResolutionSeedRequest,
     TurnRequest,
 )
 from app.domains.conversation.service import (
@@ -37,6 +39,7 @@ from app.domains.conversation.service import (
     get_or_create_active,
     list_messages,
 )
+from app.domains.planner.service import get_session_feedback, get_slot
 from app.domains.settings.service import get_or_create as get_or_create_settings
 
 logger = logging.getLogger(__name__)
@@ -130,6 +133,63 @@ async def turn_route(
         event_stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/session-resolution", response_model=InvokeActionResponse)
+async def seed_session_resolution_route(
+    req: SessionResolutionSeedRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Seed an assistant turn that renders the session-resolution Pane.
+
+    The `focus_checkin` notification deep-links to `/` carrying the existing
+    `slot_id`; the shell calls this route so the check-in starts a Conversation
+    instead of a route. The native Android check-in still keys off the
+    ``kind=focus_checkin`` + ``slot_id`` FCM data, so it is unaffected.
+    """
+    block = await get_slot(db, current_user.id, req.slot_id)
+    if block is None:
+        raise HTTPException(status_code=404, detail="Slot not found")
+    if block.block_type not in ("focus", "task") or block.status not in (
+        "planned",
+        "done",
+        "missed",
+    ):
+        raise HTTPException(
+            status_code=409, detail="Session resolution is not available for this slot"
+        )
+
+    conversation = await get_or_create_active(db, current_user.id)
+    feedback = await get_session_feedback(db, current_user.id, block.id)
+    view = session_resolution_view(block, feedback)
+
+    # Re-tapping the notification (or a StrictMode double-effect) should not stack
+    # duplicate prompts: reuse the latest assistant message when it already shows
+    # this same session.
+    for message in reversed(await list_messages(db, conversation.id)):
+        if message.role != "assistant":
+            continue
+        for ref in message.view_references or []:
+            if (
+                ref.get("component_id") == view.component_id
+                and (ref.get("params") or {}).get("block", {}).get("id") == block.id
+            ):
+                return InvokeActionResponse(status="executed", message_id=message.id, views=[ref])
+        break
+
+    message = await append_message(
+        db,
+        conversation.id,
+        "assistant",
+        f"How did '{block.title}' go?",
+        view_references=[view.to_dict()],
+    )
+    return InvokeActionResponse(
+        status="executed",
+        message_id=message.id,
+        views=[view.to_dict()],
     )
 
 

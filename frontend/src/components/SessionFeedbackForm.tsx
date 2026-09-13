@@ -7,10 +7,24 @@ import {
 } from "../api/sessionFeedback";
 import type { SessionFeedbackOut, SessionMissedReason, TimeBlockOut } from "../types/planner";
 
+export interface SessionResolutionSubmission {
+  outcome: "done" | "missed";
+  focus_rating: number | null;
+  work_rating: number | null;
+  missed_reason: SessionMissedReason | null;
+  note: string | null;
+}
+
 interface Props {
   blockId: string;
   blockStatus?: TimeBlockOut["status"];
   mode?: "resolution" | "focus_checkin";
+  /**
+   * When provided, the form hands the resolution to the caller instead of
+   * writing through the direct session-feedback API. The session-resolution
+   * View Component uses this to route the write through the trust spine.
+   */
+  onSubmit?: (submission: SessionResolutionSubmission) => Promise<void>;
   onSaved?: (feedback: SessionFeedbackOut) => void;
   onClose?: () => void;
 }
@@ -61,6 +75,7 @@ export function SessionFeedbackForm({
   blockId,
   blockStatus = "planned",
   mode = "resolution",
+  onSubmit,
   onSaved,
   onClose,
 }: Props) {
@@ -90,6 +105,17 @@ export function SessionFeedbackForm({
     setSaving(true);
     setError(null);
     try {
+      if (onSubmit) {
+        if (isFocusCheckin || outcome === null) return;
+        await onSubmit({
+          outcome,
+          focus_rating: outcome === "done" ? focus : null,
+          work_rating: outcome === "done" ? work : null,
+          missed_reason: outcome === "missed" ? missedReason : null,
+          note: note.trim() || null,
+        });
+        return;
+      }
       if (!isFocusCheckin && outcome === "done" && blockStatus === "planned") {
         await markSessionDone(blockId);
       }

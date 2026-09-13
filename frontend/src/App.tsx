@@ -25,7 +25,6 @@ import { Learnings } from "./pages/Learnings";
 import { Limitations } from "./pages/Limitations";
 import { Login } from "./pages/Login";
 import { Planner } from "./pages/Planner";
-import { SessionResolutionPage } from "./pages/SessionResolutionPage";
 import { Progress } from "./pages/Progress";
 import { Register } from "./pages/Register";
 import { Sleep } from "./pages/Sleep";
@@ -89,10 +88,6 @@ function App() {
             <Route path="/progress" element={<Progress />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/planner" element={<Planner />} />
-            <Route
-              path="/planner/sessions/:blockId"
-              element={<SessionResolutionPage />}
-            />
             <Route
               element={
                 <HealthProfileProvider>
