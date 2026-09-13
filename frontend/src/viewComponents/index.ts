@@ -41,66 +41,79 @@ function registerDefaultViewComponents(): void {
   registerViewComponent<TaskListViewPayload>({
     id: "tasks.list",
     title: "Task list",
+    form: "both",
     component: TaskListView,
   });
   registerViewComponent<TaskBoardPayload>({
     id: "tasks.board",
     title: "Task board",
+    form: "both",
     component: TaskBoardView,
   });
   registerViewComponent<TaskBacklogPayload>({
     id: "tasks.backlog",
     title: "Task backlog",
+    form: "pane",
     component: TaskBacklogView,
   });
   registerViewComponent<TaskTodayPayload>({
     id: "tasks.today",
     title: "Today's tasks",
+    form: "both",
     component: TaskTodayView,
   });
   registerViewComponent<DayPlanViewPayload>({
     id: "planner.dayPlan",
     title: "Your day plan",
+    form: "pane",
     component: DayPlanView,
   });
   registerViewComponent<GoalListViewPayload>({
     id: "goals.list",
     title: "Goal list",
+    form: "both",
     component: GoalListView,
   });
   registerViewComponent<GuidelineListViewPayload>({
     id: "guidelines.list",
     title: "Guideline list",
+    form: "both",
     component: GuidelineListView,
   });
   registerViewComponent<ConfirmationPayload>({
     id: CONFIRMATION_COMPONENT_ID,
     title: "Confirm action",
+    form: "pane",
     component: ConfirmationCard,
   });
   registerViewComponent<WeightTrendPayload>({
     id: "fitness.weight_trend",
     title: "Weight trend",
+    form: "both",
     component: WeightTrendView,
   });
   registerViewComponent<DeficitPayload>({
     id: "fitness.deficit",
     title: "Calorie deficit",
+    form: "both",
     component: DeficitView,
   });
   registerViewComponent<NutritionLogPayload>({
     id: "nutrition.log",
     title: "Nutrition log",
+    form: "both",
     component: NutritionLogView,
   });
   registerViewComponent<SleepViewPayload>({
     id: "sleep.summary",
     title: "Sleep",
+    form: "both",
     component: SleepView,
   });
   registerViewComponent<MoodViewPayload>({
     id: "mental.mood",
     title: "Mood",
+    form: "both",
     component: MoodView,
   });
 }
