@@ -29,8 +29,10 @@ from app.ai.capabilities.nutrition import (
     UpdateNutritionLogInput,
 )
 from app.ai.capabilities.sleep import LogSleepInput, SleepSummaryInput
+from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
+from app.domains.foods.models import FoodItem, MealIngredient
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
@@ -308,6 +310,63 @@ async def test_nutrition_log_capability_persists_a_meal_and_surfaces_the_log(db,
     assert result.undo.params == {"log_id": logs[0].id}
     assert [v.component_id for v in result.views] == ["nutrition.log"]
     assert result.views[0].params["meals"][0]["description"] == "Chicken salad"
+
+
+@pytest.mark.asyncio
+async def test_nutrition_log_capability_calculates_nutrients_from_description(
+    db, sample_user, monkeypatch
+):
+    db.add(
+        FoodItem(
+            name="toned milk",
+            name_normalized="toned milk",
+            aliases=[],
+            kcal_per_100g=60,
+            protein_g_per_100g=3.1,
+            carbs_g_per_100g=4.8,
+            fat_g_per_100g=3,
+            source="seed",
+            confidence="high",
+        )
+    )
+    await db.flush()
+
+    async def extract_meal(*_args, **_kwargs):
+        return FullExtractionResult(
+            items=[
+                ExtractedItem(
+                    type="meal",
+                    body_text="200ml toned milk",
+                    parsed_data={
+                        "meal_type": "breakfast",
+                        "description": "200ml toned milk",
+                        "ingredients": [
+                            {
+                                "raw_text": "200ml toned milk",
+                                "name": "toned milk",
+                                "qty": 200,
+                                "unit": "ml",
+                            }
+                        ],
+                    },
+                    confidence=0.95,
+                )
+            ]
+        )
+
+    monkeypatch.setattr("app.ai.extractors.meal.MealExtractor.extract", extract_meal)
+
+    capability = _registry().get("nutrition.log_meal")
+    result = await capability.run(
+        _context(db, sample_user.id),
+        LogMealInput(description="200ml toned milk", meal_type="breakfast"),
+    )
+
+    logs = await _rows(db, NutritionLog, sample_user.id)
+    ingredients = (await db.execute(select(MealIngredient))).scalars().all()
+    assert logs[0].total_kcal == pytest.approx(120)
+    assert [ingredient.name for ingredient in ingredients] == ["toned milk"]
+    assert result.views[0].params["meals"][0]["total_kcal"] == pytest.approx(120)
 
 
 @pytest.mark.asyncio
