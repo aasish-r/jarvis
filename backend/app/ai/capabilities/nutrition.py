@@ -19,8 +19,13 @@ from app.ai.capabilities.contract import (
     ViewReference,
     typed_runner,
 )
+from app.ai.enrich import enrich_meal_extractions, is_low_quality_meal_extraction
+from app.ai.extractors.meal import MealExtractor
+from app.ai.llm import LiteLLMClient
+from app.config import settings
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.service import (
+    confirm_meal_with_ingredients,
     create_nutrition_log,
     create_skip,
     delete_nutrition_log,
@@ -112,10 +117,41 @@ class LogMealOutput(BaseModel):
 @typed_runner(LogMealInput)
 async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> CapabilityResult:
     day = params.date or Date.today()
-    data = params.model_dump(exclude_none=True)
-    data["date"] = day
-    data["status"] = "confirmed"
-    log = await create_nutrition_log(context.db, context.user_id, data)
+    if params.total_kcal is not None:
+        data = params.model_dump(exclude_none=True)
+        data["date"] = day
+        data["status"] = "confirmed"
+        log = await create_nutrition_log(context.db, context.user_id, data)
+    else:
+        llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+        extracted = await MealExtractor(llm).extract(
+            params.description, today=day, db=context.db, user_id=context.user_id
+        )
+        meal = next((item for item in extracted.items if item.type == "meal"), None)
+        if meal is None:
+            raise ValueError("Could not identify a meal to log.")
+        enriched = (
+            await enrich_meal_extractions(
+                context.db,
+                context.user_id,
+                [meal],
+                llm=llm,
+                usda_api_key=getattr(settings, "usda_api_key", "") or "",
+            )
+        )[0]
+        parsed = dict(enriched.parsed_data or {})
+        parsed.update(
+            description=params.description,
+            meal_type=params.meal_type,
+            water_ml=params.water_ml,
+            is_cheat_meal=params.is_cheat_meal,
+            notes=params.notes,
+        )
+        if is_low_quality_meal_extraction(parsed):
+            raise ValueError("Could not calculate this meal's nutrition reliably.")
+        log = await confirm_meal_with_ingredients(
+            context.db, context.user_id, parsed, source_id=None, log_date=day
+        )
 
     parts = [f"Logged {params.meal_type}: {params.description}"]
     if params.total_kcal is not None:
