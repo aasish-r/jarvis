@@ -4,21 +4,23 @@ As the Capability catalog grows, each Conversation turn routes the user's
 message to one or more Capability namespaces and exposes only those namespaces'
 tools to the model, keeping the active tool set small even when the catalog is
 not. Routing stays a single agent (ADR-0002): it is a cheap, deterministic,
-testable keyword match over Capability names and descriptions, not a second
-model.
+testable keyword match, not a second model.
 
-Namespaces and their keywords are derived from the registry on every call, so a
-Capability added by another branch is routable without editing this module.
-Cross-cutting Capabilities (``always_available``) are kept exposed on every turn
-but are excluded from matching, so their descriptions never drag a domain into a
-turn. When no namespace matches, the router falls back to the full catalog: a
-general request never regresses.
+A namespace matches on the tokens of its Capability names plus the curated
+synonyms in ``routing_keywords``. It deliberately does not mine free-text
+descriptions: generic prose words ("low", "current", "change") matched unrelated
+turns and narrowed the tool set to the wrong namespace, silently starving the
+right Capability of its tools. Cross-cutting Capabilities (``always_available``)
+are kept exposed on every turn but are excluded from matching, so their
+descriptions never drag a domain into a turn. When no namespace matches, the
+router falls back to the full catalog: a general request never regresses.
 """
 
 import re
 from dataclasses import dataclass
 
 from app.ai.capabilities.contract import Capability, CapabilityRegistry
+from app.ai.capabilities.routing_keywords import NAMESPACE_ROUTING_KEYWORDS
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -176,34 +178,23 @@ class CapabilityRouter:
         }
         routable = [capability for capability in capabilities if not capability.always_available]
 
-        # Capability-name tokens are namespace-defining (e.g. "tasks", "sleep"),
-        # so they always discriminate. Description tokens are only used when
-        # unique to one namespace: a word shared across namespaces ("show",
-        # "log", "tasks" mentioned in the planner blurb) carries no signal and
-        # would otherwise drag every domain into a turn.
-        name_tokens_by_namespace: dict[str, set[str]] = {}
-        desc_tokens_by_namespace: dict[str, set[str]] = {}
+        # A namespace's vocabulary is its Capability-name tokens (namespace-
+        # defining, e.g. "tasks", "sleep") plus its curated synonyms. Both are
+        # matched; free-text descriptions are intentionally never consulted.
+        vocabulary_by_namespace: dict[str, set[str]] = {}
         for capability in routable:
             namespace = _namespace_of(capability)
-            name_tokens_by_namespace.setdefault(namespace, set()).update(_tokens(capability.name))
-            desc_tokens_by_namespace.setdefault(namespace, set()).update(
-                _tokens(capability.description)
+            vocabulary_by_namespace.setdefault(namespace, set()).update(_tokens(capability.name))
+        for namespace in vocabulary_by_namespace:
+            vocabulary_by_namespace[namespace].update(
+                _tokens(" ".join(NAMESPACE_ROUTING_KEYWORDS.get(namespace, ())))
             )
-
-        namespaces_by_desc_token: dict[str, set[str]] = {}
-        for namespace, tokens in desc_tokens_by_namespace.items():
-            for token in tokens:
-                namespaces_by_desc_token.setdefault(token, set()).add(namespace)
-        discriminating_desc = {
-            token for token, owners in namespaces_by_desc_token.items() if len(owners) == 1
-        }
 
         message_tokens = _tokens(message)
         matched_namespaces = {
             namespace
-            for namespace, name_tokens in name_tokens_by_namespace.items()
-            if (message_tokens & name_tokens)
-            or (message_tokens & desc_tokens_by_namespace[namespace] & discriminating_desc)
+            for namespace, vocabulary in vocabulary_by_namespace.items()
+            if message_tokens & vocabulary
         }
 
         if not matched_namespaces:
