@@ -191,6 +191,16 @@ def test_meal_reassignment_statement_exposes_the_update_capability():
         assert "nutrition.update_log" in exposed, message
 
 
+# Regression: "show me today" once fell through to nutrition. Asking about the
+# day is a planner intent, so the day-show capability must be exposed.
+def test_day_request_routes_to_planner_and_exposes_the_day_show_capability():
+    for message in ("show me my calendar", "show me today", "what's on my agenda"):
+        decision = CapabilityRouter().route(message, build_default_registry())
+        exposed = {capability.name for capability in decision.capabilities}
+        assert "planner.show_day" in exposed, message
+        assert "nutrition" not in decision.namespaces, message
+
+
 def test_every_registered_namespace_is_reachable():
     registry = build_default_registry()
 

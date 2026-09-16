@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import (
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    Time,
     func,
     text,
 )
@@ -54,6 +56,41 @@ time_block_tasks = Table(
 )
 
 
+class SlotSeries(Base):
+    __tablename__ = "slot_series"
+    __table_args__ = (Index("ix_slot_series_user_start", "user_id", "start_date"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    block_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    life_area: Mapped[LifeArea] = mapped_column(
+        String(20), nullable=False, default="personal", server_default="personal"
+    )
+    effort_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    goal_id: Mapped[str | None] = mapped_column(
+        ForeignKey("goals.id", ondelete="SET NULL"), nullable=True
+    )
+    source: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="manual", server_default="manual"
+    )
+    freq: Mapped[str] = mapped_column(String(20), nullable=False)
+    interval: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    dow_mask: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    month_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    start_time: Mapped[time] = mapped_column(Time, nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    materialized_through: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class TimeBlock(Base):
     __tablename__ = "time_blocks"
     __table_args__ = (
@@ -68,6 +105,14 @@ class TimeBlock(Base):
             unique=True,
             sqlite_where=text("status = 'in_progress'"),
             postgresql_where=text("status = 'in_progress'"),
+        ),
+        Index(
+            "uq_time_blocks_series_start",
+            "series_id",
+            "starts_at",
+            unique=True,
+            sqlite_where=text("series_id IS NOT NULL"),
+            postgresql_where=text("series_id IS NOT NULL"),
         ),
     )
 
@@ -92,6 +137,10 @@ class TimeBlock(Base):
         ForeignKey("goals.id", ondelete="SET NULL"), nullable=True, index=True
     )
     goal: Mapped[Goal | None] = relationship("Goal", lazy="selectin")  # noqa: F821
+    series_id: Mapped[str | None] = mapped_column(
+        ForeignKey("slot_series.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    series: Mapped[SlotSeries | None] = relationship("SlotSeries", lazy="selectin")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -104,6 +153,30 @@ class TimeBlock(Base):
         lazy="selectin",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def recurrence(self) -> dict | None:
+        """The rule echoed on a materialized occurrence, or None for one-offs.
+
+        Reads the already-loaded ``series`` relationship out of ``__dict__`` so a
+        partially-hydrated block never triggers an implicit async lazy load.
+        """
+        series = self.__dict__.get("series")
+        if series is None:
+            return None
+        from app.domains.planner.recurrence import weekdays_from_mask
+
+        weekdays = weekdays_from_mask(series.dow_mask)
+        return {
+            "freq": series.freq,
+            "interval": series.interval,
+            "weekdays": weekdays,
+            "month_day": series.month_day,
+            "until": series.end_date,
+            "count": series.count,
+            "start_date": series.start_date,
+            "end_date": series.end_date,
+        }
 
 
 class SessionFeedback(Base):

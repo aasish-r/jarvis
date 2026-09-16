@@ -169,6 +169,19 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         },
     ),
     ViewComponentSpec(
+        id="planner.dayCalendar",
+        title="Your day",
+        description="A grid-only day calendar with completion and drag/resize controls.",
+        form="pane",
+        actions={
+            "complete": ViewComponentAction("planner.complete_slot", "Complete"),
+            "update_slot": ViewComponentAction("planner.update_slot", "Update slot"),
+            "delete_slot": ViewComponentAction("planner.delete_slot", "Delete slot"),
+            "create_slot": ViewComponentAction("planner.create_slot", "Create slot"),
+            "finish_focus": ViewComponentAction("planner.finish_focus", "End focus"),
+        },
+    ),
+    ViewComponentSpec(
         id="goals.list",
         title="Goal list",
         description="A list of the user's goals with status and progress.",

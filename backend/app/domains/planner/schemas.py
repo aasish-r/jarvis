@@ -7,9 +7,11 @@ output (consumed by Plan 02's compute_day, Phase 10 UI, Phase 11 LLM, Phase 12 T
 from datetime import UTC, date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 LifeArea = Literal["work", "personal"]
+RecurrenceFreq = Literal["daily", "weekly", "monthly"]
+RecurrenceScope = Literal["this", "following", "all"]
 MissedReason = Literal[
     "tired",
     "interrupted",
@@ -64,6 +66,42 @@ class RealityBlock(BaseModel):
     planned_seconds: int
 
 
+class RecurrenceInput(BaseModel):
+    freq: RecurrenceFreq
+    interval: int = Field(default=1, ge=1, le=52)
+    weekdays: list[int] = Field(default_factory=list)
+    month_day: int | None = Field(default=None, ge=1, le=31)
+    until: date | None = None
+    count: int | None = Field(default=None, ge=1)
+
+    @field_validator("weekdays")
+    @classmethod
+    def _validate_weekdays(cls, value: list[int]) -> list[int]:
+        for day in value:
+            if day < 0 or day > 6:
+                raise ValueError("weekdays must be 0 (Mon) through 6 (Sun)")
+        return sorted(set(value))
+
+    @model_validator(mode="after")
+    def _validate_rule(self) -> "RecurrenceInput":
+        if self.freq == "weekly" and not self.weekdays:
+            raise ValueError("Weekly repeat requires at least one weekday")
+        if self.freq == "monthly" and self.month_day is None:
+            raise ValueError("Monthly repeat requires month_day")
+        return self
+
+
+class RecurrenceOut(BaseModel):
+    freq: RecurrenceFreq
+    interval: int
+    weekdays: list[int] = Field(default_factory=list)
+    month_day: int | None = None
+    until: date | None = None
+    count: int | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+
+
 class TimeBlockOut(BaseModel):
     id: str
     title: str
@@ -77,6 +115,8 @@ class TimeBlockOut(BaseModel):
     cancellation_reason: str | None
     effort_category: str | None
     notes: str | None
+    series_id: str | None = None
+    recurrence: RecurrenceOut | None = None
     goal: GoalSummaryOut | None = None
     tasks: list[TaskSummaryOut]
     feedback: "SessionFeedbackOut | None" = None
@@ -92,6 +132,36 @@ class TimeBlockOut(BaseModel):
         if v.tzinfo is None:
             return v.replace(tzinfo=UTC)
         return v.astimezone(UTC)
+
+
+class CompletionOut(BaseModel):
+    slot: TimeBlockOut
+    summary: str
+    done_today: int
+    planned_today: int
+    milestone: str | None = None
+
+
+class MomentumDayOut(BaseModel):
+    date: date
+    showed_up: bool
+
+
+class MomentumSeriesEffortOut(BaseModel):
+    series_id: str
+    title: str
+    cadence: str
+    done: int
+    planned: int
+
+
+class MomentumOut(BaseModel):
+    date: date
+    window_days: int = 7
+    days_shown_up: int
+    days: list[MomentumDayOut] = Field(default_factory=list)
+    series_effort: list[MomentumSeriesEffortOut] = Field(default_factory=list)
+    quiet_week: bool = False
 
 
 class SessionFeedbackOut(BaseModel):
@@ -122,6 +192,7 @@ class SlotCreateRequest(BaseModel):
     notes: str | None = None
     task_ids: list[str] = Field(default_factory=list)
     goal_id: str | None = None
+    recurrence: RecurrenceInput | None = None
 
 
 class SlotUpdateRequest(BaseModel):
@@ -136,6 +207,10 @@ class SlotUpdateRequest(BaseModel):
     notes: str | None = None
     task_ids: list[str] | None = None
     goal_id: str | None = None
+    recurrence: RecurrenceInput | None = None
+    scope: RecurrenceScope | None = None
+    clear_recurrence: bool = False
+    occurrence_date: date | None = None
 
 
 class SessionFeedbackCreate(BaseModel):

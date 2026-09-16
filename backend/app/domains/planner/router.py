@@ -18,8 +18,10 @@ from app.core.models import User
 from app.core.time import _user_tz, today
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.schemas import (
+    CompletionOut,
     DayPlan,
     DeviceTodaySlotOut,
+    MomentumOut,
     SessionFeedbackCreate,
     SessionFeedbackOut,
     SessionFeedbackUpdate,
@@ -32,10 +34,12 @@ from app.domains.planner.schemas import (
 from app.domains.planner.service import (
     assert_block_accepts_feedback,
     cancel_slot,
+    complete_slot,
     create_focus_checkin_feedback,
     create_session_feedback,
     create_slot,
     delete_session_feedback,
+    delete_slot,
     extract_and_attach_learning,
     finish_focus_session,
     get_session_feedback,
@@ -43,6 +47,7 @@ from app.domains.planner.service import (
     list_slots_for_day,
     mark_session_done,
     mark_session_missed,
+    momentum,
     snooze_slot,
     start_focus_session,
     update_session_feedback,
@@ -168,14 +173,61 @@ async def update_slot_route(
 @router.delete("/slots/{slot_id}")
 async def cancel_slot_route(
     slot_id: str,
+    scope: Literal["this", "following", "all"] = Query(default="this"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     block = await get_slot(db, current_user.id, slot_id)
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
-    await cancel_slot(db, current_user.id, block)
+    try:
+        await delete_slot(db, current_user.id, block, scope=scope)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
     return {"ok": True}
+
+
+@router.post("/slots/{slot_id}/complete", response_model=CompletionOut)
+async def complete_slot_route(
+    slot_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, current_user.id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        result = await complete_slot(db, current_user.id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
+    return CompletionOut(
+        slot=await _slot_out(db, current_user.id, result.slot),
+        summary=result.summary,
+        done_today=result.done_today,
+        planned_today=result.planned_today,
+        milestone=result.milestone,
+    )
+
+
+@router.get("/momentum", response_model=MomentumOut)
+async def momentum_route(
+    date: str | None = Query(default=None, description="YYYY-MM-DD format"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if date is not None:
+        try:
+            d = date_type.fromisoformat(date)
+        except ValueError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid date format. Use YYYY-MM-DD.",
+            ) from e
+    else:
+        d = await today(db, current_user.id)
+    return await momentum(db, current_user.id, d)
 
 
 async def _snooze_or_raise(db: AsyncSession, user_id: str, slot_id: str) -> SnoozeOut:

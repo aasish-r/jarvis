@@ -3,20 +3,30 @@
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from datetime import date as date_type
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
-from app.core.time import _user_tz, day_bounds
+from app.core.time import _user_tz, day_bounds, today
 from app.domains.goals.models import Goal
 from app.domains.learnings.service import create_evidence, create_learning
 from app.domains.notifications.service import cancel_by_ref, schedule
-from app.domains.planner.models import SessionFeedback, TimeBlock, time_block_tasks
+from app.domains.planner.models import SessionFeedback, SlotSeries, TimeBlock, time_block_tasks
+from app.domains.planner.recurrence import (
+    cadence_label,
+    ensure_series_materialized,
+    mask_from_weekdays,
+)
+from app.domains.planner.schemas import (
+    MomentumDayOut,
+    MomentumOut,
+    MomentumSeriesEffortOut,
+)
 from app.domains.tasks.models import Task
 from app.domains.tasks.service import schedule_task
 
@@ -46,6 +56,15 @@ _SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin")
 class SnoozeResult:
     block: TimeBlock
     recommend_replan: bool
+
+
+@dataclass(frozen=True)
+class CompletionResult:
+    slot: TimeBlock
+    summary: str
+    done_today: int
+    planned_today: int
+    milestone: str | None
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -234,9 +253,467 @@ async def _derive_slot_title(
 async def get_slot(db: AsyncSession, user_id: str, slot_id: str) -> TimeBlock | None:
     """Fetch a single slot by id + user_id."""
     result = await db.execute(
-        select(TimeBlock).where(TimeBlock.id == slot_id, TimeBlock.user_id == user_id)
+        select(TimeBlock)
+        .options(selectinload(TimeBlock.series))
+        .where(TimeBlock.id == slot_id, TimeBlock.user_id == user_id)
     )
     return result.scalar_one_or_none()
+
+
+def _parse_optional_date(value) -> date_type | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date_type):
+        return value
+    return date_type.fromisoformat(str(value))
+
+
+async def _get_series(db: AsyncSession, user_id: str, series_id: str) -> SlotSeries | None:
+    result = await db.execute(
+        select(SlotSeries).where(SlotSeries.id == series_id, SlotSeries.user_id == user_id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _local_date(db: AsyncSession, user_id: str, block: TimeBlock) -> date_type:
+    tz = await _user_tz(db, user_id)
+    return _as_utc(block.starts_at).astimezone(tz).date()
+
+
+async def _occurrence_on(
+    db: AsyncSession, user_id: str, series_id: str, day: date_type, tz
+) -> TimeBlock | None:
+    start_local = datetime.combine(day, time(0, 0, 0), tzinfo=tz)
+    end_local = start_local + timedelta(days=1)
+    result = await db.execute(
+        select(TimeBlock)
+        .options(selectinload(TimeBlock.series))
+        .where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.series_id == series_id,
+            TimeBlock.starts_at >= start_local.astimezone(UTC),
+            TimeBlock.starts_at < end_local.astimezone(UTC),
+        )
+    )
+    return result.scalars().first()
+
+
+async def create_series(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    title: str,
+    block_type: str,
+    life_area: str,
+    start_date: date_type,
+    start_time: time,
+    duration_minutes: int,
+    recurrence: dict,
+    source: str = "manual",
+    effort_category: str | None = None,
+    notes: str | None = None,
+    goal_id: str | None = None,
+) -> SlotSeries:
+    """Persist a recurrence rule; callers materialize its occurrences."""
+    freq = recurrence["freq"]
+    weekdays = list(recurrence.get("weekdays") or [])
+    month_day = recurrence.get("month_day")
+    until = _parse_optional_date(recurrence.get("until"))
+    count = recurrence.get("count")
+    if freq == "weekly" and not weekdays:
+        raise ValueError("Weekly repeat needs at least one weekday.")
+    if freq == "monthly" and not month_day:
+        raise ValueError("Monthly repeat needs a day of the month.")
+    if until is not None and until < start_date:
+        raise ValueError("Repeat end date must be on or after the first occurrence.")
+    if count is not None and int(count) < 1:
+        raise ValueError("Repeat count must be at least 1.")
+
+    series = SlotSeries(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        title=title,
+        block_type=block_type,
+        life_area=life_area,
+        effort_category=effort_category,
+        notes=notes,
+        goal_id=goal_id,
+        source=source,
+        freq=freq,
+        interval=max(1, min(52, int(recurrence.get("interval") or 1))),
+        dow_mask=mask_from_weekdays(weekdays) if freq == "weekly" else None,
+        month_day=int(month_day) if freq == "monthly" and month_day else None,
+        count=int(count) if count else None,
+        start_date=start_date,
+        end_date=until,
+        start_time=start_time,
+        duration_minutes=duration_minutes,
+    )
+    db.add(series)
+    await db.flush()
+    logger.info("Slot series created id=%s user=%s freq=%s", series.id, user_id, freq)
+    return series
+
+
+def _series_recurrence_dict(series: SlotSeries) -> dict:
+    from app.domains.planner.recurrence import weekdays_from_mask
+
+    return {
+        "freq": series.freq,
+        "interval": series.interval,
+        "weekdays": weekdays_from_mask(series.dow_mask),
+        "month_day": series.month_day,
+        "until": series.end_date,
+        "count": series.count,
+    }
+
+
+async def _create_recurring_slot(
+    db: AsyncSession, user_id: str, data: dict, recurrence: dict
+) -> TimeBlock:
+    tz = await _user_tz(db, user_id)
+    starts_at = _as_utc(data["starts_at"])
+    ends_at = _as_utc(data["ends_at"])
+    local_start = starts_at.astimezone(tz)
+    duration_minutes = max(1, int((ends_at - starts_at).total_seconds() // 60))
+    series = await create_series(
+        db,
+        user_id,
+        title=data["title"],
+        block_type=data["block_type"],
+        life_area=data["life_area"],
+        source=data.get("source", "manual"),
+        effort_category=data.get("effort_category"),
+        notes=data.get("notes"),
+        goal_id=data.get("goal_id"),
+        start_date=local_start.date(),
+        start_time=local_start.time().replace(tzinfo=None, second=0, microsecond=0),
+        duration_minutes=duration_minutes,
+        recurrence=recurrence,
+    )
+    await ensure_series_materialized(db, user_id, series.start_date)
+    block = await _occurrence_on(db, user_id, series.id, series.start_date, tz)
+    if block is None:
+        raise ValueError("Could not materialize the first occurrence.")
+    return block
+
+
+def _series_timing(series: SlotSeries) -> tuple:
+    return (
+        series.freq,
+        series.interval,
+        series.dow_mask,
+        series.month_day,
+        series.start_time,
+        series.duration_minutes,
+    )
+
+
+def _apply_series_rule(series: SlotSeries, recurrence: dict) -> None:
+    freq = recurrence["freq"]
+    weekdays = list(recurrence.get("weekdays") or [])
+    month_day = recurrence.get("month_day")
+    if freq == "weekly" and not weekdays:
+        raise ValueError("Weekly repeat needs at least one weekday.")
+    if freq == "monthly" and not month_day:
+        raise ValueError("Monthly repeat needs a day of the month.")
+    series.freq = freq
+    series.interval = max(1, min(52, int(recurrence.get("interval") or 1)))
+    series.dow_mask = mask_from_weekdays(weekdays) if freq == "weekly" else None
+    series.month_day = int(month_day) if freq == "monthly" and month_day else None
+    until = _parse_optional_date(recurrence.get("until"))
+    series.end_date = until
+    count = recurrence.get("count")
+    series.count = int(count) if count else None
+
+
+def _apply_series_metadata(series: SlotSeries, data: dict) -> None:
+    for field in ("title", "block_type", "life_area", "effort_category", "notes", "goal_id"):
+        if field in data and data[field] is not None:
+            setattr(series, field, data[field])
+
+
+async def _delete_future_planned_from(
+    db: AsyncSession, user_id: str, series: SlotSeries, from_date: date_type
+) -> int:
+    start_utc, _ = await day_bounds(db, user_id, from_date)
+    result = await db.execute(
+        select(TimeBlock).where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.series_id == series.id,
+            TimeBlock.status == "planned",
+            TimeBlock.starts_at >= start_utc,
+        )
+    )
+    blocks = list(result.scalars().all())
+    for block in blocks:
+        for kind in _SLOT_NOTIFICATION_KINDS:
+            await cancel_by_ref(db, user_id, kind, block.id)
+        await db.delete(block)
+    await db.flush()
+    return len(blocks)
+
+
+async def _update_future_planned_metadata(
+    db: AsyncSession, user_id: str, series: SlotSeries, from_date: date_type
+) -> None:
+    start_utc, _ = await day_bounds(db, user_id, from_date)
+    result = await db.execute(
+        select(TimeBlock).where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.series_id == series.id,
+            TimeBlock.status == "planned",
+            TimeBlock.starts_at >= start_utc,
+        )
+    )
+    for block in result.scalars().all():
+        block.title = series.title
+        block.block_type = series.block_type
+        block.life_area = series.life_area
+        block.effort_category = series.effort_category
+        block.notes = series.notes
+        block.goal_id = series.goal_id
+    await db.flush()
+
+
+async def update_series(
+    db: AsyncSession,
+    user_id: str,
+    series: SlotSeries,
+    *,
+    data: dict,
+    recurrence: dict | None,
+    occurrence_date: date_type,
+) -> SlotSeries:
+    """Apply an ``all`` scope edit to a series and its future occurrences."""
+    tz = await _user_tz(db, user_id)
+    timing_before = _series_timing(series)
+    _apply_series_metadata(series, data)
+    if recurrence:
+        _apply_series_rule(series, recurrence)
+    if data.get("starts_at") is not None:
+        local = _as_utc(data["starts_at"]).astimezone(tz)
+        series.start_time = local.time().replace(tzinfo=None, second=0, microsecond=0)
+        if data.get("ends_at") is not None:
+            duration = (_as_utc(data["ends_at"]) - _as_utc(data["starts_at"])).total_seconds()
+            series.duration_minutes = max(1, int(duration // 60))
+    timing_after = _series_timing(series)
+    if timing_after != timing_before:
+        await _delete_future_planned_from(db, user_id, series, occurrence_date)
+        series.materialized_through = occurrence_date - timedelta(days=1)
+    else:
+        await _update_future_planned_metadata(db, user_id, series, occurrence_date)
+    await db.flush()
+    through = max(occurrence_date, await today(db, user_id) + timedelta(days=2))
+    await ensure_series_materialized(db, user_id, through)
+    await db.refresh(series)
+    logger.info("Slot series updated id=%s user=%s scope=all", series.id, user_id)
+    return series
+
+
+async def _split_series(
+    db: AsyncSession,
+    user_id: str,
+    series: SlotSeries,
+    block: TimeBlock,
+    occurrence_date: date_type,
+    data: dict,
+    recurrence: dict | None,
+) -> TimeBlock:
+    tz = await _user_tz(db, user_id)
+    starts_at = (
+        _as_utc(data["starts_at"])
+        if data.get("starts_at") is not None
+        else _as_utc(block.starts_at)
+    )
+    ends_at = data.get("ends_at")
+    if ends_at is not None:
+        ends_at = _as_utc(ends_at)
+    elif block.ends_at is not None:
+        ends_at = _as_utc(block.ends_at)
+    duration = (
+        max(1, int((ends_at - starts_at).total_seconds() // 60))
+        if ends_at is not None
+        else series.duration_minutes
+    )
+    local_start = starts_at.astimezone(tz)
+    new_series = await create_series(
+        db,
+        user_id,
+        title=data.get("title") if data.get("title") is not None else series.title,
+        block_type=data.get("block_type") or series.block_type,
+        life_area=data.get("life_area") or series.life_area,
+        source=series.source,
+        effort_category=data.get("effort_category", series.effort_category),
+        notes=data.get("notes", series.notes),
+        goal_id=data.get("goal_id", series.goal_id),
+        start_date=occurrence_date,
+        start_time=local_start.time().replace(tzinfo=None, second=0, microsecond=0),
+        duration_minutes=duration,
+        recurrence=recurrence or _series_recurrence_dict(series),
+    )
+    series.end_date = occurrence_date - timedelta(days=1)
+    await db.flush()
+    await _delete_future_planned_from(db, user_id, series, occurrence_date)
+    through = max(occurrence_date, await today(db, user_id) + timedelta(days=2))
+    await ensure_series_materialized(db, user_id, through)
+    new_block = await _occurrence_on(db, user_id, new_series.id, occurrence_date, tz)
+    logger.info("Slot series split id=%s user=%s at=%s", series.id, user_id, occurrence_date)
+    return new_block or block
+
+
+async def _convert_to_series(
+    db: AsyncSession, user_id: str, block: TimeBlock, data: dict, recurrence: dict
+) -> TimeBlock:
+    if data:
+        await update_slot(db, user_id, block, data)
+    tz = await _user_tz(db, user_id)
+    local_start = _as_utc(block.starts_at).astimezone(tz)
+    if block.ends_at is not None:
+        local_end = _as_utc(block.ends_at).astimezone(tz)
+        duration = max(1, int((local_end - local_start).total_seconds() // 60))
+    else:
+        duration = 30
+    series = await create_series(
+        db,
+        user_id,
+        title=block.title,
+        block_type=block.block_type,
+        life_area=block.life_area,
+        source=block.source,
+        effort_category=block.effort_category,
+        notes=block.notes,
+        goal_id=block.goal_id,
+        start_date=local_start.date(),
+        start_time=local_start.time().replace(tzinfo=None, second=0, microsecond=0),
+        duration_minutes=duration,
+        recurrence=recurrence,
+    )
+    block.series_id = series.id
+    await db.flush()
+    await ensure_series_materialized(db, user_id, series.start_date)
+    await db.refresh(block)
+    logger.info("Slot converted to series id=%s series=%s user=%s", block.id, series.id, user_id)
+    return block
+
+
+async def detach_occurrence(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+    """Detach one occurrence from its series, leaving it a standalone slot."""
+    block.series_id = None
+    await db.flush()
+    logger.info("Slot occurrence detached id=%s user=%s", block.id, user_id)
+    return block
+
+
+async def update_occurrence_with_scope(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    *,
+    data: dict,
+    recurrence: dict | None,
+    scope: str | None,
+    clear_recurrence: bool,
+    occurrence_date: date_type,
+) -> TimeBlock:
+    """Route a slot edit through its recurrence scope (this/following/all)."""
+    scope = scope or ("all" if recurrence else "this")
+    if block.series_id is None:
+        if scope in ("following", "all"):
+            raise ValueError("This slot isn't part of a repeating series.")
+        if recurrence:
+            return await _convert_to_series(db, user_id, block, data, recurrence)
+        if data:
+            return await update_slot(db, user_id, block, data)
+        return block
+
+    if clear_recurrence or scope == "this":
+        await detach_occurrence(db, user_id, block)
+        if data:
+            return await update_slot(db, user_id, block, data)
+        await db.refresh(block)
+        return block
+
+    series = await _get_series(db, user_id, block.series_id)
+    if series is None:
+        block.series_id = None
+        await db.flush()
+        return await update_slot(db, user_id, block, data) if data else block
+
+    if scope == "all":
+        await update_series(
+            db,
+            user_id,
+            series,
+            data=data,
+            recurrence=recurrence,
+            occurrence_date=occurrence_date,
+        )
+        tz = await _user_tz(db, user_id)
+        refreshed = await _occurrence_on(db, user_id, series.id, occurrence_date, tz)
+        return refreshed or block
+
+    if scope == "following":
+        return await _split_series(db, user_id, series, block, occurrence_date, data, recurrence)
+    return block
+
+
+async def delete_series(db: AsyncSession, user_id: str, series: SlotSeries) -> int:
+    """Delete a series: future planned occurrences go, past ones become one-offs."""
+    now = datetime.now(UTC)
+    result = await db.execute(
+        select(TimeBlock).where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.series_id == series.id,
+            TimeBlock.status == "planned",
+            TimeBlock.starts_at >= now,
+        )
+    )
+    future = list(result.scalars().all())
+    for block in future:
+        for kind in _SLOT_NOTIFICATION_KINDS:
+            await cancel_by_ref(db, user_id, kind, block.id)
+        await db.delete(block)
+    remaining = await db.execute(
+        select(TimeBlock).where(TimeBlock.user_id == user_id, TimeBlock.series_id == series.id)
+    )
+    for block in remaining.scalars().all():
+        block.series_id = None
+    await db.flush()
+    await db.delete(series)
+    await db.flush()
+    logger.info("Slot series deleted id=%s user=%s future=%d", series.id, user_id, len(future))
+    return len(future)
+
+
+async def delete_slot(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    *,
+    scope: str = "this",
+    reason: str | None = None,
+) -> TimeBlock:
+    """Delete one occurrence, the rest of a series, or the whole series."""
+    scope = scope if scope in ("this", "following", "all") else "this"
+    if scope == "this":
+        return await cancel_slot(db, user_id, block, reason=reason)
+    if block.series_id is None:
+        raise ValueError("This slot isn't part of a repeating series.")
+    series = await _get_series(db, user_id, block.series_id)
+    if series is None:
+        return await cancel_slot(db, user_id, block, reason=reason)
+    if scope == "all":
+        await delete_series(db, user_id, series)
+        return block
+    occurrence_date = await _local_date(db, user_id, block)
+    series.end_date = occurrence_date - timedelta(days=1)
+    await db.flush()
+    await _delete_future_planned_from(db, user_id, series, occurrence_date)
+    logger.info("Slot series ended id=%s user=%s at=%s", series.id, user_id, occurrence_date)
+    return block
 
 
 async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> list[TimeBlock]:
@@ -244,7 +721,7 @@ async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> 
     start_local, end_local = await day_bounds(db, user_id, day)
     result = await db.execute(
         select(TimeBlock)
-        .options(selectinload(TimeBlock.feedback))
+        .options(selectinload(TimeBlock.feedback), selectinload(TimeBlock.series))
         .where(
             TimeBlock.user_id == user_id,
             TimeBlock.starts_at >= start_local,
@@ -316,7 +793,10 @@ async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) 
 async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     """Create a new time slot and mirror scheduled_date to linked tasks (D-14)."""
     await _normalize_slot_datetimes(db, user_id, data)
+    recurrence = data.pop("recurrence", None)
     task_ids: list[str] = data.pop("task_ids", [])
+    if recurrence and task_ids:
+        raise ValueError("Recurring slots can't link tasks yet.")
     requested_title = data.pop("title", None)
     requested_life_area = data.pop("life_area", None)
     requested_goal_id: str | None = data.pop("goal_id", None)
@@ -342,6 +822,9 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     data["life_area"] = await _resolve_slot_life_area(
         db, user_id, explicit_life_area=requested_life_area, tasks=tasks, goal_id=goal_id
     )
+    if recurrence:
+        return await _create_recurring_slot(db, user_id, data, recurrence)
+
     block = TimeBlock(id=str(uuid.uuid4()), user_id=user_id, **data)
     db.add(block)
     await db.flush()
@@ -365,6 +848,26 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
 
 async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
     """Update a slot's fields and/or task links (D-15)."""
+    recurrence_present = data.get("recurrence") is not None
+    recurrence = data.pop("recurrence", None)
+    scope = data.pop("scope", None)
+    clear_recurrence = bool(data.pop("clear_recurrence", False))
+    occurrence_date = _parse_optional_date(data.pop("occurrence_date", None))
+    if recurrence_present or clear_recurrence or scope in ("this", "following", "all"):
+        if data.get("ends_at", _UNSET) is None:
+            raise ValueError("ends_at is required for slot updates")
+        await _normalize_slot_datetimes(db, user_id, data)
+        occurrence = occurrence_date or await _local_date(db, user_id, block)
+        return await update_occurrence_with_scope(
+            db,
+            user_id,
+            block,
+            data=data,
+            recurrence=recurrence if recurrence_present else None,
+            scope=scope,
+            clear_recurrence=clear_recurrence,
+            occurrence_date=occurrence,
+        )
     if data.get("ends_at", _UNSET) is None:
         raise ValueError("ends_at is required for slot updates")
     await _normalize_slot_datetimes(db, user_id, data)
@@ -515,6 +1018,122 @@ async def mark_session_missed(db: AsyncSession, user_id: str, block: TimeBlock) 
     await db.refresh(block)
     logger.info("Session marked missed id=%s user=%s", block.id, user_id)
     return block
+
+
+async def complete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> CompletionResult:
+    """Mark a planned slot done and witness it with today's counts."""
+    _assert_planned(block, "done")
+    block.status = "done"
+    await db.flush()
+    await sync_slot_notifications(db, block)
+    await db.refresh(block)
+
+    day = await _local_date(db, user_id, block)
+    slots = await list_slots_for_day(db, user_id, day)
+    done_today = sum(1 for slot in slots if slot.status == "done")
+    planned_today = len(slots)
+    if done_today < planned_today:
+        summary = f"That's {done_today} of {planned_today} today."
+    else:
+        summary = "Done — that counts."
+
+    milestone = None
+    if block.series_id is not None:
+        shown_up = await db.scalar(
+            select(func.count())
+            .select_from(TimeBlock)
+            .where(
+                TimeBlock.user_id == user_id,
+                TimeBlock.series_id == block.series_id,
+                TimeBlock.status == "done",
+            )
+        )
+        if shown_up in (10, 25):
+            milestone = f"That's {shown_up} times you've shown up for this."
+
+    logger.info("Slot completed id=%s user=%s done_today=%d", block.id, user_id, done_today)
+    return CompletionResult(
+        slot=block,
+        summary=summary,
+        done_today=done_today,
+        planned_today=planned_today,
+        milestone=milestone,
+    )
+
+
+async def momentum(db: AsyncSession, user_id: str, day: date_type) -> MomentumOut:
+    """Witness-first momentum: trailing 7 days and this week's series effort."""
+    tz = await _user_tz(db, user_id)
+    window_start = day - timedelta(days=6)
+    monday = day - timedelta(days=day.weekday())
+    sunday = monday + timedelta(days=6)
+    through = max(day, await today(db, user_id) + timedelta(days=2), sunday)
+    await ensure_series_materialized(db, user_id, through)
+
+    start_utc, _ = await day_bounds(db, user_id, window_start)
+    _, end_utc = await day_bounds(db, user_id, day)
+    result = await db.execute(
+        select(TimeBlock.starts_at).where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.status == "done",
+            TimeBlock.starts_at >= start_utc,
+            TimeBlock.starts_at < end_utc,
+        )
+    )
+    done_dates = {_as_utc(row[0]).astimezone(tz).date() for row in result.all()}
+    days = []
+    for offset in range(7):
+        d = window_start + timedelta(days=offset)
+        days.append(MomentumDayOut(date=d, showed_up=d in done_dates))
+    days_shown_up = len(done_dates)
+
+    week_start_utc, _ = await day_bounds(db, user_id, monday)
+    _, week_end_utc = await day_bounds(db, user_id, sunday)
+    result = await db.execute(
+        select(TimeBlock).where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.series_id.is_not(None),
+            TimeBlock.status.in_(("planned", "done", "missed")),
+            TimeBlock.starts_at >= week_start_utc,
+            TimeBlock.starts_at < week_end_utc,
+        )
+    )
+    rows = list(result.scalars().all())
+    series_ids = {row.series_id for row in rows}
+    series_by_id: dict[str, SlotSeries] = {}
+    if series_ids:
+        series_result = await db.execute(
+            select(SlotSeries).where(SlotSeries.id.in_(series_ids), SlotSeries.user_id == user_id)
+        )
+        series_by_id = {series.id: series for series in series_result.scalars().all()}
+
+    effort: dict[str, MomentumSeriesEffortOut] = {}
+    for row in rows:
+        series = series_by_id.get(row.series_id)
+        if series is None:
+            continue
+        entry = effort.get(row.series_id)
+        if entry is None:
+            entry = MomentumSeriesEffortOut(
+                series_id=series.id,
+                title=series.title,
+                cadence=cadence_label(series),
+                done=0,
+                planned=0,
+            )
+            effort[row.series_id] = entry
+        entry.planned += 1
+        if row.status == "done":
+            entry.done += 1
+
+    return MomentumOut(
+        date=day,
+        window_days=7,
+        days_shown_up=days_shown_up,
+        days=days,
+        series_effort=list(effort.values()),
+        quiet_week=days_shown_up <= 2,
+    )
 
 
 def assert_block_accepts_feedback(block: TimeBlock) -> None:
