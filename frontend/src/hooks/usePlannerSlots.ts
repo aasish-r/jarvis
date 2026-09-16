@@ -63,10 +63,6 @@ export function usePlannerSlots(date: string) {
         queryClient.setQueryData(queryKey, context.prev);
       }
     },
-
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
-    },
   });
 
   const update = useMutation({
@@ -122,17 +118,10 @@ export function usePlannerSlots(date: string) {
         queryClient.setQueryData(queryKey, context.prev);
       }
     },
-
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
-    },
   });
 
   const complete = useMutation({
     mutationFn: (id: string) => completeSlot(id),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
-    },
   });
 
   const remove = useMutation({
@@ -161,10 +150,6 @@ export function usePlannerSlots(date: string) {
       if (context?.prev) {
         queryClient.setQueryData(queryKey, context.prev);
       }
-    },
-
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
     },
   });
 

@@ -150,6 +150,7 @@ async def create_slot_route(
         block = await create_slot(db, current_user.id, req.model_dump())
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
     return await _slot_out(db, current_user.id, block)
 
 
@@ -168,6 +169,7 @@ async def update_slot_route(
         updated = await update_slot(db, current_user.id, block, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
     return await _slot_out(db, current_user.id, updated)
 
 
