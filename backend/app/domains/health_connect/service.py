@@ -113,3 +113,5 @@ async def sync_health_connect(
     sync.cursor = data.cursor
     await db.flush()
     emit_effect("health")
+    if data.workouts:
+        emit_effect("fitness")

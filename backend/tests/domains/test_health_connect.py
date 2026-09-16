@@ -46,6 +46,9 @@ async def test_device_sync_imports_health_connect_records(client, db, sample_use
     )
 
     assert response.status_code == 200, response.text
+    effects = response.headers.get("x-data-effects", "").split(",")
+    assert "health" in effects
+    assert "fitness" in effects
     assert (
         await db.scalar(
             select(HealthConnectSync).where(HealthConnectSync.user_id == sample_user.id)
