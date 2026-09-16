@@ -11,18 +11,19 @@ Public API:
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import _user_tz, day_bounds
+from app.core.time import _user_tz, day_bounds, today
 from app.domains.gcal.service import list_events_for_day as gcal_list_events
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.reality_overlay import get_reality_overlay
 from app.domains.mental.service import get_focus_summary
 from app.domains.planner.models import TimeBlock
+from app.domains.planner.recurrence import ensure_series_materialized
 from app.domains.planner.schemas import (
     DayPlan,
     GenericProgress,
@@ -41,6 +42,9 @@ logger = logging.getLogger(__name__)
 async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     """Compute the full day plan for a user on a given date."""
     start_utc, end_utc = await day_bounds(db, user_id, d)
+
+    materialize_through = max(d, await today(db, user_id) + timedelta(days=2))
+    await ensure_series_materialized(db, user_id, materialize_through)
 
     day_blocks = await list_slots_for_day(db, user_id, d)
     tz = await _user_tz(db, user_id)

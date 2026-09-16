@@ -19,6 +19,7 @@ from datetime import date as date_type
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -32,19 +33,24 @@ from app.ai.capabilities.contract import (
 from app.ai.day_planner import DayPlanner
 from app.ai.llm import LiteLLMClient
 from app.config import settings
-from app.core.time import today
+from app.core.time import _user_tz, today
+from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.models import SessionFeedback, TimeBlock
-from app.domains.planner.schemas import MissedReason
+from app.domains.planner.schemas import CompletionOut, MissedReason, RecurrenceInput, TimeBlockOut
 from app.domains.planner.service import (
-    cancel_slot,
+    _SLOT_NOTIFICATION_KINDS,
+    complete_slot,
     create_session_feedback,
     create_slot,
     delete_session_feedback,
+    delete_slot,
+    finish_focus_session,
     get_session_feedback,
     get_slot,
     mark_session_done,
     mark_session_missed,
+    start_focus_session,
     sync_slot_notifications,
     update_session_feedback,
     update_slot,
@@ -53,6 +59,8 @@ from app.domains.planner.service import (
 PLAN_DAY_COMPONENT_ID = "planner.dayPlan"
 SESSION_RESOLUTION_COMPONENT_ID = "planner.sessionResolution"
 SESSION_RESOLUTION_TITLE = "Session check-in"
+DAY_CALENDAR_COMPONENT_ID = "planner.dayCalendar"
+DAY_CALENDAR_TITLE = "Your day"
 
 _RESOLVABLE_STATUSES = ("planned", "done", "missed")
 _RESOLVABLE_BLOCK_TYPES = ("focus", "task")
@@ -226,6 +234,24 @@ def session_resolution_view(block: TimeBlock, feedback: SessionFeedback | None) 
     )
 
 
+def day_calendar_view(day: date_type) -> ViewReference:
+    """The View Reference for the grid-only day pane on a given local day."""
+    return ViewReference(
+        component_id=DAY_CALENDAR_COMPONENT_ID,
+        title=DAY_CALENDAR_TITLE,
+        params={"date": day.isoformat()},
+    )
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+async def _local_day(context: CapabilityContext, block: TimeBlock) -> date_type:
+    tz = await _user_tz(context.db, context.user_id)
+    return _as_utc(block.starts_at).astimezone(tz).date()
+
+
 class ResolveSessionInput(BaseModel):
     block_id: str = Field(description="Id of the slot/session to resolve.")
     outcome: Literal["done", "missed"] = Field(
@@ -394,13 +420,18 @@ class CreateSlotInput(BaseModel):
     notes: str | None = Field(default=None, description="Optional slot notes.")
     task_ids: list[str] = Field(default_factory=list, description="Tasks to attach to the slot.")
     goal_id: str | None = Field(default=None, description="Optional goal to link the slot to.")
+    recurrence: RecurrenceInput | None = Field(
+        default=None, description="Optional repeat rule. Recurring slots can't link tasks."
+    )
 
 
 @typed_runner(CreateSlotInput)
 async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) -> CapabilityResult:
     block = await create_slot(context.db, context.user_id, params.model_dump())
+    day = await _local_day(context, block)
     return CapabilityResult(
         output=_slot_output(block),
+        views=[day_calendar_view(day)],
         undo=UndoSpec(capability="planner.delete_slot", params={"block_id": block.id}),
     )
 
@@ -430,6 +461,18 @@ class UpdateSlotInput(BaseModel):
     notes: str | None = None
     task_ids: list[str] | None = Field(default=None, description="Replacement task set.")
     goal_id: str | None = None
+    recurrence: RecurrenceInput | None = Field(
+        default=None, description="New repeat rule for a series."
+    )
+    scope: Literal["this", "following", "all"] | None = Field(
+        default=None, description="Which occurrences the edit applies to."
+    )
+    clear_recurrence: bool = Field(
+        default=False, description="Detach this occurrence from its series."
+    )
+    occurrence_date: date_type | None = Field(
+        default=None, description="Occurrence date the edit applies to (YYYY-MM-DD)."
+    )
 
 
 # The scalar slot fields a write can restore. `planner.restore_slot` is the
@@ -445,6 +488,7 @@ _SLOT_RESTORABLE_FIELDS = (
     "goal_id",
     "status",
     "cancellation_reason",
+    "series_id",
 )
 
 
@@ -463,9 +507,12 @@ async def _run_update_slot(context: CapabilityContext, params: UpdateSlotInput) 
     data = params.model_dump(exclude_unset=True, exclude={"block_id"})
     if not data:
         raise ValueError("No slot fields to update.")
-    await update_slot(context.db, context.user_id, block, data)
+    block = await update_slot(context.db, context.user_id, block, data)
+    await context.db.refresh(block)
+    day = await _local_day(context, block)
     return CapabilityResult(
         output=_slot_output(block),
+        views=[day_calendar_view(day)],
         undo=UndoSpec(capability="planner.restore_slot", params=undo),
     )
 
@@ -487,6 +534,9 @@ update_slot_capability = Capability(
 class DeleteSlotInput(BaseModel):
     block_id: str = Field(description="Id of the slot to delete.")
     reason: str | None = Field(default=None, max_length=4000, description="Optional reason.")
+    scope: Literal["this", "following", "all"] | None = Field(
+        default=None, description="For a recurring slot: which occurrences to remove."
+    )
 
 
 class DeleteSlotOutput(BaseModel):
@@ -507,9 +557,17 @@ async def _run_delete_slot(context: CapabilityContext, params: DeleteSlotInput) 
         },
     )
     title = block.title
-    await cancel_slot(context.db, context.user_id, block, reason=params.reason)
+    day = await _local_day(context, block)
+    await delete_slot(
+        context.db,
+        context.user_id,
+        block,
+        scope=params.scope or "this",
+        reason=params.reason,
+    )
     return CapabilityResult(
         output=DeleteSlotOutput(block_id=block.id, title=title).model_dump(),
+        views=[day_calendar_view(day)],
         undo=undo,
     )
 
@@ -548,6 +606,7 @@ class RestoreSlotInput(BaseModel):
     goal_id: str | None = None
     status: str | None = None
     cancellation_reason: str | None = None
+    series_id: str | None = None
     task_ids: list[str] | None = None
 
 
@@ -559,6 +618,7 @@ async def _run_restore_slot(
     data = params.model_dump(exclude_unset=True, exclude={"block_id"})
     status = data.pop("status", _UNSET)
     cancellation_reason = data.pop("cancellation_reason", _UNSET)
+    series_id = data.pop("series_id", _UNSET)
     # `update_slot` rejects an explicit None ends_at (in-progress slots have
     # none), so restore that field directly after the field update.
     ends_at_override = _UNSET
@@ -574,10 +634,14 @@ async def _run_restore_slot(
         block.status = status
     if cancellation_reason is not _UNSET:
         block.cancellation_reason = cancellation_reason
+    if series_id is not _UNSET:
+        block.series_id = series_id
     await context.db.flush()
     await sync_slot_notifications(context.db, block)
     await context.db.refresh(block)
-    return CapabilityResult(output=_slot_output(block))
+    return CapabilityResult(
+        output=_slot_output(block), views=[day_calendar_view(await _local_day(context, block))]
+    )
 
 
 restore_slot_capability = Capability(
@@ -667,5 +731,224 @@ restore_session_capability = Capability(
     output_schema=RestoreSessionOutput,
     permission_scope=PermissionScope.write,
     run=_run_restore_session,
+    hidden=True,
+)
+
+
+# --- Day calendar + completion + focus --------------------------------------
+
+
+class ShowDayInput(BaseModel):
+    date: str | None = Field(
+        default=None, description="Day to show as YYYY-MM-DD. Defaults to the user's today."
+    )
+
+
+class ShowDayOutput(BaseModel):
+    date: str
+
+
+@typed_runner(ShowDayInput)
+async def _run_show_day(context: CapabilityContext, params: ShowDayInput) -> CapabilityResult:
+    if params.date is not None:
+        try:
+            day = date_type.fromisoformat(params.date)
+        except ValueError as exc:
+            raise ValueError("Invalid date format. Use YYYY-MM-DD.") from exc
+    else:
+        day = await today(context.db, context.user_id)
+    output = ShowDayOutput(date=day.isoformat())
+    return CapabilityResult(output=output.model_dump(mode="json"), views=[day_calendar_view(day)])
+
+
+show_day_capability = Capability(
+    name="planner.show_day",
+    description=(
+        "Show the user's day calendar. Use whenever the user asks to see their "
+        "day, schedule, or agenda. Renders only the day grid in the side panel."
+    ),
+    input_schema=ShowDayInput,
+    output_schema=ShowDayOutput,
+    permission_scope=PermissionScope.read,
+    run=_run_show_day,
+)
+
+
+class CompleteSlotInput(BaseModel):
+    block_id: str = Field(description="Id of the planned slot to complete.")
+
+
+@typed_runner(CompleteSlotInput)
+async def _run_complete_slot(
+    context: CapabilityContext, params: CompleteSlotInput
+) -> CapabilityResult:
+    block = await _load_slot(context, params.block_id)
+    result = await complete_slot(context.db, context.user_id, block)
+    output = CompletionOut(
+        slot=TimeBlockOut.model_validate(result.slot),
+        summary=result.summary,
+        done_today=result.done_today,
+        planned_today=result.planned_today,
+        milestone=result.milestone,
+    )
+    day = await _local_day(context, result.slot)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[day_calendar_view(day)],
+        undo=UndoSpec(
+            capability="planner.restore_slot",
+            params={"block_id": block.id, "status": "planned"},
+        ),
+    )
+
+
+complete_slot_capability = Capability(
+    name="planner.complete_slot",
+    description=(
+        "Mark a planned planner slot done and witness it. Use when the user says "
+        "they finished a slot. Only planned slots can be completed."
+    ),
+    input_schema=CompleteSlotInput,
+    output_schema=CompletionOut,
+    permission_scope=PermissionScope.write,
+    run=_run_complete_slot,
+)
+
+
+class StartFocusInput(BaseModel):
+    pass
+
+
+class StartFocusOutput(BaseModel):
+    block_id: str
+    started_at: datetime
+    already_running: bool
+
+
+@typed_runner(StartFocusInput)
+async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) -> CapabilityResult:
+    block, created = await start_focus_session(context.db, context.user_id)
+    day = await today(context.db, context.user_id)
+    output = StartFocusOutput(
+        block_id=block.id, started_at=_as_utc(block.starts_at), already_running=not created
+    )
+    undo = (
+        UndoSpec(capability="planner.undo_focus_start", params={"block_id": block.id})
+        if created
+        else None
+    )
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[day_calendar_view(day)],
+        undo=undo,
+    )
+
+
+start_focus_capability = Capability(
+    name="planner.start_focus",
+    description=(
+        "Start an ad-hoc, open-ended focus session now. Use when the user says "
+        "they are starting focus or getting to work."
+    ),
+    input_schema=StartFocusInput,
+    output_schema=StartFocusOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_start_focus,
+)
+
+
+class FinishFocusInput(BaseModel):
+    block_id: str | None = Field(
+        default=None, description="Id of the running focus block. Omit to finish the active one."
+    )
+
+
+class FinishFocusOutput(BaseModel):
+    block_id: str
+    title: str
+    started_at: datetime
+    ended_at: datetime
+    elapsed_minutes: int
+
+
+@typed_runner(FinishFocusInput)
+async def _run_finish_focus(
+    context: CapabilityContext, params: FinishFocusInput
+) -> CapabilityResult:
+    if params.block_id is not None:
+        block = await _load_slot(context, params.block_id)
+    else:
+        block = await context.db.scalar(
+            select(TimeBlock).where(
+                TimeBlock.user_id == context.user_id, TimeBlock.status == "in_progress"
+            )
+        )
+        if block is None:
+            raise ValueError("No focus session is running.")
+    finished = await finish_focus_session(context.db, context.user_id, block)
+    started_at = _as_utc(finished.starts_at)
+    ended_at = _as_utc(finished.ends_at) if finished.ends_at is not None else started_at
+    output = FinishFocusOutput(
+        block_id=finished.id,
+        title=finished.title,
+        started_at=started_at,
+        ended_at=ended_at,
+        elapsed_minutes=max(0, int((ended_at - started_at).total_seconds() // 60)),
+    )
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[session_resolution_view(finished, None)],
+        undo=UndoSpec(
+            capability="planner.restore_slot",
+            params={"block_id": finished.id, "status": "in_progress", "ends_at": None},
+        ),
+    )
+
+
+finish_focus_capability = Capability(
+    name="planner.finish_focus",
+    description=(
+        "Finish the running focus session and open its check-in. Use when the "
+        "user says they are done focusing or ending focus."
+    ),
+    input_schema=FinishFocusInput,
+    output_schema=FinishFocusOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_finish_focus,
+)
+
+
+class UndoFocusStartInput(BaseModel):
+    block_id: str
+
+
+class UndoFocusStartOutput(BaseModel):
+    block_id: str
+
+
+@typed_runner(UndoFocusStartInput)
+async def _run_undo_focus_start(
+    context: CapabilityContext, params: UndoFocusStartInput
+) -> CapabilityResult:
+    block = await get_slot(context.db, context.user_id, params.block_id)
+    if block is not None and block.status == "in_progress":
+        for kind in _SLOT_NOTIFICATION_KINDS:
+            await cancel_by_ref(context.db, context.user_id, kind, block.id)
+        await context.db.delete(block)
+        await context.db.flush()
+    output = UndoFocusStartOutput(block_id=params.block_id)
+    return CapabilityResult(output=output.model_dump(mode="json"))
+
+
+undo_focus_start_capability = Capability(
+    name="planner.undo_focus_start",
+    description=(
+        "Internal: cancel a focus session that was just started. Used only to "
+        "undo planner.start_focus and never called directly."
+    ),
+    input_schema=UndoFocusStartInput,
+    output_schema=UndoFocusStartOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_undo_focus_start,
     hidden=True,
 )

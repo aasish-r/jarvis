@@ -1,0 +1,297 @@
+"""Planner capabilities for recurrence, completion, focus, and the day pane."""
+
+from datetime import datetime
+
+import pytest
+
+from app.ai.capabilities import build_default_registry
+from app.ai.capabilities.contract import CapabilityContext
+from app.ai.capabilities.planner import (
+    CompleteSlotInput,
+    CreateSlotInput,
+    FinishFocusInput,
+    ShowDayInput,
+    StartFocusInput,
+    UpdateSlotInput,
+)
+from app.ai.capabilities.routing import CapabilityRouter
+from app.ai.capabilities.views import get_view_component_spec
+from app.domains.planner.schemas import RecurrenceInput
+from app.domains.planner.service import get_slot
+
+
+def _registry():
+    return build_default_registry()
+
+
+def _context(db, sample_user) -> CapabilityContext:
+    return CapabilityContext(db=db, user_id=sample_user.id)
+
+
+async def _run(db, sample_user, name: str, params):
+    capability = _registry().get(name)
+    return await capability.run(_context(db, sample_user), params)
+
+
+def test_new_planner_capabilities_are_registered():
+    registry = _registry()
+    for name in (
+        "planner.show_day",
+        "planner.complete_slot",
+        "planner.start_focus",
+        "planner.finish_focus",
+        "planner.undo_focus_start",
+    ):
+        assert registry.get(name) is not None, name
+
+    tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
+    assert "planner__undo_focus_start" not in tool_names
+    assert "planner__start_focus" in tool_names
+
+
+def test_day_calendar_view_component_actions():
+    spec = get_view_component_spec("planner.dayCalendar")
+    assert spec is not None
+    assert spec.title == "Your day"
+    assert spec.form == "pane"
+    assert spec.actions["complete"].capability == "planner.complete_slot"
+    assert spec.actions["update_slot"].capability == "planner.update_slot"
+    assert spec.actions["delete_slot"].capability == "planner.delete_slot"
+    assert spec.actions["create_slot"].capability == "planner.create_slot"
+
+
+def test_focus_and_repeat_keywords_route_to_planner():
+    router = CapabilityRouter()
+    for message, capability in (
+        ("start focusing on my writing", "planner.start_focus"),
+        ("end focus", "planner.finish_focus"),
+        ("repeat this on weekdays", "planner.update_slot"),
+    ):
+        decision = router.route(message, _registry())
+        exposed = {candidate.name for candidate in decision.capabilities}
+        assert capability in exposed, message
+
+
+async def test_show_day_renders_the_day_calendar(db, sample_user):
+    result = await _run(db, sample_user, "planner.show_day", ShowDayInput(date="2026-09-16"))
+
+    assert result.output["date"] == "2026-09-16"
+    assert len(result.views) == 1
+    assert result.views[0].component_id == "planner.dayCalendar"
+    assert result.views[0].params == {"date": "2026-09-16"}
+
+
+async def test_show_day_rejects_a_bad_date(db, sample_user):
+    with pytest.raises(ValueError, match="Invalid date"):
+        await _run(db, sample_user, "planner.show_day", ShowDayInput(date="not-a-date"))
+
+
+async def test_create_slot_capability_with_recurrence_renders_the_day(db, sample_user):
+    result = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Morning writing",
+            recurrence=RecurrenceInput(freq="weekly", weekdays=[0, 1, 2, 3, 4]),
+        ),
+    )
+
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert block.series_id is not None
+    assert [view.component_id for view in result.views] == ["planner.dayCalendar"]
+    assert result.views[0].params["date"] == "2026-09-14"
+
+
+async def test_update_slot_capability_with_scope_renders_the_day(db, sample_user):
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Morning writing",
+            recurrence=RecurrenceInput(freq="weekly", weekdays=[0, 1, 2, 3, 4]),
+        ),
+    )
+    result = await _run(
+        db,
+        sample_user,
+        "planner.update_slot",
+        UpdateSlotInput(block_id=created.output["block_id"], title="Deep work", scope="all"),
+    )
+
+    assert result.output["title"] == "Deep work"
+    assert result.views[0].component_id == "planner.dayCalendar"
+
+
+async def test_complete_slot_capability_returns_completion_and_undo(db, sample_user):
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Writing",
+        ),
+    )
+    block_id = created.output["block_id"]
+
+    result = await _run(
+        db, sample_user, "planner.complete_slot", CompleteSlotInput(block_id=block_id)
+    )
+
+    assert result.output["slot"]["status"] == "done"
+    assert result.output["done_today"] == 1
+    assert result.output["summary"]
+    assert result.views[0].component_id == "planner.dayCalendar"
+    assert result.undo.capability == "planner.restore_slot"
+    assert result.undo.params == {"block_id": block_id, "status": "planned"}
+
+    with pytest.raises(ValueError, match="only planned"):
+        await _run(db, sample_user, "planner.complete_slot", CompleteSlotInput(block_id=block_id))
+
+
+async def test_complete_undo_restores_planned_status(db, sample_user):
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Writing",
+        ),
+    )
+    block_id = created.output["block_id"]
+    result = await _run(
+        db, sample_user, "planner.complete_slot", CompleteSlotInput(block_id=block_id)
+    )
+
+    restore = _registry().get("planner.restore_slot")
+    await restore.run(
+        _context(db, sample_user), restore.input_schema.model_validate(result.undo.params)
+    )
+
+    assert (await get_slot(db, sample_user.id, block_id)).status == "planned"
+
+
+async def test_completing_a_recurring_occurrence_echoes_its_rule(db, sample_user):
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Morning writing",
+            recurrence=RecurrenceInput(freq="weekly", weekdays=[0, 1, 2, 3, 4]),
+        ),
+    )
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.complete_slot",
+        CompleteSlotInput(block_id=created.output["block_id"]),
+    )
+
+    recurrence = result.output["slot"]["recurrence"]
+    assert recurrence is not None
+    assert recurrence["freq"] == "weekly"
+    assert recurrence["weekdays"] == [0, 1, 2, 3, 4]
+    assert result.output["slot"]["series_id"] is not None
+
+
+async def test_start_focus_creates_a_session_and_offers_undo(db, sample_user):
+    result = await _run(db, sample_user, "planner.start_focus", StartFocusInput())
+
+    assert result.output["already_running"] is False
+    assert result.views[0].component_id == "planner.dayCalendar"
+    assert result.undo.capability == "planner.undo_focus_start"
+    block_id = result.output["block_id"]
+
+    again = await _run(db, sample_user, "planner.start_focus", StartFocusInput())
+    assert again.output["already_running"] is True
+    assert again.undo is None
+
+    undo = _registry().get("planner.undo_focus_start")
+    await undo.run(_context(db, sample_user), undo.input_schema.model_validate(result.undo.params))
+    assert await get_slot(db, sample_user.id, block_id) is None
+
+
+async def test_finish_focus_resolves_and_undo_restores_running(db, sample_user):
+    started = await _run(db, sample_user, "planner.start_focus", StartFocusInput())
+    block_id = started.output["block_id"]
+
+    result = await _run(
+        db, sample_user, "planner.finish_focus", FinishFocusInput(block_id=block_id)
+    )
+
+    assert result.output["block_id"] == block_id
+    assert result.output["elapsed_minutes"] >= 0
+    assert result.views[0].component_id == "planner.sessionResolution"
+    assert (await get_slot(db, sample_user.id, block_id)).status == "done"
+
+    restore = _registry().get("planner.restore_slot")
+    await restore.run(
+        _context(db, sample_user), restore.input_schema.model_validate(result.undo.params)
+    )
+
+    restored = await get_slot(db, sample_user.id, block_id)
+    assert restored.status == "in_progress"
+    assert restored.ends_at is None
+
+
+async def test_finish_focus_without_a_running_session_is_rejected(db, sample_user):
+    with pytest.raises(ValueError, match="No focus session"):
+        await _run(db, sample_user, "planner.finish_focus", FinishFocusInput())
+
+
+async def test_day_calendar_action_and_rest_routes(client, db, sample_user):
+    from app.core.auth.service import create_token
+
+    headers = {"Authorization": f"Bearer {create_token(sample_user.id)}"}
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Writing",
+        ),
+    )
+    block_id = created.output["block_id"]
+
+    invoked = await client.post(
+        "/api/conversation/actions/invoke",
+        headers=headers,
+        json={
+            "component_id": "planner.dayCalendar",
+            "action_id": "complete",
+            "params": {"block_id": block_id},
+        },
+    )
+    assert invoked.status_code == 200
+    assert invoked.json()["status"] == "executed"
+    assert (await get_slot(db, sample_user.id, block_id)).status == "done"
+
+    momentum = await client.get(
+        "/api/planner/momentum", headers=headers, params={"date": "2026-09-14"}
+    )
+    assert momentum.status_code == 200
+    body = momentum.json()
+    assert body["window_days"] == 7
+    assert len(body["days"]) == 7
+    assert body["days_shown_up"] >= 1
