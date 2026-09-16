@@ -162,6 +162,35 @@ def test_dinner_statement_routes_to_nutrition_without_the_full_catalog():
     assert "nutrition.log_meal" in {capability.name for capability in decision.capabilities}
 
 
+# Regression: an ingredient-heavy meal description contains common English words
+# ("low" in "low fat yoghurt") that once matched the settings description and
+# narrowed the tool set to settings, hiding nutrition.log_meal from the model.
+OATS_MEAL_MESSAGE = (
+    "Had half of overnight oats made with 60g oats, 10g unsweetened cocoa powder, "
+    "10g chia seeds, 30g honey, 350ml toned milk, 150g low fat greek yoghurt"
+)
+
+
+def test_ingredient_meal_statement_exposes_nutrition_tools():
+    decision = CapabilityRouter().route(OATS_MEAL_MESSAGE, build_default_registry())
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert "nutrition.log_meal" in exposed
+
+
+def test_generic_description_word_does_not_route_a_meal_away_from_nutrition():
+    decision = CapabilityRouter().route(OATS_MEAL_MESSAGE, build_default_registry())
+
+    assert not (decision.matched and "settings" in decision.namespaces)
+
+
+def test_meal_reassignment_statement_exposes_the_update_capability():
+    for message in ("Move this meal to dinner", "Mark this meal as breakfast"):
+        decision = CapabilityRouter().route(message, build_default_registry())
+        exposed = {capability.name for capability in decision.capabilities}
+        assert "nutrition.update_log" in exposed, message
+
+
 def test_every_registered_namespace_is_reachable():
     registry = build_default_registry()
 
