@@ -414,6 +414,30 @@ async def test_turn_route_streams_view_event_for_a_capability(client, db, sample
 
 
 @pytest.mark.asyncio
+async def test_turn_route_streams_data_changed_effects(client, db, sample_user):
+    from app.main import app
+
+    app.dependency_overrides[get_assistant_llm] = lambda: ToolCallingLLM(
+        "planner__create_slot",
+        {
+            "block_type": "focus",
+            "starts_at": "2026-09-16T09:00:00",
+            "ends_at": "2026-09-16T10:00:00",
+        },
+    )
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_headers(sample_user.id),
+        json={"message": "schedule a focus block at 9"},
+    )
+
+    assert response.status_code == 200
+    assert "event: data_changed" in response.text
+    assert "dayPlan:2026-09-16" in response.text
+
+
+@pytest.mark.asyncio
 async def test_turn_route_reports_model_failure_as_error_event(client, db, sample_user):
     from app.main import app
 
