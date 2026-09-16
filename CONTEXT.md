@@ -25,7 +25,7 @@ The persistent zone beside the Conversation where the Assistant renders the View
 _Avoid_: Drawer, canvas, panel stack.
 
 **Pane**:
-The narrow form of the Side Panel. Holds the Panel Set.
+The narrow form of the Side Panel. Holds the Panel Set. A Pane is not a dead view: it may be interactive, including drag and resize (the day-calendar Pane is), while deep navigation still belongs to the Conversation.
 _Avoid_: Sidebar, drawer.
 
 **Workspace**:
