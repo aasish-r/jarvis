@@ -11,6 +11,7 @@ import {
   undoAction as undoActionRequest,
 } from "../api/conversation";
 import type { ViewReference } from "../types/conversation";
+import { applyEffects } from "../lib/effects";
 
 /**
  * Idle Panel Set seam. When the Side Panel is idle it renders the re-surfaced
@@ -29,11 +30,6 @@ function dedupeByComponent(views: ViewReference[]): ViewReference[] {
     seen.add(view.component_id);
     return true;
   });
-}
-
-/** A planner view reads the day plan, so emitting one means the cache is stale. */
-function hasPlannerView(views: ViewReference[]): boolean {
-  return views.some((view) => view.component_id.startsWith("planner."));
 }
 
 export function useConversation() {
@@ -74,17 +70,6 @@ export function useConversation() {
     [queryClient],
   );
 
-  // A planner view is rendered from the day-plan query, so a write that
-  // surfaces one must invalidate it or the pane shows stale blocks (e.g. a
-  // focus session that was just started).
-  const refreshDayPlan = useCallback(
-    (views: ViewReference[] | undefined) => {
-      if (!views || !hasPlannerView(views)) return Promise.resolve();
-      return queryClient.invalidateQueries({ queryKey: ["dayPlan"] });
-    },
-    [queryClient],
-  );
-
   const approvePending = useCallback(
     async (pendingId: string) => {
       await approvePendingAction(pendingId);
@@ -118,15 +103,15 @@ export function useConversation() {
       const result = await invokeActionRequest(componentId, actionId, params);
       // A destructive action returns the confirmation View Reference; replace
       // the Panel Set with it, mirroring a streamed confirmation. Writes come
-      // back with the persisted thread marker after the refresh below.
+      // back with the persisted thread marker after the refresh below. Any
+      // resource effects ride the X-Data-Effects header via the api client.
       if (result.views?.length) {
         setLivePanelSet(dedupeByComponent(result.views));
       }
       await refreshConversation();
-      await refreshDayPlan(result.views);
       return result;
     },
-    [refreshConversation, refreshDayPlan],
+    [refreshConversation],
   );
 
   const send = useCallback(
@@ -140,6 +125,7 @@ export function useConversation() {
       // The Panel Set is replaced once the first view of this turn arrives;
       // a turn that emits none leaves the current set untouched.
       const turnViews: ViewReference[] = [];
+      const turnEffects: string[] = [];
       try {
         await streamTurn(message, (event) => {
           if (event.type === "thinking") {
@@ -153,6 +139,8 @@ export function useConversation() {
           } else if (event.type === "confirmation") {
             setLiveConfirmations((prev) => [...prev, event.view]);
             setLivePanelSet([event.view]);
+          } else if (event.type === "data_changed") {
+            turnEffects.push(...event.effects);
           } else if (event.type === "error") {
             setError(event.message);
           }
@@ -162,9 +150,10 @@ export function useConversation() {
       } finally {
         // Refresh the transcript before clearing local streaming state, so the
         // streamed reply (and its persisted View References) stay visible until
-        // the persisted messages land.
+        // the persisted messages land. A streamed turn cannot carry a response
+        // header, so its declared effects arrive as an event.
         await refreshConversation();
-        await refreshDayPlan(turnViews);
+        await applyEffects(queryClient, turnEffects);
         setPendingUser(null);
         setStreamingText("");
         setThinking(false);
@@ -172,7 +161,7 @@ export function useConversation() {
         setIsStreaming(false);
       }
     },
-    [refreshConversation, refreshDayPlan],
+    [queryClient, refreshConversation],
   );
 
   const clear = useCallback(async () => {
@@ -190,10 +179,9 @@ export function useConversation() {
         setLivePanelSet(dedupeByComponent(result.views));
       }
       await refreshConversation();
-      await refreshDayPlan(result.views);
       return result;
     },
-    [refreshConversation, refreshDayPlan],
+    [refreshConversation],
   );
 
   return {

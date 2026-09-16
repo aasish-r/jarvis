@@ -577,3 +577,154 @@ async def test_create_slot_with_goal_derives_life_area(client, auth_and_user):
     )
     assert res.status_code == 200
     assert res.json()["life_area"] == "work"
+
+
+# ---- Durability: writes must commit before the response ----
+
+
+async def test_create_slot_is_durable_before_response(client, auth_and_user, db):
+    """A created slot must survive get_db's teardown even if it rolls back.
+
+    In tests the client shares the `db` session and never commits, so a
+    route that only flushes looks identical to one that commits. Rolling back
+    explicitly reproduces production teardown; the row must still be there.
+    """
+    from sqlalchemy import select
+
+    from app.domains.planner.models import TimeBlock
+    from tests.conftest import test_session
+
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "title": "Durable slot",
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert res.status_code == 200, res.text
+    slot_id = res.json()["id"]
+
+    await db.rollback()
+
+    async with test_session() as fresh:
+        row = (
+            await fresh.execute(select(TimeBlock).where(TimeBlock.id == slot_id))
+        ).scalar_one_or_none()
+    assert row is not None
+    assert row.title == "Durable slot"
+
+
+async def test_update_slot_is_durable_before_response(client, auth_and_user, db):
+    from sqlalchemy import select
+
+    from app.domains.planner.models import TimeBlock
+    from tests.conftest import test_session
+
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    patch_res = await client.patch(
+        f"/api/planner/slots/{slot_id}",
+        headers=headers,
+        json={"title": "Renamed and durable"},
+    )
+    assert patch_res.status_code == 200, patch_res.text
+
+    await db.rollback()
+
+    async with test_session() as fresh:
+        row = (
+            await fresh.execute(select(TimeBlock).where(TimeBlock.id == slot_id))
+        ).scalar_one_or_none()
+    assert row is not None
+    assert row.title == "Renamed and durable"
+
+
+# ---- Declared effects ----
+
+
+async def test_create_slot_declares_day_plan_effect(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.headers.get("x-data-effects") == "dayPlan:2026-05-26"
+
+
+async def test_create_slot_with_task_declares_task_effect(client, auth_and_user, task_id):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "task",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+            "task_ids": [task_id],
+        },
+    )
+    assert res.status_code == 200, res.text
+    effects = res.headers.get("x-data-effects", "")
+    assert "dayPlan:2026-05-26" in effects
+    assert "tasks" in effects.split(",")
+
+
+async def test_delete_slot_declares_day_plan_effect(client, auth_and_user):
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    del_res = await client.delete(f"/api/planner/slots/{slot_id}", headers=headers)
+    assert del_res.status_code == 200, del_res.text
+    assert del_res.headers.get("x-data-effects") == "dayPlan:2026-05-26"
+
+
+async def test_complete_slot_declares_day_plan_and_momentum(client, auth_and_user):
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    done_res = await client.post(f"/api/planner/slots/{slot_id}/complete", headers=headers)
+    assert done_res.status_code == 200, done_res.text
+    effects = done_res.headers.get("x-data-effects", "").split(",")
+    assert "dayPlan:2026-05-26" in effects
+    assert "momentum:2026-05-26" in effects

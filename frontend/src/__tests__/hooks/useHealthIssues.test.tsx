@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const { listHealthIssuesMock, getHealthIssueMock } = vi.hoisted(() => ({ listHealthIssuesMock: vi.fn(), getHealthIssueMock: vi.fn() }));
@@ -11,10 +11,9 @@ vi.mock("../../hooks/useHealthApi", () => {
 
 import { useHealthIssues } from "../../hooks/useHealthIssues";
 
-function RefreshIssues({ onRefresh }: { onRefresh: () => void }) {
-  const { refresh } = useHealthIssues("physical", { status: "open" }, true);
-  useEffect(() => onRefresh(), [onRefresh]);
-  return <button type="button" onClick={() => void refresh()}>Refresh issues</button>;
+function RefreshIssues() {
+  const { refetch } = useHealthIssues("physical", { status: "open" }, true);
+  return <button type="button" onClick={() => void refetch()}>Refresh issues</button>;
 }
 
 function IssueDetailEffect({ tick, onEffect }: { tick: number; onEffect: () => void }) {
@@ -24,16 +23,16 @@ function IssueDetailEffect({ tick, onEffect }: { tick: number; onEffect: () => v
 }
 
 describe("useHealthIssues", () => {
-  it("invalidates the selected profile's filtered issue query", async () => {
+  it("refetches the selected profile's filtered issue query", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const key = ["health", "issues", "physical", { status: "open" }, "owner-2"];
-    client.setQueryData(key, []);
     listHealthIssuesMock.mockResolvedValue([]);
-    render(<QueryClientProvider client={client}><RefreshIssues onRefresh={() => {}} /></QueryClientProvider>);
+    render(<QueryClientProvider client={client}><RefreshIssues /></QueryClientProvider>);
+
+    await waitFor(() => expect(listHealthIssuesMock).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh issues" }));
 
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    await waitFor(() => expect(listHealthIssuesMock).toHaveBeenCalledTimes(2));
   });
 
   it("keeps the issue detail callback stable when its parent rerenders", () => {

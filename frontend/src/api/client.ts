@@ -1,4 +1,6 @@
 import axios from "axios";
+import { applyEffects, parseEffects } from "../lib/effects";
+import { queryClient } from "../lib/queryClient";
 
 const api = axios.create({
   baseURL: "/api",
@@ -13,7 +15,15 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // A write declares which resources it made stale; reconcile the cache here
+    // so no call site has to remember to invalidate.
+    const tokens = parseEffects(response.headers["x-data-effects"]);
+    if (tokens.length) {
+      void applyEffects(queryClient, tokens);
+    }
+    return response;
+  },
   (error) => {
     const url = error.config?.url ?? "";
     const isAuthEndpoint =

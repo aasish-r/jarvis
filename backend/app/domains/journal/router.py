@@ -35,6 +35,7 @@ async def save_entry_route(
     db: AsyncSession = Depends(get_db),
 ):
     entry = await upsert_entry(db, current_user.id, entry_date, req.text)
+    await db.commit()
     return JournalSaveResponse(input_source_id=entry.id, saved_at=entry.updated_at)
 
 
@@ -49,6 +50,7 @@ async def extract_entry_route(
         logger.info("Journal entry not found date=%s user=%s", entry_date, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found")
     count = await trigger_extraction(db, current_user.id, entry)
+    await db.commit()
     return ExtractResponse(suggestion_count=count)
 
 

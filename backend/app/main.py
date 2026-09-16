@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.core.auth.router import router as auth_router
+from app.core.effects_middleware import EffectsMiddleware
 from app.core.inputs.router import router as inputs_router
 from app.core.logging import RequestIDMiddleware, configure_logging, get_request_id
 from app.core.scheduler import lifespan as scheduler_lifespan
@@ -54,7 +55,10 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Data-Effects"],
 )
+
+app.add_middleware(EffectsMiddleware)
 
 app.add_middleware(RequestIDMiddleware)
 

@@ -201,7 +201,7 @@ describe("GoogleCalendarPanel", () => {
     );
   });
 
-  it("Test 4: save mutation calls saveCalendarSelection with selected ids and invalidates ['gcal']", async () => {
+  it("Test 4: save mutation calls saveCalendarSelection with selected ids and shows toast", async () => {
     mockConnection({
       status: "active",
       email: "alex@example.com",
@@ -226,8 +226,7 @@ describe("GoogleCalendarPanel", () => {
         selected: false,
       },
     ]);
-    const { qc } = renderPanel();
-    const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+    renderPanel();
     fireEvent.click(screen.getByLabelText("Toggle calendar Work"));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
@@ -239,15 +238,12 @@ describe("GoogleCalendarPanel", () => {
     const calledWith = vi.mocked(saveCalendarSelection).mock.calls[0][0];
     expect(calledWith).toContain("primary");
     expect(calledWith).toContain("work");
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["gcal"] });
-    });
     expect(
       await screen.findByText("Calendar selection saved."),
     ).toBeInTheDocument();
   });
 
-  it("Test 5: disconnect mutation calls disconnectGCal and invalidates ['gcal']", async () => {
+  it("Test 5: disconnect mutation calls disconnectGCal and shows toast", async () => {
     mockConnection({
       status: "active",
       email: "alex@example.com",
@@ -255,15 +251,11 @@ describe("GoogleCalendarPanel", () => {
       last_pinged_at: null,
     });
     mockCalendars([]);
-    const { qc } = renderPanel();
-    const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+    renderPanel();
     fireEvent.click(
       screen.getByRole("button", { name: "Disconnect Google Calendar" }),
     );
     await waitFor(() => expect(disconnectGCal).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["gcal"] }),
-    );
     expect(
       await screen.findByText(/Disconnected from Google\./),
     ).toBeInTheDocument();

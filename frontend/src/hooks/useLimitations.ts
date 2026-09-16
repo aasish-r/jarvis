@@ -1,11 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { closeLimitation, listLimitations } from "../api/limitations";
 
 const LIST_KEY = ["limitations", "open"] as const;
 
 export function useLimitations() {
-  const queryClient = useQueryClient();
-
   const listQuery = useQuery({
     queryKey: LIST_KEY,
     queryFn: () => listLimitations("open"),
@@ -13,9 +11,6 @@ export function useLimitations() {
 
   const close = useMutation({
     mutationFn: (id: string) => closeLimitation(id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: LIST_KEY });
-    },
   });
 
   return {

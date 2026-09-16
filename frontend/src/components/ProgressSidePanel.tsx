@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { logGoalProgress } from "../api/goals";
 import type { ProgressDay, ProgressFront } from "../types/progress";
 
@@ -28,7 +27,6 @@ function getGoalEmoji(icon: string): string {
 }
 
 export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
-  const queryClient = useQueryClient();
   const [note, setNote] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,10 +94,6 @@ export function ProgressSidePanel({ day, fronts, goalId, onClose }: Props) {
         date: day.date,
       });
       setNote("");
-      // Invalidate queries to refresh the calendar
-      queryClient.invalidateQueries({
-        queryKey: ["progress", "transformation-calendar"],
-      });
     } catch (err) {
       console.error(err);
       setError("Failed to log progress. Please try again.");

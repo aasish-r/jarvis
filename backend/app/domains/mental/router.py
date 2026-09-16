@@ -57,6 +57,7 @@ async def create_mental_log_route(
     db: AsyncSession = Depends(get_db),
 ):
     log = await create_mental_log(db, current_user.id, req.model_dump(exclude_unset=True))
+    await db.commit()
     return MentalFitnessLogResponse.model_validate(log)
 
 
@@ -89,6 +90,7 @@ async def update_mental_log_route(
             status_code=status.HTTP_404_NOT_FOUND, detail="Mental fitness log not found"
         )
     updated = await update_mental_log(db, log, req.model_dump(exclude_unset=True))
+    await db.commit()
     return MentalFitnessLogResponse.model_validate(updated)
 
 
@@ -105,6 +107,7 @@ async def delete_mental_log_route(
             status_code=status.HTTP_404_NOT_FOUND, detail="Mental fitness log not found"
         )
     await delete_mental_log(db, log)
+    await db.commit()
     return {"ok": True}
 
 
@@ -124,6 +127,7 @@ async def create_focus_habit_route(
     db: AsyncSession = Depends(get_db),
 ):
     habit = await create_focus_habit(db, current_user.id, req.model_dump(exclude_unset=True))
+    await db.commit()
     return FocusHabitResponse.model_validate(habit)
 
 
@@ -139,6 +143,7 @@ async def update_focus_habit_route(
         logger.info("Focus habit not found id=%s user=%s", habit_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Focus habit not found")
     updated = await update_focus_habit(db, habit, req.model_dump(exclude_unset=True))
+    await db.commit()
     return FocusHabitResponse.model_validate(updated)
 
 
@@ -153,6 +158,7 @@ async def delete_focus_habit_route(
         logger.info("Focus habit not found id=%s user=%s", habit_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Focus habit not found")
     await delete_focus_habit(db, habit)
+    await db.commit()
     return {"ok": True}
 
 
@@ -167,6 +173,7 @@ async def complete_focus_habit_route(
     if completion is None:
         logger.info("Focus habit not found id=%s user=%s", habit_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Focus habit not found")
+    await db.commit()
     return {"ok": True}
 
 
@@ -178,6 +185,7 @@ async def delete_focus_habit_completion_route(
     db: AsyncSession = Depends(get_db),
 ):
     await delete_focus_habit_completion(db, current_user.id, habit_id, date)
+    await db.commit()
     return {"ok": True}
 
 

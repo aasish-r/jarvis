@@ -16,6 +16,10 @@ _Avoid_: Bot, orchestrator, worker.
 A discrete action or query the Assistant can perform on the user's behalf, spanning one or more product modules.
 _Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism).
 
+**Effect**:
+A declaration attached to a write naming the resources it made stale (for example `dayPlan:2026-09-16` or `tasks`), so every surface that reads them can reconcile. The write declares consequences; the client owns which query keys each resource covers.
+_Avoid_: Event, signal, notification (reserve those for the notification channel).
+
 **View Component**:
 A frontend UI module the assistant can surface in a Conversation to render an answer, such as a weight-trend chart or a health-issue list. It opens in the Side Panel by default.
 _Avoid_: Widget (reserve for the existing rail aggregations), component.

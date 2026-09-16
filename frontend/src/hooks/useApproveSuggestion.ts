@@ -29,10 +29,5 @@ export function useApproveSuggestion(date: string) {
     onError: (_err, _vars, ctx) => {
       if (ctx?.prev) qc.setQueryData(key, ctx.prev);
     },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["fitness"] });
-      qc.invalidateQueries({ queryKey: ["suggestions"] });
-      qc.invalidateQueries({ queryKey: ["suggestionsCount"] });
-    },
   });
 }

@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
+from app.core.effects import emit_effect
 from app.core.models import User
 from app.domains.wellbeing import linking
 from app.domains.wellbeing.auth import get_device_from_token
@@ -67,6 +68,7 @@ async def create_link_code_route(
     db: AsyncSession = Depends(get_db),
 ):
     link = await linking.generate_link_code(db, current_user.id)
+    await db.commit()
     return LinkCodeResponse(code=link.code, expires_at=link.expires_at)
 
 
@@ -82,6 +84,7 @@ async def exchange_code_route(
     if result is None:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Code expired or invalid")
     device, raw_token = result
+    await db.commit()
     return ExchangeResponse(device_id=device.id, token=raw_token)
 
 
@@ -118,6 +121,8 @@ async def revoke_device_route(
     if device.revoked_at is None:
         device.revoked_at = datetime.now(UTC)
         await db.flush()
+    emit_effect("wellbeing")
+    await db.commit()
     return None
 
 
@@ -210,6 +215,8 @@ async def upsert_domain_route(
                 row.capture_titles = payload.capture_titles
     await db.flush()
     await db.refresh(row)
+    emit_effect("wellbeing")
+    await db.commit()
     return TrackedDomainResponse.model_validate(row)
 
 
@@ -234,6 +241,8 @@ async def delete_domain_route(
         raise HTTPException(status_code=404, detail="Domain not tracked")
     await db.delete(row)
     await db.flush()
+    emit_effect("wellbeing")
+    await db.commit()
     return None
 
 
@@ -249,6 +258,7 @@ async def ingest_events_route(
     counts, dates_touched = await ingest_events(db, device, batch.events, platform=batch.platform)
     if dates_touched:
         await recompute_rollups_for_dates(db, device.user_id, dates_touched)
+    await db.commit()
     return IngestResponse(**counts)
 
 
@@ -301,4 +311,5 @@ async def wipe_data_route(
     db: AsyncSession = Depends(get_db),
 ):
     counts = await wipe_user_data(db, current_user.id)
+    await db.commit()
     return {"deleted": counts}

@@ -275,6 +275,16 @@ async def test_invalid_status_query_rejected(client, auth_headers):
     assert res.status_code == 422
 
 
+async def test_create_learning_declares_learnings_effect(client, auth_headers):
+    created = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Declare the effect", "lesson": "The write names what it dirtied."},
+    )
+    assert created.status_code == 200, created.text
+    assert created.headers.get("x-data-effects") == "learnings"
+
+
 async def test_foreign_user_cannot_update_learning(client, auth_headers):
     created = await client.post(
         "/api/learnings",

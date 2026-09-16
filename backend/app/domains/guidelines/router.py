@@ -41,6 +41,7 @@ async def create_guideline_route(
     db: AsyncSession = Depends(get_db),
 ):
     guideline = await create_guideline(db, current_user.id, req.model_dump(exclude_none=True))
+    await db.commit()
     return GuidelineResponse.model_validate(guideline)
 
 
@@ -70,6 +71,7 @@ async def update_guideline_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
     data = req.model_dump(exclude_unset=True, exclude_none=True)
     updated = await update_guideline(db, guideline, data)
+    await db.commit()
     return GuidelineResponse.model_validate(updated)
 
 
@@ -85,4 +87,5 @@ async def delete_guideline_route(
         logger.info("Guideline not found id=%s user=%s", guideline_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
     await archive_guideline(db, guideline)
+    await db.commit()
     return {"ok": True}

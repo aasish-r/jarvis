@@ -19,6 +19,7 @@ from app.ai.capabilities.contract import ViewReference
 from app.ai.capabilities.planner import session_resolution_view
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
+from app.core.effects import drain_effects
 from app.core.models import User
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
@@ -125,9 +126,17 @@ async def turn_route(
     async def event_stream() -> AsyncIterator[str]:
         async for event in stream_turn(db, current_user.id, req.message, llm, registry):
             yield _format_sse(event)
-        # The request boundary owns the transaction; the stream has finished, so
-        # persist the turn before the response closes.
+        # Persist the turn before the client learns about its effects, so a
+        # refetch triggered by those effects cannot race the commit.
         await db.commit()
+        # A streamed response cannot carry the effects header (the response line
+        # is already sent), so declared effects ride their own event.
+        effects = drain_effects()
+        if effects:
+            yield (
+                "event: data_changed\n"
+                f"data: {json.dumps({'type': 'data_changed', 'effects': effects})}\n\n"
+            )
 
     return StreamingResponse(
         event_stream(),
@@ -281,6 +290,9 @@ async def invoke_action_route(
         outcome.action.message_id = message.id
         await db.flush()
         message_id = message.id
+    # Commit before responding so the declared effects are durable when the
+    # client receives the X-Data-Effects header and refetches.
+    await db.commit()
     return InvokeActionResponse(
         status="executed",
         message_id=message_id,
@@ -313,6 +325,7 @@ async def _execute_pending(
     conversation = await get_or_create_active(db, user_id)
     if reject:
         await append_message(db, conversation.id, "assistant", "Okay, I won't do that.")
+        await db.commit()
         return {"status": "rejected"}
 
     capability = registry.get(pending.capability_name)
@@ -340,7 +353,15 @@ async def _execute_pending(
         f"Done — {pending.summary.lower()}.",
         view_references=[view.to_dict() for view in result.views],
     )
-    return {"status": "approved", "message_id": message.id, "output": result.output}
+    # Commit before responding so the declared effects are durable when the
+    # client receives the X-Data-Effects header and refetches.
+    await db.commit()
+    return {
+        "status": "approved",
+        "message_id": message.id,
+        "output": result.output,
+        "views": [view.to_dict() for view in result.views],
+    }
 
 
 @router.post("/pending-actions/{pending_id}/approve")
@@ -403,4 +424,9 @@ async def undo_action_route(
         f"Undone — {action.capability_name.replace('.', ' ')}.",
         view_references=[view.to_dict() for view in result.views],
     )
-    return {"status": "undone", "message_id": message.id}
+    await db.commit()
+    return {
+        "status": "undone",
+        "message_id": message.id,
+        "views": [view.to_dict() for view in result.views],
+    }

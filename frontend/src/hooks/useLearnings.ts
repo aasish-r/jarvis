@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
   archiveLearning,
@@ -13,7 +13,6 @@ import type { Learning, LearningCreate, LearningDetail, LearningEvidenceCreate, 
 const LIST_KEY = ["learnings", "active"] as const;
 
 export function useLearnings() {
-  const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const listQuery = useQuery({
@@ -32,29 +31,17 @@ export function useLearnings() {
     enabled: Boolean(effectiveSelectedId),
   });
 
-  const invalidate = async () => {
-    await queryClient.invalidateQueries({ queryKey: LIST_KEY });
-    if (effectiveSelectedId) {
-      await queryClient.invalidateQueries({
-        queryKey: ["learning", effectiveSelectedId],
-      });
-    }
-  };
-
   const create = useMutation({
     mutationFn: (payload: LearningCreate) => createLearning(payload),
-    onSuccess: invalidate,
   });
 
   const update = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: LearningPatch }) =>
       updateLearning(id, patch),
-    onSuccess: invalidate,
   });
 
   const archive = useMutation({
     mutationFn: (id: string) => archiveLearning(id),
-    onSuccess: invalidate,
   });
 
   const addEvidence = useMutation({
@@ -65,7 +52,6 @@ export function useLearnings() {
       learningId: string;
       payload: LearningEvidenceCreate;
     }) => createLearningEvidence(learningId, payload),
-    onSuccess: invalidate,
   });
 
   return {

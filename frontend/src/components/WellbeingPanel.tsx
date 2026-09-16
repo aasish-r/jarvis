@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button, Modal } from "../ui";
 import {
   deleteDomain,
@@ -27,7 +27,6 @@ function formatRelative(iso: string | null): string {
 }
 
 export function WellbeingPanel() {
-  const queryClient = useQueryClient();
   const [code, setCode] = useState<string | null>(null);
   const [codeExpiresAt, setCodeExpiresAt] = useState<string | null>(null);
   const [androidCode, setAndroidCode] = useState<string | null>(null);
@@ -69,20 +68,14 @@ export function WellbeingPanel() {
 
   const revokeMut = useMutation({
     mutationFn: revokeDevice,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["wellbeing", "devices"] }),
   });
 
   const upsertMut = useMutation({
     mutationFn: upsertDomain,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["wellbeing", "domains"] }),
   });
 
   const deleteMut = useMutation({
     mutationFn: deleteDomain,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["wellbeing", "domains"] }),
   });
 
   const wipeMut = useMutation({
@@ -90,7 +83,6 @@ export function WellbeingPanel() {
     onSuccess: (data) => {
       setWipeResult(data.deleted);
       setWipeConfirmOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["wellbeing"] });
     },
   });
 

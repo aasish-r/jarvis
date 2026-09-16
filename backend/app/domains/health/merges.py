@@ -3,6 +3,7 @@ from datetime import date, datetime
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.health.constants import normalize_issue_name
 from app.domains.health.models import (
     HealthIssue,
@@ -170,6 +171,7 @@ async def merge_issues(
     )
     source.merged_into_id = destination.id
     await db.flush()
+    emit_effect("health")
     return merge
 
 
@@ -204,4 +206,5 @@ async def reverse_merge(db: AsyncSession, user_id: str, merge_id: str) -> Health
     merge.source_issue = source
     merge.destination_issue = destination
     await db.flush()
+    emit_effect("health")
     return merge

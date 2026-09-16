@@ -16,6 +16,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.core.models import User
 from app.domains.health.access import active_grant, resolve_period_profile
 from app.domains.health.attachments import claim_attachments, delete_occurrence_attachments
@@ -123,6 +124,7 @@ async def update_occurrence(
         setattr(occurrence, key, value)
     await db.flush()
     await db.refresh(occurrence)
+    emit_effect("health")
     return occurrence
 
 
@@ -132,6 +134,7 @@ async def delete_occurrence(db: AsyncSession, *, owner_id: str, occurrence_id: s
     await delete_occurrence_attachments(db, owner_id, occurrence.id)
     await db.delete(occurrence)
     await db.flush()
+    emit_effect("health")
 
 
 async def get_issue(db: AsyncSession, owner_id: str, issue_id: str) -> HealthIssue:
@@ -158,6 +161,7 @@ async def update_issue(
     if "primary_category" in values:
         issue.primary_category = values["primary_category"]
     await db.flush()
+    emit_effect("health")
     return issue
 
 

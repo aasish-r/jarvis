@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.goals.models import Goal
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,7 @@ async def create_goal(db: AsyncSession, user_id: str, data: dict) -> Goal:
     goal = Goal(user_id=user_id, **data)
     db.add(goal)
     await db.flush()
+    emit_effect("goals")
     logger.info("Goal created id=%s user=%s", goal.id, user_id)
     return goal
 
@@ -89,6 +91,7 @@ async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
         setattr(goal, key, value)
     await db.flush()
     await db.refresh(goal)
+    emit_effect("goals")
     logger.info("Goal updated id=%s user=%s", goal.id, goal.user_id)
     return goal
 
@@ -101,6 +104,7 @@ async def update_goal_status(db: AsyncSession, goal: Goal, new_status: str) -> G
         goal.finished_at = None
     await db.flush()
     await db.refresh(goal)
+    emit_effect("goals")
     logger.info("Goal status updated id=%s status=%s user=%s", goal.id, new_status, goal.user_id)
     return goal
 
@@ -109,3 +113,4 @@ async def delete_goal(db: AsyncSession, goal: Goal) -> None:
     logger.info("Goal deleted id=%s user=%s", goal.id, goal.user_id)
     await db.delete(goal)
     await db.flush()
+    emit_effect("goals")

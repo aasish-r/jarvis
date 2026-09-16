@@ -77,3 +77,19 @@ async def test_progress_user_scoped(client):
 
     res = await client.get(f"/api/goals/{goal_id}/progress", headers=h2)
     assert res.status_code == 404
+
+
+# ---- Declared effects ----
+
+
+async def test_create_progress_declares_goals_and_progress_effects(client, auth_and_goal):
+    headers, goal_id = auth_and_goal
+    res = await client.post(
+        f"/api/goals/{goal_id}/progress",
+        headers=headers,
+        json={"note": "Made lovely progress today", "sentiment": 5, "date": "2026-05-02"},
+    )
+    assert res.status_code == 200, res.text
+    effects = res.headers.get("x-data-effects", "").split(",")
+    assert "goals" in effects
+    assert "progress" in effects

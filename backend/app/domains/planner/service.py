@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
+from app.core.effects import emit_effect
 from app.core.time import _user_tz, day_bounds, today
 from app.domains.goals.models import Goal
 from app.domains.learnings.service import create_evidence, create_learning
@@ -280,6 +281,23 @@ async def _get_series(db: AsyncSession, user_id: str, series_id: str) -> SlotSer
 async def _local_date(db: AsyncSession, user_id: str, block: TimeBlock) -> date_type:
     tz = await _user_tz(db, user_id)
     return _as_utc(block.starts_at).astimezone(tz).date()
+
+
+async def _emit_day_effects(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    *,
+    tasks: bool = False,
+    momentum: bool = False,
+) -> None:
+    """Declare the caches a slot write made stale for the client to reconcile."""
+    day = await _local_date(db, user_id, block)
+    emit_effect("dayPlan", day.isoformat())
+    if momentum:
+        emit_effect("momentum", day.isoformat())
+    if tasks:
+        emit_effect("tasks")
 
 
 async def _occurrence_on(
@@ -707,12 +725,16 @@ async def delete_slot(
         return await cancel_slot(db, user_id, block, reason=reason)
     if scope == "all":
         await delete_series(db, user_id, series)
+        # Series-wide deletes touch occurrences across days; declare the whole
+        # day-plan namespace rather than guessing which days changed.
+        emit_effect("dayPlan")
         return block
     occurrence_date = await _local_date(db, user_id, block)
     series.end_date = occurrence_date - timedelta(days=1)
     await db.flush()
     await _delete_future_planned_from(db, user_id, series, occurrence_date)
     logger.info("Slot series ended id=%s user=%s at=%s", series.id, user_id, occurrence_date)
+    emit_effect("dayPlan")
     return block
 
 
@@ -739,6 +761,7 @@ async def start_focus_session(db: AsyncSession, user_id: str) -> tuple[TimeBlock
         select(TimeBlock).where(TimeBlock.user_id == user_id, TimeBlock.status == "in_progress")
     )
     if active is not None:
+        await _emit_day_effects(db, user_id, active)
         return active, False
 
     now = datetime.now(UTC)
@@ -762,10 +785,12 @@ async def start_focus_session(db: AsyncSession, user_id: str) -> tuple[TimeBlock
             select(TimeBlock).where(TimeBlock.user_id == user_id, TimeBlock.status == "in_progress")
         )
         if active is not None:
+            await _emit_day_effects(db, user_id, active)
             return active, False
         raise
     await db.refresh(block)
     logger.info("Focus session started id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block)
     return block, True
 
 
@@ -778,6 +803,7 @@ async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock)
     await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Focus session finished id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, momentum=True)
     return block
 
 
@@ -843,6 +869,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
 
     await db.refresh(block)
     logger.info("Slot created id=%s user=%s task_count=%d", block.id, user_id, len(task_ids))
+    await _emit_day_effects(db, user_id, block, tasks=bool(task_ids))
     return block
 
 
@@ -858,7 +885,7 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             raise ValueError("ends_at is required for slot updates")
         await _normalize_slot_datetimes(db, user_id, data)
         occurrence = occurrence_date or await _local_date(db, user_id, block)
-        return await update_occurrence_with_scope(
+        updated = await update_occurrence_with_scope(
             db,
             user_id,
             block,
@@ -868,6 +895,8 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             clear_recurrence=clear_recurrence,
             occurrence_date=occurrence,
         )
+        await _emit_day_effects(db, user_id, updated)
+        return updated
     if data.get("ends_at", _UNSET) is None:
         raise ValueError("ends_at is required for slot updates")
     await _normalize_slot_datetimes(db, user_id, data)
@@ -963,6 +992,7 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
     await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Slot updated id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, tasks=task_ids is not None)
     return block
 
 
@@ -976,6 +1006,7 @@ async def cancel_slot(
     await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Slot cancelled id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, tasks=bool(block.tasks))
     return block
 
 
@@ -990,6 +1021,7 @@ async def snooze_slot(
     await sync_slot_notifications(db, block, now=now)
     await db.refresh(block)
     logger.info("Slot snoozed id=%s user=%s count=%d", block.id, user_id, block.snooze_count)
+    await _emit_day_effects(db, user_id, block)
     return SnoozeResult(block=block, recommend_replan=block.snooze_count >= 3)
 
 
@@ -1007,6 +1039,7 @@ async def mark_session_done(db: AsyncSession, user_id: str, block: TimeBlock) ->
     await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Session marked done id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, momentum=True)
     return block
 
 
@@ -1017,6 +1050,7 @@ async def mark_session_missed(db: AsyncSession, user_id: str, block: TimeBlock) 
     await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Session marked missed id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, momentum=True)
     return block
 
 
@@ -1029,6 +1063,7 @@ async def uncomplete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> T
     await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Slot reopened id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, momentum=True)
     return block
 
 
@@ -1064,6 +1099,8 @@ async def complete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> Com
             milestone = f"That's {shown_up} times you've shown up for this."
 
     logger.info("Slot completed id=%s user=%s done_today=%d", block.id, user_id, done_today)
+    emit_effect("dayPlan", day.isoformat())
+    emit_effect("momentum", day.isoformat())
     return CompletionResult(
         slot=block,
         summary=summary,
