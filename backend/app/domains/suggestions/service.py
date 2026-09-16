@@ -323,6 +323,7 @@ async def _materialize_fitness(
         record.calorie_source = meta.get("source")
 
     db.add(record)
+    emit_effect("fitness")
     return record
 
 

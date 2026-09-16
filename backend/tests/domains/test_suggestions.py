@@ -644,6 +644,7 @@ async def test_approve_workout_creates_fitness_record(client, seed_suggestions, 
     res = await client.post(f"/api/suggestions/{s2.id}/approve", headers=headers)
     assert res.status_code == 200
     assert res.json()["created_record"]["table"] == "fitness"
+    assert "fitness" in res.headers.get("x-data-effects", "").split(",")
 
 
 async def test_approve_sets_status(client, seed_suggestions):
