@@ -239,6 +239,7 @@ async def test_finish_focus_resolves_and_undo_restores_running(db, sample_user):
 
     assert result.output["block_id"] == block_id
     assert result.output["elapsed_minutes"] >= 0
+    assert result.output["summary"].startswith("Focus ended")
     assert result.views[0].component_id == "planner.sessionResolution"
     assert (await get_slot(db, sample_user.id, block_id)).status == "done"
 
