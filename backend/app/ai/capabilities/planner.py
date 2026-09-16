@@ -869,6 +869,7 @@ class FinishFocusOutput(BaseModel):
     started_at: datetime
     ended_at: datetime
     elapsed_minutes: int
+    summary: str
 
 
 @typed_runner(FinishFocusInput)
@@ -888,12 +889,26 @@ async def _run_finish_focus(
     finished = await finish_focus_session(context.db, context.user_id, block)
     started_at = _as_utc(finished.starts_at)
     ended_at = _as_utc(finished.ends_at) if finished.ends_at is not None else started_at
+    elapsed = max(0, int((ended_at - started_at).total_seconds() // 60))
+    # Report the times in the user's own timezone so the Assistant doesn't quote
+    # the raw UTC clock back at them.
+    tz = await _user_tz(context.db, context.user_id)
+    local_start = started_at.astimezone(tz)
+    local_end = ended_at.astimezone(tz)
+    if elapsed <= 0:
+        summary = "Focus ended — under a minute logged."
+    else:
+        summary = (
+            f"Focus ended — {elapsed} min "
+            f"({local_start.strftime('%H:%M')}–{local_end.strftime('%H:%M')})."
+        )
     output = FinishFocusOutput(
         block_id=finished.id,
         title=finished.title,
         started_at=started_at,
         ended_at=ended_at,
-        elapsed_minutes=max(0, int((ended_at - started_at).total_seconds() // 60)),
+        elapsed_minutes=elapsed,
+        summary=summary,
     )
     return CapabilityResult(
         output=output.model_dump(mode="json"),
@@ -909,7 +924,8 @@ finish_focus_capability = Capability(
     name="planner.finish_focus",
     description=(
         "Finish the running focus session and open its check-in. Use when the "
-        "user says they are done focusing or ending focus."
+        "user says they are done focusing or ending focus. Report the result "
+        "using the output's `summary` field."
     ),
     input_schema=FinishFocusInput,
     output_schema=FinishFocusOutput,
