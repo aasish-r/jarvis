@@ -1,0 +1,263 @@
+import { Button, Input } from "../ui";
+import {
+  WEEKDAY_LETTER,
+  cadenceLabel,
+  changeFrequency,
+  recurrenceEndMode,
+  validateRecurrence,
+  type RecurrenceEndMode,
+} from "../lib/recurrence";
+import type {
+  RecurrenceFreq,
+  RecurrenceInput,
+} from "../types/planner";
+
+const FREQUENCIES: Array<{ value: RecurrenceFreq; label: string }> = [
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+];
+
+const END_MODES: Array<{ value: RecurrenceEndMode; label: string }> = [
+  { value: "never", label: "Never" },
+  { value: "on", label: "On date" },
+  { value: "after", label: "After N" },
+];
+
+interface Props {
+  value: RecurrenceInput;
+  startDate?: string;
+  onChange: (rule: RecurrenceInput) => void;
+  onSave: () => void;
+  onRemove: () => void;
+  onCancel: () => void;
+}
+
+function SegmentedRow<T extends string>({
+  options,
+  selected,
+  onSelect,
+  label,
+}: {
+  options: Array<{ value: T; label: string }>;
+  selected: T;
+  onSelect: (value: T) => void;
+  label: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex overflow-hidden rounded-md border border-border-default"
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={selected === option.value}
+          onClick={() => onSelect(option.value)}
+          className={`flex-1 border-r border-border-default px-2 py-1.5 text-tiny last:border-r-0 transition-colors ${
+            selected === option.value
+              ? "bg-accent-gold-pale font-medium text-accent-gold-dark"
+              : "bg-bg-card text-text-muted hover:bg-bg-chip"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function RepeatEditor({
+  value,
+  startDate,
+  onChange,
+  onSave,
+  onRemove,
+  onCancel,
+}: Props) {
+  const error = validateRecurrence(value);
+  const endMode = recurrenceEndMode(value);
+  const unit =
+    value.freq === "daily" ? "day" : value.freq === "weekly" ? "week" : "month";
+
+  const setInterval = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10);
+    onChange({ ...value, interval: Number.isNaN(parsed) ? 1 : parsed });
+  };
+
+  const setEndMode = (mode: RecurrenceEndMode) => {
+    if (mode === "never") {
+      onChange({ ...value, until: null, count: null });
+      return;
+    }
+    if (mode === "on") {
+      onChange({ ...value, count: null, until: value.until ?? startDate ?? null });
+      return;
+    }
+    onChange({ ...value, until: null, count: value.count ?? 10 });
+  };
+
+  return (
+    <div className="rounded-lg border border-border-default bg-bg-edit p-3">
+      <p className="mb-2 text-tiny font-medium text-text-primary">Repeat</p>
+
+      <div className="mb-2">
+        <SegmentedRow
+          label="Frequency"
+          options={FREQUENCIES}
+          selected={value.freq}
+          onSelect={(freq) => onChange(changeFrequency(value, freq, startDate))}
+        />
+      </div>
+
+      {value.freq === "weekly" && (
+        <div className="mb-2">
+          <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
+            Repeat on
+          </p>
+          <div className="flex gap-1">
+            {WEEKDAY_LETTER.map((letter, day) => {
+              const on = value.weekdays.includes(day);
+              return (
+                <button
+                  key={`${letter}-${day}`}
+                  type="button"
+                  aria-label={`Day ${day}`}
+                  aria-pressed={on}
+                  onClick={() =>
+                    onChange({
+                      ...value,
+                      weekdays: on
+                        ? value.weekdays.filter((item) => item !== day)
+                        : [...value.weekdays, day],
+                    })
+                  }
+                  className={`h-7 w-7 rounded-sm border text-tiny transition-colors ${
+                    on
+                      ? "border-accent-gold-soft bg-accent-gold-pale font-medium text-accent-gold-dark"
+                      : "border-border-default bg-bg-card text-text-muted hover:border-accent-gold-pale"
+                  }`}
+                >
+                  {letter}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {value.freq === "monthly" && (
+        <div className="mb-2 flex items-center gap-2">
+          <p className="text-micro uppercase tracking-label text-text-dim">
+            On day
+          </p>
+          <Input
+            className="w-16"
+            type="number"
+            min={1}
+            max={31}
+            aria-label="Day of month"
+            value={value.month_day ?? ""}
+            onChange={(event) => {
+              const parsed = Number.parseInt(event.target.value, 10);
+              onChange({
+                ...value,
+                month_day: Number.isNaN(parsed) ? null : parsed,
+              });
+            }}
+          />
+        </div>
+      )}
+
+      <div className="mb-2 flex items-end gap-2">
+        <label className="block text-micro uppercase tracking-label text-text-dim">
+          Every
+          <Input
+            className="mt-1 w-16"
+            type="number"
+            min={1}
+            max={52}
+            aria-label="Repeat interval"
+            value={value.interval}
+            onChange={(event) => setInterval(event.target.value)}
+          />
+        </label>
+        <span className="pb-2 text-tiny text-text-muted">
+          {unit}
+          {value.interval === 1 ? "" : "s"}
+        </span>
+        <span className="ml-auto pb-2 text-tiny text-text-dim">
+          {cadenceLabel(value)}
+        </span>
+      </div>
+
+      <div className="mb-2">
+        <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
+          Ends
+        </p>
+        <SegmentedRow
+          label="Ends"
+          options={END_MODES}
+          selected={endMode}
+          onSelect={setEndMode}
+        />
+      </div>
+
+      {endMode === "on" && (
+        <Input
+          className="mb-2"
+          type="date"
+          aria-label="Repeat until date"
+          value={value.until ?? ""}
+          onChange={(event) =>
+            onChange({ ...value, until: event.target.value || null })
+          }
+        />
+      )}
+
+      {endMode === "after" && (
+        <div className="mb-2 flex items-center gap-2">
+          <Input
+            className="w-16"
+            type="number"
+            min={1}
+            aria-label="Repeat count"
+            value={value.count ?? ""}
+            onChange={(event) => {
+              const parsed = Number.parseInt(event.target.value, 10);
+              onChange({
+                ...value,
+                count: Number.isNaN(parsed) ? null : parsed,
+              });
+            }}
+          />
+          <span className="text-tiny text-text-muted">times</span>
+        </div>
+      )}
+
+      {error && <p className="mb-2 text-tiny text-accent-red">{error}</p>}
+
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="text" size="sm" type="button" onClick={onRemove}>
+          Remove repeat
+        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" type="button" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            variant="gold"
+            size="sm"
+            type="button"
+            disabled={error !== null}
+            onClick={onSave}
+          >
+            Save repeat
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

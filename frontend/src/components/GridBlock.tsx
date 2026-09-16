@@ -2,10 +2,18 @@ import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { cadenceLabel } from "../lib/recurrence";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
+import { Chip } from "../ui";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type { GoalResponse } from "../types/goals";
-import type { GCalEvent, SlotUpdateRequest, TaskSummaryOut, TimeBlockOut } from "../types/planner";
+import type {
+  GCalEvent,
+  RecurrenceScope,
+  SlotUpdateRequest,
+  TaskSummaryOut,
+  TimeBlockOut,
+} from "../types/planner";
 import { ResizeHandle } from "./ResizeHandle";
 import { SlotEditor } from "./SlotEditor";
 
@@ -16,9 +24,10 @@ interface Props {
   tasks?: TaskSummaryOut[];
   goals?: GoalResponse[];
   otherLinkedIds?: Set<string>;
-  onDelete?: (id: string) => void;
+  onDelete?: (id: string, scope?: RecurrenceScope) => void;
   onResize?: (id: string, newEndsAt: string) => void;
   onUpdate?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
+  onComplete?: (id: string) => void;
   openEditor?: boolean;
   onFinishedEditorClosed?: () => void;
   now?: Date;
@@ -173,6 +182,7 @@ export function GridBlock({
   onDelete,
   onResize,
   onUpdate,
+  onComplete,
   openEditor = false,
   onFinishedEditorClosed,
   now = new Date(),
@@ -191,9 +201,11 @@ export function GridBlock({
     plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
   const status = plannerBlock?.status ?? "planned";
   const isRunning = status === "in_progress";
+  const isDone = status === "done";
+  const isMissed = status === "missed";
   const endsAt = isRunning ? now.toISOString() : persistedEndsAt ?? startsAt;
-  const statusLabel =
-    status === "done" ? "Done" : status === "missed" ? "Missed" : null;
+  const recurrence = plannerBlock?.recurrence ?? null;
+  const canComplete = isTask && status === "planned" && Boolean(onComplete);
   const isResolved =
     status === "done" || status === "missed" || status === "cancelled";
   const titleClassName =
@@ -238,22 +250,38 @@ export function GridBlock({
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const handleDelete = useCallback(() => {
-    if (isRunning) return;
-    if (!onDelete) return;
+  const handleDelete = useCallback(
+    (id: string = blockId, scope?: RecurrenceScope) => {
+      if (isRunning) return;
+      if (!onDelete) return;
 
-    if (prefersReducedMotion) {
-      // Skip animation, delete immediately
-      onDelete(blockId);
-      return;
-    }
+      // A recurring occurrence may still be cancelled by the scope dialog, so
+      // leave it visible and let the page ask which slots to remove.
+      if (scope || plannerBlock?.series_id) {
+        onDelete(id, scope);
+        return;
+      }
 
-    // Play fly-back animation then delete
-    setIsFlyingBack(true);
-    setTimeout(() => {
-      onDelete(blockId);
-    }, 200);
-  }, [onDelete, blockId, prefersReducedMotion, isRunning]);
+      if (prefersReducedMotion) {
+        // Skip animation, delete immediately
+        onDelete(id, scope);
+        return;
+      }
+
+      // Play fly-back animation then delete
+      setIsFlyingBack(true);
+      setTimeout(() => {
+        onDelete(id, scope);
+      }, 200);
+    },
+    [
+      onDelete,
+      blockId,
+      prefersReducedMotion,
+      isRunning,
+      plannerBlock?.series_id,
+    ],
+  );
 
   const handleResizeUpdate = useCallback(
     (id: string, next: { starts_at?: string; ends_at?: string }) => {
@@ -317,8 +345,18 @@ export function GridBlock({
       {...(isTask && !isRunning ? attributes : {})}
       className={`absolute rounded-md overflow-hidden ${
         isTask
-          ? `bg-bg-card border border-accent-gold-pale group ${
-            isRunning ? "cursor-default" : isDragging ? "cursor-grabbing" : "cursor-grab"
+          ? `border group ${
+              isDone
+                ? "border-accent-gold-soft bg-accent-gold-pale/60"
+                : isMissed
+                  ? "border-dashed border-border-default bg-transparent"
+                  : `border-accent-gold-pale bg-bg-card ${
+                      isRunning
+                        ? "cursor-default"
+                        : isDragging
+                          ? "cursor-grabbing"
+                          : "cursor-grab"
+                    }`
             }`
           : "bg-bg-page border border-border-default cursor-default"
       } ${isDragging ? "opacity-50" : ""} ${isFlyingBack ? "animate-flyback" : ""}`}
@@ -329,7 +367,7 @@ export function GridBlock({
         right: 8,
         borderLeftWidth: 3,
         borderLeftColor: isTask ? lifeAreaBorderColor(lifeArea) : "#bdbdbd",
-        transition: prefersReducedMotion ? "none" : "all 0.15s ease",
+        transition: prefersReducedMotion ? "none" : "all 120ms ease-out",
         zIndex: isDragging ? 50 : 10,
         ...dragStyle,
       }}
@@ -368,13 +406,28 @@ export function GridBlock({
           >
             {title}
           </span>
-          {statusLabel && (
-            <span
-              aria-label={statusLabel}
-              className="relative z-10 shrink-0 text-tiny text-text-dim"
+          {isTask && (canComplete || isDone || isMissed) && (
+            <button
+              type="button"
+              aria-label={
+                isDone ? "Done" : isMissed ? "Missed" : "Mark as complete"
+              }
+              disabled={!canComplete}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (canComplete) onComplete?.(blockId);
+              }}
+              className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-micro ${
+                isDone
+                  ? "border-accent-gold bg-accent-gold text-white"
+                  : isMissed
+                    ? "border-border-default bg-transparent text-text-dim"
+                    : "border-border-default bg-bg-card text-transparent hover:border-accent-gold"
+              }`}
             >
-              {status === "done" ? "✓" : "×"}
-            </span>
+              {isDone ? "✓" : isMissed ? "" : "✓"}
+            </button>
           )}
         </div>
         <div
@@ -386,6 +439,17 @@ export function GridBlock({
             <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-micro font-medium uppercase tracking-wide text-text-muted">
               {blockTypeLabel}
             </span>
+          )}
+          {recurrence && (
+            <Chip
+              variant="gold"
+              size="sm"
+              micro
+              className="shrink-0"
+              data-testid="repeat-chip"
+            >
+              ↻ {cadenceLabel(recurrence)}
+            </Chip>
           )}
           {lifeArea && <LifeAreaChip lifeArea={lifeArea} />}
         </div>
@@ -430,7 +494,7 @@ export function GridBlock({
               e.stopPropagation();
               handleDelete();
             }}
-            className="absolute top-1 right-1 w-4 h-4 flex items-center justify-center rounded text-text-dim hover:text-accent-red transition-colors"
+            className="absolute bottom-1 right-1 w-4 h-4 flex items-center justify-center rounded text-text-dim hover:text-accent-red transition-colors"
             aria-label="Remove from schedule"
           >
             <svg

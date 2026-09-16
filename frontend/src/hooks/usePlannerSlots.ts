@@ -1,7 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createSlot, deleteSlot, updateSlot } from "../api/planner";
+import { completeSlot, createSlot, deleteSlot, updateSlot } from "../api/planner";
 import { deriveTaskSlotTitle } from "../lib/plannerSlots";
-import type { DayPlan, SlotCreateRequest, SlotUpdateRequest, TimeBlockOut } from "../types/planner";
+import type {
+  DayPlan,
+  RecurrenceScope,
+  SlotCreateRequest,
+  SlotUpdateRequest,
+  TimeBlockOut,
+} from "../types/planner";
 
 export function usePlannerSlots(date: string) {
   const queryClient = useQueryClient();
@@ -122,10 +128,18 @@ export function usePlannerSlots(date: string) {
     },
   });
 
-  const remove = useMutation({
-    mutationFn: (id: string) => deleteSlot(id),
+  const complete = useMutation({
+    mutationFn: (id: string) => completeSlot(id),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
 
-    onMutate: async (id) => {
+  const remove = useMutation({
+    mutationFn: ({ id, scope }: { id: string; scope?: RecurrenceScope }) =>
+      deleteSlot(id, scope),
+
+    onMutate: async ({ id }) => {
       await queryClient.cancelQueries({ queryKey });
       const prev = queryClient.getQueryData<DayPlan>(queryKey);
 
@@ -158,9 +172,13 @@ export function usePlannerSlots(date: string) {
     createSlot: create.mutate,
     updateSlot: update.mutate,
     updateSlotAsync: update.mutateAsync,
-    deleteSlot: remove.mutate,
+    deleteSlot: (id: string, scope?: RecurrenceScope) =>
+      remove.mutate({ id, scope }),
+    completeSlot: complete.mutate,
+    completeSlotAsync: complete.mutateAsync,
     isCreating: create.isPending,
     isUpdating: update.isPending,
     isDeleting: remove.isPending,
+    isCompleting: complete.isPending,
   };
 }

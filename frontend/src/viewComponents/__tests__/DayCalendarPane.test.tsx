@@ -1,0 +1,290 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "../../ui";
+
+vi.mock("@dnd-kit/core", () => ({
+  useDraggable: () => ({
+    attributes: {},
+    listeners: {},
+    setNodeRef: vi.fn(),
+    transform: null,
+    isDragging: false,
+  }),
+}));
+
+const dnd = vi.hoisted(() => ({
+  onDragEnd: null as ((event: unknown) => void) | null,
+}));
+
+vi.mock("../../components/WorkspaceDnd", () => ({
+  WorkspaceDnd: ({
+    children,
+    onDragEnd,
+  }: {
+    children: ReactNode;
+    onDragEnd: (event: unknown) => void;
+  }) => {
+    dnd.onDragEnd = onDragEnd;
+    return <div data-testid="workspace-dnd">{children}</div>;
+  },
+}));
+
+const dayPlan = {
+  date: "2026-09-21",
+  scheduled_blocks: [
+    {
+      id: "b1",
+      title: "Deep work",
+      starts_at: "2026-09-21T09:00:00",
+      ends_at: "2026-09-21T11:00:00",
+      block_type: "focus",
+      source: "manual",
+      status: "planned",
+      life_area: "work",
+      effort_category: "deep_work",
+      notes: null,
+      goal: null,
+      tasks: [],
+      series_id: "s1",
+      recurrence: {
+        freq: "weekly",
+        interval: 1,
+        weekdays: [0, 2, 4],
+        month_day: null,
+        until: null,
+        count: null,
+      },
+    },
+    {
+      id: "b2",
+      title: "Morning writing",
+      starts_at: "2026-09-21T07:00:00",
+      ends_at: "2026-09-21T07:30:00",
+      block_type: "focus",
+      source: "manual",
+      status: "done",
+      life_area: "personal",
+      effort_category: null,
+      notes: null,
+      goal: null,
+      tasks: [],
+    },
+    {
+      id: "b3",
+      title: "Focus block",
+      starts_at: new Date(Date.now() - 65_000).toISOString(),
+      ends_at: null,
+      block_type: "focus",
+      source: "manual",
+      status: "in_progress",
+      life_area: "personal",
+      effort_category: null,
+      notes: null,
+      goal: null,
+      tasks: [],
+    },
+    {
+      id: "b4",
+      title: "Team sync",
+      starts_at: "2026-09-21T11:00:00",
+      ends_at: "2026-09-21T11:30:00",
+      block_type: "meeting",
+      source: "manual",
+      status: "missed",
+      life_area: "work",
+      effort_category: null,
+      notes: null,
+      goal: null,
+      tasks: [],
+    },
+  ],
+  gcal_events: [],
+  unscheduled_tasks: [],
+  guidelines: [],
+  digital_wellbeing: {
+    segments: [],
+    focus_block_compliance: [],
+    focus_summary: {
+      required_focus_minutes: null,
+      today_focus_minutes: 0,
+      in_block_distraction_minutes: 0,
+      blocks: [],
+    },
+  },
+};
+
+vi.mock("../../hooks/useDayPlan", () => ({
+  useDayPlan: () => ({ dayPlan, loading: false, error: null, refetch: vi.fn() }),
+}));
+
+import { ViewActionsProvider, type ViewActions } from "../ViewActionsContext";
+import { getViewComponent } from "../registry";
+import "../index";
+import { DayCalendarPane } from "../DayCalendarPane";
+
+function renderPane(
+  invokeAction: ViewActions["invokeAction"] = vi.fn(async () => ({
+    status: "executed",
+  })),
+) {
+  const actions: ViewActions = {
+    approvePending: vi.fn(async () => {}),
+    rejectPending: vi.fn(async () => {}),
+    undoAction: vi.fn(async () => {}),
+    invokeAction,
+  };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <ViewActionsProvider value={actions}>
+          <DayCalendarPane
+            payload={{ date: "2026-09-21" }}
+            componentId="planner.dayCalendar"
+            actions={getViewComponent("planner.dayCalendar")?.actions}
+          />
+        </ViewActionsProvider>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return invokeAction;
+}
+
+describe("planner.dayCalendar Pane", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dnd.onDragEnd = null;
+  });
+
+  it("renders the day's blocks with the repeat chip", () => {
+    renderPane();
+
+    expect(screen.getByTestId("pane-day-grid")).toBeInTheDocument();
+    expect(screen.getAllByTestId("pane-block")).toHaveLength(4);
+    expect(screen.getByText("Deep work")).toBeInTheDocument();
+    expect(screen.getByText("Morning writing")).toBeInTheDocument();
+    expect(screen.getByText("↻ Mon, Wed, Fri")).toBeInTheDocument();
+  });
+
+  it("registers as a pane with the completion and focus actions", () => {
+    const def = getViewComponent("planner.dayCalendar");
+
+    expect(def?.form).toBe("pane");
+    expect(def?.actions?.complete.capability).toBe("planner.complete_slot");
+    expect(def?.actions?.update_slot.capability).toBe("planner.update_slot");
+    expect(def?.actions?.delete_slot.capability).toBe("planner.delete_slot");
+    expect(def?.actions?.create_slot.capability).toBe("planner.create_slot");
+    expect(def?.actions?.finish_focus.capability).toBe("planner.finish_focus");
+  });
+
+  it("completes a planned block and shows the witness line", async () => {
+    const invokeAction = renderPane(
+      vi.fn(async () => ({
+        status: "executed",
+        output: { summary: "That's 1 of 4 today.", milestone: null },
+      })),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark as complete" }));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("planner.dayCalendar", "complete", {
+        block_id: "b1",
+      }),
+    );
+    expect(await screen.findByText("That's 1 of 4 today.")).toBeInTheDocument();
+  });
+
+  it("emits update_slot when a block is dragged", async () => {
+    const invokeAction = renderPane();
+    await waitFor(() => expect(dnd.onDragEnd).not.toBeNull());
+
+    dnd.onDragEnd?.({
+      active: {
+        data: {
+          current: {
+            zone: "pane-block",
+            block: dayPlan.scheduled_blocks[0],
+          },
+        },
+      },
+      delta: { x: 0, y: 48 },
+    });
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "planner.dayCalendar",
+        "update_slot",
+        {
+          block_id: "b1",
+          starts_at: "2026-09-21T09:30:00",
+          ends_at: "2026-09-21T11:30:00",
+        },
+      ),
+    );
+  });
+
+  it("emits update_slot when a block edge is resized", async () => {
+    const invokeAction = renderPane();
+
+    const handle = screen.getAllByLabelText("Resize block end time")[0];
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 100 });
+    fireEvent.pointerUp(document, { pointerId: 1, clientY: 124 });
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "planner.dayCalendar",
+        "update_slot",
+        { block_id: "b1", ends_at: "2026-09-21T11:15:00" },
+      ),
+    );
+  });
+
+  it("shows the running focus pill and ends focus", async () => {
+    const invokeAction = renderPane(
+      vi.fn(async () => ({ status: "executed", views: [] })),
+    );
+
+    const pill = screen.getByTestId("focus-pill");
+    expect(pill).toHaveTextContent("Focusing");
+    expect(pill.textContent).toMatch(/\d{2}:\d{2}/);
+
+    fireEvent.click(screen.getByTestId("finish-focus"));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "planner.dayCalendar",
+        "finish_focus",
+        { block_id: "b3" },
+      ),
+    );
+  });
+
+  it("opens a compact popover and routes delete through the trust spine", async () => {
+    const invokeAction = renderPane(
+      vi.fn(async () => ({ status: "pending", pending_action_id: "p1" })),
+    );
+
+    fireEvent.click(screen.getAllByTestId("pane-block")[0]);
+
+    const popover = await screen.findByTestId("slot-popover");
+    expect(popover).toHaveTextContent("Deep work");
+
+    fireEvent.click(screen.getByTestId("slot-delete"));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "planner.dayCalendar",
+        "delete_slot",
+        { block_id: "b1" },
+      ),
+    );
+    expect(
+      await screen.findByText("Confirm in the panel to remove it."),
+    ).toBeInTheDocument();
+  });
+});

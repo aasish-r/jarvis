@@ -1,4 +1,14 @@
-import type { AiPlanFeedback, AiPlanResponse, DayPlan, SlotCreateRequest, SlotUpdateRequest, TimeBlockOut } from "../types/planner";
+import type {
+  AiPlanFeedback,
+  AiPlanResponse,
+  CompletionOut,
+  DayPlan,
+  MomentumOut,
+  RecurrenceScope,
+  SlotCreateRequest,
+  SlotUpdateRequest,
+  TimeBlockOut,
+} from "../types/planner";
 import api from "./client";
 
 export async function fetchDayPlan(date: string): Promise<DayPlan> {
@@ -21,8 +31,25 @@ export async function updateSlot(
   return res.data;
 }
 
-export async function deleteSlot(id: string): Promise<void> {
-  await api.delete(`/planner/slots/${id}`);
+export async function deleteSlot(
+  id: string,
+  scope?: RecurrenceScope,
+): Promise<void> {
+  await api.delete(`/planner/slots/${id}`, {
+    params: scope ? { scope } : undefined,
+  });
+}
+
+export async function completeSlot(id: string): Promise<CompletionOut> {
+  const res = await api.post<CompletionOut>(`/planner/slots/${id}/complete`);
+  return res.data;
+}
+
+export async function fetchMomentum(date: string): Promise<MomentumOut> {
+  const res = await api.get<MomentumOut>("/planner/momentum", {
+    params: { date },
+  });
+  return res.data;
 }
 
 export async function snoozeSlot(id: string): Promise<{ recommend_replan: boolean }> {

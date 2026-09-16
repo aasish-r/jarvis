@@ -14,8 +14,16 @@ import {
   compareTimes,
   normalizeSlotTitle,
 } from "../lib/plannerSlots";
+import { validateRecurrence } from "../lib/recurrence";
 import type { LifeArea } from "../types/api";
-import type { SlotCreateRequest, SlotUpdateRequest, TaskSummaryOut, TimeBlockOut } from "../types/planner";
+import type {
+  RecurrenceInput,
+  RecurrenceScope,
+  SlotCreateRequest,
+  SlotUpdateRequest,
+  TaskSummaryOut,
+  TimeBlockOut,
+} from "../types/planner";
 
 export type BlockTypeValue = TimeBlockOut["block_type"];
 
@@ -156,6 +164,11 @@ export interface UseSlotFormOptions {
   initialEndTime?: string;
   onCreate?: (data: SlotCreateRequest) => void | Promise<void>;
   onUpdate?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
+  /**
+   * Present when the host must ask "this / following / all" before writing to a
+   * series occurrence. Resolves to the chosen scope, or `null` when cancelled.
+   */
+  requestScope?: () => Promise<RecurrenceScope | null>;
   onClose: () => void;
 }
 
@@ -167,6 +180,9 @@ export interface SlotForm {
   lifeArea: LifeArea;
   selectedTaskIds: string[];
   selectedGoalId: string | null;
+  recurrence: RecurrenceInput | null;
+  /** The date the slot belongs to (`YYYY-MM-DD`), used to seed a repeat rule. */
+  slotDate: string;
   error: string | null;
   tasksById: Map<string, TaskSummaryOut>;
   pickerTasks: TaskSummaryOut[];
@@ -185,6 +201,7 @@ export interface SlotForm {
   selectLifeArea: (area: LifeArea) => void;
   setSelectedTaskIds: (ids: string[]) => void;
   setSelectedGoalId: (id: string | null) => void;
+  setRecurrence: (rule: RecurrenceInput | null) => void;
   handleSubmit: (event: FormEvent) => void | Promise<void>;
 }
 
@@ -197,10 +214,12 @@ export function useSlotForm({
   initialEndTime,
   onCreate,
   onUpdate,
+  requestScope,
   onClose,
 }: UseSlotFormOptions): SlotForm {
   const isCreate = mode === "create";
   const datePart = block ? datePartFromDateTime(block.starts_at) : null;
+  const slotDate = datePart ?? selectedDate ?? "";
 
   const [title, setTitleState] = useState(() => block?.title ?? "");
   const [startTime, setStartTimeState] = useState(() =>
@@ -227,7 +246,17 @@ export function useSlotForm({
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(
     () => block?.goal?.id ?? null,
   );
+  const [recurrence, setRecurrenceState] = useState<RecurrenceInput | null>(
+    () => block?.recurrence ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
+
+  const setRecurrence = useCallback((rule: RecurrenceInput | null) => {
+    setRecurrenceState(rule);
+    // Recurring slots do not attach tasks in v1.
+    if (rule) setSelectedTaskIds([]);
+    setError(null);
+  }, []);
 
   const setTitle = useCallback((value: string) => {
     setTitleState(value);
@@ -320,24 +349,48 @@ export function useSlotForm({
 
     if (block && datePart) {
       try {
-        await onUpdate?.(block.id, {
+        let scope: RecurrenceScope | undefined;
+        if (block.series_id && requestScope) {
+          const chosen = await requestScope();
+          if (chosen === null) return; // cancelled — keep the editor open
+          scope = chosen;
+        }
+        const payload: SlotUpdateRequest = {
           title: normalizedTitle,
           starts_at: buildDateTime(datePart, startTime),
           ends_at: buildDateTime(datePart, endTime),
           block_type: blockType,
           life_area: resolvedLifeArea,
-          task_ids: selectedTaskIds,
+          task_ids: recurrence ? [] : selectedTaskIds,
           goal_id: effectiveGoalId,
           effort_category:
             blockType === "task"
               ? (derivedEffortCategory as SlotUpdateRequest["effort_category"])
               : null,
-        });
+        };
+        if (recurrence) {
+          payload.recurrence = recurrence;
+        } else if (block.recurrence) {
+          payload.clear_recurrence = true;
+        }
+        if (scope) {
+          payload.scope = scope;
+          payload.occurrence_date = datePart;
+        }
+        await onUpdate?.(block.id, payload);
         onClose();
       } catch {
         setError("Couldn't save slot. Try again.");
       }
       return;
+    }
+
+    if (recurrence) {
+      const recurrenceError = validateRecurrence(recurrence);
+      if (recurrenceError) {
+        setError(recurrenceError);
+        return;
+      }
     }
 
     onCreate?.({
@@ -347,10 +400,11 @@ export function useSlotForm({
       starts_at: buildDateTime(selectedDate ?? "", startTime),
       ends_at: buildDateTime(selectedDate ?? "", endTime),
       life_area: resolvedLifeArea,
-      task_ids: selectedTaskIds,
+      task_ids: recurrence ? [] : selectedTaskIds,
       goal_id: effectiveGoalId,
       effort_category:
         derivedEffortCategory as SlotCreateRequest["effort_category"],
+      ...(recurrence ? { recurrence } : {}),
     });
     onClose();
   };
@@ -363,6 +417,8 @@ export function useSlotForm({
     lifeArea,
     selectedTaskIds,
     selectedGoalId,
+    recurrence,
+    slotDate,
     error,
     tasksById,
     pickerTasks,
@@ -381,6 +437,7 @@ export function useSlotForm({
     selectLifeArea,
     setSelectedTaskIds,
     setSelectedGoalId,
+    setRecurrence,
     handleSubmit,
   };
 }
