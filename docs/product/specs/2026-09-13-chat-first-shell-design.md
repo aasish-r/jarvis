@@ -67,7 +67,9 @@ The rail deletes once Phase 1 + Phase 2 survivors have View Component parity, th
 
 ## Drag and drop
 
-Workspace-owned. `DndContext` + `DragOverlay` move out of `AppShell` into the Planner and Tasks Workspaces; the global `tasksPageStore`/`plannerPageStore` are deleted in favour of a Workspace-scoped context. DnD is Workspace-only — a component in a Pane shows no drag affordances. Cross-Workspace drag is deferred.
+Workspace-owned. `DndContext` + `DragOverlay` move out of `AppShell` into the Planner and Tasks Workspaces; the global `tasksPageStore`/`plannerPageStore` are deleted in favour of a Workspace-scoped context. Cross-Workspace drag is deferred.
+
+**Amendment (2026-09-16):** the "DnD is Workspace-only — a component in a Pane shows no drag affordances" rule is dropped. A Pane may mount its own lightweight `DndContext`; the chat-invoked day-calendar Pane supports block move/resize. See `2026-09-16-recurring-slots-momentum-design.md` §10.
 
 ## Prototype
 
