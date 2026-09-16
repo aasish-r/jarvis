@@ -41,5 +41,6 @@ export type ConversationEvent =
   | { type: "token"; text: string }
   | { type: "view"; view: ViewReference }
   | { type: "confirmation"; view: ViewReference; pending_action_id: string }
+  | { type: "data_changed"; effects: string[] }
   | { type: "done"; message_id: string }
   | { type: "error"; message: string };

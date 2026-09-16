@@ -47,6 +47,12 @@ export function parseSseFrame(frame: string): ConversationEvent | null {
         pending_action_id: String(payload.pending_action_id ?? ""),
       };
     }
+    case "data_changed": {
+      const effects = Array.isArray(payload.effects)
+        ? payload.effects.filter((token): token is string => typeof token === "string")
+        : [];
+      return { type: "data_changed", effects };
+    }
     case "done":
       return { type: "done", message_id: String(payload.message_id ?? "") };
     case "error":

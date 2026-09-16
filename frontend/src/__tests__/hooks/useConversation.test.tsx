@@ -25,6 +25,9 @@ vi.mock("../../api/conversation", () => ({
   streamTurn: vi.fn(),
   invokeAction: vi.fn(async () => ({ status: "executed" })),
   seedSessionResolution: vi.fn(async () => ({ status: "executed" })),
+  approvePendingAction: vi.fn(async () => ({ status: "approved" })),
+  rejectPendingAction: vi.fn(async () => ({ status: "rejected" })),
+  undoAction: vi.fn(async () => ({ status: "undone" })),
 }));
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -132,7 +135,7 @@ describe("useConversation", () => {
     expect(componentIds(result)).toEqual(["tasks.list"]);
   });
 
-  it("invalidates the day plan when a turn emits a planner view", async () => {
+  it("applies the declared effects a turn streams", async () => {
     const stream = controllableStream();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -153,16 +156,23 @@ describe("useConversation", () => {
     });
     act(() => {
       stream.emit({ type: "view", view: view("planner.dayCalendar") });
+      stream.emit({
+        type: "data_changed",
+        effects: ["dayPlan:2026-09-16", "tasks"],
+      });
     });
     await act(async () => {
       stream.finish();
       await sendPromise;
     });
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["dayPlan"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["dayPlan", "2026-09-16"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["backlog"] });
   });
 
-  it("does not touch the day plan when a turn emits only non-planner views", async () => {
+  it("leaves the day plan alone when a turn declares no effects", async () => {
     const stream = controllableStream();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
