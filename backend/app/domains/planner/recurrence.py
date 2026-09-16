@@ -130,6 +130,14 @@ def occurrence_dates(
     else:
         return []
 
+    # RFC 5545: the start date is always the first occurrence, even when the
+    # rule's weekday/day-of-month does not fall on it (e.g. a Wednesday slot
+    # that repeats Mon/Fri). Without this the series has no occurrence on its
+    # start date and creation fails.
+    if start_date <= window_end and start_date not in dates:
+        dates.append(start_date)
+        dates.sort()
+
     if count is not None:
         dates = dates[: max(0, count)]
     return dates

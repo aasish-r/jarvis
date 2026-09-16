@@ -12,6 +12,7 @@ from app.ai.capabilities.planner import (
     FinishFocusInput,
     ShowDayInput,
     StartFocusInput,
+    UncompleteSlotInput,
     UpdateSlotInput,
 )
 from app.ai.capabilities.routing import CapabilityRouter
@@ -38,6 +39,7 @@ def test_new_planner_capabilities_are_registered():
     for name in (
         "planner.show_day",
         "planner.complete_slot",
+        "planner.uncomplete_slot",
         "planner.start_focus",
         "planner.finish_focus",
         "planner.undo_focus_start",
@@ -55,6 +57,7 @@ def test_day_calendar_view_component_actions():
     assert spec.title == "Your day"
     assert spec.form == "pane"
     assert spec.actions["complete"].capability == "planner.complete_slot"
+    assert spec.actions["uncomplete"].capability == "planner.uncomplete_slot"
     assert spec.actions["update_slot"].capability == "planner.update_slot"
     assert spec.actions["delete_slot"].capability == "planner.delete_slot"
     assert spec.actions["create_slot"].capability == "planner.create_slot"
@@ -79,6 +82,28 @@ async def test_show_day_renders_the_day_calendar(db, sample_user):
     assert len(result.views) == 1
     assert result.views[0].component_id == "planner.dayCalendar"
     assert result.views[0].params == {"date": "2026-09-16"}
+
+
+async def test_show_day_lists_the_days_slots_with_ids(db, sample_user):
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="meeting",
+            starts_at=datetime(2026, 9, 16, 9, 0),
+            ends_at=datetime(2026, 9, 16, 9, 15),
+            title="Standup",
+        ),
+    )
+
+    result = await _run(db, sample_user, "planner.show_day", ShowDayInput(date="2026-09-16"))
+
+    slots = result.output["slots"]
+    assert [slot["block_id"] for slot in slots] == [created.output["block_id"]]
+    assert slots[0]["title"] == "Standup"
+    assert slots[0]["status"] == "planned"
+    assert slots[0]["starts_at"] == "2026-09-16T09:00"
 
 
 async def test_show_day_rejects_a_bad_date(db, sample_user):
@@ -157,6 +182,36 @@ async def test_complete_slot_capability_returns_completion_and_undo(db, sample_u
 
     with pytest.raises(ValueError, match="only planned"):
         await _run(db, sample_user, "planner.complete_slot", CompleteSlotInput(block_id=block_id))
+
+
+async def test_uncomplete_slot_capability_reopens_and_undoes(db, sample_user):
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Writing",
+        ),
+    )
+    block_id = created.output["block_id"]
+    await _run(db, sample_user, "planner.complete_slot", CompleteSlotInput(block_id=block_id))
+
+    result = await _run(
+        db, sample_user, "planner.uncomplete_slot", UncompleteSlotInput(block_id=block_id)
+    )
+
+    assert result.output["status"] == "planned"
+    assert result.views[0].component_id == "planner.dayCalendar"
+    assert result.undo.capability == "planner.restore_slot"
+    assert result.undo.params == {"block_id": block_id, "status": "done"}
+
+    with pytest.raises(ValueError, match="only done"):
+        await _run(
+            db, sample_user, "planner.uncomplete_slot", UncompleteSlotInput(block_id=block_id)
+        )
 
 
 async def test_complete_undo_restores_planned_status(db, sample_user):

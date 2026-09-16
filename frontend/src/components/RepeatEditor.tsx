@@ -31,6 +31,7 @@ interface Props {
   onSave: () => void;
   onRemove: () => void;
   onCancel: () => void;
+  presentation?: "inline" | "modal";
 }
 
 function SegmentedRow<T extends string>({
@@ -76,6 +77,7 @@ export function RepeatEditor({
   onSave,
   onRemove,
   onCancel,
+  presentation = "inline",
 }: Props) {
   const error = validateRecurrence(value);
   const endMode = recurrenceEndMode(value);
@@ -100,8 +102,16 @@ export function RepeatEditor({
   };
 
   return (
-    <div className="rounded-lg border border-border-default bg-bg-edit p-3">
-      <p className="mb-2 text-tiny font-medium text-text-primary">Repeat</p>
+    <div
+      className={
+        presentation === "modal"
+          ? ""
+          : "rounded-lg border border-border-default bg-bg-edit p-3"
+      }
+    >
+      {presentation !== "modal" && (
+        <p className="mb-2 text-tiny font-medium text-text-primary">Repeat</p>
+      )}
 
       <div className="mb-2">
         <SegmentedRow

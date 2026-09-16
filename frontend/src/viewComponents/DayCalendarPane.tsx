@@ -162,6 +162,41 @@ export function DayCalendarPane({
     }
   }
 
+  async function handleUncomplete(blockId: string) {
+    if (!viewActions || !componentId || !actions?.uncomplete) return;
+    queryClient.setQueryData<DayPlan>(["dayPlan", date], (prev) =>
+      prev
+        ? {
+            ...prev,
+            scheduled_blocks: prev.scheduled_blocks.map((block) =>
+              block.id === blockId ? { ...block, status: "planned" } : block,
+            ),
+          }
+        : prev,
+    );
+    try {
+      const result = await viewActions.invokeAction(componentId, "uncomplete", {
+        block_id: blockId,
+      });
+      if (result.status === "blocked") {
+        showToast({
+          message: result.message ?? "That slot can't be reopened.",
+          tone: "danger",
+        });
+        await invalidate();
+        return;
+      }
+      await invalidate();
+      showToast({ message: "Reopened — back to planned." });
+    } catch {
+      await invalidate();
+      showToast({
+        message: "Couldn't reopen that slot. Try again.",
+        tone: "danger",
+      });
+    }
+  }
+
   async function handleUpdateSlot(
     blockId: string,
     next: { starts_at?: string; ends_at?: string },
@@ -302,6 +337,7 @@ export function DayCalendarPane({
           onMove={handleUpdateSlot}
           onResize={handleUpdateSlot}
           onComplete={handleComplete}
+          onUncomplete={handleUncomplete}
           onOpen={(block, anchor) => setOpen({ block, ...anchor })}
           scrollToNow
         />

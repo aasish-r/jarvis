@@ -3,7 +3,7 @@ import { lifeAreaLabel } from "../lib/lifeArea";
 import { cadenceLabel, defaultRecurrence } from "../lib/recurrence";
 import type { GoalResponse } from "../types/goals";
 import type { RecurrenceInput } from "../types/planner";
-import { Input, Select } from "../ui";
+import { Input, Modal, Select } from "../ui";
 import { GoalLinkPicker } from "./GoalLinkPicker";
 import { RepeatEditor } from "./RepeatEditor";
 import { TaskLinkPicker } from "./TaskLinkPicker";
@@ -147,39 +147,47 @@ export function SlotFormFields({
 
       {!hasLinkedTasks && (
         <div className="mb-3">
-          {!repeatOpen ? (
-            <button
-              type="button"
-              aria-label="Repeat"
-              onClick={openRepeat}
-              className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-tiny text-text-primary transition-colors hover:border-accent-gold-pale"
-            >
-              <span className="text-micro uppercase tracking-label text-text-dim">
-                Repeat
-              </span>
-              <span>
-                {form.recurrence
-                  ? `↻ ${cadenceLabel(form.recurrence)}`
-                  : "Does not repeat"}
-              </span>
-            </button>
-          ) : (
-            <RepeatEditor
-              value={repeatDraft}
-              startDate={form.slotDate}
-              onChange={setRepeatDraft}
-              onSave={() => {
-                form.setRecurrence(repeatDraft);
-                setRepeatOpen(false);
-              }}
-              onRemove={() => {
-                form.setRecurrence(null);
-                setRepeatOpen(false);
-              }}
-              onCancel={() => setRepeatOpen(false)}
-            />
-          )}
+          <button
+            type="button"
+            aria-label="Repeat"
+            onClick={openRepeat}
+            className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-tiny text-text-primary transition-colors hover:border-accent-gold-pale"
+          >
+            <span className="text-micro uppercase tracking-label text-text-dim">
+              Repeat
+            </span>
+            <span>
+              {form.recurrence
+                ? `↻ ${cadenceLabel(form.recurrence)}`
+                : "Does not repeat"}
+            </span>
+          </button>
         </div>
+      )}
+
+      {!hasLinkedTasks && (
+        <Modal
+          open={repeatOpen}
+          onClose={() => setRepeatOpen(false)}
+          title="Repeat"
+          size="sm"
+        >
+          <RepeatEditor
+            presentation="modal"
+            value={repeatDraft}
+            startDate={form.slotDate}
+            onChange={setRepeatDraft}
+            onSave={() => {
+              form.setRecurrence(repeatDraft);
+              setRepeatOpen(false);
+            }}
+            onRemove={() => {
+              form.setRecurrence(null);
+              setRepeatOpen(false);
+            }}
+            onCancel={() => setRepeatOpen(false)}
+          />
+        </Modal>
       )}
 
       {hasLinkedTasks && (

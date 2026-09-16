@@ -45,7 +45,10 @@ export function AssistantConversation() {
           </button>
         </div>
 
-        <div className="space-y-4" data-testid="conversation-transcript">
+        <div
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto"
+          data-testid="conversation-transcript"
+        >
           {loading && <p className="text-sm text-text-dim">Loading…</p>}
           {showEmptyState && (
             <p className="text-sm text-text-dim">Ask me anything.</p>

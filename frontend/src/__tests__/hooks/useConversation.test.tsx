@@ -132,6 +132,66 @@ describe("useConversation", () => {
     expect(componentIds(result)).toEqual(["tasks.list"]);
   });
 
+  it("invalidates the day plan when a turn emits a planner view", async () => {
+    const stream = controllableStream();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+    const localWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useConversation(), {
+      wrapper: localWrapper,
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let sendPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      sendPromise = result.current.send("start focus");
+    });
+    act(() => {
+      stream.emit({ type: "view", view: view("planner.dayCalendar") });
+    });
+    await act(async () => {
+      stream.finish();
+      await sendPromise;
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["dayPlan"] });
+  });
+
+  it("does not touch the day plan when a turn emits only non-planner views", async () => {
+    const stream = controllableStream();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+    const localWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useConversation(), {
+      wrapper: localWrapper,
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let sendPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      sendPromise = result.current.send("show my tasks");
+    });
+    act(() => {
+      stream.emit({ type: "view", view: view("tasks.list") });
+    });
+    await act(async () => {
+      stream.finish();
+      await sendPromise;
+    });
+
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["dayPlan"] });
+  });
+
   it("retains the Panel Set when a turn emits no views", async () => {
     vi.mocked(getConversation).mockResolvedValue(
       persistedConversation([view("goals.list")]),

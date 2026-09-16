@@ -21,6 +21,12 @@ async def today(db: AsyncSession, user_id: str) -> date:
     return datetime.now(UTC).astimezone(tz).date()
 
 
+async def now(db: AsyncSession, user_id: str) -> datetime:
+    """Return the current local datetime for the given user (tz-aware)."""
+    tz = await _user_tz(db, user_id)
+    return datetime.now(UTC).astimezone(tz)
+
+
 async def day_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime, datetime]:
     """Return the (start_utc, end_utc) tz-aware UTC instants bracketing the user's local day `d`."""
     tz = await _user_tz(db, user_id)

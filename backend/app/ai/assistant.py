@@ -11,6 +11,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from app.ai.capabilities.contract import ViewReference
 from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.llm import LiteLLMClient, ToolCall
 from app.config import settings
+from app.core.time import now as local_now
 from app.domains.conversation.models import Message
 from app.domains.conversation.service import (
     append_message,
@@ -39,7 +41,12 @@ ASSISTANT_SYSTEM_PROMPT = (
     "answering. When the user asks to see their tasks, render a task view: use "
     "tasks__list with view 'board', 'backlog', or 'today' when one of those fits, "
     "and 'list' otherwise. When the user refers to a task by description rather than "
-    "id, first call tasks__list to find the matching task and use its id. After you "
+    "id, first call tasks__list to find the matching task and use its id. When "
+    "the user refers to a planner slot loosely ('it', 'that meeting', 'my next "
+    "block'), first call planner__show_day and use the matching slot's id. Any "
+    "slot still marked planned — including one the user created manually — can be "
+    "marked done with planner__complete_slot, and a done slot can be reopened with "
+    "planner__uncomplete_slot. After you "
     "change a task, always say which task you acted on by name so the user knows "
     "exactly what changed. Some tools already render their own view component: "
     "fitness__weight_trend shows the weight chart and fitness__log_weight logs a "
@@ -66,6 +73,25 @@ ASSISTANT_SYSTEM_PROMPT = (
 # A turn may chain a few tool calls before answering. The cap keeps a confused
 # model from looping forever; later tickets add trust routing and limitations.
 MAX_CAPABILITY_STEPS = 5
+
+
+def _system_prompt_for(current_time: datetime) -> str:
+    """The system prompt with the user's current local time appended.
+
+    The model has no clock of its own, so without a grounded "now" it cannot
+    resolve relative times like "in 30 minutes" or "tomorrow". Tool datetimes
+    are interpreted as the user's local time, so we hand the model the local
+    instant and tell it to reason in that zone.
+    """
+    offset = current_time.strftime("%z")
+    offset = f"UTC{offset[:3]}:{offset[3:]}" if offset else "local time"
+    stamp = current_time.strftime(f"%A, %B {current_time.day}, %Y at %H:%M %Z")
+    return (
+        f"{ASSISTANT_SYSTEM_PROMPT} The user's current local date and time is "
+        f"{stamp} ({offset}). Resolve relative times such as 'in 30 minutes', "
+        "'tomorrow', or 'next week' against this. When a tool expects a datetime, "
+        "give the user's local time, not a UTC conversion."
+    )
 
 
 CONFIRMATION_COMPONENT_ID = "assistant.confirmation"
@@ -151,6 +177,7 @@ async def stream_turn(
 
     history = await list_messages(db, conversation.id)
     chat_messages = _to_chat_messages(history)
+    system_prompt = _system_prompt_for(await local_now(db, user_id))
     # Route the turn to the Capability namespaces the message is about and expose
     # only their tools, so the active tool set stays small as the catalog grows.
     decision = router.route(message, registry)
@@ -165,7 +192,7 @@ async def stream_turn(
             chunks: list[str] = []
             tool_calls: list[ToolCall] = []
             async for chunk in llm.stream_chat(
-                chat_messages, system_prompt=ASSISTANT_SYSTEM_PROMPT, tools=tools
+                chat_messages, system_prompt=system_prompt, tools=tools
             ):
                 if chunk.text:
                     chunks.append(chunk.text)

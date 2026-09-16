@@ -90,6 +90,10 @@ export function SlotEditor({
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (scopeOpen) return; // the scope dialog owns the click
+      const target = e.target as Element | null;
+      // A portaled modal (the repeat editor) is outside this element's DOM but
+      // still belongs to the editor; don't close on clicks inside it.
+      if (target?.closest('[aria-modal="true"]')) return;
       if (ref.current && !ref.current.contains(e.target as Node)) {
         onClose();
       }

@@ -31,6 +31,7 @@ interface PaneDayGridProps {
     next: { starts_at?: string; ends_at?: string },
   ) => void;
   onComplete: (blockId: string) => void;
+  onUncomplete: (blockId: string) => void;
   onOpen: (
     block: TimeBlockOut,
     anchor: { x: number; y: number },
@@ -99,12 +100,14 @@ function PaneGridBlock({
   now,
   onResize,
   onComplete,
+  onUncomplete,
   onOpen,
 }: {
   block: TimeBlockOut;
   now: Date;
   onResize: PaneDayGridProps["onResize"];
   onComplete: (blockId: string) => void;
+  onUncomplete: (blockId: string) => void;
   onOpen: PaneDayGridProps["onOpen"];
 }) {
   const isRunning = block.status === "in_progress";
@@ -207,6 +210,7 @@ function PaneGridBlock({
               isDone={isDone}
               isMissed={isMissed}
               onComplete={() => onComplete(block.id)}
+              onUncomplete={() => onUncomplete(block.id)}
             />
           )}
         </div>
@@ -263,21 +267,13 @@ function CompleteCircle({
   isDone,
   isMissed,
   onComplete,
+  onUncomplete,
 }: {
   isDone: boolean;
   isMissed: boolean;
   onComplete: () => void;
+  onUncomplete: () => void;
 }) {
-  if (isDone) {
-    return (
-      <span
-        aria-label="Done"
-        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-accent-gold bg-accent-gold text-micro text-text-oncard-dark"
-      >
-        ✓
-      </span>
-    );
-  }
   if (isMissed) {
     return (
       <span
@@ -289,13 +285,22 @@ function CompleteCircle({
   return (
     <button
       type="button"
-      aria-label="Mark as complete"
+      aria-label={isDone ? "Mark as not done" : "Mark as complete"}
+      title={isDone ? "Mark as not done" : "Mark as complete"}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
-        onComplete();
+        if (isDone) {
+          onUncomplete();
+        } else {
+          onComplete();
+        }
       }}
-      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border-default bg-bg-card text-micro text-transparent hover:border-accent-gold"
+      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-micro ${
+        isDone
+          ? "border-accent-gold bg-accent-gold text-text-oncard-dark hover:border-accent-gold-dark hover:bg-accent-gold-soft"
+          : "border-border-default bg-bg-card text-transparent hover:border-accent-gold"
+      }`}
     >
       ✓
     </button>
@@ -314,6 +319,7 @@ export function PaneDayGrid({
   onMove,
   onResize,
   onComplete,
+  onUncomplete,
   onOpen,
   scrollToNow,
 }: PaneDayGridProps) {
@@ -411,6 +417,7 @@ export function PaneDayGrid({
               now={now}
               onResize={onResize}
               onComplete={onComplete}
+              onUncomplete={onUncomplete}
               onOpen={onOpen}
             />
           ))}

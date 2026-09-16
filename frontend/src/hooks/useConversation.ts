@@ -31,6 +31,11 @@ function dedupeByComponent(views: ViewReference[]): ViewReference[] {
   });
 }
 
+/** A planner view reads the day plan, so emitting one means the cache is stale. */
+function hasPlannerView(views: ViewReference[]): boolean {
+  return views.some((view) => view.component_id.startsWith("planner."));
+}
+
 export function useConversation() {
   const queryClient = useQueryClient();
   const { data: conversation = null, isLoading: loading } = useQuery({
@@ -66,6 +71,17 @@ export function useConversation() {
 
   const refreshConversation = useCallback(
     () => queryClient.invalidateQueries({ queryKey: ["conversation"] }),
+    [queryClient],
+  );
+
+  // A planner view is rendered from the day-plan query, so a write that
+  // surfaces one must invalidate it or the pane shows stale blocks (e.g. a
+  // focus session that was just started).
+  const refreshDayPlan = useCallback(
+    (views: ViewReference[] | undefined) => {
+      if (!views || !hasPlannerView(views)) return Promise.resolve();
+      return queryClient.invalidateQueries({ queryKey: ["dayPlan"] });
+    },
     [queryClient],
   );
 
@@ -107,9 +123,10 @@ export function useConversation() {
         setLivePanelSet(dedupeByComponent(result.views));
       }
       await refreshConversation();
+      await refreshDayPlan(result.views);
       return result;
     },
-    [refreshConversation],
+    [refreshConversation, refreshDayPlan],
   );
 
   const send = useCallback(
@@ -147,6 +164,7 @@ export function useConversation() {
         // streamed reply (and its persisted View References) stay visible until
         // the persisted messages land.
         await refreshConversation();
+        await refreshDayPlan(turnViews);
         setPendingUser(null);
         setStreamingText("");
         setThinking(false);
@@ -154,7 +172,7 @@ export function useConversation() {
         setIsStreaming(false);
       }
     },
-    [refreshConversation],
+    [refreshConversation, refreshDayPlan],
   );
 
   const clear = useCallback(async () => {
@@ -172,9 +190,10 @@ export function useConversation() {
         setLivePanelSet(dedupeByComponent(result.views));
       }
       await refreshConversation();
+      await refreshDayPlan(result.views);
       return result;
     },
-    [refreshConversation],
+    [refreshConversation, refreshDayPlan],
   );
 
   return {

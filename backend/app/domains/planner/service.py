@@ -1020,6 +1020,18 @@ async def mark_session_missed(db: AsyncSession, user_id: str, block: TimeBlock) 
     return block
 
 
+async def uncomplete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+    """Reopen a done slot, returning it to planned."""
+    if block.status != "done":
+        raise ValueError(f"Cannot reopen a {block.status} block; only done blocks can be reopened.")
+    block.status = "planned"
+    await db.flush()
+    await sync_slot_notifications(db, block)
+    await db.refresh(block)
+    logger.info("Slot reopened id=%s user=%s", block.id, user_id)
+    return block
+
+
 async def complete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> CompletionResult:
     """Mark a planned slot done and witness it with today's counts."""
     _assert_planned(block, "done")
