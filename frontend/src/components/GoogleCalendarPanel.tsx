@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   disconnectGCal,
   getConnectAuthUrl,
@@ -41,7 +41,6 @@ interface PanelToast {
 }
 
 export function GoogleCalendarPanel() {
-  const queryClient = useQueryClient();
   const connection = useGCalConnection();
   const calendars = useGCalCalendars();
 
@@ -92,7 +91,6 @@ export function GoogleCalendarPanel() {
     mutationFn: () => saveCalendarSelection([...pendingSelections]),
     onSuccess: () => {
       showToast({ kind: "success", text: "Calendar selection saved." });
-      queryClient.invalidateQueries({ queryKey: ["gcal"] });
     },
     onError: () => {
       showToast({
@@ -106,7 +104,6 @@ export function GoogleCalendarPanel() {
     mutationFn: disconnectGCal,
     onSuccess: () => {
       showToast({ kind: "undo", text: "Disconnected from Google." });
-      queryClient.invalidateQueries({ queryKey: ["gcal"] });
     },
     onError: () => {
       showToast({

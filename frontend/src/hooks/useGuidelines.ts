@@ -19,12 +19,8 @@ export function useGuidelines() {
 
   const guidelines: Guideline[] = query.data ?? [];
 
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: QUERY_KEY });
-
   const create = useMutation({
     mutationFn: (payload: GuidelineCreate) => createGuideline(payload),
-    onSuccess: invalidate,
   });
 
   const update = useMutation<
@@ -47,7 +43,6 @@ export function useGuidelines() {
         queryClient.setQueryData(QUERY_KEY, context.previous);
       }
     },
-    onSettled: invalidate,
   });
 
   const archive = useMutation<
@@ -70,7 +65,6 @@ export function useGuidelines() {
         queryClient.setQueryData(QUERY_KEY, context.previous);
       }
     },
-    onSettled: invalidate,
   });
 
   return {

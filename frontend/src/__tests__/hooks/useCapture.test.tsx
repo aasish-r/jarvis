@@ -32,11 +32,10 @@ function wrap(qc: QueryClient) {
 }
 
 describe("useCapture", () => {
-  it("returns suggestions on success and invalidates dashboard", async () => {
+  it("returns suggestions on success", async () => {
     const qc = new QueryClient({
       defaultOptions: { mutations: { retry: false } },
     });
-    const spy = vi.spyOn(qc, "invalidateQueries");
     const { result } = renderHook(() => useCapture(), { wrapper: wrap(qc) });
     await act(async () => {
       await result.current.mutateAsync({
@@ -47,10 +46,5 @@ describe("useCapture", () => {
     await waitFor(() =>
       expect(result.current.data?.suggestions.length).toBe(1),
     );
-    expect(
-      spy.mock.calls.some(
-        ([arg]) => (arg as { queryKey: unknown[] }).queryKey[0] === "fitness",
-      ),
-    ).toBe(true);
   });
 });
