@@ -29,6 +29,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core.effects import emit_effect
 from app.core.time import day_bounds
 from app.domains.gcal import client as gcal_client
 from app.domains.gcal.crypto import decrypt_refresh_token, encrypt_refresh_token
@@ -149,6 +150,7 @@ async def connect(db: AsyncSession, user_id: str, code: str) -> GCalConnection:
         db.add(cal)
 
     await db.flush()
+    emit_effect("gcal")
     logger.info(
         "GCal connect user=%s email=%s calendars=%d",
         user_id,
@@ -171,6 +173,7 @@ async def disconnect(db: AsyncSession, user_id: str) -> None:
     await db.execute(delete(GCalCalendar).where(GCalCalendar.user_id == user_id))
     await db.execute(delete(GCalConnection).where(GCalConnection.user_id == user_id))
     await db.flush()
+    emit_effect("gcal")
     logger.info("gcal_disconnect user=%s", user_id)
 
 
@@ -212,6 +215,7 @@ async def set_selected_calendars(db: AsyncSession, user_id: str, calendar_ids: l
             update(GCalCalendar).where(GCalCalendar.user_id == user_id).values(selected=False)
         )
     await db.flush()
+    emit_effect("gcal")
 
 
 async def list_events_for_day(db: AsyncSession, user_id: str, d: date) -> list[dict]:

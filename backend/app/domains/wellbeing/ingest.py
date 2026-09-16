@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.wellbeing.models import (
     WellbeingDevice,
     WellbeingEvent,
@@ -204,6 +205,8 @@ async def ingest_events(
 
     device.last_seen_at = datetime.now(UTC)
     await db.flush()
+    if accepted:
+        emit_effect("wellbeing")
 
     logger.info(
         "Wellbeing ingest user=%s device=%s platform=%s accepted=%d skipped=%d dates=%d",

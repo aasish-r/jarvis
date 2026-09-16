@@ -154,3 +154,14 @@ async def test_archive_removes_guideline_from_active_list(client, auth_and_user)
     assert archived.status_code == 200
     assert len(archived.json()) == 1
     assert archived.json()[0]["status"] == "archived"
+
+
+async def test_create_guideline_declares_guidelines_effect(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.post(
+        "/api/guidelines",
+        headers=headers,
+        json={"text": "Declare the effect", "dow_mask": "MTWTFSS"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.headers.get("x-data-effects") == "guidelines"

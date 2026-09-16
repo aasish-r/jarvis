@@ -54,6 +54,7 @@ async def create_learning_route(
     db: AsyncSession = Depends(get_db),
 ):
     learning = await create_learning(db, current_user.id, req.model_dump())
+    await db.commit()
     return _learning_response(learning, {"followed": 0, "drifted": 0, "noticed": 0})
 
 
@@ -82,6 +83,7 @@ async def update_learning_route(
     if learning is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Learning not found")
     updated = await update_learning(db, learning, req.model_dump(exclude_unset=True))
+    await db.commit()
     detail = await get_learning_detail(db, current_user.id, updated.id)
     assert detail is not None
     _, counts, _ = detail
@@ -98,6 +100,7 @@ async def archive_learning_route(
     if learning is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Learning not found")
     await archive_learning(db, learning)
+    await db.commit()
     return {"ok": True}
 
 
@@ -112,6 +115,7 @@ async def create_evidence_route(
     if learning is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Learning not found")
     evidence = await create_evidence(db, current_user.id, learning.id, req.model_dump())
+    await db.commit()
     return EvidenceResponse.model_validate(evidence)
 
 
@@ -127,6 +131,7 @@ async def update_evidence_route(
     if evidence is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence not found")
     updated = await update_evidence(db, evidence, req.model_dump(exclude_unset=True))
+    await db.commit()
     return EvidenceResponse.model_validate(updated)
 
 
@@ -141,4 +146,5 @@ async def delete_evidence_route(
     if evidence is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence not found")
     await delete_evidence(db, evidence)
+    await db.commit()
     return {"ok": True}

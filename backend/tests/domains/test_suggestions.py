@@ -1272,3 +1272,14 @@ async def test_approve_mood_null_session_type_falls_back(client, db, auth_and_us
         await db.execute(select(MentalFitnessLog).where(MentalFitnessLog.user_id == user_id))
     ).scalar_one()
     assert log.session_type == "mood"  # fallback applied
+
+
+# ---- Declared effects ----
+
+
+async def test_dismiss_declares_suggestions_effect(client, seed_suggestions):
+    headers, _, s1, _, _ = seed_suggestions
+    res = await client.post(f"/api/suggestions/{s1.id}/dismiss", headers=headers)
+    assert res.status_code == 200, res.text
+    effects = res.headers.get("x-data-effects", "").split(",")
+    assert "suggestions" in effects

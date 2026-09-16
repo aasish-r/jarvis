@@ -31,4 +31,5 @@ async def confirm_health_suggestion_route(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
+    await db.commit()
     return {"occurrence": await serialize_occurrence(db, occurrence)}

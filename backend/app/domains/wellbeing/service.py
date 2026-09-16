@@ -18,6 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy import func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.core.time import day_bounds
 from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.models import (
@@ -572,6 +573,7 @@ async def wipe_user_data(db: AsyncSession, user_id: str) -> dict:
         delete(WellbeingDevice).where(WellbeingDevice.user_id == user_id)
     )
     await db.flush()
+    emit_effect("wellbeing")
 
     counts = {
         "events": int(events_result.rowcount or 0),

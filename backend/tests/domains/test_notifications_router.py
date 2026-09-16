@@ -80,6 +80,18 @@ async def test_delete_channel(client):
 
 
 @pytest.mark.asyncio
+async def test_enroll_channel_declares_notifications_effect(client):
+    headers = await _auth_headers(client)
+    response = await client.post(
+        "/api/notifications/enroll",
+        headers=headers,
+        json={"kind": "fcm", "token": "tok-effect", "platform": "android"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers.get("x-data-effects") == "notifications"
+
+
+@pytest.mark.asyncio
 async def test_vapid_public_key(client):
     headers = await _auth_headers(client)
     response = await client.get("/api/notifications/vapid-public-key", headers=headers)

@@ -83,6 +83,7 @@ async def create_brief_route(
             if owner.id != current_user.id
             else payload,
         )
+        await db.commit()
         return (
             await _shared_response(db, owner.id, brief, include_period_data=include_period_data)
             if owner.id != current_user.id
@@ -169,6 +170,7 @@ async def update_brief_route(
             if owner.id != current_user.id
             else payload,
         )
+        await db.commit()
         return (
             await _shared_response(db, owner.id, brief, include_period_data=include_period_data)
             if owner.id != current_user.id
@@ -198,6 +200,8 @@ async def regenerate_brief_route(
             return await _shared_response(
                 db, owner.id, brief, include_period_data=include_period_data
             )
-        return await regenerate_brief(db, owner.id, brief_id)
+        regenerated = await regenerate_brief(db, owner.id, brief_id)
+        await db.commit()
+        return regenerated
     except LookupError as exc:
         raise _error(exc) from exc

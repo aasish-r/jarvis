@@ -127,3 +127,21 @@ async def test_callback_connect_failure_redirects_with_exchange_failed(
     )
     assert response.status_code == 302
     assert response.headers["location"] == "/settings?gcal=error&reason=exchange_failed"
+
+
+@pytest.mark.asyncio
+async def test_calendar_selection_declares_gcal_effect(client):
+    register = await client.post(
+        "/api/auth/register",
+        json={"email": "gcal-effects@test.com", "password": "secret123", "name": "G"},  # pragma: allowlist secret
+    )
+    assert register.status_code == 200, register.text
+    headers = {"Authorization": f"Bearer {register.json()['token']}"}
+
+    response = await client.put(
+        "/api/gcal/calendars/selection",
+        headers=headers,
+        json={"calendar_ids": []},
+    )
+    assert response.status_code == 204, response.text
+    assert response.headers.get("x-data-effects") == "gcal"

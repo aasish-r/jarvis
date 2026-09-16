@@ -440,8 +440,8 @@ async def test_reorder_cross_band_logs_event(client, auth_headers):
 async def test_rebalance_triggers_when_gap_collapses(client, auth_headers):
     # Create A and B with default ranks 1024, 2048.
     a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
-    b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})
-    a_id, b_id = a.json()["id"], b.json()["id"]
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})
+    a_id = a.json()["id"]
 
     # Force the gap to collapse by repeatedly inserting a probe between A and B.
     probe_ids: list[str] = []
@@ -463,4 +463,9 @@ async def test_rebalance_triggers_when_gap_collapses(client, auth_headers):
     assert ranks == sorted(ranks)
     assert all(r > 0 for r in ranks)
     assert len(set(ranks)) == len(ranks)  # all unique
-    _ = (b_id, probe_ids)
+
+
+async def test_create_task_declares_tasks_effect(client, auth_headers):
+    res = await client.post("/api/tasks", headers=auth_headers, json={"title": "Declare me"})
+    assert res.status_code == 200, res.text
+    assert "tasks" in res.headers.get("x-data-effects", "").split(",")
