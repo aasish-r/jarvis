@@ -91,6 +91,7 @@ async def patch_attachment_route(
         )
     except LookupError:
         not_found("Attachment not found")
+    await db.commit()
     return HealthAttachmentResponse.model_validate(attachment)
 
 
@@ -119,6 +120,7 @@ async def create_occurrence_route(
         ) from None
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
     if result.review_candidate is not None:
         response.status_code = status.HTTP_200_OK
         return {
@@ -161,6 +163,7 @@ async def patch_occurrence_route(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
+    await db.commit()
     return await serialize_occurrence(db, occurrence, shared=owner.id != current_user.id)
 
 
@@ -181,6 +184,7 @@ async def delete_occurrence_route(
         not_found("Occurrence not found")
     except CannotWriteThroughMergedIssueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
 
 
 @router.patch("/issues/{issue_id}", response_model=HealthIssueResponse)
@@ -201,6 +205,7 @@ async def patch_issue_route(
         not_found("Issue not found")
     except CannotWriteThroughMergedIssueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
     return HealthIssueResponse.model_validate(issue)
 
 
@@ -280,6 +285,7 @@ async def resolve_issue_route(
         not_found("Issue not found")
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
     return HealthIssueResponse.model_validate(issue)
 
 
@@ -297,6 +303,7 @@ async def reopen_issue_route(
         not_found("Issue not found")
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
     return HealthIssueResponse.model_validate(issue)
 
 

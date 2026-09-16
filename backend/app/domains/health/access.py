@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.core.models import User
 from app.domains.health.models import HealthProfileAccess
 
@@ -107,6 +108,7 @@ async def invite_health_member(
         grant.revoked_at = None
         grant.invited_at = datetime.now()
     await db.flush()
+    emit_effect("health")
     return grant
 
 
@@ -128,6 +130,7 @@ async def accept_health_invitation(
     grant.status = "active"
     grant.accepted_at = datetime.now()
     await db.flush()
+    emit_effect("health")
     return grant
 
 
@@ -157,6 +160,7 @@ async def revoke_health_member(db: AsyncSession, owner_user_id: str, member_user
         raise LookupError("Health profile member not found")
     grant.revoked_at = datetime.now()
     await db.flush()
+    emit_effect("health")
 
 
 async def update_health_member_role(
@@ -173,6 +177,7 @@ async def update_health_member_role(
             raise ValueError("Invalid period access role")
         grant.period_role = period_role
     await db.flush()
+    emit_effect("health")
     return grant
 
 
@@ -186,6 +191,7 @@ async def set_period_role(
         raise LookupError("Health profile member not found")
     grant.period_role = period_role
     await db.flush()
+    emit_effect("health")
     return grant
 
 

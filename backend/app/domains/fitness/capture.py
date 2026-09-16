@@ -9,6 +9,7 @@ from app.ai.enrich import enrich_meal_extractions
 from app.ai.extraction import ExtractionEngine
 from app.ai.llm import LiteLLMClient
 from app.config import settings
+from app.core.effects import emit_effect
 from app.core.models import InputSource
 from app.domains.fitness.calories import preview_calories_from_parsed
 from app.domains.goals.service import list_goals
@@ -83,6 +84,8 @@ async def capture_text(
 
     src.extraction_status = "extracted"
     await db.flush()
+    emit_effect("fitness")
+    emit_effect("suggestions")
     return {
         "input_source": src,
         "suggestions": suggestions,

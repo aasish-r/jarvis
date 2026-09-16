@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.notifications.models import Notification, NotificationChannel
 
 
@@ -165,6 +166,7 @@ async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Not
         return None
     notification.read_at = datetime.now(UTC)
     await db.flush()
+    emit_effect("notifications")
     return notification
 
 
@@ -181,6 +183,7 @@ async def dismiss(db: AsyncSession, user_id: str, notification_id: str) -> Notif
         return None
     notification.dismissed_at = datetime.now(UTC)
     await db.flush()
+    emit_effect("notifications")
     return notification
 
 
@@ -201,11 +204,13 @@ async def enroll_channel(
         existing.kind = kind
         existing.platform = platform
         await db.flush()
+        emit_effect("notifications")
         return existing
 
     channel = NotificationChannel(user_id=user_id, kind=kind, token=token, platform=platform)
     db.add(channel)
     await db.flush()
+    emit_effect("notifications")
     return channel
 
 
@@ -228,4 +233,5 @@ async def remove_channel(db: AsyncSession, user_id: str, channel_id: str) -> boo
         return False
     await db.delete(channel)
     await db.flush()
+    emit_effect("notifications")
     return True

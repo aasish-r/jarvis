@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
+from app.core.effects import emit_effect
 from app.core.models import User
 from app.domains.health.access import resolve_period_profile
 from app.domains.health.models import MenstrualCycle
@@ -36,6 +37,7 @@ async def sync_route(
             ),
             detail=str(exc),
         ) from None
+    await db.commit()
     return {"ok": True, "cursor": request.cursor}
 
 
@@ -64,6 +66,8 @@ async def disconnect_route(
 
         sync.disconnected_at = datetime.now()
         await db.flush()
+    emit_effect("health")
+    await db.commit()
     return {"ok": True}
 
 

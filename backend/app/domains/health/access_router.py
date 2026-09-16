@@ -66,6 +66,7 @@ async def invite_health_access_route(
         grant = await invite_health_member(
             db, current_user.id, payload.email, payload.role, payload.period_role
         )
+        await db.commit()
         return await serialize_access(db, grant)
     except LookupError:
         # Keep unknown accounts indistinguishable from successful invite submissions.
@@ -91,6 +92,7 @@ async def update_health_access_route(
             payload.role,
             payload.period_role if "period_role" in payload.model_fields_set else None,
         )
+        await db.commit()
         return await serialize_access(db, grant)
     except LookupError:
         not_found("Health profile member not found")
@@ -110,6 +112,7 @@ async def revoke_health_access_route(
         not_found("Health profile member not found")
     try:
         await revoke_health_member(db, current_user.id, grant.member_user_id)
+        await db.commit()
     except LookupError:
         not_found("Health profile member not found")
 
@@ -134,6 +137,7 @@ async def accept_health_invitation_route(
         not_found("Health invitation not found")
     try:
         accepted = await accept_health_invitation(db, current_user.id, grant.owner_user_id)
+        await db.commit()
         return await serialize_access(db, accepted)
     except LookupError:
         not_found("Health invitation not found")

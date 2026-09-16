@@ -1213,3 +1213,17 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
     output = judge_logs[0].output_data
     assert output["skipped_pending"] == 1
     assert output["new_created"] == 0
+
+
+# ---- Declared effects ----
+
+
+async def test_save_declares_journal_effect(client, auth_headers):
+    res = await client.put(
+        "/api/journal/2026-05-01",
+        headers=auth_headers,
+        json={"text": "Had a good day today."},
+    )
+    assert res.status_code == 200, res.text
+    effects = res.headers.get("x-data-effects", "").split(",")
+    assert "journal" in effects

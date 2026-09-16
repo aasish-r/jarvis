@@ -188,6 +188,7 @@ async def create_task_route(
         task = await create_task(db, current_user.id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
     return TaskResponse.model_validate(task)
 
 
@@ -217,6 +218,7 @@ async def update_task_route(
         updated = await update_task(db, task, req.model_dump(exclude_unset=True))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
     return TaskResponse.model_validate(updated)
 
 
@@ -230,6 +232,7 @@ async def delete_task_route(
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     await delete_task(db, task)
+    await db.commit()
     return {"ok": True}
 
 
@@ -244,6 +247,7 @@ async def schedule_task_route(
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     updated = await schedule_task(db, task, req.scheduled_date, req.scheduled_time)
+    await db.commit()
     return TaskResponse.model_validate(updated)
 
 
@@ -257,6 +261,7 @@ async def start_task_route(
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     updated = await start_task(db, task)
+    await db.commit()
     return TaskResponse.model_validate(updated)
 
 
@@ -270,6 +275,7 @@ async def complete_task_route(
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     updated = await complete_task(db, task)
+    await db.commit()
     return TaskResponse.model_validate(updated)
 
 
@@ -285,6 +291,7 @@ async def skip_task_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     reason = req.reason if req else None
     updated = await skip_task(db, task, reason=reason)
+    await db.commit()
     return TaskResponse.model_validate(updated)
 
 
@@ -301,6 +308,7 @@ async def defer_task_route(
     new_date = req.new_date if req else None
     reason = req.reason if req else None
     updated = await defer_task(db, task, new_date=new_date, reason=reason)
+    await db.commit()
     return TaskResponse.model_validate(updated)
 
 
@@ -333,4 +341,5 @@ async def reorder_task_route(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     except LookupError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    await db.commit()
     return TaskResponse.model_validate(updated)

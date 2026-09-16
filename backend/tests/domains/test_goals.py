@@ -192,3 +192,44 @@ async def test_goals_are_user_scoped(client):
     assert goals1.json()[0]["name"] == "User1 Goal"
     assert len(goals2.json()) == 1
     assert goals2.json()[0]["name"] == "User2 Goal"
+
+
+# ---- Declared effects ----
+
+
+async def test_create_goal_declares_goals_effect(client, auth_headers):
+    response = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Declared goal", "category": "fitness"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers.get("x-data-effects") == "goals"
+
+
+async def test_update_goal_declares_goals_effect(client, auth_headers):
+    created = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Goal 1", "category": "fitness"},
+    )
+    goal_id = created.json()["id"]
+    response = await client.patch(
+        f"/api/goals/{goal_id}",
+        headers=auth_headers,
+        json={"name": "Updated Goal"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers.get("x-data-effects") == "goals"
+
+
+async def test_delete_goal_declares_goals_effect(client, auth_headers):
+    created = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Goal 1", "category": "fitness"},
+    )
+    goal_id = created.json()["id"]
+    response = await client.delete(f"/api/goals/{goal_id}", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert response.headers.get("x-data-effects") == "goals"

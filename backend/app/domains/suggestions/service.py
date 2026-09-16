@@ -13,6 +13,7 @@ from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ExtractedItem, TaskAction
 from app.config import settings
+from app.core.effects import emit_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
 from app.domains.events.schemas import GenericEventCreate
@@ -110,6 +111,7 @@ async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Sugge
     suggestion = Suggestion(user_id=user_id, **data)
     db.add(suggestion)
     await db.flush()
+    emit_effect("suggestions")
     logger.info("Suggestion created id=%s type=%s user=%s", suggestion.id, suggestion.type, user_id)
 
     # Push to Telegram (best-effort, non-blocking)
@@ -127,6 +129,7 @@ async def update_suggestion(db: AsyncSession, suggestion: Suggestion, data: dict
     for key, value in data.items():
         setattr(suggestion, key, value)
     await db.flush()
+    emit_effect("suggestions")
     await db.refresh(suggestion)
     return suggestion
 
@@ -150,6 +153,7 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
     suggestion.parsed_data = result.parsed_data
     suggestion.goal_id = result.goal_id
     await db.flush()
+    emit_effect("suggestions")
     logger.info("Reparse complete id=%s new_type=%s", suggestion.id, suggestion.type)
     await db.refresh(suggestion)
     return suggestion
@@ -160,6 +164,7 @@ async def dismiss_suggestion(db: AsyncSession, suggestion: Suggestion) -> None:
     suggestion.status = "dismissed"
     suggestion.resolved_at = datetime.now(UTC)
     await db.flush()
+    emit_effect("suggestions")
 
 
 async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_id: str) -> int:
@@ -175,6 +180,7 @@ async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_i
         s.status = "dismissed"
         s.resolved_at = datetime.now(UTC)
     await db.flush()
+    emit_effect("suggestions")
     logger.info(
         "Dismissed %d suggestions for input_source=%s user=%s",
         len(suggestions),
@@ -1080,6 +1086,7 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
         suggestion.user_id,
     )
     await db.flush()
+    emit_effect("suggestions")
     payload: dict = {
         "table": materializer.table,
         "id": result.record.id if result.record else None,
@@ -1111,6 +1118,7 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
                 continue
             processed += 1
     logger.info("Bulk action processed=%d user=%s", processed, user_id)
+    emit_effect("suggestions")
     return processed
 
 

@@ -81,6 +81,7 @@ async def update_planning_suggestion_route(
     if suggestion.type == "tomorrow_candidate" and parsed.get("prefer_tomorrow") is not True:
         raise HTTPException(status_code=422, detail="Tomorrow candidate must prefer tomorrow")
     updated = await update_suggestion(db, suggestion, {"parsed_data": parsed})
+    await db.commit()
     return SuggestionResponse.model_validate(updated)
 
 
@@ -100,6 +101,7 @@ async def update_suggestion_route(
     except Exception as exc:
         logger.warning("Suggestion reparse failed id=%s user=%s", suggestion_id, current_user.id)
         raise HTTPException(status_code=422, detail="Couldn't parse — try rephrasing") from exc
+    await db.commit()
     return SuggestionResponse.model_validate(updated)
 
 
@@ -114,6 +116,7 @@ async def dismiss_suggestion_route(
         logger.info("Suggestion not found id=%s user=%s", suggestion_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
     await dismiss_suggestion(db, suggestion)
+    await db.commit()
     return {"dismissed": True}
 
 
@@ -144,6 +147,7 @@ async def approve_suggestion_route(
         ) from exc
     except (ValidationError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="Invalid suggestion data") from exc
+    await db.commit()
     return {"approved": True, "created_record": created}
 
 
@@ -155,4 +159,5 @@ async def bulk_action_route(
 ):
     actions_dicts = [a.model_dump() for a in req.actions]
     processed = await bulk_action(db, current_user.id, actions_dicts)
+    await db.commit()
     return {"processed": processed}

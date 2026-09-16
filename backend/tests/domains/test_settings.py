@@ -36,6 +36,16 @@ async def test_update_push_level(client, auth_headers):
     assert res.json()["push_level"] == 5
 
 
+async def test_update_settings_declares_settings_effect(client, auth_headers):
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"push_level": 4},
+    )
+    assert res.status_code == 200
+    assert res.headers.get("x-data-effects") == "settings"
+
+
 async def test_update_enabled_widgets(client, auth_headers):
     res = await client.patch(
         "/api/settings",
