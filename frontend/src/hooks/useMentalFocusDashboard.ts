@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   completeFocusHabit,
   createFocusHabit,
@@ -34,56 +34,37 @@ export function useMentalFocusDashboard(date: string) {
   });
 }
 
-function useInvalidateMentalFocus(date: string) {
-  const qc = useQueryClient();
-  return () =>
-    qc.invalidateQueries({ queryKey: ["mental", "focus-overview", date] });
-}
-
 export function useToggleMentalFocusHabit(date: string) {
-  const invalidate = useInvalidateMentalFocus(date);
   return useMutation({
     mutationFn: ({ id, done }: { id: string; done: boolean }) =>
       done
         ? completeFocusHabit(id, date)
         : deleteFocusHabitCompletion(id, date),
-    onSuccess: () => {
-      void invalidate();
-    },
   });
 }
 
 export function useCreateMentalFocusHabit(date: string) {
-  const invalidate = useInvalidateMentalFocus(date);
   return useMutation({
+    mutationKey: ["mental", "focus-habit", "create", date],
     mutationFn: (body: {
       title: string;
       match_keywords?: string[];
       active?: boolean;
     }) => createFocusHabit(body),
-    onSuccess: () => {
-      void invalidate();
-    },
   });
 }
 
 export function usePatchMentalFocusHabit(date: string) {
-  const invalidate = useInvalidateMentalFocus(date);
   return useMutation({
+    mutationKey: ["mental", "focus-habit", "patch", date],
     mutationFn: ({ id, body }: { id: string; body: FocusHabitWrite }) =>
       patchFocusHabit(id, body),
-    onSuccess: () => {
-      void invalidate();
-    },
   });
 }
 
 export function useDeleteMentalFocusHabit(date: string) {
-  const invalidate = useInvalidateMentalFocus(date);
   return useMutation({
+    mutationKey: ["mental", "focus-habit", "delete", date],
     mutationFn: (id: string) => deleteFocusHabit(id),
-    onSuccess: () => {
-      void invalidate();
-    },
   });
 }
