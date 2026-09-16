@@ -110,8 +110,10 @@ class LogMealInput(BaseModel):
 
 
 class LogMealOutput(BaseModel):
-    log_id: str
+    log_id: str | None = None
     summary: str
+    needs_clarification: bool = False
+    question: str | None = None
 
 
 @typed_runner(LogMealInput)
@@ -148,7 +150,16 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
             notes=params.notes,
         )
         if is_low_quality_meal_extraction(parsed):
-            raise ValueError("Could not calculate this meal's nutrition reliably.")
+            output = LogMealOutput(
+                summary=f"Not logged — need a portion or calories for: {params.description}",
+                needs_clarification=True,
+                question=(
+                    f"I couldn't reliably estimate the calories for: {params.description}. "
+                    "How much did you have (grams or a portion size), or roughly how many "
+                    "calories was it?"
+                ),
+            )
+            return CapabilityResult(output=output.model_dump())
         log = await confirm_meal_with_ingredients(
             context.db, context.user_id, parsed, source_id=None, log_date=day
         )

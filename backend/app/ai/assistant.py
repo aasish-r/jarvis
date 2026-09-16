@@ -53,7 +53,14 @@ ASSISTANT_SYSTEM_PROMPT = (
     "means the action is waiting for the user to approve it in the confirmation card, so "
     "ask them to confirm rather than saying it is done; a 'blocked' result means the user "
     "has destructive actions turned off. When a tool reports a change it made, tell the "
-    "user concretely what changed."
+    "user concretely what changed. When a request is ambiguous or a required detail is "
+    "missing, ask exactly one short follow-up question and then stop; never invent values, "
+    "especially nutrition numbers. If a tool result has needs_clarification true, nothing "
+    "was saved: ask the user the question it returned and do not say the item was logged, "
+    "saved, or done. To edit a meal the "
+    'user refers to loosely ("this meal", "my lunch"), first call nutrition__log to find '
+    "the meal and its id, then call nutrition__update_log with that id. After editing a "
+    "meal, say which meal changed and to what."
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused

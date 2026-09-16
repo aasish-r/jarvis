@@ -29,6 +29,7 @@ from app.ai.capabilities.nutrition import (
     UpdateNutritionLogInput,
 )
 from app.ai.capabilities.sleep import LogSleepInput, SleepSummaryInput
+from app.ai.food_lookup import LookupResult
 from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
@@ -370,6 +371,57 @@ async def test_nutrition_log_capability_calculates_nutrients_from_description(
 
 
 @pytest.mark.asyncio
+async def test_nutrition_log_meal_asks_for_clarification_instead_of_writing(
+    db, sample_user, monkeypatch
+):
+    async def extract_meal(*_args, **_kwargs):
+        return FullExtractionResult(
+            items=[
+                ExtractedItem(
+                    type="meal",
+                    body_text="1 gobblygook of zorblax",
+                    parsed_data={
+                        "meal_type": "lunch",
+                        "description": "1 gobblygook of zorblax",
+                        "ingredients": [
+                            {
+                                "raw_text": "1 gobblygook of zorblax",
+                                "name": "zorblax",
+                                "qty": 1,
+                                "unit": "gobblygook",
+                            }
+                        ],
+                    },
+                    confidence=0.4,
+                )
+            ]
+        )
+
+    async def unresolved_lookup(_self, name):
+        return LookupResult(
+            food_item=None,
+            source="unresolved",
+            confidence="low",
+            issue=f"{name}: lookup failed",
+        )
+
+    monkeypatch.setattr("app.ai.extractors.meal.MealExtractor.extract", extract_meal)
+    monkeypatch.setattr("app.ai.food_lookup.FoodLookup.resolve", unresolved_lookup)
+
+    capability = _registry().get("nutrition.log_meal")
+    result = await capability.run(
+        _context(db, sample_user.id),
+        LogMealInput(description="1 gobblygook of zorblax", meal_type="lunch"),
+    )
+
+    assert await _rows(db, NutritionLog, sample_user.id) == []
+    assert result.undo is None
+    assert result.views == []
+    assert result.output["needs_clarification"] is True
+    assert result.output["question"]
+
+
+@pytest.mark.asyncio
 async def test_nutrition_update_log_edits_a_meal_and_is_undoable(db, sample_user):
     log = NutritionLog(
         user_id=sample_user.id,
@@ -395,6 +447,31 @@ async def test_nutrition_update_log_edits_a_meal_and_is_undoable(db, sample_user
     assert result.undo.params["log_id"] == log.id
     assert result.undo.params["description"] == "Chicken salad"
     assert [v.component_id for v in result.views] == ["nutrition.log"]
+
+
+@pytest.mark.asyncio
+async def test_nutrition_update_log_can_move_a_meal_to_another_type(db, sample_user):
+    log = NutritionLog(
+        user_id=sample_user.id,
+        date=date.today(),
+        meal_type="lunch",
+        description="Chicken salad",
+        status="confirmed",
+    )
+    db.add(log)
+    await db.flush()
+
+    capability = _registry().get("nutrition.update_log")
+    result = await capability.run(
+        _context(db, sample_user.id),
+        UpdateNutritionLogInput(log_id=log.id, meal_type="dinner"),
+    )
+
+    await db.refresh(log)
+    assert log.meal_type == "dinner"
+    assert [v.component_id for v in result.views] == ["nutrition.log"]
+    assert result.undo is not None
+    assert result.undo.params["meal_type"] == "lunch"
 
 
 @pytest.mark.asyncio
