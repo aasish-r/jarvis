@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GoalResponse } from "../types/goals";
-import type { GCalEvent, PlannerDigitalWellbeing, ProposedBlock as ProposedBlockType, SlotCreateRequest, SlotUpdateRequest, TimeBlockOut } from "../types/planner";
+import type {
+  GCalEvent,
+  PlannerDigitalWellbeing,
+  ProposedBlock as ProposedBlockType,
+  RecurrenceScope,
+  SlotCreateRequest,
+  SlotUpdateRequest,
+  TimeBlockOut,
+} from "../types/planner";
 import { formatLocalDate } from "../lib/dates";
 import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
 import { timeToPixel } from "../lib/timeGrid";
@@ -17,9 +25,10 @@ interface Props {
   digitalWellbeing?: PlannerDigitalWellbeing;
   selectedDate: string;
   onCreateSlot?: (data: SlotCreateRequest) => void;
-  onDeleteBlock?: (id: string) => void;
+  onDeleteBlock?: (id: string, scope?: RecurrenceScope) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
   onUpdateBlock?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
+  onCompleteBlock?: (id: string) => void;
   finishedBlockId?: string | null;
   onFinishedEditorClosed?: () => void;
   onFinishedSlotUpdate?: (id: string, data: SlotUpdateRequest) => Promise<void>;
@@ -52,6 +61,7 @@ export function TimeGrid({
   onDeleteBlock,
   onResizeBlock,
   onUpdateBlock,
+  onCompleteBlock,
   finishedBlockId,
   onFinishedEditorClosed,
   onFinishedSlotUpdate,
@@ -274,6 +284,7 @@ export function TimeGrid({
                 ? onFinishedSlotUpdate
                 : onUpdateBlock
             }
+            onComplete={onCompleteBlock}
             openEditor={finishedBlockId === block.id}
             onFinishedEditorClosed={onFinishedEditorClosed}
             now={now}

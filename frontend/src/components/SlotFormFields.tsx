@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { lifeAreaLabel } from "../lib/lifeArea";
+import { cadenceLabel, defaultRecurrence } from "../lib/recurrence";
 import type { GoalResponse } from "../types/goals";
+import type { RecurrenceInput } from "../types/planner";
 import { Input, Select } from "../ui";
 import { GoalLinkPicker } from "./GoalLinkPicker";
+import { RepeatEditor } from "./RepeatEditor";
 import { TaskLinkPicker } from "./TaskLinkPicker";
 import {
   LIFE_AREAS,
@@ -29,6 +33,17 @@ export function SlotFormFields({
   otherLinkedIds,
   titlePlaceholder,
 }: SlotFormFieldsProps) {
+  const hasLinkedTasks = form.selectedTaskIds.length > 0;
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const [repeatDraft, setRepeatDraft] = useState<RecurrenceInput>(
+    () => form.recurrence ?? defaultRecurrence(form.slotDate),
+  );
+
+  const openRepeat = () => {
+    setRepeatDraft(form.recurrence ?? defaultRecurrence(form.slotDate));
+    setRepeatOpen(true);
+  };
+
   return (
     <>
       <label className="mb-2 block text-tiny font-medium text-text-muted">
@@ -130,7 +145,50 @@ export function SlotFormFields({
         </p>
       )}
 
-      {showTaskPicker && (
+      {!hasLinkedTasks && (
+        <div className="mb-3">
+          {!repeatOpen ? (
+            <button
+              type="button"
+              aria-label="Repeat"
+              onClick={openRepeat}
+              className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-tiny text-text-primary transition-colors hover:border-accent-gold-pale"
+            >
+              <span className="text-micro uppercase tracking-label text-text-dim">
+                Repeat
+              </span>
+              <span>
+                {form.recurrence
+                  ? `↻ ${cadenceLabel(form.recurrence)}`
+                  : "Does not repeat"}
+              </span>
+            </button>
+          ) : (
+            <RepeatEditor
+              value={repeatDraft}
+              startDate={form.slotDate}
+              onChange={setRepeatDraft}
+              onSave={() => {
+                form.setRecurrence(repeatDraft);
+                setRepeatOpen(false);
+              }}
+              onRemove={() => {
+                form.setRecurrence(null);
+                setRepeatOpen(false);
+              }}
+              onCancel={() => setRepeatOpen(false)}
+            />
+          )}
+        </div>
+      )}
+
+      {hasLinkedTasks && (
+        <p className="mb-3 text-tiny italic text-text-dim">
+          Repeating slots can&apos;t link tasks yet. Unlink tasks to add a repeat.
+        </p>
+      )}
+
+      {showTaskPicker && !form.recurrence && (
         <div className="mb-3">
           <TaskLinkPicker
             tasks={form.pickerTasks}
@@ -139,6 +197,12 @@ export function SlotFormFields({
             otherLinkedIds={otherLinkedIds}
           />
         </div>
+      )}
+
+      {showTaskPicker && form.recurrence && (
+        <p className="mb-3 text-tiny italic text-text-dim">
+          Tasks can&apos;t be linked to a repeating slot yet.
+        </p>
       )}
 
       <div className="mb-3">

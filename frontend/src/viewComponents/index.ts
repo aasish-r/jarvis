@@ -1,4 +1,8 @@
 import { ConfirmationCard, type ConfirmationPayload } from "./ConfirmationCard";
+import {
+  DayCalendarPane,
+  type DayCalendarPanePayload,
+} from "./DayCalendarPane";
 import { DeficitView, type DeficitPayload } from "./DeficitView";
 import { DayPlanView, type DayPlanViewPayload } from "./DayPlanView";
 import { GoalListView, type GoalListViewPayload } from "./GoalListView";
@@ -28,6 +32,7 @@ export * from "./TaskTodayView";
 export * from "./GoalListView";
 export * from "./GuidelineListView";
 export * from "./ConfirmationCard";
+export * from "./DayCalendarPane";
 export * from "./DayPlanView";
 export * from "./ViewActionsContext";
 export * from "./WorkspaceView";
@@ -105,6 +110,19 @@ function registerDefaultViewComponents(): void {
       create_slot: { capability: "planner.create_slot", label: "Create slot" },
       update_slot: { capability: "planner.update_slot", label: "Update slot" },
       delete_slot: { capability: "planner.delete_slot", label: "Delete slot" },
+    },
+  });
+  registerViewComponent<DayCalendarPanePayload>({
+    id: "planner.dayCalendar",
+    title: "Your day",
+    form: "pane",
+    component: DayCalendarPane,
+    actions: {
+      complete: { capability: "planner.complete_slot", label: "Complete" },
+      update_slot: { capability: "planner.update_slot", label: "Update slot" },
+      delete_slot: { capability: "planner.delete_slot", label: "Delete slot" },
+      create_slot: { capability: "planner.create_slot", label: "Create slot" },
+      finish_focus: { capability: "planner.finish_focus", label: "End focus" },
     },
   });
   registerViewComponent<GoalListViewPayload>({

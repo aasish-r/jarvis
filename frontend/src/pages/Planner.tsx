@@ -1,6 +1,8 @@
 import type { DragEndEvent } from "@dnd-kit/core";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -10,6 +12,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
+import { RecurrenceScopeDialog } from "../components/RecurrenceScopeDialog";
 import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
 import { PlanErrorCard } from "../components/PlanErrorCard";
 import { PlanLoadingOverlay } from "../components/PlanLoadingOverlay";
@@ -19,6 +22,8 @@ import { ReasoningRail } from "../components/ReasoningRail";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
+import { ToastContext } from "../ui/useToast";
+import { useViewActions } from "../viewComponents";
 import { useAiPlan } from "../hooks/useAiPlan";
 import { useAuth } from "../hooks/useAuth";
 import { useDayPlan } from "../hooks/useDayPlan";
@@ -33,6 +38,8 @@ import { DayPlanView, getViewComponent } from "../viewComponents";
 import type { LifeArea } from "../types/api";
 import type {
   AiPlanResponse,
+  CompletionOut,
+  RecurrenceScope,
   SlotCreateRequest,
   SlotUpdateRequest,
   TaskSummaryOut,
@@ -98,8 +105,16 @@ export function Planner() {
   );
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
-  const { createSlot, updateSlot, updateSlotAsync, deleteSlot } =
-    usePlannerSlots(selectedDate);
+  const {
+    createSlot,
+    updateSlot,
+    updateSlotAsync,
+    deleteSlot,
+    completeSlotAsync,
+  } = usePlannerSlots(selectedDate);
+  const queryClient = useQueryClient();
+  const viewActions = useViewActions();
+  const showToast = useContext(ToastContext);
   const {
     startFocus,
     finishFocus,
@@ -173,6 +188,7 @@ export function Planner() {
     return visible;
   }, [proposal, lifeAreaFilter]);
 
+  const [deleteTarget, setDeleteTarget] = useState<TimeBlockOut | null>(null);
   const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<
     number | null
   >(null);
@@ -357,6 +373,82 @@ export function Planner() {
     [selectedDate, createSlot, updateSlot],
   );
 
+  const handleDeleteBlock = useCallback(
+    (id: string, scope?: RecurrenceScope) => {
+      const block = (dayPlan?.scheduled_blocks ?? []).find(
+        (item) => item.id === id,
+      );
+      if (!scope && block?.series_id) {
+        setDeleteTarget(block);
+        return;
+      }
+      deleteSlot(id, scope);
+    },
+    [dayPlan?.scheduled_blocks, deleteSlot],
+  );
+
+  const handleCompleteBlock = useCallback(
+    async (blockId: string) => {
+      try {
+        if (viewActions) {
+          const result = await viewActions.invokeAction(
+            "planner.dayCalendar",
+            "complete",
+            { block_id: blockId },
+          );
+          if (result.status === "pending") {
+            showToast?.({ message: "Confirm this in the panel to finish." });
+            return;
+          }
+          if (result.status === "blocked") {
+            showToast?.({
+              message: result.message || "That slot can't be completed.",
+              tone: "danger",
+            });
+            return;
+          }
+          const output = (result.output ?? {}) as Partial<CompletionOut>;
+          await queryClient.invalidateQueries({
+            queryKey: ["dayPlan", selectedDate],
+          });
+          const summary =
+            typeof output.summary === "string"
+              ? output.summary
+              : "Done — that counts.";
+          const milestone =
+            typeof output.milestone === "string" ? output.milestone : null;
+          showToast?.({
+            message: milestone ? `${summary} ${milestone}` : summary,
+          });
+          return;
+        }
+
+        if (!completeSlotAsync) return;
+        const completion = await completeSlotAsync(blockId);
+        await queryClient.invalidateQueries({
+          queryKey: ["dayPlan", selectedDate],
+        });
+        showToast?.({
+          message: completion.milestone
+            ? `${completion.summary} ${completion.milestone}`
+            : completion.summary,
+        });
+      } catch {
+        showToast?.({
+          message: "Couldn't mark that done. Try again.",
+          tone: "danger",
+        });
+      }
+    },
+    [
+      viewActions,
+      showToast,
+      queryClient,
+      selectedDate,
+      completeSlotAsync,
+    ],
+  );
+
   if (loading || !dayPlan) {
     return (
       <div className="flex h-full min-h-0 items-center justify-center">
@@ -505,11 +597,12 @@ export function Planner() {
                 selectedDate={selectedDate}
                 goals={goals}
                 onCreateSlot={createSlot}
-                onDeleteBlock={deleteSlot}
+                onDeleteBlock={handleDeleteBlock}
                 onResizeBlock={(id, newEndsAt) =>
                   updateSlot({ id, data: { ends_at: newEndsAt } })
                 }
                 onUpdateBlock={(id, data) => updateSlot({ id, data })}
+                onCompleteBlock={handleCompleteBlock}
                 finishedBlockId={finishedBlockId}
                 onFinishedEditorClosed={() => setFinishedBlockId(null)}
                 onFinishedSlotUpdate={handleFinishedSlotUpdate}
@@ -573,6 +666,21 @@ export function Planner() {
             onDismiss={handleDismissSetup}
           />
         </div>
+      )}
+
+      {/* Scope question when deleting a recurring occurrence */}
+      {deleteTarget && (
+        <RecurrenceScopeDialog
+          open
+          action="delete"
+          occurrenceDate={deleteTarget.starts_at.slice(0, 10)}
+          occurrenceTime={deleteTarget.starts_at.slice(11, 16)}
+          onSelect={(scope) => {
+            deleteSlot(deleteTarget.id, scope);
+            setDeleteTarget(null);
+          }}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
 
       {/* Feedback modal for reject reason capture (mounted only when active) */}

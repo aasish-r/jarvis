@@ -12,6 +12,29 @@ export type EffortCategory =
   | "social"
   | "exercise";
 
+// ---- Recurring slot series ----
+
+export type RecurrenceFreq = "daily" | "weekly" | "monthly";
+export type RecurrenceScope = "this" | "following" | "all";
+
+/** 0 = Monday … 6 = Sunday, matching the backend `dow_mask`. */
+export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface RecurrenceInput {
+  freq: RecurrenceFreq;
+  interval: number;
+  weekdays: number[];
+  month_day: number | null;
+  until: string | null;
+  count: number | null;
+}
+
+/** The rule echoed back on a materialized occurrence. */
+export interface RecurrenceOut extends RecurrenceInput {
+  start_date?: string | null;
+  end_date?: string | null;
+}
+
 // ---- Planner API types (Phase 10 — DayPlan boundary) ----
 
 export interface TaskSummaryOut {
@@ -41,6 +64,38 @@ export interface TimeBlockOut {
   tasks: TaskSummaryOut[];
   reality?: RealityBlock | null;
   feedback?: SessionFeedbackOut | null;
+  series_id?: string | null;
+  recurrence?: RecurrenceOut | null;
+}
+
+export interface CompletionOut {
+  slot: TimeBlockOut;
+  summary: string;
+  done_today: number;
+  planned_today: number;
+  milestone: string | null;
+}
+
+export interface MomentumDay {
+  date: string;
+  showed_up: boolean;
+}
+
+export interface MomentumSeriesEffort {
+  series_id: string;
+  title: string;
+  cadence: string;
+  done: number;
+  planned: number;
+}
+
+export interface MomentumOut {
+  date: string;
+  window_days: number;
+  days_shown_up: number;
+  days: MomentumDay[];
+  series_effort: MomentumSeriesEffort[];
+  quiet_week: boolean;
 }
 
 export type SessionMissedReason =
@@ -171,6 +226,7 @@ export interface SlotCreateRequest {
   notes?: string | null;
   task_ids?: string[];
   goal_id?: string | null;
+  recurrence?: RecurrenceInput | null;
 }
 
 export interface SlotUpdateRequest {
@@ -183,6 +239,10 @@ export interface SlotUpdateRequest {
   notes?: string | null;
   task_ids?: string[] | null;
   goal_id?: string | null;
+  recurrence?: RecurrenceInput | null;
+  scope?: RecurrenceScope;
+  clear_recurrence?: boolean;
+  occurrence_date?: string;
 }
 
 // ---- AI Day Planner types (Phase 11) ----

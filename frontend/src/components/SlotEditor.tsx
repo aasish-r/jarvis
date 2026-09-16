@@ -1,7 +1,13 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { GoalResponse } from "../types/goals";
-import type { SlotUpdateRequest, TaskSummaryOut, TimeBlockOut } from "../types/planner";
+import type {
+  RecurrenceScope,
+  SlotUpdateRequest,
+  TaskSummaryOut,
+  TimeBlockOut,
+} from "../types/planner";
 import { Button, IconButton } from "../ui";
+import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { SlotFormFields } from "./SlotFormFields";
 import {
   EDIT_BLOCK_TYPES,
@@ -18,7 +24,7 @@ interface SlotEditorProps {
   goals: GoalResponse[];
   otherLinkedIds?: Set<string>;
   onUpdate: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, scope?: RecurrenceScope) => void;
   onClose: () => void;
 }
 
@@ -32,11 +38,33 @@ export function SlotEditor({
   onDelete,
   onClose,
 }: SlotEditorProps) {
+  const scopeResolveRef = useRef<
+    ((scope: RecurrenceScope | null) => void) | null
+  >(null);
+  const [scopeOpen, setScopeOpen] = useState(false);
+
+  const requestScope = useCallback(
+    () =>
+      new Promise<RecurrenceScope | null>((resolve) => {
+        scopeResolveRef.current = resolve;
+        setScopeOpen(true);
+      }),
+    [],
+  );
+
+  const settleScope = useCallback((scope: RecurrenceScope | null) => {
+    setScopeOpen(false);
+    const resolve = scopeResolveRef.current;
+    scopeResolveRef.current = null;
+    resolve?.(scope);
+  }, []);
+
   const form = useSlotForm({
     mode: "edit",
     tasks,
     block,
     onUpdate,
+    requestScope: block.series_id ? requestScope : undefined,
     onClose,
   });
 
@@ -61,6 +89,7 @@ export function SlotEditor({
   // Click-outside handler
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
+      if (scopeOpen) return; // the scope dialog owns the click
       if (ref.current && !ref.current.contains(e.target as Node)) {
         onClose();
       }
@@ -73,7 +102,7 @@ export function SlotEditor({
       clearTimeout(timer);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [onClose, ref]);
+  }, [onClose, ref, scopeOpen]);
 
   // Close on Escape
   useEffect(() => {
@@ -135,6 +164,15 @@ export function SlotEditor({
           </Button>
         </div>
       </form>
+
+      <RecurrenceScopeDialog
+        open={scopeOpen}
+        action="edit"
+        occurrenceDate={block.starts_at.slice(0, 10)}
+        occurrenceTime={formatTime(block.starts_at)}
+        onSelect={(scope) => settleScope(scope)}
+        onClose={() => settleScope(null)}
+      />
     </div>
   );
 }

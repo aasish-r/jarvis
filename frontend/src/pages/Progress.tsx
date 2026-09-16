@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { listGoals } from "../api/goals";
 import { getTransformationCalendar } from "../api/progress";
 import { ProgressTransformationCalendar } from "../components/ProgressTransformationCalendar";
+import { ShowingUpCard } from "../components/ShowingUpCard";
+import { useAuth } from "../hooks/useAuth";
 import { monthWindow } from "../lib/progressCalendar";
 import type { GoalResponse } from "../types/goals";
 import type { TransformationCalendarResponse } from "../types/progress";
@@ -17,6 +19,7 @@ function isActiveGoal(goal: GoalResponse) {
 }
 
 export function Progress() {
+  const { user } = useAuth();
   const goalsQ = useQuery({
     queryKey: ["goals"],
     queryFn: listGoals,
@@ -110,6 +113,9 @@ export function Progress() {
         <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-6">
           Progress
         </h1>
+        <div className="mb-6">
+          <ShowingUpCard enabled={Boolean(user)} />
+        </div>
         <p className="text-sm text-text-dim italic">
           Create a goal to start tracking your progress.
         </p>
@@ -193,6 +199,10 @@ export function Progress() {
             </label>
           )}
         </div>
+      </div>
+
+      <div className="mb-6">
+        <ShowingUpCard enabled={Boolean(user)} />
       </div>
 
       <ProgressTransformationCalendar
