@@ -7,6 +7,8 @@ export function useFocusSession(date: string) {
   const queryKey = ["dayPlan", date];
 
   const refresh = (block: TimeBlockOut) => {
+    // The server declares a dayPlan effect on the response; this merge just
+    // makes the running session visible before the refetch lands.
     queryClient.setQueryData<DayPlan>(queryKey, (old) => {
       if (!old) return old;
       const hasBlock = old.scheduled_blocks.some(({ id }) => id === block.id);
@@ -17,7 +19,6 @@ export function useFocusSession(date: string) {
           : [...old.scheduled_blocks, block],
       };
     });
-    queryClient.invalidateQueries({ queryKey });
   };
 
   const start = useMutation({
