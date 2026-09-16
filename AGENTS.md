@@ -15,6 +15,10 @@
 - Planner calendar interactions should follow the existing warm Jarvis frontend styling.
 - The planner time grid uses 48px per 30-minute row; 15-minute blocks render at 24px and should not be visually clamped to 30 minutes.
 - Committed daily-plan blocks use existing slot create, update, and delete endpoints separately from AI proposal accept/reject flow.
+- Recurring slots are a `slot_series` with per-occurrence exceptions (`this` / `following` / `all`); occurrences are ordinary `time_blocks` materialized lazily. Recurring slots don't link tasks in v1.
+- Slot completion is witness-first: a gold filled state plus one witness line, with momentum only on Progress. No streaks, points, currency, or red/amber absences.
+- A Pane may mount its own `DndContext`; the day-calendar Pane supports move/resize. This supersedes the old "DnD is Workspace-only" rule.
+- Frontend and CI run on Node 24 (`.nvmrc`, `Dockerfile`, `package.json` engines, and the GitHub Actions majors).
 
 ## Agent skills
 

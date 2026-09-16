@@ -16,6 +16,7 @@ The user can see *why* their day went the way it did — across food, training, 
 - ✅ v1.0 — Transparent Calorie Computation Editor (2026-05-20) — ingredient-level edit + portion math
 - ✅ v1.5 — Digital Wellbeing Sensor (2026-05-21) — Chrome extension + `wellbeing` domain + AI grounding
 - ✅ v2.0a — Daily Planner — Planning Layer (2026-05-27) — task scheduling + guidelines + GCal + AI day planner
+- ✅ v2.0b — Recurring Slots, Completion & Momentum (2026-09-16) — Google-style recurring series with exceptions, one-tap completion with witness copy, chat-driven planning/focus, day-calendar Pane, forgiving momentum on Progress
 
 **Codebase:** ~65k LOC (41k Python + 24k TypeScript + Chrome extension)
 **Stack:** FastAPI, SQLAlchemy async, SQLite, React 19, Vite 8, Tailwind 4, LiteLLM, Chrome MV3
@@ -31,7 +32,7 @@ The user can see *why* their day went the way it did — across food, training, 
 - `events/` — generic JSON event stream
 - `wellbeing/` — browser attention via Chrome extension
 - `guidelines/` — time budgets + rules (soft/hard), consumer contract: `list_guidelines(db, user_id, status='active')`
-- `planner/` — `time_blocks` + junction, `compute_day()` single read-boundary, slot CRUD, AI day planner + validator
+- `planner/` — `time_blocks` + junction, `compute_day()` single read-boundary, slot CRUD, slot series + recurrence, completion, momentum, focus sessions, AI day planner + validator
 - `audit/` — AI audit logs
 - `weekly_summaries/` — composite weekly view
 
@@ -75,6 +76,14 @@ The user can see *why* their day went the way it did — across food, training, 
 - ✓ GCAL-01..08: Google Calendar OAuth (connect, picker, disconnect, refresh, reauth, cancelled/all-day) — v2.0a
 - ✓ PLAN-01..10: Planner page (time grid, drag-to-schedule, resize, move, delete, nav, empty states, compute_day) — v2.0a
 - ✓ AIPLAN-01..08: AI day planner (Plan my day, context assembly, validator post-pass, proposal UI, reasoning, error state, audit) — v2.0a
+
+**v2.0b — Recurring Slots, Completion & Momentum:**
+- ✓ RECUR-01..08: `slot_series` + lazy occurrence materialization; daily / weekly-by-weekday / monthly; end by date or count; `↻` cadence chip
+- ✓ RECUR-09..11: Google-style edit scopes — This slot / This and following / All slots — with past done/missed occurrences never rewritten
+- ✓ DONE-01..05: one-tap completion, gold filled state, witness summary with done/planned counts, milestone line, undo via the trust spine
+- ✓ MOM-01..04: Progress "Showing up" (rolling 7-day), per-series effort bars, quiet-week line; no streaks, points, or red absences
+- ✓ CHAT-01..06: `planner.show_day` / `complete_slot` / `start_focus` / `finish_focus` capabilities; `planner.dayCalendar` Pane with move/resize and a focus pill
+- ✓ CI-01: frontend + CI build on Node 24 (`.nvmrc`, Dockerfile, GitHub Actions majors on node24)
 
 ### Active
 
@@ -129,6 +138,11 @@ The user can see *why* their day went the way it did — across food, training, 
 | Proposals in localStorage (not backend table) | Simple stateless model; unlimited re-runs without cleanup | ✓ Good (v2.0a) |
 | paper.design as single UI design authority | Consistency across 6 UI phases without drift | ✓ Good (v2.0a) |
 | Enforced design system (`src/ui` primitives + local ESLint `design-system/no-off-system-utilities`) | Future components/copy stay consistent without manual review; lint rejects off-system palette, raw hex, arbitrary type, off-system radius/shadow | ✓ Good (2026-09-11) |
+| `slot_series` table + lazy occurrence materialization (not virtual recurrence) | Per-occurrence status/feedback/notifications stay ordinary `time_blocks` rows; partial unique index makes materialization idempotent | ✓ Good (2026-09-16) |
+| Witness-first momentum, no streaks/points/punishment | Research note (`docs/product/research/2026-09-16-gamification-patterns.md`) shows even Duolingo/Loop added freeze/gradient mechanics because rigid chains demotivate; fits the design system's "witness, don't measure" | ✓ Good (2026-09-16) |
+| Recurring slots don't link tasks in v1 | A task carries one `scheduled_date` and cannot mirror to every occurrence | ✓ Good (2026-09-16) |
+| Pane may mount its own `DndContext` | Supersedes the chat-first "DnD is Workspace-only" rule; the day-calendar Pane needs move/resize beside the Conversation | ✓ Good (2026-09-16) |
+| Node 24 (latest LTS) for frontend + CI | Node 20 is EOL-adjacent and actions emitted deprecation warnings; all current action majors run on node24 | ✓ Good (2026-09-16) |
 
 ## Seeds for Next Milestone
 
@@ -157,4 +171,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-09-11 after design-system migration*
+*Last updated: 2026-09-16 after recurring slots + momentum (v2.0b)*
