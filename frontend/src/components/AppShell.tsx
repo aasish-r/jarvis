@@ -99,7 +99,9 @@ function SidePanel({ workspace }: { workspace: ReactNode }) {
   if (workspace) {
     return (
       <aside className="flex min-w-0 flex-1 bg-bg-rail">
-        <div className="min-h-0 min-w-0 flex-1">{workspace}</div>
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          {workspace}
+        </div>
       </aside>
     );
   }
