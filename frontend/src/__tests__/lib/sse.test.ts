@@ -42,6 +42,30 @@ describe("parseSseFrame", () => {
     expect(parseSseFrame("event: view\ndata: {}")).toBeNull();
   });
 
+  it("parses a data_changed event carrying declared effects", () => {
+    const frame = [
+      "event: data_changed",
+      'data: {"type":"data_changed","effects":["dayPlan:2026-09-16","tasks"]}',
+    ].join("\n");
+
+    expect(parseSseFrame(frame)).toEqual({
+      type: "data_changed",
+      effects: ["dayPlan:2026-09-16", "tasks"],
+    });
+  });
+
+  it("drops non-string entries from a data_changed payload", () => {
+    const frame = [
+      "event: data_changed",
+      'data: {"type":"data_changed","effects":["tasks",3,null]}',
+    ].join("\n");
+
+    expect(parseSseFrame(frame)).toEqual({
+      type: "data_changed",
+      effects: ["tasks"],
+    });
+  });
+
   it("returns null for unknown event names", () => {
     expect(parseSseFrame("event: heartbeat\ndata: {}")).toBeNull();
   });
