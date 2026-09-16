@@ -51,6 +51,7 @@ async def create_fitness_log_route(
     db: AsyncSession = Depends(get_db),
 ):
     log = await create_fitness_log(db, current_user.id, req.model_dump(exclude_unset=True))
+    await db.commit()
     return FitnessResponse.model_validate(log)
 
 
@@ -83,6 +84,7 @@ async def update_fitness_log_route(
             status_code=status.HTTP_409_CONFLICT, detail="Imported workouts cannot be edited"
         )
     updated = await update_fitness_log(db, log, req.model_dump(exclude_unset=True))
+    await db.commit()
     return FitnessResponse.model_validate(updated)
 
 
@@ -165,6 +167,7 @@ async def capture_route(
             status_code=500,
             detail={"error": "extraction_failed", "message": str(exc)},
         ) from exc
+    await db.commit()
     return FitnessCaptureResponse(
         input_source_id=out["input_source"].id,
         suggestions=[CaptureSuggestion.model_validate(s) for s in out["suggestions"]],
@@ -193,6 +196,7 @@ async def post_weight_route(
         notes=req.notes,
         replace_source=True,
     )
+    await db.commit()
     return WeightLogResponse.model_validate(log)
 
 
@@ -211,4 +215,5 @@ async def delete_fitness_log_route(
             status_code=status.HTTP_409_CONFLICT, detail="Imported workouts cannot be deleted"
         )
     await delete_fitness_log(db, log)
+    await db.commit()
     return {"ok": True}

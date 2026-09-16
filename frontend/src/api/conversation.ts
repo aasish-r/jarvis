@@ -3,6 +3,7 @@ import type {
   Conversation,
   ConversationEvent,
   InvokeActionResult,
+  ViewReference,
 } from "../types/conversation";
 import api from "./client";
 
@@ -19,6 +20,7 @@ export async function clearConversation(): Promise<Conversation> {
 export interface PendingActionResolution {
   status: string;
   message_id?: string;
+  views?: ViewReference[];
 }
 
 export async function approvePendingAction(

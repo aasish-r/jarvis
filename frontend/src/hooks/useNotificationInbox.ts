@@ -9,8 +9,6 @@ export function useNotificationInbox() {
   });
   const readMutation = useMutation({
     mutationFn: markRead,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["notificationInbox"] }),
   });
   const dismissMutation = useMutation({
     mutationFn: dismiss,
@@ -25,8 +23,6 @@ export function useNotificationInbox() {
     onError: (_error, _id, context) => {
       queryClient.setQueryData(["notificationInbox"], context?.previous);
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["notificationInbox"] }),
   });
 
   return {

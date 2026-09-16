@@ -26,6 +26,24 @@ async def test_create_workout_log(client, auth_headers):
     assert res.json()["exercise_name"] == "Bench press"
 
 
+async def test_create_workout_log_declares_fitness_effect(client, auth_headers):
+    res = await client.post(
+        "/api/fitness/logs",
+        headers=auth_headers,
+        json={
+            "date": "2026-04-29",
+            "log_type": "workout",
+            "exercise_name": "Bench press",
+            "duration_minutes": 60,
+            "value": 100.0,
+            "unit": "kg",
+        },
+    )
+    assert res.status_code == 200, res.text
+    effects = res.headers.get("x-data-effects", "")
+    assert "fitness" in effects.split(",")
+
+
 async def test_post_weight_endpoint(client, auth_headers):
     res = await client.post(
         "/api/fitness/weight",

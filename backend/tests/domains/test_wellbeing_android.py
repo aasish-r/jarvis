@@ -102,6 +102,27 @@ async def test_ingest_accepts_android_batch(client, db):
     assert {r.event_type for r in rows} == {"app_focused", "app_blurred"}
 
 
+@pytest.mark.asyncio
+async def test_ingest_declares_wellbeing_effect(client, db):
+    """A device ingest declares the wellbeing resource for the client to reconcile."""
+    _jwt, raw_token, _user_id, _device_id = await _connected_device(client, "effects@test.com")
+
+    payload = {
+        "platform": "android",
+        "events": [
+            _android_ev("app_focused", "com.instagram.android", occurred_at="2026-05-23T10:00:00Z"),
+            _android_ev("app_blurred", "com.instagram.android", occurred_at="2026-05-23T10:05:00Z"),
+        ],
+    }
+    res = await client.post(
+        "/api/wellbeing/events",
+        headers={"Authorization": f"Bearer {raw_token}"},
+        json=payload,
+    )
+    assert res.status_code == 202, res.text
+    assert res.headers.get("x-data-effects") == "wellbeing"
+
+
 # ---------------------------------------------------------------------------
 # 2. Ingest rejects mixed-platform batch (422 — events have domain when platform='android')
 # ---------------------------------------------------------------------------

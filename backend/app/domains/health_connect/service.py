@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.health.models import MenstrualCycle
 from app.domains.health_connect.models import HealthConnectDailyActivity, HealthConnectSync
@@ -111,3 +112,6 @@ async def sync_health_connect(
     sync.last_synced_at = datetime.now()
     sync.cursor = data.cursor
     await db.flush()
+    emit_effect("health")
+    if data.workouts:
+        emit_effect("fitness")

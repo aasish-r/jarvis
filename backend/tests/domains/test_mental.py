@@ -41,6 +41,16 @@ async def test_create_focus_session(client, auth_headers):
     assert res.json()["flow_state"] is True
 
 
+async def test_create_mental_log_declares_mental_effect(client, auth_headers):
+    res = await client.post(
+        "/api/mental/logs",
+        headers=auth_headers,
+        json={"date": "2026-04-29", "session_type": "focus"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.headers.get("x-data-effects") == "mental"
+
+
 async def test_create_meditation(client, auth_headers):
     res = await client.post(
         "/api/mental/logs",

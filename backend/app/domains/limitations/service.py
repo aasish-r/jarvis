@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.limitations.models import Limitation
 from app.domains.limitations.similarity import (
     MERGE_THRESHOLD,
@@ -106,4 +107,5 @@ async def close_limitation(db: AsyncSession, user_id: str, limitation_id: str) -
     limitation.closed_at = _now()
     await db.flush()
     logger.info("Limitation closed id=%s user=%s", limitation.id, user_id)
+    emit_effect("limitations")
     return limitation

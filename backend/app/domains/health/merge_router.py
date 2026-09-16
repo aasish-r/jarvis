@@ -62,7 +62,7 @@ async def merge_issues_route(
 ):
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
-        return await merge_issues(
+        merge = await merge_issues(
             db,
             owner.id,
             issue_id,
@@ -70,6 +70,8 @@ async def merge_issues_route(
             payload.canonical_name,
             payload.primary_category,
         )
+        await db.commit()
+        return merge
     except (LookupError, ValueError) as exc:
         _error(exc)
 
@@ -83,6 +85,8 @@ async def reverse_merge_route(
 ):
     try:
         owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
-        return await reverse_merge(db, owner.id, merge_id)
+        merge = await reverse_merge(db, owner.id, merge_id)
+        await db.commit()
+        return merge
     except (LookupError, ValueError) as exc:
         _error(exc)

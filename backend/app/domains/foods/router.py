@@ -48,6 +48,7 @@ async def upsert_user_correction_route(
         payload.fat_g_per_100g,
         payload.fiber_g_per_100g,
     )
+    await db.commit()
     return FoodItemResponse.model_validate(food)
 
 
@@ -65,6 +66,7 @@ async def create_unit_conversion_route(
         payload.qty,
         payload.grams_total,
     )
+    await db.commit()
     return UnitConversionResponse.model_validate(conv)
 
 

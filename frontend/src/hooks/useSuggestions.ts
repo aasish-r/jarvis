@@ -18,7 +18,6 @@ export function useConfirmHealthSuggestion() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
-      queryClient.invalidateQueries({ queryKey: ["health"] });
     },
   });
   return (id: string, payload: HealthSuggestion) =>
@@ -38,10 +37,9 @@ export function useSuggestions() {
     queryFn: getCount,
   });
 
+  // Suggestion materializers write domain records (fitness, nutrition, …)
+  // whose services do not yet declare effects on this path.
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ["suggestions"] });
-    queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
-    queryClient.invalidateQueries({ queryKey: ["planningSuggestions"] });
     queryClient.invalidateQueries({ queryKey: ["fitness"] });
   };
 
@@ -89,6 +87,5 @@ export function useSuggestions() {
       editMut.mutateAsync({ id, bodyText }),
     editPlanning: (id: string, parsedData: Record<string, unknown>) =>
       editPlanningMut.mutateAsync({ id, parsedData }),
-    refresh: invalidate,
   };
 }

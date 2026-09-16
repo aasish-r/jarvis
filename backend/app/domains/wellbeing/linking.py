@@ -20,6 +20,7 @@ import bcrypt
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.wellbeing.classifier import (
     ANDROID_SEED_PACKAGES,
     SEED_DOMAINS,
@@ -72,6 +73,7 @@ async def generate_link_code(db: AsyncSession, user_id: str) -> WellbeingLinkTok
     db.add(link)
     await db.flush()
     await db.refresh(link)
+    emit_effect("wellbeing")
     logger.info("Wellbeing link code generated user=%s", user_id)
     return link
 
@@ -176,6 +178,7 @@ async def exchange_code(
     await _seed_tracked_domains_if_needed(db, link.user_id)
     await _seed_android_packages_if_needed(db, link.user_id)
 
+    emit_effect("wellbeing")
     raw_token = f"{device.id}.{secret}"
     logger.info("Wellbeing device linked user=%s device_id=%s", link.user_id, device.id)
     return device, raw_token

@@ -48,6 +48,7 @@ async def create_goal_route(
         goal = await create_goal(db, current_user.id, req.model_dump())
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
     return GoalResponse.model_validate(goal)
 
 
@@ -79,6 +80,7 @@ async def update_goal_route(
         updated = await update_goal(db, goal, req.model_dump(exclude_unset=True))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
     return GoalResponse.model_validate(updated)
 
 
@@ -93,6 +95,7 @@ async def delete_goal_route(
         logger.info("Goal not found id=%s user=%s", goal_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     await delete_goal(db, goal)
+    await db.commit()
     return {"ok": True}
 
 
@@ -107,6 +110,7 @@ async def update_goal_status_route(
     if not goal:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     updated = await update_goal_status(db, goal, req.status)
+    await db.commit()
     return GoalResponse.model_validate(updated)
 
 
@@ -134,4 +138,5 @@ async def create_progress_route(
     if not goal:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     entry = await create_progress(db, current_user.id, goal_id, req.model_dump())
+    await db.commit()
     return GoalProgressResponse.model_validate(entry)

@@ -4,6 +4,7 @@ from datetime import date, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.learnings.models import Learning, LearningEvidence
 from app.domains.learnings.schemas import EvidenceCreate, LearningCreate, LearningStatus
 
@@ -87,6 +88,7 @@ async def create_learning(db: AsyncSession, user_id: str, data: dict) -> Learnin
     db.add(learning)
     await db.flush()
     await db.refresh(learning)
+    emit_effect("learnings")
     return learning
 
 
@@ -128,6 +130,7 @@ async def update_learning(db: AsyncSession, learning: Learning, data: dict) -> L
         setattr(learning, key, value)
     await db.flush()
     await db.refresh(learning)
+    emit_effect("learnings")
     return learning
 
 
@@ -135,6 +138,7 @@ async def archive_learning(db: AsyncSession, learning: Learning) -> Learning:
     learning.status = "archived"
     await db.flush()
     await db.refresh(learning)
+    emit_effect("learnings")
     return learning
 
 
@@ -146,6 +150,7 @@ async def create_evidence(
     await _touch_learning(db, learning_id)
     await db.flush()
     await db.refresh(evidence)
+    emit_effect("learnings")
     return evidence
 
 
@@ -196,6 +201,7 @@ async def update_evidence(
     await _touch_learning(db, evidence.learning_id)
     await db.flush()
     await db.refresh(evidence)
+    emit_effect("learnings")
     return evidence
 
 
@@ -203,6 +209,7 @@ async def delete_evidence(db: AsyncSession, evidence: LearningEvidence) -> None:
     await _touch_learning(db, evidence.learning_id)
     await db.delete(evidence)
     await db.flush()
+    emit_effect("learnings")
 
 
 async def active_learnings_context(

@@ -54,7 +54,7 @@ describe("useJournal.extract", () => {
     vi.clearAllMocks();
   });
 
-  it("invalidates the suggestions and count queries after a successful extract", async () => {
+  it("leaves suggestion refresh to the server-declared effects after extract", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -71,12 +71,8 @@ describe("useJournal.extract", () => {
       await result.current.extract();
     });
 
-    const invalidatedKeys = invalidateSpy.mock.calls.map(
-      ([arg]) => (arg as { queryKey: unknown[] }).queryKey,
-    );
-    expect(invalidatedKeys).toEqual(
-      expect.arrayContaining([["suggestions"], ["suggestionsCount"]]),
-    );
+    expect(extractEntry).toHaveBeenCalledWith("2026-05-11");
+    expect(invalidateSpy).not.toHaveBeenCalled();
   });
 
   it("allows editing text for a past selected date", async () => {

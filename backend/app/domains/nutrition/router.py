@@ -57,6 +57,7 @@ async def create_nutrition_log_route(
     db: AsyncSession = Depends(get_db),
 ):
     log = await create_nutrition_log(db, current_user.id, req.model_dump(exclude_unset=True))
+    await db.commit()
     return NutritionResponse.model_validate(log)
 
 
@@ -72,6 +73,7 @@ async def create_skip_route(
         msg = str(e)
         code = status.HTTP_409_CONFLICT if "already logged" in msg else status.HTTP_400_BAD_REQUEST
         raise HTTPException(status_code=code, detail=msg) from e
+    await db.commit()
     return NutritionResponse.model_validate(log)
 
 
@@ -100,6 +102,7 @@ async def update_nutrition_log_route(
         logger.info("Nutrition log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nutrition log not found")
     updated = await update_nutrition_log(db, log, req.model_dump(exclude_unset=True))
+    await db.commit()
     return NutritionResponse.model_validate(updated)
 
 
@@ -114,6 +117,7 @@ async def delete_nutrition_log_route(
         logger.info("Nutrition log not found id=%s user=%s", log_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nutrition log not found")
     await delete_nutrition_log(db, log)
+    await db.commit()
     return {"ok": True}
 
 
@@ -193,6 +197,7 @@ async def patch_meal_route(
         )
     await db.flush()
     await db.refresh(log)
+    await db.commit()
     return await _serialize_meal(db, log)
 
 

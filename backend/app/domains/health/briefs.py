@@ -3,6 +3,7 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import emit_effect
 from app.domains.health.models import (
     HealthIssue,
     HealthOccurrence,
@@ -242,6 +243,7 @@ async def create_brief(db: AsyncSession, user_id: str, data: VisitBriefCreate) -
     brief.content_text = await assemble_content(db, user_id, brief)
     await db.flush()
     await db.refresh(brief)
+    emit_effect("health")
     return brief
 
 
@@ -290,6 +292,7 @@ async def update_brief(
         setattr(brief, key, value)
     await db.flush()
     await db.refresh(brief)
+    emit_effect("health")
     return brief
 
 
@@ -298,4 +301,5 @@ async def regenerate_brief(db: AsyncSession, user_id: str, brief_id: str) -> Vis
     brief.content_text = await assemble_content(db, user_id, brief)
     await db.flush()
     await db.refresh(brief)
+    emit_effect("health")
     return brief

@@ -88,6 +88,7 @@ async def gcal_oauth_callback_route(
         )
     try:
         await gcal_service.connect(db, user_id, code)
+        await db.commit()
     except Exception:
         logger.exception("GCal connect failed user=%s", user_id)
         return RedirectResponse(
@@ -114,6 +115,7 @@ async def gcal_disconnect_route(
     db: AsyncSession = Depends(get_db),
 ):
     await gcal_service.disconnect(db, current_user.id)
+    await db.commit()
     return None
 
 
@@ -146,4 +148,5 @@ async def gcal_set_calendar_selection_route(
     db: AsyncSession = Depends(get_db),
 ):
     await gcal_service.set_selected_calendars(db, current_user.id, payload.calendar_ids)
+    await db.commit()
     return None

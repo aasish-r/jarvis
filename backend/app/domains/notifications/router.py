@@ -56,6 +56,7 @@ async def mark_read_route(
     notification = await mark_read(db, current_user.id, notification_id)
     if notification is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+    await db.commit()
     return _inbox_item(notification)
 
 
@@ -68,6 +69,7 @@ async def dismiss_route(
     notification = await dismiss(db, current_user.id, notification_id)
     if notification is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+    await db.commit()
     return _inbox_item(notification)
 
 
@@ -84,6 +86,7 @@ async def enroll_route(
         token=req.token,
         platform=req.platform,
     )
+    await db.commit()
     return NotificationChannelOut.model_validate(channel)
 
 
@@ -105,6 +108,7 @@ async def device_enroll_route(
         token=req.token,
         platform=req.platform,
     )
+    await db.commit()
     return NotificationChannelOut.model_validate(channel)
 
 
@@ -125,6 +129,7 @@ async def delete_channel_route(
 ):
     if not await remove_channel(db, current_user.id, channel_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    await db.commit()
     return {"ok": True}
 
 

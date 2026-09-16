@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import api from "../api/client";
@@ -44,7 +44,6 @@ function CopyButton({ value, label }: { value: string; label: string }) {
 }
 
 export function TelegramLink() {
-  const queryClient = useQueryClient();
   const [pending, setPending] = useState<LinkPayload | null>(null);
 
   const { data: settings, isLoading } = useQuery({
@@ -67,9 +66,6 @@ export function TelegramLink() {
 
   const unlinkMut = useMutation({
     mutationFn: requestUnlink,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["settings"] });
-    },
   });
 
   if (isLoading) return <div className="text-text-muted">Loading...</div>;

@@ -34,4 +34,5 @@ async def close_limitation_route(
         limitation = await close_limitation(db, current_user.id, limitation_id)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    await db.commit()
     return LimitationOut.model_validate(limitation)
