@@ -10,6 +10,7 @@ from app.domains.planner.service import (
     create_slot,
     get_slot,
     list_slots_for_day,
+    uncomplete_slot,
 )
 
 MONDAY = date(2026, 9, 14)
@@ -123,3 +124,22 @@ async def test_one_off_completion_never_milestones(db, sample_user):
 
     assert result.milestone is None
     assert (await get_slot(db, sample_user.id, block.id)).status == "done"
+
+
+async def test_uncomplete_reopens_a_done_slot(db, sample_user):
+    await _utc(db, sample_user)
+    block = await _one_off(db, sample_user, 9)
+    await complete_slot(db, sample_user.id, block)
+
+    reopened = await uncomplete_slot(db, sample_user.id, block)
+
+    assert reopened.status == "planned"
+    assert (await get_slot(db, sample_user.id, block.id)).status == "planned"
+
+
+async def test_uncompleting_a_non_done_slot_is_rejected(db, sample_user):
+    await _utc(db, sample_user)
+    block = await _one_off(db, sample_user, 9)
+
+    with pytest.raises(ValueError, match="only done"):
+        await uncomplete_slot(db, sample_user.id, block)

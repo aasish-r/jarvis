@@ -48,10 +48,12 @@ from app.domains.planner.service import (
     finish_focus_session,
     get_session_feedback,
     get_slot,
+    list_slots_for_day,
     mark_session_done,
     mark_session_missed,
     start_focus_session,
     sync_slot_notifications,
+    uncomplete_slot,
     update_session_feedback,
     update_slot,
 )
@@ -744,8 +746,25 @@ class ShowDayInput(BaseModel):
     )
 
 
+class ShowDaySlot(BaseModel):
+    """A slot on the shown day, in the user's local time.
+
+    The Assistant needs `block_id` to act on a slot the user names loosely
+    ("that meeting", "it"), so the read surfaces the day's slots directly
+    instead of leaving them only in the rendered View Reference.
+    """
+
+    block_id: str
+    title: str
+    starts_at: str
+    ends_at: str | None = None
+    status: str
+    block_type: str
+
+
 class ShowDayOutput(BaseModel):
     date: str
+    slots: list[ShowDaySlot] = Field(default_factory=list)
 
 
 @typed_runner(ShowDayInput)
@@ -757,7 +776,28 @@ async def _run_show_day(context: CapabilityContext, params: ShowDayInput) -> Cap
             raise ValueError("Invalid date format. Use YYYY-MM-DD.") from exc
     else:
         day = await today(context.db, context.user_id)
-    output = ShowDayOutput(date=day.isoformat())
+    blocks = await list_slots_for_day(context.db, context.user_id, day)
+    tz = await _user_tz(context.db, context.user_id)
+
+    def _local(value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        return _as_utc(value).astimezone(tz).strftime("%Y-%m-%dT%H:%M")
+
+    output = ShowDayOutput(
+        date=day.isoformat(),
+        slots=[
+            ShowDaySlot(
+                block_id=block.id,
+                title=block.title,
+                starts_at=_local(block.starts_at) or "",
+                ends_at=_local(block.ends_at),
+                status=block.status,
+                block_type=block.block_type,
+            )
+            for block in blocks
+        ],
+    )
     return CapabilityResult(output=output.model_dump(mode="json"), views=[day_calendar_view(day)])
 
 
@@ -765,7 +805,10 @@ show_day_capability = Capability(
     name="planner.show_day",
     description=(
         "Show the user's day calendar. Use whenever the user asks to see their "
-        "day, schedule, or agenda. Renders only the day grid in the side panel."
+        "day, schedule, or agenda. The output lists the day's slots with their "
+        "block_id; use it to resolve a slot the user names loosely ('that meeting', "
+        "'it') before completing, reopening, updating, or deleting it. Renders the "
+        "day grid in the side panel."
     ),
     input_schema=ShowDayInput,
     output_schema=ShowDayOutput,
@@ -805,13 +848,48 @@ async def _run_complete_slot(
 complete_slot_capability = Capability(
     name="planner.complete_slot",
     description=(
-        "Mark a planned planner slot done and witness it. Use when the user says "
-        "they finished a slot. Only planned slots can be completed."
+        "Mark a slot done and witness it. Works on any slot that is still "
+        "planned, including slots the user created manually. Use when the user "
+        "says they finished a slot."
     ),
     input_schema=CompleteSlotInput,
     output_schema=CompletionOut,
     permission_scope=PermissionScope.write,
     run=_run_complete_slot,
+)
+
+
+class UncompleteSlotInput(BaseModel):
+    block_id: str = Field(description="Id of the completed slot to reopen.")
+
+
+@typed_runner(UncompleteSlotInput)
+async def _run_uncomplete_slot(
+    context: CapabilityContext, params: UncompleteSlotInput
+) -> CapabilityResult:
+    block = await _load_slot(context, params.block_id)
+    block = await uncomplete_slot(context.db, context.user_id, block)
+    return CapabilityResult(
+        output=_slot_output(block),
+        views=[day_calendar_view(await _local_day(context, block))],
+        undo=UndoSpec(
+            capability="planner.restore_slot",
+            params={"block_id": block.id, "status": "done"},
+        ),
+    )
+
+
+uncomplete_slot_capability = Capability(
+    name="planner.uncomplete_slot",
+    description=(
+        "Reopen a slot that was marked done, returning it to planned. Use when "
+        "the user says a slot was completed by mistake or wants to un-mark it. "
+        "Only done slots can be reopened."
+    ),
+    input_schema=UncompleteSlotInput,
+    output_schema=SlotMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_uncomplete_slot,
 )
 
 

@@ -160,6 +160,28 @@ def test_weekly_occurrences_respect_interval_and_weekdays():
     ]
 
 
+def test_start_date_is_always_the_first_occurrence():
+    # A Wednesday slot repeating Mon/Fri must still have its start date as the
+    # first occurrence (RFC 5545), or creating the series fails.
+    wednesday = date(2026, 9, 16)
+    dates = occurrence_dates(
+        freq="weekly",
+        interval=1,
+        dow_mask="M---F--",
+        month_day=None,
+        start_date=wednesday,
+        end_date=None,
+        count=None,
+        through=date(2026, 9, 27),
+    )
+    assert dates == [
+        date(2026, 9, 16),
+        date(2026, 9, 18),
+        date(2026, 9, 21),
+        date(2026, 9, 25),
+    ]
+
+
 def test_monthly_occurrences_skip_months_without_the_day():
     dates = occurrence_dates(
         freq="monthly",

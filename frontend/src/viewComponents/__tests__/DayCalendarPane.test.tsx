@@ -175,6 +175,9 @@ describe("planner.dayCalendar Pane", () => {
 
     expect(def?.form).toBe("pane");
     expect(def?.actions?.complete.capability).toBe("planner.complete_slot");
+    expect(def?.actions?.uncomplete.capability).toBe(
+      "planner.uncomplete_slot",
+    );
     expect(def?.actions?.update_slot.capability).toBe("planner.update_slot");
     expect(def?.actions?.delete_slot.capability).toBe("planner.delete_slot");
     expect(def?.actions?.create_slot.capability).toBe("planner.create_slot");
@@ -197,6 +200,25 @@ describe("planner.dayCalendar Pane", () => {
       }),
     );
     expect(await screen.findByText("That's 1 of 4 today.")).toBeInTheDocument();
+  });
+
+  it("reopens a done block from the grid toggle", async () => {
+    const invokeAction = renderPane(
+      vi.fn(async () => ({ status: "executed" })),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Mark as not done" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("planner.dayCalendar", "uncomplete", {
+        block_id: "b2",
+      }),
+    );
+    expect(
+      await screen.findByText("Reopened — back to planned."),
+    ).toBeInTheDocument();
   });
 
   it("emits update_slot when a block is dragged", async () => {

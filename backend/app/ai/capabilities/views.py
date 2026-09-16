@@ -175,6 +175,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         form="pane",
         actions={
             "complete": ViewComponentAction("planner.complete_slot", "Complete"),
+            "uncomplete": ViewComponentAction("planner.uncomplete_slot", "Mark as not done"),
             "update_slot": ViewComponentAction("planner.update_slot", "Update slot"),
             "delete_slot": ViewComponentAction("planner.delete_slot", "Delete slot"),
             "create_slot": ViewComponentAction("planner.create_slot", "Create slot"),

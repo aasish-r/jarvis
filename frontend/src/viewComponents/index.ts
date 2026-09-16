@@ -119,6 +119,7 @@ function registerDefaultViewComponents(): void {
     component: DayCalendarPane,
     actions: {
       complete: { capability: "planner.complete_slot", label: "Complete" },
+      uncomplete: { capability: "planner.uncomplete_slot", label: "Mark as not done" },
       update_slot: { capability: "planner.update_slot", label: "Update slot" },
       delete_slot: { capability: "planner.delete_slot", label: "Delete slot" },
       create_slot: { capability: "planner.create_slot", label: "Create slot" },

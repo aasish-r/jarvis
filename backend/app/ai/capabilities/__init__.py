@@ -54,6 +54,7 @@ from app.ai.capabilities.planner import (
     restore_slot_capability,
     show_day_capability,
     start_focus_capability,
+    uncomplete_slot_capability,
     undo_focus_start_capability,
     update_slot_capability,
 )
@@ -132,6 +133,7 @@ def build_default_registry() -> CapabilityRegistry:
             resolve_session_capability,
             show_day_capability,
             complete_slot_capability,
+            uncomplete_slot_capability,
             start_focus_capability,
             finish_focus_capability,
             create_slot_capability,

@@ -50,6 +50,7 @@ from app.domains.planner.service import (
     momentum,
     snooze_slot,
     start_focus_session,
+    uncomplete_slot,
     update_session_feedback,
     update_slot,
 )
@@ -209,6 +210,23 @@ async def complete_slot_route(
         planned_today=result.planned_today,
         milestone=result.milestone,
     )
+
+
+@router.post("/slots/{slot_id}/uncomplete", response_model=TimeBlockOut)
+async def uncomplete_slot_route(
+    slot_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await get_slot(db, current_user.id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        reopened = await uncomplete_slot(db, current_user.id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
+    return await _slot_out(db, current_user.id, reopened)
 
 
 @router.get("/momentum", response_model=MomentumOut)
