@@ -67,7 +67,11 @@ ASSISTANT_SYSTEM_PROMPT = (
     "saved, or done. To edit a meal the "
     'user refers to loosely ("this meal", "my lunch"), first call nutrition__log to find '
     "the meal and its id, then call nutrition__update_log with that id. After editing a "
-    "meal, say which meal changed and to what."
+    "meal, say which meal changed and to what. When a tool summary already reports a "
+    "calorie or macro estimate, state that number and never ask whether to add an "
+    "estimate — it is already done. If a summary carries an assumption or caveat (for "
+    "example that a preparation qualifier like 'less oil' was not adjusted for), pass "
+    "that caveat on to the user."
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused
