@@ -368,6 +368,101 @@ async def test_nutrition_log_capability_calculates_nutrients_from_description(
     assert logs[0].total_kcal == pytest.approx(120)
     assert [ingredient.name for ingredient in ingredients] == ["toned milk"]
     assert result.views[0].params["meals"][0]["total_kcal"] == pytest.approx(120)
+    # The summary must carry the estimate we computed, or the model offers to
+    # "add a calorie estimate" for a meal it already estimated.
+    assert "(120 kcal)" in result.output["summary"]
+
+
+@pytest.mark.asyncio
+async def test_nutrition_log_meal_estimates_dish_and_drops_less_oil_modifier(
+    db, sample_user, monkeypatch
+):
+    db.add(
+        FoodItem(
+            name="dalia upma",
+            name_normalized="dalia upma",
+            aliases=[],
+            kcal_per_100g=120,
+            protein_g_per_100g=3,
+            carbs_g_per_100g=18,
+            fat_g_per_100g=4,
+            source="seed",
+            confidence="high",
+        )
+    )
+    await db.flush()
+
+    async def extract_meal(*_args, **_kwargs):
+        return FullExtractionResult(
+            items=[
+                ExtractedItem(
+                    type="meal",
+                    body_text="450g dalia upma made with less oil",
+                    parsed_data={
+                        "meal_type": "lunch",
+                        "description": "450g dalia upma made with less oil",
+                        "ingredients": [
+                            {
+                                "raw_text": "450g dalia upma",
+                                "name": "dalia upma",
+                                "qty": 450,
+                                "unit": "g",
+                            },
+                            {
+                                "raw_text": "less oil",
+                                "name": "oil",
+                                "qty": 1,
+                                "unit": "tsp",
+                            },
+                        ],
+                    },
+                    confidence=0.9,
+                )
+            ]
+        )
+
+    monkeypatch.setattr("app.ai.extractors.meal.MealExtractor.extract", extract_meal)
+
+    capability = _registry().get("nutrition.log_meal")
+    result = await capability.run(
+        _context(db, sample_user.id),
+        LogMealInput(
+            description="450g dalia upma made with less oil",
+            meal_type="lunch",
+        ),
+    )
+
+    logs = await _rows(db, NutritionLog, sample_user.id)
+    ingredients = (await db.execute(select(MealIngredient))).scalars().all()
+    assert logs[0].total_kcal == pytest.approx(540)
+    # "less oil" is how the dish was made, not an additive ingredient.
+    assert [ingredient.name for ingredient in ingredients] == ["dalia upma"]
+    assert "(540 kcal)" in result.output["summary"]
+    assert "doesn't adjust for 'less oil'" in result.output["summary"]
+    assert logs[0].notes is not None and "less oil" in logs[0].notes
+
+
+def test_preparation_qualifier_helpers():
+    from app.ai.capabilities.nutrition import (
+        _drop_qualifier_ingredients,
+        _preparation_qualifiers,
+    )
+
+    assert _preparation_qualifiers("450g dalia upma made with less oil") == ["less oil"]
+    assert _preparation_qualifiers("upma with extra ghee and no sugar") == [
+        "extra ghee",
+        "no sugar",
+    ]
+    assert _preparation_qualifiers("450g upma with 1 tbsp oil") == []
+    ingredients = [
+        {"name": "dalia upma"},
+        {"name": "oil"},
+        {"name": "low fat yogurt"},
+    ]
+    assert _drop_qualifier_ingredients(ingredients, ["less oil"]) == [
+        {"name": "dalia upma"},
+        {"name": "low fat yogurt"},
+    ]
 
 
 @pytest.mark.asyncio

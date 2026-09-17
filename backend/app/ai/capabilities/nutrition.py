@@ -5,6 +5,7 @@ Logging a meal is a reversible write whose undo deletes the row. The nutrition
 log View Component is built from real `NutritionLog` rows.
 """
 
+import re
 from datetime import date as Date
 from datetime import time
 
@@ -116,15 +117,63 @@ class LogMealOutput(BaseModel):
     question: str | None = None
 
 
+# Preparation qualifiers ("less oil", "no sugar") describe HOW a dish was made,
+# not an additive ingredient. A dish's standard calorie estimate does not model
+# an unquantified modifier, so we (a) drop any modifier the extractor wrongly
+# emitted as a separate ingredient and (b) state the assumption back to the user
+# instead of inventing an oil quantity ("450g dalia upma made with less oil" must
+# not become upma + 1 tsp oil).
+_QUALIFIER_RE = re.compile(
+    r"\b(?:less|no|low|without|light|reduced|extra|more)\s+"
+    r"(?:oil|ghee|butter|sugar|salt|cream|cheese)\b",
+    re.IGNORECASE,
+)
+
+# Qualifier targets safe to drop when they appear as standalone additive
+# ingredients. Deliberately narrow: "low fat yogurt" is a dish, not a modifier.
+_DROPPABLE_QUALIFIER_TARGETS = frozenset({"oil", "ghee", "butter", "sugar", "salt"})
+
+
+def _preparation_qualifiers(description: str | None) -> list[str]:
+    if not description:
+        return []
+    qualifiers: list[str] = []
+    for match in _QUALIFIER_RE.finditer(description):
+        text = match.group(0).lower()
+        if text not in qualifiers:
+            qualifiers.append(text)
+    return qualifiers
+
+
+def _drop_qualifier_ingredients(ingredients: list[dict], qualifiers: list[str]) -> list[dict]:
+    targets = {
+        qualifier.split()[-1]
+        for qualifier in qualifiers
+        if qualifier.split()[-1] in _DROPPABLE_QUALIFIER_TARGETS
+    }
+    if not targets:
+        return ingredients
+    return [ing for ing in ingredients if (ing.get("name") or "").strip().lower() not in targets]
+
+
+def _qualifier_note(qualifiers: list[str]) -> str | None:
+    if not qualifiers:
+        return None
+    joined = ", ".join(f"'{qualifier}'" for qualifier in qualifiers)
+    return f"made with {joined}; calorie estimate uses standard values"
+
+
 @typed_runner(LogMealInput)
 async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> CapabilityResult:
     day = params.date or Date.today()
+    qualifiers: list[str] = []
     if params.total_kcal is not None:
         data = params.model_dump(exclude_none=True)
         data["date"] = day
         data["status"] = "confirmed"
         log = await create_nutrition_log(context.db, context.user_id, data)
     else:
+        qualifiers = _preparation_qualifiers(params.description)
         llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
         extracted = await MealExtractor(llm).extract(
             params.description, today=day, db=context.db, user_id=context.user_id
@@ -132,6 +181,10 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
         meal = next((item for item in extracted.items if item.type == "meal"), None)
         if meal is None:
             raise ValueError("Could not identify a meal to log.")
+        if qualifiers:
+            meal.parsed_data["ingredients"] = _drop_qualifier_ingredients(
+                meal.parsed_data.get("ingredients") or [], qualifiers
+            )
         enriched = (
             await enrich_meal_extractions(
                 context.db,
@@ -147,7 +200,7 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
             meal_type=params.meal_type,
             water_ml=params.water_ml,
             is_cheat_meal=params.is_cheat_meal,
-            notes=params.notes,
+            notes=params.notes or parsed.get("notes") or _qualifier_note(qualifiers),
         )
         if is_low_quality_meal_extraction(parsed):
             output = LogMealOutput(
@@ -164,9 +217,17 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
             context.db, context.user_id, parsed, source_id=None, log_date=day
         )
 
+    # Use the persisted total, not just the tool-call argument: when the model
+    # omits total_kcal and we estimate it ourselves, the summary must still carry
+    # the number or the model asks the user "want me to add an estimate?" for a
+    # meal it already estimated.
+    kcal = log.total_kcal if log.total_kcal is not None else params.total_kcal
     parts = [f"Logged {params.meal_type}: {params.description}"]
-    if params.total_kcal is not None:
-        parts.append(f"({params.total_kcal:g} kcal)")
+    if kcal is not None:
+        parts.append(f"({kcal:g} kcal)")
+    if qualifiers:
+        joined = ", ".join(f"'{qualifier}'" for qualifier in qualifiers)
+        parts.append(f"Estimate uses standard values and doesn't adjust for {joined}.")
     output = LogMealOutput(log_id=log.id, summary=" ".join(parts))
 
     view_result = await _build_log_view(context, day)

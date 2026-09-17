@@ -42,6 +42,14 @@ def test_extraction_prompt_forbids_llm_setting_prepared_total_g():
     assert "prepared_total_g is NEVER populated by you" in s
 
 
+def test_extraction_prompt_treats_preparation_qualifiers_as_modifiers():
+    s = _meal_prompt()
+    assert "Preparation qualifiers" in s
+    assert "less oil" in s
+    # The qualifier must not become its own ingredient.
+    assert "do NOT add oil as an ingredient" in s
+
+
 def test_extraction_prompt_preserves_existing_meal_rules():
     # Regression: the new portion block must not have removed earlier rules.
     s = _meal_prompt()
