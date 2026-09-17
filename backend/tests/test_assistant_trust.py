@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.ai import trust
 from app.ai.assistant import stream_turn
-from app.ai.capabilities import build_default_registry
+from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
@@ -217,6 +217,118 @@ async def test_undo_route_reverses_a_reversible_write(client, db, sample_user):
     assert tasks == []
     await db.refresh(action)
     assert action.status == "undone"
+
+
+# --- Unbacked success claims -------------------------------------------------
+
+
+class ScriptedLLM:
+    """Scripted model: yields each turn's chunks in order, then repeats the last."""
+
+    def __init__(self, *turns: list[ChatChunk]):
+        self.turns = list(turns)
+        self.calls: list[dict] = []
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.calls.append({"messages": list(messages), "tools": tools})
+        turn = self.turns[min(len(self.calls) - 1, len(self.turns) - 1)]
+        for chunk in turn:
+            yield chunk
+
+
+@pytest.mark.asyncio
+async def test_unbacked_success_claim_is_retracted_and_corrected(db, sample_user):
+    llm = ScriptedLLM(
+        [ChatChunk(text="Logged your snack: mutter and samosa chaat.")],
+        [ChatChunk(text="I couldn't save that without a portion size. How much did you have?")],
+    )
+
+    events = await _turn(db, sample_user.id, llm)
+
+    assert any(event.type == "reset" for event in events)
+    # The model was re-prompted with the retraction instruction.
+    assert len(llm.calls) == 2
+    correction = llm.calls[1]["messages"][-1]
+    assert correction["role"] == "user"
+    assert "nothing was saved" in correction["content"].lower()
+
+    message = next(event.message for event in events if event.type == "done")
+    assert "Logged your snack" not in message.content
+    assert "couldn't save" in message.content
+    # The fabricated write left nothing behind.
+    actions = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert actions == []
+
+
+@pytest.mark.asyncio
+async def test_backed_success_claim_is_not_retracted(db, sample_user):
+    llm = ScriptedLLM(
+        [
+            ChatChunk(
+                tool_call=ToolCall(id="call_1", name="tasks__create", arguments={"title": "Real"})
+            )
+        ],
+        [ChatChunk(text="Created the task.")],
+    )
+
+    events = await _turn(db, sample_user.id, llm)
+
+    assert not any(event.type == "reset" for event in events)
+    message = next(event.message for event in events if event.type == "done")
+    assert message.content == "Created the task."
+    tasks = (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+    assert [task.title for task in tasks] == ["Real"]
+
+
+class _WriteInput(BaseModel):
+    description: str
+
+
+@typed_runner(_WriteInput)
+async def _run_clarifying_write(
+    context: CapabilityContext, params: _WriteInput
+) -> CapabilityResult:
+    """A write that declines to save for lack of detail, like a low-quality meal."""
+    return CapabilityResult(
+        output={"needs_clarification": True, "summary": f"Not saved — {params.description}"}
+    )
+
+
+_clarifying_write = Capability(
+    name="test.write",
+    description="Test-only write that always needs clarification.",
+    input_schema=_WriteInput,
+    permission_scope=PermissionScope.write,
+    run=_run_clarifying_write,
+)
+
+
+@pytest.mark.asyncio
+async def test_write_that_needs_clarification_does_not_back_a_claim(db, sample_user):
+    registry = CapabilityRegistry([_clarifying_write])
+    llm = ScriptedLLM(
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_1", name="test__write", arguments={"description": "samosa chaat"}
+                )
+            )
+        ],
+        [ChatChunk(text="Logged your snack: samosa chaat.")],
+        [ChatChunk(text="I need a portion size before I can save that.")],
+    )
+
+    events = [
+        event async for event in stream_turn(db, sample_user.id, "log samosa chaat", llm, registry)
+    ]
+
+    assert any(event.type == "reset" for event in events)
+    message = next(event.message for event in events if event.type == "done")
+    assert "Logged your snack" not in message.content
 
 
 # --- The output_schema and typed-runner seams --------------------------------

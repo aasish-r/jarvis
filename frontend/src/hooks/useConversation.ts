@@ -133,6 +133,9 @@ export function useConversation() {
           } else if (event.type === "token") {
             setThinking(false);
             setStreamingText((prev) => prev + event.text);
+          } else if (event.type === "reset") {
+            // The server retracted the streamed reply and is re-answering.
+            setStreamingText("");
           } else if (event.type === "view") {
             turnViews.push(event.view);
             setLivePanelSet(dedupeByComponent(turnViews));

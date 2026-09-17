@@ -221,6 +221,33 @@ describe("useConversation", () => {
     expect(componentIds(result)).toEqual(["goals.list"]);
   });
 
+  it("clears the streamed reply when the server retracts it", async () => {
+    const stream = controllableStream();
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let sendPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      sendPromise = result.current.send("log my snack");
+    });
+    act(() => {
+      stream.emit({ type: "token", text: "Logged your snack." });
+    });
+    expect(result.current.streamingText).toBe("Logged your snack.");
+
+    act(() => {
+      stream.emit({ type: "reset" });
+      stream.emit({ type: "token", text: "I need a portion size." });
+    });
+    expect(result.current.streamingText).toBe("I need a portion size.");
+
+    await act(async () => {
+      stream.finish();
+      await sendPromise;
+    });
+  });
+
   it("dedupes a turn's views by component, preserving order", async () => {
     const stream = controllableStream();
 

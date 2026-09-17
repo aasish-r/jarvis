@@ -8,6 +8,12 @@ describe("parseSseFrame", () => {
     ).toEqual({ type: "token", text: "hello" });
   });
 
+  it("parses a reset event", () => {
+    expect(parseSseFrame('event: reset\ndata: {"type":"reset"}')).toEqual({
+      type: "reset",
+    });
+  });
+
   it("parses a done event", () => {
     expect(
       parseSseFrame('event: done\ndata: {"type":"done","message_id":"m1"}'),

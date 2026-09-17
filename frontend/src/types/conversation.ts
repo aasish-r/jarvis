@@ -39,6 +39,7 @@ export interface Conversation {
 export type ConversationEvent =
   | { type: "thinking" }
   | { type: "token"; text: string }
+  | { type: "reset" }
   | { type: "view"; view: ViewReference }
   | { type: "confirmation"; view: ViewReference; pending_action_id: string }
   | { type: "data_changed"; effects: string[] }
