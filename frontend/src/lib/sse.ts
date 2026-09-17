@@ -33,6 +33,10 @@ export function parseSseFrame(frame: string): ConversationEvent | null {
       return { type: "thinking" };
     case "token":
       return { type: "token", text: String(payload.text ?? "") };
+    case "reset":
+      // The server retracted the streamed reply (e.g. an unbacked success
+      // claim); drop what the user has seen so far and stream the retry.
+      return { type: "reset" };
     case "view": {
       const view = payload.view as ViewReference | undefined;
       if (!view || typeof view.component_id !== "string") return null;

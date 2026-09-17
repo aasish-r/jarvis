@@ -9,6 +9,7 @@ variation is Capability metadata, not separate agents (ADR-0002).
 
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
-from app.ai.capabilities.contract import ViewReference
+from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
 from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.llm import LiteLLMClient, ToolCall
 from app.config import settings
@@ -77,6 +78,39 @@ ASSISTANT_SYSTEM_PROMPT = (
 # A turn may chain a few tool calls before answering. The cap keeps a confused
 # model from looping forever; later tickets add trust routing and limitations.
 MAX_CAPABILITY_STEPS = 5
+
+# Function-calling models occasionally narrate a write ("Logged your snack: ...")
+# without ever emitting the tool call — the success text is hallucinated. A
+# success claim is only credible when the turn actually applied or staged a
+# write, so we detect an unbacked claim and re-prompt the model once to either
+# perform the action or own up. The check is a cheap heuristic: a false positive
+# costs one extra model step, never a wrong write.
+MAX_CLAIM_CORRECTIONS = 1
+
+_ACTION_CLAIM_RE = re.compile(
+    r"\b(?:logged|saved|recorded|added|created|updated|edited|changed|"
+    r"deleted|removed|marked|completed|rescheduled|scheduled)\b",
+    re.IGNORECASE,
+)
+
+UNBACKED_CLAIM_CORRECTION = (
+    "You just told the user you logged, saved, or changed something, but no "
+    "write tool was called this turn, so nothing was saved. Do not repeat the "
+    "claim. Either call the correct tool now to actually make the change, or "
+    "tell the user plainly that nothing was saved and ask for whatever detail "
+    "you need."
+)
+
+
+def _claims_data_change(text: str) -> bool:
+    """Whether a reply asserts a write happened (log/save/create/update/…)."""
+    return bool(_ACTION_CLAIM_RE.search(text))
+
+
+def _result_needs_clarification(result: CapabilityResult) -> bool:
+    """Whether a write ran but declined to save because it lacked detail."""
+    output = result.output
+    return isinstance(output, dict) and output.get("needs_clarification") is True
 
 
 def _system_prompt_for(current_time: datetime) -> str:
@@ -191,6 +225,10 @@ async def stream_turn(
     views: list[ViewReference] = []
     applied_actions = []
     recorded_unknown: set[str] = set()
+    # True once this turn has actually applied or staged a write, which is the
+    # only thing that makes a success claim in the reply believable.
+    mutation_recorded = False
+    claim_corrections = 0
     try:
         for _ in range(MAX_CAPABILITY_STEPS):
             chunks: list[str] = []
@@ -205,11 +243,33 @@ async def stream_turn(
                     tool_calls.append(chunk.tool_call)
 
             text = "".join(chunks).strip()
-            if text:
-                text_parts.append(text)
 
             if not tool_calls:
+                if (
+                    claim_corrections < MAX_CLAIM_CORRECTIONS
+                    and not mutation_recorded
+                    and _claims_data_change(text)
+                ):
+                    # The model claimed a change nothing backs. Retract the
+                    # streamed text and make it either call the tool or correct
+                    # the record, rather than persisting a false success.
+                    claim_corrections += 1
+                    logger.warning(
+                        "Assistant claimed an unbacked change user=%s text=%.120s",
+                        user_id,
+                        text,
+                    )
+                    yield AssistantEvent("reset")
+                    text_parts.clear()
+                    chat_messages.append({"role": "assistant", "content": text or None})
+                    chat_messages.append({"role": "user", "content": UNBACKED_CLAIM_CORRECTION})
+                    continue
+                if text:
+                    text_parts.append(text)
                 break
+
+            if text:
+                text_parts.append(text)
 
             chat_messages.append(_assistant_tool_call_message(text, tool_calls))
             for call in tool_calls:
@@ -249,6 +309,9 @@ async def stream_turn(
                 if outcome.outcome is trust.TrustOutcome.blocked:
                     tool_content = {"status": "blocked", "error": outcome.message}
                 elif outcome.outcome is trust.TrustOutcome.staged:
+                    # A staged write is a real change awaiting the user's click,
+                    # so a "save this?" reply is grounded.
+                    mutation_recorded = True
                     pending = outcome.pending
                     view = ViewReference(
                         component_id=CONFIRMATION_COMPONENT_ID,
@@ -273,6 +336,15 @@ async def stream_turn(
                     }
                 else:
                     result = outcome.result
+                    capability = registry.resolve_tool(call.name)
+                    if (
+                        capability is not None
+                        and capability.permission_scope is not PermissionScope.read
+                        and not _result_needs_clarification(result)
+                    ):
+                        # A write/destructive capability ran and actually saved
+                        # something (or produced a record) this turn.
+                        mutation_recorded = True
                     if outcome.action is not None:
                         applied_actions.append(outcome.action)
                     for view in result.views:
