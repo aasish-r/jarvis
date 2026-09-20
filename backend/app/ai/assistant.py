@@ -72,7 +72,11 @@ ASSISTANT_SYSTEM_PROMPT = (
     "calorie or macro estimate, state that number and never ask whether to add an "
     "estimate — it is already done. If a summary carries an assumption or caveat (for "
     "example that a preparation qualifier like 'less oil' was not adjusted for), pass "
-    "that caveat on to the user."
+    "that caveat on to the user. When the user asks you to suggest, recommend, or come "
+    "up with an idea (a date idea, gift idea, and so on), call ideas__search first and "
+    "prefer their starred ideas, naming the list you drew from; fall back to general "
+    "suggestions only when the search matched nothing, and say plainly that nothing had "
+    "been saved."
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused

@@ -12,6 +12,7 @@ const PATH_TO_PAGE: Record<string, PageId> = {
   "/journal": "journal",
   "/learnings": "learnings",
   "/goals": "goals",
+  "/ideas": "ideas",
   "/progress": "progress",
   "/tasks": "tasks",
   "/fitness": "fitness",
