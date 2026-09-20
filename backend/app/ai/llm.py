@@ -4,11 +4,13 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 import litellm
 from litellm import acompletion
 from pydantic import BaseModel, ValidationError
+
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +74,36 @@ async def _acompletion_with_retry(**kwargs):
             await asyncio.sleep(RETRY_BACKOFF_SECONDS)
     assert last_exc is not None
     raise last_exc
+
+
+@runtime_checkable
+class LLMClient(Protocol):
+    """The seam through which the model is reached.
+
+    Callers depend on this interface, not on LiteLLM. A test can satisfy it with
+    a fake; production satisfies it with `LiteLLMClient`.
+    """
+
+    async def complete(
+        self,
+        prompt: str,
+        response_model: type[T] | None = None,
+        system_prompt: str | None = None,
+        temperature: float | None = None,
+    ) -> str | T: ...
+
+    def stream(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ) -> AsyncIterator[str]: ...
+
+    def stream_chat(
+        self,
+        messages: list[dict],
+        system_prompt: str | None = None,
+        tools: list[dict] | None = None,
+    ) -> AsyncIterator[ChatChunk]: ...
 
 
 class LiteLLMClient:
@@ -214,3 +246,15 @@ class LiteLLMClient:
             yield ChatChunk(
                 tool_call=ToolCall(id=slot["id"], name=slot["name"], arguments=arguments)
             )
+
+
+def get_llm_client(model: str | None = None) -> LLMClient:
+    """Build the production client from app settings.
+
+    `model` overrides the settings default for callers that need a named
+    variant (extraction, planning, simple); api key always comes from settings.
+    """
+    return LiteLLMClient(
+        model=model or settings.llm_model,
+        api_key=settings.llm_api_key,
+    )

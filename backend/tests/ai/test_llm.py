@@ -1,11 +1,13 @@
 import json
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LiteLLMClient, LLMClient, get_llm_client
 from app.ai.schemas import FullExtractionResult
+from app.config import settings
 
 
 def response(content: str) -> SimpleNamespace:
@@ -76,3 +78,27 @@ async def test_complete_repairs_validation_error_with_request_context(mock_acomp
     assert result.items[0].confidence == 0.9
     assert "Weight is 92.6kg" in repair_prompt
     assert "less than or equal to 1" in repair_prompt
+
+
+def test_get_llm_client_returns_configured_litellm_client():
+    client = cast(LiteLLMClient, get_llm_client())
+
+    assert isinstance(client, LiteLLMClient)
+    assert client.model == settings.llm_model
+    assert client.api_key == settings.llm_api_key
+
+
+def test_get_llm_client_model_override_keeps_settings_api_key():
+    client = cast(LiteLLMClient, get_llm_client(model="custom/model"))
+
+    assert client.model == "custom/model"
+    assert client.api_key == settings.llm_api_key
+
+
+def test_litellm_client_satisfies_llm_client_protocol():
+    client = LiteLLMClient(model="test")
+
+    assert isinstance(client, LLMClient)
+    assert all(
+        callable(getattr(client, method)) for method in ("complete", "stream", "stream_chat")
+    )
