@@ -33,6 +33,7 @@
 
 ## Behavior and gotchas
 
+- Inbound resolves the entry date in the user's local timezone (`app.core.time.today` / `_user_tz`) rather than the server's; an explicit Telegram timestamp is converted into the user's zone (ADR-0008).
 - Text longer than 2000 chars bypasses extraction and is journaled directly ("Noted ✓").
 - Extraction failure appends the text to the journal as a fail-safe and returns `error=True` so the router warns the user the structured log was not captured.
 - Low-confidence meals become Suggestions; the router nudges with `LOW_CONFIDENCE_MEAL_NUDGE`.
