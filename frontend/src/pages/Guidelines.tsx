@@ -3,8 +3,7 @@ import { GuidelineModal } from "../components/GuidelineModal";
 import { useGuidelines } from "../hooks/useGuidelines";
 import { Heading } from "../ui";
 import {
-  getViewComponent,
-  GuidelineListView,
+  ViewComponentHost,
   type GuidelineListViewItem,
 } from "../viewComponents";
 import type {
@@ -69,7 +68,6 @@ export function Guidelines() {
   // The Workspace composes the registered `guidelines.list` View Component so
   // the Pane and the Workspace share one list implementation; the heavy
   // quick-add and edit form stay here.
-  const listDef = getViewComponent("guidelines.list");
   const viewItems: GuidelineListViewItem[] = guidelines.map((g) => ({
     id: g.id,
     text: g.text,
@@ -173,11 +171,11 @@ export function Guidelines() {
       )}
 
       {!loading && !isError && guidelines.length > 0 && (
-        <GuidelineListView
+        <ViewComponentHost
+          form="workspace"
+          componentId="guidelines.list"
           payload={{ guidelines: viewItems }}
-          componentId={listDef?.id}
-          actions={listDef?.actions}
-          onEdit={(item) => {
+          onEdit={(item: GuidelineListViewItem) => {
             const guideline = guidelines.find((g) => g.id === item.id);
             if (guideline) openEditModal(guideline);
           }}

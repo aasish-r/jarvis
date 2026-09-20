@@ -15,11 +15,7 @@ import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
 import type { LifeArea } from "../types/api";
 import type { BoardTasks, TaskResponse } from "../types/tasks";
-import {
-  getViewComponent,
-  TaskBoardView,
-  WorkspaceView,
-} from "../viewComponents";
+import { ViewComponentHost, WorkspaceView } from "../viewComponents";
 
 function getMonday(date: Date): Date {
   const day = date.getDay();
@@ -74,7 +70,6 @@ export function Tasks() {
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const today = formatLocalDate(new Date());
-  const boardDef = getViewComponent("tasks.board");
 
   const days = useMemo(
     () =>
@@ -224,11 +219,11 @@ export function Tasks() {
             {boardLoading ? (
               <p className="text-sm italic text-text-dim">Loading tasks…</p>
             ) : (
-              <TaskBoardView
+              <ViewComponentHost
+                form="workspace"
+                componentId="tasks.board"
                 payload={{ board: filteredBoard }}
-                componentId={boardDef?.id}
-                actions={boardDef?.actions}
-                onOpenDetail={setDetailTask}
+                onOpenDetail={(task: TaskResponse) => setDetailTask(task)}
                 onActionComplete={() => void refreshBoard()}
               />
             )}
