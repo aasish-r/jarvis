@@ -28,7 +28,7 @@ Owns the week-scoped AI summary: narrative, patterns, wins, promises, and one re
 - `GET` responses attach a **live-computed** `wellbeing_week` (top 5 categories, top 3 distractions) via the wellbeing service; absent when the user had zero active seconds. It is not persisted on the row.
 - `POST /generate` piggybacks two side effects after the summary, each in its own `try/except` so a failure does not fail the request: goal→task decomposition creating **pending suggestions**, and goal nudge generation.
 - The scheduler's weekly job (at 22:00 local on Sunday, covering the just-ended week) calls `generate_if_missing` and, only when a row was newly created, emits a `weekly_reflection_ready` notification.
-- `patterns` and `reflection_question` also feed the Companion Rail widgets `patterns` and `week_question`.
+- `patterns` and `reflection_question` also feed the backend Widgets `patterns` and `week_question` (`app/widgets/registry.py`, ADR-0016).
 
 ## Frontend
 

@@ -21,7 +21,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 - `GET ""` — active Conversation with messages and their recorded actions; returns an empty shell when none exists.
 - `POST /clear` — archive active Conversations and start a fresh one.
-- `POST /turn` — SSE stream of one turn; events are `token | view | confirmation | done | error`, followed by `data_changed` carrying Effects.
+- `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects.
 - `POST /session-resolution` — seed a session-resolution Pane for a `focus_checkin` slot (idempotent per slot).
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
 - `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action.
@@ -30,8 +30,9 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 ## Behavior and gotchas
 
 - `/turn` persists the turn before the client learns about its Effects; because SSE cannot carry the `X-Data-Effects` header, declared Effects ride a `data_changed` event after commit.
+- The turn loop lives in `app/ai/assistant.py::stream_turn`; its cross-cutting decisions are named policies (`ClaimCorrection`, `LimitationCapture`, `ViewDedup`, ADR-0015) and relative times are grounded with the user-local clock (`app/core/time.py`, ADR-0008). The confirmation card is built by one `confirmation_view(pending)` shared with `/actions/invoke` (ADR-0015).
 - `/actions/invoke`: the View Component's registry entry is the allowlist; unknown params return `422`; `settings.allow_destructive_actions` gates destructive writes; reversible writes record an `AssistantAction` and leave a marker message for undo; destructive writes stage a `PendingAction` and return a confirmation View Reference.
-- `approve` / `reject` use the atomic `consume_pending`; a lost race returns `409`. Approve revalidates params and runs `trust.run_capability`.
+- `approve` / `reject` consume through the atomic `PendingStore.consume` (`app/core/pending.py`, ADR-0022); a lost race returns `409`. Approve revalidates params and runs `trust.run_capability`.
 - `undo` only works for `status == "applied"` with an `undo_capability_name`; otherwise `409`.
 - Cross-domain reads: `assistant_actions` (actions per message), `settings` (destructive permission), `planner` (slot + session feedback for session resolution).
 

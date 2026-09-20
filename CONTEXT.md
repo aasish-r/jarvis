@@ -17,12 +17,20 @@ A discrete action or query the Assistant can perform on the user's behalf, spann
 _Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism).
 
 **Effect**:
-A declaration attached to a write naming the resources it made stale (for example `dayPlan:2026-09-16` or `tasks`), so every surface that reads them can reconcile. The write declares consequences; the client owns which query keys each resource covers.
+A declaration attached to a write naming the resources it made stale (for example `dayPlan:2026-09-16` or `tasks`), so every surface that reads them can reconcile. The write declares consequences through one typed seam (`EffectResource` + `write_effect`); the client owns which query keys each resource covers.
 _Avoid_: Event, signal, notification (reserve those for the notification channel).
+
+**Clock**:
+The user-local time seam (`backend/app/core/time.py`): `today`, `now`, `day_bounds`, and `week_bounds` resolve the user's timezone, and `CapabilityContext` carries an optional `today` so a turn can stay consistent across a local midnight. Data is never bucketed by server-local `date.today()` or UTC midnight.
+_Avoid_: Server time, UTC date.
 
 **View Component**:
 A frontend UI module the assistant can surface in a Conversation to render an answer, such as a weight-trend chart or a health-issue list. It opens in the Side Panel by default.
-_Avoid_: Widget (reserve for the existing rail aggregations), component.
+_Avoid_: Widget (reserve for the backend rail aggregations), component.
+
+**View Component Host**:
+The single seam (`frontend/src/viewComponents/ViewComponentHost.tsx`) that resolves a View Component id and renders it in either Side Panel form. It injects the component id, its action allowlist, and — in the Workspace form only — the optional Workspace affordances, while `useViewActionInvoker` owns the shared busy/pending/result action state.
+_Avoid_: Renderer, wrapper, container.
 
 **Side Panel**:
 The persistent zone beside the Conversation where the Assistant renders the View Components relevant to the current line of thought. It has two forms: the **Pane** (narrow) and the **Workspace** (expanded). The user does not navigate within it; to go deeper they ask again, which replaces the Panel Set.
@@ -45,9 +53,9 @@ A distinct user intent the assistant could not fulfil because no Capability matc
 _Avoid_: Error, bug, failure.
 
 **Widget**:
-An existing read-only aggregation shown in the Companion Rail. A candidate to be re-surfaced as a View Component.
+A read-only backend aggregation registered in `app/widgets/registry.py` (one `WidgetDef` per route). The Companion Rail that once displayed them is deleted; a Widget is a candidate to be re-surfaced as a View Component.
 _Avoid_: View Component (that is the general concept; a Widget is one existing kind of it).
 
 **Companion Rail**:
-The existing right-hand stack of read-only Widgets. Being superseded by the Conversation as the product's primary surface.
+The former right-hand stack of read-only Widgets, deleted in the refactor (ADR-0017) and replaced by the Conversation as the product's primary surface. Read-only aggregations now arrive as View Components.
 _Avoid_: Rail (when it could be confused with the Conversation).

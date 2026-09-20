@@ -26,8 +26,8 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 ## Behavior and gotchas
 
 - `append_entry` exists in `service.py` (joins with a `\n\n---\n` separator) but is **not** exposed by any route.
-- Extraction runs the `ExtractionEngine` with the user's goals as context, then `enrich_meal_extractions`, then dedups new items against existing suggestions with `SuggestionJudge` (falls back to dismiss-and-recreate on judge failure).
-- On success it auto-completes focus habits from the journal and emits Effects `journal` and `suggestions`. Upserts emit `journal`.
+- Extraction runs the `ExtractionEngine` (built from `get_llm_client(settings.extraction_model)`, ADR-0010) with the user's goals as context, then `enrich_meal_extractions`, then dedups new items against existing suggestions with `SuggestionJudge` (built from `get_llm_client(settings.simple_model)`; falls back to dismiss-and-recreate on judge failure).
+- On success it auto-completes focus habits from the journal and declares the `journal` and `suggestions` Effects through `write_effect` (ADR-0007). Upserts declare `journal`.
 - If the engine raises, the entry is marked `failed` and the error re-raised; partial work is not committed.
 - Domain READMEs that materialize these suggestions: `suggestions`, plus e.g. `health/journal.py` for `physical_health_issue` / `mental_health_issue`.
 

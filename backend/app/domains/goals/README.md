@@ -8,7 +8,7 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 - `schemas.py` — `GoalCreate`, `GoalUpdate`, `GoalStatusUpdate`, and progress payloads.
 - `service.py` — goal CRUD, parent validation, status/`finished_at` handling; Effects.
 - `progress_service.py` — progress entry create/list; Effects.
-- `aggregation.py` — per-goal task-count aggregations (`list_open_goals`, `list_momentum`) read by the `open_goals` and `momentum` widgets.
+- `aggregation.py` — per-goal task-count aggregations (`list_open_goals`, `list_momentum`) read by the `open_goals` and `momentum` widgets. Its "today" / last-week windows resolve through `app.core.time.today` (ADR-0008).
 - `router.py` — HTTP surface, mounted at `/api/goals`.
 
 ## Model and invariants
