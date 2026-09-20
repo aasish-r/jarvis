@@ -5,7 +5,7 @@ from sqlalchemy import func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.time import _user_tz, day_bounds
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
@@ -131,7 +131,7 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
     logger.info("Task created id=%s user=%s rank=%d", task.id, user_id, task.sort_rank)
     await db.refresh(task)
     await sync_task_notifications(db, task)
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 
@@ -163,7 +163,7 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     await db.refresh(task)
     logger.info("Task updated id=%s user=%s", task.id, task.user_id)
     await sync_task_notifications(db, task)
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 
@@ -173,7 +173,7 @@ async def delete_task(db: AsyncSession, task: Task) -> None:
         await cancel_by_ref(db, task.user_id, kind, task.id)
     await db.delete(task)
     await db.flush()
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
 
 
 async def _task_reminder_targets(db: AsyncSession, task: Task) -> dict[str, datetime]:
@@ -231,7 +231,7 @@ async def schedule_task(
     await db.refresh(task)
     await sync_task_notifications(db, task)
     logger.info("Task scheduled id=%s date=%s user=%s", task.id, scheduled_date, task.user_id)
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 
@@ -243,7 +243,7 @@ async def start_task(db: AsyncSession, task: Task) -> Task:
     await db.refresh(task)
     await sync_task_notifications(db, task)
     logger.info("Task started id=%s user=%s", task.id, task.user_id)
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 
@@ -256,7 +256,7 @@ async def complete_task(db: AsyncSession, task: Task) -> Task:
     await db.refresh(task)
     await sync_task_notifications(db, task)
     logger.info("Task completed id=%s user=%s", task.id, task.user_id)
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 
@@ -268,7 +268,7 @@ async def skip_task(db: AsyncSession, task: Task, reason: str | None = None) -> 
     await db.refresh(task)
     await sync_task_notifications(db, task)
     logger.info("Task skipped id=%s user=%s", task.id, task.user_id)
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 
@@ -298,7 +298,7 @@ async def defer_task(
     await db.refresh(task)
     await sync_task_notifications(db, task)
     logger.info("Task deferred id=%s count=%d user=%s", task.id, task.deferred_count, task.user_id)
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 
@@ -443,7 +443,7 @@ async def reorder_task(
         task.sort_rank,
         task.user_id,
     )
-    emit_effect("tasks")
+    write_effect(EffectResource.tasks)
     return task
 
 

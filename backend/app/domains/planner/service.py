@@ -12,7 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
-from app.core.effects import emit_effect
+from app.ai.llm import LLMClient, get_llm_client
+from app.config import settings
+from app.core.effects import EffectResource, write_effect
 from app.core.time import _user_tz, day_bounds, today
 from app.domains.goals.models import Goal
 from app.domains.learnings.service import create_evidence, create_learning
@@ -293,11 +295,11 @@ async def _emit_day_effects(
 ) -> None:
     """Declare the caches a slot write made stale for the client to reconcile."""
     day = await _local_date(db, user_id, block)
-    emit_effect("dayPlan", day.isoformat())
+    write_effect(EffectResource.day_plan, day.isoformat())
     if momentum:
-        emit_effect("momentum", day.isoformat())
+        write_effect(EffectResource.momentum, day.isoformat())
     if tasks:
-        emit_effect("tasks")
+        write_effect(EffectResource.tasks)
 
 
 async def _occurrence_on(
@@ -727,14 +729,14 @@ async def delete_slot(
         await delete_series(db, user_id, series)
         # Series-wide deletes touch occurrences across days; declare the whole
         # day-plan namespace rather than guessing which days changed.
-        emit_effect("dayPlan")
+        write_effect(EffectResource.day_plan)
         return block
     occurrence_date = await _local_date(db, user_id, block)
     series.end_date = occurrence_date - timedelta(days=1)
     await db.flush()
     await _delete_future_planned_from(db, user_id, series, occurrence_date)
     logger.info("Slot series ended id=%s user=%s at=%s", series.id, user_id, occurrence_date)
-    emit_effect("dayPlan")
+    write_effect(EffectResource.day_plan)
     return block
 
 
@@ -1099,8 +1101,8 @@ async def complete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> Com
             milestone = f"That's {shown_up} times you've shown up for this."
 
     logger.info("Slot completed id=%s user=%s done_today=%d", block.id, user_id, done_today)
-    emit_effect("dayPlan", day.isoformat())
-    emit_effect("momentum", day.isoformat())
+    write_effect(EffectResource.day_plan, day.isoformat())
+    write_effect(EffectResource.momentum, day.isoformat())
     return CompletionResult(
         slot=block,
         summary=summary,
@@ -1308,13 +1310,10 @@ async def extract_and_attach_learning(
     block: TimeBlock,
     feedback: SessionFeedback,
     *,
-    llm=None,
+    llm: LLMClient | None = None,
 ) -> str | None:
     if llm is None:
-        from app.ai.llm import LiteLLMClient
-        from app.config import settings
-
-        llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+        llm = get_llm_client(model=settings.simple_model)
 
     extractor = FeedbackLearningExtractor(llm)
     block_ctx = {

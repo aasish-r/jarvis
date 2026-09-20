@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.insights import compute_insights
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import get_llm_client
 from app.ai.task_parser import TaskParser
 from app.ai.week_planner import WeekPlanner
 from app.config import settings
@@ -115,7 +115,7 @@ async def parse_task_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    llm = get_llm_client(model=settings.extraction_model)
     parser = TaskParser(llm)
     goals = await list_goals(db, current_user.id)
     goals_context = [
@@ -140,7 +140,7 @@ async def plan_week_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    llm = get_llm_client(model=settings.extraction_model)
     planner = WeekPlanner(llm)
 
     insights = await compute_insights(current_user.id, date, db)
