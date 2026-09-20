@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.domains.health.models import HealthIssue
 from app.domains.health.schemas import HealthIssueMatchDecision, HealthQuickAddExtraction
@@ -32,7 +32,12 @@ def resolve_relative_duration(
 
 
 async def assess_health_similarity(
-    db: AsyncSession, user_id: str, domain: str, issue_name: str
+    db: AsyncSession,
+    user_id: str,
+    domain: str,
+    issue_name: str,
+    *,
+    llm: LLMClient | None = None,
 ) -> HealthIssueMatchDecision:
     candidates = (
         (
@@ -57,10 +62,9 @@ async def assess_health_similarity(
         f"New issue: {issue_name}\nCandidates: "
         + ", ".join(f"{item.id}: {item.display_name}" for item in candidates)
     )
+    llm = llm or get_llm_client(model=settings.simple_model)
     try:
-        result = await LiteLLMClient(settings.simple_model, settings.llm_api_key).complete(
-            prompt, response_model=HealthIssueMatchDecision, temperature=0
-        )
+        result = await llm.complete(prompt, response_model=HealthIssueMatchDecision, temperature=0)
     except Exception:
         logger.exception("Health issue similarity check failed")
         return HealthIssueMatchDecision(action="separate")
@@ -71,7 +75,7 @@ async def assess_health_similarity(
 
 
 async def extract_health_quick_add(
-    domain: str, text: str, *, observed_on: date
+    domain: str, text: str, *, observed_on: date, llm: LLMClient | None = None
 ) -> HealthQuickAddExtraction:
     prompt = (
         "Extract the patient's stated health observation into JSON. Use a concise issue_name, "
@@ -84,8 +88,9 @@ async def extract_health_quick_add(
         "cannot express, such as hours or minutes.\n\n"
         f"Domain: {domain}\nObservation: {text}"
     )
+    llm = llm or get_llm_client(model=settings.simple_model)
     try:
-        extracted = await LiteLLMClient(settings.simple_model, settings.llm_api_key).complete(
+        extracted = await llm.complete(
             prompt, response_model=HealthQuickAddExtraction, temperature=0
         )
         return resolve_relative_duration(extracted, observed_on=observed_on)

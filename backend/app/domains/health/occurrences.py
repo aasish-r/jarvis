@@ -6,7 +6,7 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.models import User
 from app.domains.health.constants import infer_health_category, normalize_issue_name
 from app.domains.health.models import HealthIssue, HealthIssueAlias, HealthOccurrence
@@ -174,7 +174,7 @@ async def create_occurrence(
     )
     db.add(occurrence)
     await db.flush()
-    emit_effect("health")
+    write_effect(EffectResource.health)
     return issue, occurrence
 
 
@@ -256,7 +256,7 @@ async def set_issue_status(
     issue.resolved_at = resolved_at if status == "resolved" else None
     await db.flush()
     await db.refresh(issue)
-    emit_effect("health")
+    write_effect(EffectResource.health)
     return issue
 
 

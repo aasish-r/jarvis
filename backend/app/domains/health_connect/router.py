@@ -7,13 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
-from app.core.effects import emit_effect
 from app.core.models import User
+from app.core.time import today
 from app.domains.health.access import resolve_period_profile
 from app.domains.health.models import MenstrualCycle
 from app.domains.health_connect.models import HealthConnectSync
 from app.domains.health_connect.schemas import HealthConnectSyncRequest
-from app.domains.health_connect.service import sync_health_connect
+from app.domains.health_connect.service import disconnect_health_connect, sync_health_connect
 from app.domains.wellbeing.auth import get_device_from_token
 from app.domains.wellbeing.models import WellbeingDevice
 
@@ -57,16 +57,7 @@ async def status_route(
 async def disconnect_route(
     current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    sync = await db.get(HealthConnectSync, current_user.id)
-    if sync is None:
-        sync = HealthConnectSync(user_id=current_user.id)
-        db.add(sync)
-    if sync:
-        from datetime import datetime
-
-        sync.disconnected_at = datetime.now()
-        await db.flush()
-    emit_effect("health")
+    await disconnect_health_connect(db, current_user.id)
     await db.commit()
     return {"ok": True}
 
@@ -128,6 +119,6 @@ async def rail_route(
             "end_date": expected + timedelta(days=round(median(durations)) - 1)
             if durations
             else None,
-            "late_days": max(0, (date.today() - expected).days),
+            "late_days": max(0, (await today(db, owner.id) - expected).days),
         }
     return {"recorded": recorded, "estimate": estimate}

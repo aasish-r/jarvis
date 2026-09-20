@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.health.models import MenstrualCycle
 from app.domains.health_connect.models import HealthConnectDailyActivity, HealthConnectSync
@@ -112,6 +112,17 @@ async def sync_health_connect(
     sync.last_synced_at = datetime.now()
     sync.cursor = data.cursor
     await db.flush()
-    emit_effect("health")
+    write_effect(EffectResource.health)
     if data.workouts:
-        emit_effect("fitness")
+        write_effect(EffectResource.fitness)
+
+
+async def disconnect_health_connect(db: AsyncSession, user_id: str) -> None:
+    """Stamp the user's sync row disconnected so later syncs are refused."""
+    sync = await db.get(HealthConnectSync, user_id)
+    if sync is None:
+        sync = HealthConnectSync(user_id=user_id)
+        db.add(sync)
+    sync.disconnected_at = datetime.now()
+    await db.flush()
+    write_effect(EffectResource.health)

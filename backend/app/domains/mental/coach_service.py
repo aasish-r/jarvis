@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
 from app.ai.focus_coach_composer import FocusCoachComposer
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.time import today as user_today
 from app.domains.mental.coach_signals import (
@@ -231,7 +231,12 @@ def _fallback_suggestion(signal) -> FocusSuggestion:
 
 
 async def get_focus_coach(
-    db: AsyncSession, user_id: str, *, weeks: int = 2, end: date | None = None
+    db: AsyncSession,
+    user_id: str,
+    *,
+    weeks: int = 2,
+    end: date | None = None,
+    llm: LLMClient | None = None,
 ) -> FocusCoachResponse:
     end = end or await user_today(db, user_id)
     start = end - timedelta(days=(weeks * 7) - 1)
@@ -252,7 +257,7 @@ async def get_focus_coach(
     if not signals:
         return FocusCoachResponse(suggestions=[], trend=trend, today=today)
 
-    llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+    llm = llm or get_llm_client(model=settings.simple_model)
     composer = FocusCoachComposer(llm)
     suggestions: list[FocusSuggestion] = []
     for signal in signals[:3]:
@@ -270,7 +275,7 @@ async def get_focus_coach(
                 action_type="focus_coach_compose",
                 input_summary=signal.body,
                 output_data={"headline": composed.headline, "body": composed.body},
-                model_used=llm.model,
+                model_used=getattr(llm, "model", settings.simple_model),
             )
             suggestions.append(
                 FocusSuggestion(

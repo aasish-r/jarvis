@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.domains.health.models import HealthOccurrence
 from app.domains.health.occurrences import create_occurrence
@@ -99,7 +99,7 @@ async def confirm_health_suggestion(
         suggestion.status = "approved"
         suggestion.resolved_at = datetime.now(UTC)
         await db.flush()
-    emit_effect("health")
+    write_effect(EffectResource.health)
     return occurrence
 
 

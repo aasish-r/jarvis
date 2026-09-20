@@ -26,11 +26,11 @@ Ingestion boundary for Android Health Connect: a paired device pushes batches of
 
 ## Behavior and gotchas
 
-- Emits Effect `health` on every sync and on `disconnect`; emits `fitness` too when the batch contains workouts.
+- Emits Effect `health` on every sync and on `disconnect` via `write_effect(EffectResource.health)`; emits `fitness` too when the batch contains workouts.
 - Workout `started_at` is normalized to UTC and stored naive; `duration_minutes` is computed from `end_time - start_time`.
 - Daily activity always updates `steps` / `source_label`, but only overwrites `active_calories_burned` when the incoming value is non-null.
 - Each sync upserts `cursor` and `last_synced_at`; `connected_at` is only set the first time.
-- The rail estimates the next cycle start from the median interval of the last 7 starts, with `late_days` measured against today.
+- The rail estimates the next cycle start from the median interval of the last 7 starts, with `late_days` measured against the owner's local day via `app.core.time.today`.
 
 ## Frontend
 
