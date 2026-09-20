@@ -9,10 +9,44 @@ export function todayLocalIso(): string {
   return formatLocalDate(new Date());
 }
 
+/** The Monday of the week containing `d`, at local midnight. */
+export function getMonday(d: Date): Date {
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+  return new Date(d.getFullYear(), d.getMonth(), diff);
+}
+
+/** The Monday of the week containing `iso`, as a local ISO date string. */
 export function mondayOf(iso: string): string {
-  const d = new Date(iso + "T12:00:00");
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return formatLocalDate(d);
+  return formatLocalDate(getMonday(new Date(iso + "T12:00:00")));
+}
+
+/**
+ * Whether `value` is a real local calendar date in `YYYY-MM-DD` form. Rejects
+ * both malformed strings and dates that roll over (for example `2026-02-30`).
+ */
+export function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T12:00:00`);
+  return !Number.isNaN(parsed.getTime()) && formatLocalDate(parsed) === value;
+}
+
+const DOW_INITIALS = ["M", "T", "W", "T", "F", "S", "S"];
+
+/**
+ * A friendly label for a Monday-first day-of-week mask (for example `MTWTF--`),
+ * collapsing the common whole-week, weekday, and weekend masks.
+ */
+export function dowLabel(mask: string): string {
+  if (mask === "MTWTFSS") return "every day";
+  if (mask === "MTWTF--") return "weekdays";
+  if (mask === "-----SS") return "weekends";
+
+  const active: string[] = [];
+  for (let i = 0; i < mask.length && i < DOW_INITIALS.length; i++) {
+    if (mask[i] !== "-") active.push(DOW_INITIALS[i]);
+  }
+  return active.join(", ") || "no days";
 }
 
 function longDayLabel(iso: string): string {
@@ -31,6 +65,7 @@ export function formatDayHeading(selected: string, today: string): string {
       86_400_000,
   );
   if (diff === 1) return `Yesterday · ${longDayLabel(selected)}`;
-  if (diff >= 2 && diff <= 6) return `${longDayLabel(selected)} · ${diff} days ago`;
+  if (diff >= 2 && diff <= 6)
+    return `${longDayLabel(selected)} · ${diff} days ago`;
   return longDayLabel(selected);
 }
