@@ -1,0 +1,47 @@
+# Planner domain
+
+Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**, focus sessions, and session feedback. This README is the living record of what the domain does; update it when behavior changes.
+
+## Files
+
+- `models.py` — `TimeBlock` (a materialized occurrence), `SlotSeries` (a recurrence rule), `SessionFeedback`; M:N `time_block_tasks`.
+- `schemas.py` — request/response models (`DayPlan`, `TimeBlockOut`, `MomentumOut`, …).
+- `service.py` — all behavior: slot CRUD, completion, focus sessions, momentum, snooze/cancel, notification scheduling.
+- `recurrence.py` — recurrence rule math and lazy materialization (`ensure_series_materialized`, `mask_from_weekdays`).
+- `compute_day.py` — assembles the `DayPlan` for a date.
+- `router.py` — HTTP surface, mounted at `/api/planner`.
+- `validator.py` — plan-validation rules.
+
+## Model and invariants
+
+- `TimeBlock.status` ∈ `planned | in_progress | done | missed | cancelled`.
+- At most one `in_progress` block per user (partial unique index `uq_time_blocks_user_in_progress`).
+- Series occurrences are unique per `(series_id, starts_at)` (`uq_time_blocks_series_start`).
+- Recurring slots are a `SlotSeries` plus per-occurrence exceptions. `scope` is `this | following | all`; occurrences are ordinary `time_blocks` materialized lazily and tracked by `materialized_through`.
+- **Recurring slots do not link tasks in v1** (see `frontend/src/components/SlotFormFields.tsx`).
+- Completion is **witness-first**: gold fill + one witness line, momentum on Progress only. No streaks, points, or currency. See `docs/adr/0006-witness-first-momentum.md`.
+- PATCH updates are restricted to `_UPDATABLE_FIELDS` (title, starts_at, ends_at, block_type, effort_category, notes).
+
+## Endpoints (`/api/planner`)
+
+- `GET /day` — full `DayPlan` for a date (defaults to the user's today).
+- `POST/PATCH/DELETE /slots[/{id}]` — create, update, cancel a committed slot. `DELETE` takes `scope`.
+- `POST /slots/{id}/complete` and `/uncomplete` — completion lifecycle; returns summary, today's counts, milestone.
+- `POST /slots/{id}/snooze` and `/cancel` — action endpoints used by notifications and chat.
+- `GET /momentum` — Progress-page momentum.
+- `POST /focus-sessions/start` and `/focus-sessions/{id}/finish` — focus sessions (409 if one is already running).
+- `POST /sessions/{id}/done|missed|feedback`, `PATCH/DELETE /sessions/{id}/feedback`, `GET /sessions/{id}/feedback`.
+- `POST /ai-plan` and `/ai-plan/feedback` — AI day-plan generation (returns 200 even on generation failure) and accept/reject/modify logging. **Committed blocks go through the slot endpoints, separate from the AI proposal accept/reject flow.**
+- Device-scoped (`/device/*`) endpoints for the wellbeing app.
+
+## Frontend
+
+- `frontend/src/pages/Planner.tsx` (route `/planner`), `api/planner.ts`, `types/planner.ts`, `hooks/useDayPlan.ts`, `hooks/usePlannerSlots.ts`.
+- Registered View Components: `planner.dayPlan` (Pane) and `planner.dayCalendar` (Workspace).
+- Time grid is **48px per 30-minute row** (96px/hour); 15-minute blocks render at 24px and must not be visually clamped to 30 minutes (`TimeGrid.tsx`, `PaneDayGrid.tsx`, `ResizeHandle.tsx`).
+- A Pane may mount its own `DndContext`; the day-calendar Pane supports move/resize.
+
+## Tests
+
+- Backend: `backend/tests/domains/test_planner_*.py`, `backend/tests/test_planner_*.py`, `backend/tests/test_day_planner.py`.
+- Frontend: `frontend/src/__tests__/pages/Planner.test.tsx`, `__tests__/hooks/usePlannerSlots.test.tsx`, `__tests__/lib/plannerSlots.test.ts`, `__tests__/components/PlannerDistractionOverlay.test.tsx`.

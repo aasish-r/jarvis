@@ -1,0 +1,45 @@
+# Notifications domain
+
+Owns scheduled notification records, the delivery channels that carry them (Web Push, FCM), and the in-app bell inbox. This README is the living record of what the domain does; update it when behavior changes.
+
+## Files
+
+- `models.py` — `Notification`, `NotificationChannel`; `CHANNEL_KINDS = web_push | fcm`, `NOTIFICATION_STATUSES = pending | sent | failed | cancelled`.
+- `schemas.py` — `InAppNotification`, `NotificationChannelOut`, `EnrollChannelIn`, `VapidPublicKeyOut`.
+- `service.py` — `schedule` / `cancel_by_ref` / `send_now`, inbox read/dismiss, channel enrollment, weekly/next-day creators.
+- `dispatch.py` — `dispatch_due()`: sends pending due notifications to a user's channels plus Telegram.
+- `channels/web_push.py`, `channels/fcm.py` — transport senders; Web Push raises `SubscriptionExpired` on 404/410.
+- `router.py` — HTTP surface, mounted at `/api/notifications`.
+
+## Model and invariants
+
+- `Notification.status ∈ pending | sent | failed | cancelled` (default `pending`).
+- Unique `(user_id, kind, ref_id)` (`uq_notifications_user_kind_ref`): replaying `schedule` for the same `ref_id` rewrites the row and resets it to `pending`, rather than inserting a duplicate. `ref_id` may be null.
+- `NotificationChannel` unique `(user_id, token)` (`uq_notification_channels_user_token`); re-enrolling the same token updates `kind`/`platform`.
+- The in-app inbox exposes only kinds `weekly_reflection_ready` and `next_day_plan`; all other kinds are push-only.
+- `_payload()` rejects empty title or body.
+
+## Endpoints (`/api/notifications`)
+
+- `GET /inbox` — undismissed in-app notifications, newest first.
+- `POST /{notification_id}/read` and `/dismiss` — mark read/dismiss; 404 when not one of the two inbox kinds. Both emit the `notifications` effect.
+- `POST /enroll`, `GET /channels`, `DELETE /channels/{channel_id}`, `GET /vapid-public-key` — channel management. Enroll/remove emit `notifications`.
+- `POST /device/enroll` — FCM-only (422 for `web_push`), authed by device token via wellbeing's `get_device_from_token`.
+
+## Behavior and gotchas
+
+- `dispatch_due()` runs every minute (`core/scheduler.py`), selects `pending` with `send_at <= now`, sends to all of the user's channels concurrently, and marks `sent` only if at least one channel or Telegram succeeded, else `failed`.
+- For `weekly_reflection_ready` / `next_day_plan`, dispatch also pushes via `telegram.outbound.notify_notification`. This is the only reason those kinds reach Telegram.
+- Web Push 404/410 deletes the stale channel row during dispatch.
+- Producers in other domains call `schedule` / `cancel_by_ref` by `ref_id`: planner (`slot_lead`, `slot_start`, `focus_checkin`), tasks (`TASK_REMINDER_KINDS`), and the scheduler (`weekly_reflection_ready`, `next_day_plan`). `focus_checkin` deep-links to `/` (the Conversation); slot lead/start deep-link to `/planner`.
+
+## Frontend
+
+- `frontend/src/api/notifications.ts`, `hooks/useNotificationInbox.ts`, `hooks/useWebPush.ts`, `components/BellDropdown.tsx`, `BellCard.tsx`, `WeeklyReflectionBellItem.tsx`, `components/NotificationsPanel.tsx` (Settings).
+- Effect mapping: `notifications` → `notificationInbox` and `notifications.channels` (`lib/effects.ts`).
+
+## Tests
+
+- `backend/tests/domains/test_notifications_service.py`, `test_notifications_router.py`, `test_notifications_inbox.py`, `test_notifications_dispatch.py`, `test_notifications_channels.py`.
+- Producers: `backend/tests/domains/test_planner_slot_notifications.py`, `test_task_notifications.py`.
+- Frontend: `frontend/src/__tests__/hooks/useNotificationInbox.test.tsx`, `__tests__/components/BellDropdown.test.tsx`, `__tests__/BellCard.test.tsx`.

@@ -1,0 +1,52 @@
+# Tasks domain
+
+Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `scheduled` → `in_progress` → `done`/`skipped`), deferral, ordering, reminders, and the per-task transition log. This README is the living record of what the domain does; update it when behavior changes.
+
+## Files
+
+- `models.py` — `Task`; reference-number assignment and the `(user_id, reference_number)` uniqueness.
+- `schemas.py` — `TaskCreate`, `TaskUpdate`, `TaskResponse`, and the board/parse/plan-week/insight payloads.
+- `service.py` — lifecycle, ranking/reorder, backlog/board/week queries, reminder sync, Effects.
+- `events_models.py` / `events_service.py` — `TaskEvent` status-transition log and deferral stats.
+- `actions.py` — generic `task_action` dispatcher for Telegram/AI callers; writes an `AiAuditLog` row.
+- `router.py` — HTTP surface, mounted at `/api/tasks`.
+
+## Model and invariants
+
+- `Task` fields include `priority` (1–5), `life_area` (`work | personal`), `status`, `due_date`, `scheduled_date`/`scheduled_time`, `estimated_minutes`, `effort_level`/`effort_category`, `completed_at`, `deferred_count`, `sort_rank`.
+- `(user_id, reference_number)` is unique; reference numbers start at 1000 per user and are assigned on first flush.
+- `sort_rank` orders tasks within a `(user_id, priority)` band; new tasks append at the bottom (`RANK_STRIDE = 1024`).
+- `life_area` is inferred from an owned `goal_id` when not supplied; a supplied `goal_id` is validated as owned by the user.
+- `source_id` (FK to `input_sources`) traces the task to its originating input — legacy extraction provenance.
+- Create defaults `status` to `scheduled` when `scheduled_date` is set, else `confirmed`. `pending_review` still exists for staged/legacy rows.
+- Reminders: `scheduled_date` + `scheduled_time` yields one `task_reminder`; otherwise `due_date` yields `task_due` at 09:00 local. `done`, `skipped`, `pending_review` never remind.
+- Entering `done` sets `completed_at`; leaving it clears it. Deferring increments `deferred_count`.
+
+## Endpoints (`/api/tasks`)
+
+- `GET ""` — list, `status=open` (everything but `done`), `status=<value>`, or `priority=<n>`.
+- `GET /week`, `GET /backlog`, `GET /board` — weekly, backlog, and board-bucket reads (board window 30 days from the user's local today).
+- `POST ""`, `PATCH/DELETE /{task_id}` — CRUD; `DELETE` also cancels pending reminders.
+- `PATCH /{task_id}/schedule`, `POST /{task_id}/start|complete|skip|defer` — lifecycle transitions; each logs a `TaskEvent`.
+- `POST /{task_id}/reorder` — move next to a neighbour (exactly one of `before_task_id`/`after_task_id`), auto-promoting to the neighbour's priority band.
+- `GET /{task_id}/events` — transition history.
+- `POST /parse`, `POST /plan-week`, `GET /insights` — AI parsing, week planning, and insights.
+
+## Behavior and gotchas
+
+- Every mutation emits the `tasks` Effect; dispatches through `actions.py` also write an `AiAuditLog`.
+- `create_task`/`update_task` call `sync_task_notifications`: pending reminders are cancelled and rescheduled to exactly match current state.
+- `actions.py` accepts only `_CREATE_FIELDS` on create; unknown keys are dropped so payloads are reusable across callers.
+- `has_committed_block` is defined but currently has no callers in `backend/app`.
+- `TaskEvent` is distinct from the `events` domain's `GenericEvent`; do not confuse the two.
+
+## Frontend
+
+- `pages/Tasks.tsx`, `api/tasks.ts`, `types/tasks.ts`, `hooks/useBoardTasks.ts`, `useWeekTasks.ts`, `useBacklog.ts`, `useOpenTasks.ts`, `useScheduleTask.ts`, `usePlanWeek.ts`, `useInsights.ts`.
+- Registered View Components: `tasks.list`, `tasks.board`, `tasks.backlog`, `tasks.today`; their actions map to `tasks.*` Capabilities.
+- `updateGoalStatus` lives in `api/tasks.ts` despite writing to `/goals`.
+
+## Tests
+
+- Backend: `backend/tests/domains/test_tasks.py`, `test_task_lifecycle.py`, `test_task_events.py`, `test_task_actions.py`, `test_task_action_materializer.py`, `test_task_notifications.py`, `test_task_comment_count.py`; `backend/tests/test_task_parser.py`.
+- Frontend: `frontend/src/__tests__/pages/Tasks.test.tsx`, `TaskBoard.test.tsx`, `TaskCard.test.tsx`, `TaskDetailModal.test.tsx`, `TasksViewTabs.test.tsx`, `BoardCard.test.tsx`, `components/TaskLinkPicker.test.tsx`, `viewComponents/TaskListView.test.tsx`, `hooks/useOpenTasks.test.tsx`.

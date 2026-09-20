@@ -1,0 +1,49 @@
+# Wellbeing domain
+
+Owns digital-attention telemetry from the Chrome extension and Android app: device pairing, allowlisted event ingest, per-day rollups, and the read-side summary consumed by Planner and the rail. This README is the living record of what the domain does; update it when behavior changes.
+
+## Files
+
+- `models.py` — `WellbeingDevice`, `WellbeingLinkToken`, `WellbeingEvent`, `WellbeingDailyRollup`, `WellbeingTrackedDomain`.
+- `schemas.py` — ingest/event validation, tracked-domain upsert, summary response models.
+- `auth.py` — device-token auth (`device_id.secret`, bcrypt against `token_hash`; revoked devices fail).
+- `linking.py` — pairing-code lifecycle; seeds the default web and Android allowlists on first exchange.
+- `ingest.py` — validates against the user's allowlist, drops titles when `capture_titles=False`, persists events.
+- `rollups.py` — idempotent per-`(user, date)` recompute; web and Android active-seconds pairing.
+- `classifier.py` — domain/package → category default maps (`social`, `entertainment`, `news`, `professional`, `other`) plus seed lists.
+- `service.py` — read-side `summary()`, `planner_day_wellbeing()`, `wipe_user_data()`.
+- `router.py` — HTTP surface, mounted at `/api/wellbeing`.
+
+## Model and invariants
+
+- Valid `event_type`s: `tab_opened`, `tab_focused`, `tab_blurred`, `tab_closed`, `scroll_burst`, `idle_30s`, `app_focused`, `app_blurred`; anything else is skipped.
+- Web events key by `domain`; Android events key by `app_package`. `platform` is `web` or `android`.
+- `WellbeingDailyRollup` unique on `(user_id, date, platform, domain, app_package)`.
+- `WellbeingTrackedDomain` unique on `(user_id, kind, domain, app_package)`; `kind ∈ web | android`.
+- Pairing codes are 6 chars, 10-minute TTL, one-time (`consumed_at`). The raw token (`device_id.secret`) is returned once; only the bcrypt hash is stored.
+- Rollups bucket by the user's local day (`_day_bounds`), not UTC.
+
+## Endpoints (`/api/wellbeing`)
+
+- JWT: `POST /link`, `GET /devices`, `DELETE /devices/{device_id}` (revoke), `GET/POST /domains`, `DELETE /domains/{identifier}`, `GET /summary` (rejects ranges over 366 days), `POST /wipe`.
+- No-auth (the code authorizes): `POST /exchange` — 410 when expired or already consumed.
+- Device-token: `POST /events` (202; triggers rollup recompute for touched dates), `GET /config` (enabled web allowlist, `flush_interval_seconds=900`).
+
+## Behavior and gotchas
+
+- Ingest skips events whose domain/app_package has no enabled tracked entry; when the entry has `capture_titles=False` the stored `title` is `None`.
+- Android ingest additionally dedups on `(event_type, app_package, occurred_at)` per device, within the batch and against existing rows.
+- `summary()` reads `wellbeing_daily_rollups`; `by_hour` is recomputed from raw events because rollups carry no hour granularity; `group_by` is accepted but output always includes every grouping.
+- Web active-seconds pair `tab_focused` with the next terminator, clamp each session to 1800s, and use a 30s grace when no terminator arrives. Android pairs `app_focused` → `app_blurred`.
+- `POST /events` devices also enroll for FCM through notifications' `/device/enroll`, which reuses `get_device_from_token`.
+- Emits the `wellbeing` effect on ingest, tracked-domain upsert/delete, device revoke, link generation/exchange, and wipe.
+
+## Frontend
+
+- `frontend/src/components/WellbeingPanel.tsx` (Settings), `widgets/WellbeingToday.tsx`, `components/DigitalWellbeingRailCard.tsx`, `api/wellbeing.ts`; Planner renders `digital_wellbeing` day segments.
+- Client apps: `mobile/android-wellbeing-app/`, `extension/`.
+
+## Tests
+
+- `backend/tests/test_wellbeing_ingest.py`, `test_wellbeing_ingest_perf.py`, `test_wellbeing_rollups.py`, `test_wellbeing_summary.py`, `test_wellbeing_linking.py`, `test_wellbeing_wipe.py`, `test_narration_wellbeing.py`, `test_weekly_summary_wellbeing.py`.
+- `backend/tests/domains/test_wellbeing_android.py`.

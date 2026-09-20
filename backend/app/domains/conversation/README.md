@@ -1,0 +1,46 @@
+# Conversation domain
+
+Owns the Conversation: the persistent thread of user and assistant turns that is the product's primary interface, plus the routes that execute the Assistant's Capabilities and confirm, approve, or undo them. This README is the living record of what the domain does; update it when behavior changes.
+
+## Files
+
+- `models.py` — `Conversation`, `Message`.
+- `schemas.py` — wire models (`ConversationOut`, `MessageOut`, `ActionOut`, turn/invoke requests).
+- `service.py` — active-Conversation lifecycle and message persistence.
+- `router.py` — HTTP surface mounted at `/api/conversation`.
+
+## Model and invariants
+
+- `Conversation.status` defaults to `active`; the partial unique index `uq_conversations_active_user` enforces at most one active Conversation per user.
+- `Message` stores `role`, `content`, and `view_references` (opaque JSON persisted so View References survive a reload), and uses a Python microsecond `created_at` default because ordering is part of the contract.
+- `list_messages` orders by `created_at, id`. `get_or_create_active` handles the create race by rolling back and taking the winner's row.
+- A read must not create a Conversation: `GET ""` uses `get_active` only, so creation happens on the first turn or invoke.
+- `clear_conversation` archives every active Conversation and starts a fresh one.
+
+## Endpoints (`/api/conversation`)
+
+- `GET ""` — active Conversation with messages and their recorded actions; returns an empty shell when none exists.
+- `POST /clear` — archive active Conversations and start a fresh one.
+- `POST /turn` — SSE stream of one turn; events are `token | view | confirmation | done | error`, followed by `data_changed` carrying Effects.
+- `POST /session-resolution` — seed a session-resolution Pane for a `focus_checkin` slot (idempotent per slot).
+- `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
+- `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action.
+- `POST /actions/{action_id}/undo` — reverse an applied action.
+
+## Behavior and gotchas
+
+- `/turn` persists the turn before the client learns about its Effects; because SSE cannot carry the `X-Data-Effects` header, declared Effects ride a `data_changed` event after commit.
+- `/actions/invoke`: the View Component's registry entry is the allowlist; unknown params return `422`; `settings.allow_destructive_actions` gates destructive writes; reversible writes record an `AssistantAction` and leave a marker message for undo; destructive writes stage a `PendingAction` and return a confirmation View Reference.
+- `approve` / `reject` use the atomic `consume_pending`; a lost race returns `409`. Approve revalidates params and runs `trust.run_capability`.
+- `undo` only works for `status == "applied"` with an `undo_capability_name`; otherwise `409`.
+- Cross-domain reads: `assistant_actions` (actions per message), `settings` (destructive permission), `planner` (slot + session feedback for session resolution).
+
+## Frontend
+
+- `frontend/src/components/AssistantConversation.tsx`, `ConversationSpine.tsx`, `useConversationSpine.ts`.
+- `frontend/src/hooks/useConversation.ts`, `frontend/src/api/conversation.ts`, `frontend/src/types/conversation.ts`.
+- View Components registry: `frontend/src/viewComponents/registry.ts` (e.g. `ConfirmationCard`, `SessionResolutionView`).
+
+## Tests
+
+- Backend: `backend/tests/test_conversation.py`, `backend/tests/test_session_resolution.py`, `backend/tests/test_pane_actions.py`, `backend/tests/test_assistant_trust.py`.
