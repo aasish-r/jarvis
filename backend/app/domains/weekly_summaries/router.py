@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.goal_decomposer import GoalDecomposer
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import get_llm_client
 from app.config import settings
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
@@ -82,7 +82,7 @@ async def generate_route(
         goals = await list_goals(db, current_user.id)
         active_goals = [g for g in goals if g.status == "active"]
         if active_goals:
-            llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+            llm = get_llm_client(model=settings.extraction_model)
             decomposer = GoalDecomposer(llm)
 
             all_tasks = await list_tasks(db, current_user.id)

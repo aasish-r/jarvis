@@ -24,7 +24,7 @@ Owns generic, user-recorded events — a lightweight dated `GenericEvent` with a
 ## Behavior and gotchas
 
 - No route calls `db.commit()` explicitly; the domain relies on `get_db()` committing at request end (services only `flush`).
-- `service.py` uses the shared `OwnerScopedResource` (the same shape as sleep/mental/fitness/nutrition) and emits no Effect.
+- `service.py` uses the shared `OwnerScopedResource` (the same shape as sleep/mental/fitness/nutrition). Every write (`create_event`, `update_event`, `delete_event`) declares the `events` Effect via `write_effect`; reads declare none.
 - Cross-domain: `fitness.milestones` reads confirmed `fitness_milestone` events; `journal` links events by `source_id`; the suggestions domain materializes `event` and `fitness_milestone` extractions into here.
 - Distinct from `tasks/events_models.py` (`TaskEvent`), which is a task status-transition log.
 

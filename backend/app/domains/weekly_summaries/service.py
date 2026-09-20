@@ -5,10 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient, get_llm_client
 from app.ai.prompts import weekly_summary_prompt
 from app.ai.schemas import WeeklySummaryResult
 from app.config import settings
+from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.settings.service import get_or_create
@@ -93,14 +94,24 @@ async def list_history(db: AsyncSession, user_id: str) -> list[WeeklySummary]:
 
 
 async def generate_if_missing(
-    db: AsyncSession, user_id: str, week_start: date
+    db: AsyncSession,
+    user_id: str,
+    week_start: date,
+    *,
+    llm: LLMClient | None = None,
 ) -> tuple[WeeklySummary, bool]:
     if existing := await get_by_week(db, user_id, week_start):
         return existing, False
-    return await generate(db, user_id, week_start), True
+    return await generate(db, user_id, week_start, llm=llm), True
 
 
-async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary:
+async def generate(
+    db: AsyncSession,
+    user_id: str,
+    week_start: date,
+    *,
+    llm: LLMClient | None = None,
+) -> WeeklySummary:
     logger.info("Generating weekly summary week=%s user=%s", week_start, user_id)
     week_end = week_start + timedelta(days=6)
 
@@ -153,11 +164,13 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     if wellbeing_week is not None:
         domain_summaries["wellbeing"] = wellbeing_week
 
-    llm = LiteLLMClient(model=settings.llm_model, api_key=settings.llm_api_key)
+    client = llm or get_llm_client()
     system, user_msg = weekly_summary_prompt(
         user_name, push_level, journal_entries, domain_summaries, goals
     )
-    result = await llm.complete(user_msg, response_model=WeeklySummaryResult, system_prompt=system)
+    result = await client.complete(
+        user_msg, response_model=WeeklySummaryResult, system_prompt=system
+    )
 
     await log_llm_call(
         db,
@@ -181,6 +194,7 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
         await db.flush()
         await db.refresh(existing)
         existing.wellbeing_week = wellbeing_week
+        write_effect(EffectResource.journal)
         return existing
 
     summary = WeeklySummary(
@@ -196,4 +210,5 @@ async def generate(db: AsyncSession, user_id: str, week_start: date) -> WeeklySu
     db.add(summary)
     await db.flush()
     summary.wellbeing_week = wellbeing_week
+    write_effect(EffectResource.journal)
     return summary

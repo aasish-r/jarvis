@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import EffectResource, write_effect
 from app.core.owner_scoped import OwnerScopedResource
 from app.domains.events.models import GenericEvent
 
@@ -15,12 +16,17 @@ async def get_event(db: AsyncSession, user_id: str, event_id: str) -> GenericEve
 
 
 async def create_event(db: AsyncSession, user_id: str, data: dict) -> GenericEvent:
-    return await _events.create(db, user_id, data)
+    event = await _events.create(db, user_id, data)
+    write_effect(EffectResource.events)
+    return event
 
 
 async def update_event(db: AsyncSession, event: GenericEvent, data: dict) -> GenericEvent:
-    return await _events.update(db, event, data)
+    updated = await _events.update(db, event, data)
+    write_effect(EffectResource.events)
+    return updated
 
 
 async def delete_event(db: AsyncSession, event: GenericEvent) -> None:
     await _events.delete(db, event)
+    write_effect(EffectResource.events)

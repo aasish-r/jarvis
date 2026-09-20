@@ -4,11 +4,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient, get_llm_client
 from app.ai.narration import aggregate_day
 from app.ai.prompts import daily_reflection_prompt
 from app.ai.schemas import DailyReflectionResult
 from app.config import settings
+from app.core.effects import EffectResource, write_effect
 from app.domains.daily_reflections.models import DailyReflection
 from app.domains.settings.service import get_or_create
 
@@ -22,7 +23,12 @@ async def get_by_day(db: AsyncSession, user_id: str, day: date) -> DailyReflecti
 
 
 async def generate_if_missing(
-    db: AsyncSession, user_id: str, local_date: date, user_name: str
+    db: AsyncSession,
+    user_id: str,
+    local_date: date,
+    user_name: str,
+    *,
+    llm: LLMClient | None = None,
 ) -> DailyReflection:
     if existing := await get_by_day(db, user_id, local_date):
         return existing
@@ -30,7 +36,8 @@ async def generate_if_missing(
     push_level = (await get_or_create(db, user_id)).push_level
     day_data = await aggregate_day(db, user_id, local_date)
     system, user_message = daily_reflection_prompt(user_name, push_level, day_data)
-    result = await LiteLLMClient(model=settings.llm_model, api_key=settings.llm_api_key).complete(
+    client = llm or get_llm_client()
+    result = await client.complete(
         user_message, response_model=DailyReflectionResult, system_prompt=system
     )
     await log_llm_call(
@@ -50,4 +57,5 @@ async def generate_if_missing(
     )
     db.add(reflection)
     await db.flush()
+    write_effect(EffectResource.journal)
     return reflection
