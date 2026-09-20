@@ -3,11 +3,7 @@ import { createGoal, listGoals, updateGoal } from "../api/goals";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
 import { Heading } from "../ui";
-import {
-  getViewComponent,
-  GoalListView,
-  type GoalListViewItem,
-} from "../viewComponents";
+import { ViewComponentHost, type GoalListViewItem } from "../viewComponents";
 import type { GoalResponse } from "../types/goals";
 
 function toViewItem(goal: GoalResponse): GoalListViewItem {
@@ -63,7 +59,6 @@ export function Goals() {
   // The Workspace composes the registered `goals.list` View Component so the
   // Pane and the Workspace share one list implementation; the heavy create and
   // edit forms stay here.
-  const listDef = getViewComponent("goals.list");
   const editingGoal = goals.find((goal) => goal.id === editingGoalId) ?? null;
 
   return (
@@ -112,12 +107,12 @@ export function Goals() {
       {loading && <p className="text-sm italic text-text-dim">Loading…</p>}
 
       {!loading && (
-        <GoalListView
+        <ViewComponentHost
+          form="workspace"
+          componentId="goals.list"
           payload={{ goals: goals.map(toViewItem) }}
-          componentId={listDef?.id}
-          actions={listDef?.actions}
           nested
-          onEdit={(goal) => setEditingGoalId(goal.id)}
+          onEdit={(goal: GoalListViewItem) => setEditingGoalId(goal.id)}
           onActionComplete={refresh}
         />
       )}

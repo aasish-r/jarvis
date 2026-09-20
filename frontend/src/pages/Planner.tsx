@@ -31,7 +31,7 @@ import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
-import { DayPlanView, getViewComponent } from "../viewComponents";
+import { ViewComponentHost } from "../viewComponents";
 import type { LifeArea } from "../types/api";
 import type {
   AiPlanResponse,
@@ -246,10 +246,6 @@ export function Planner() {
 
   const showSetupCard = settings?.show_planner_setup !== false;
 
-  // Compose the registered `planner.dayPlan` Pane so the Workspace and the
-  // Conversation render the same day-plan review surface.
-  const dayPlanDef = getViewComponent("planner.dayPlan");
-
   const handleDeleteBlock = useCallback(
     (id: string, scope?: RecurrenceScope) => {
       const block = (dayPlan?.scheduled_blocks ?? []).find(
@@ -436,8 +432,9 @@ export function Planner() {
               question={generateResult?.question}
               onAnswerQuestion={(answer) => generate(answer)}
               proposalView={
-                proposal && dayPlanDef ? (
-                  <DayPlanView
+                proposal ? (
+                  <ViewComponentHost
+                    componentId="planner.dayPlan"
                     payload={{
                       date: selectedDate,
                       proposal,
@@ -445,8 +442,6 @@ export function Planner() {
                       soft_warnings: generateResult?.soft_warnings,
                       visible_block_indices: visibleProposedBlockIndices,
                     }}
-                    componentId={dayPlanDef.id}
-                    actions={dayPlanDef.actions}
                   />
                 ) : null
               }

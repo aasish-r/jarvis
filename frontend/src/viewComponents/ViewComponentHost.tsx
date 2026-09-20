@@ -1,29 +1,82 @@
-import { getViewComponent, type ViewPayload } from "./registry";
+import type { ComponentType } from "react";
+import {
+  getViewComponent,
+  type RenderableForm,
+  type ViewComponentProps,
+  type ViewPayload,
+} from "./registry";
+
+/**
+ * The props the host re-types each registered component to. The registry erases
+ * a component's item type down to `unknown`; the host reinstates it so a
+ * Workspace supplies typed affordances while the Pane keeps the read-only shape.
+ */
+type HostRenderProps<Item> = Omit<
+  ViewComponentProps,
+  "onOpenDetail" | "onEdit"
+> & {
+  onOpenDetail?(item: Item): void;
+  onEdit?(item: Item): void;
+};
+
+export interface ViewComponentHostProps<Item = unknown> {
+  componentId: string;
+  payload: ViewPayload;
+  /**
+   * The Side Panel form the host is rendering. `pane` (the default) renders the
+   * read-only shape and omits the Workspace affordances; `workspace` injects
+   * the affordances passed below.
+   */
+  form?: RenderableForm;
+  /** Workspace-only affordance to open the heavy detail editor. */
+  onOpenDetail?(item: Item): void;
+  /** Workspace-only affordance to open the heavy edit form. */
+  onEdit?(item: Item): void;
+  /** Called after a view action resolves so a Workspace can refresh. */
+  onActionComplete?(): void;
+  /** Workspace-only hierarchy flag (for example, nested goals). */
+  nested?: boolean;
+}
 
 /**
  * Resolves a View Component id against the registry and renders it from the
  * typed payload the Assistant passed. Falls back to text when the id is unknown
  * so a stale reference never blanks the side panel.
+ *
+ * The host is the one seam over the registry: it injects the component id, its
+ * action allowlist, and — in the `workspace` form — the Workspace affordances,
+ * so Pane and Workspace callers share a single interface.
  */
-export function ViewComponentHost({
+export function ViewComponentHost<Item = unknown>({
   componentId,
   payload,
-}: {
-  componentId: string;
-  payload: ViewPayload;
-}) {
+  form = "pane",
+  onOpenDetail,
+  onEdit,
+  onActionComplete,
+  nested,
+}: ViewComponentHostProps<Item>) {
   const def = getViewComponent(componentId);
   if (!def) {
     return (
-      <p className="text-sm italic text-text-dim">This view isn&apos;t available yet.</p>
+      <p className="text-sm italic text-text-dim">
+        This view isn&apos;t available yet.
+      </p>
     );
   }
-  const Component = def.component;
+  const Component = def.component as unknown as ComponentType<
+    HostRenderProps<Item>
+  >;
+  const isWorkspace = form === "workspace";
   return (
     <Component
       payload={payload}
       componentId={def.id}
       actions={def.actions}
+      onOpenDetail={isWorkspace ? onOpenDetail : undefined}
+      onEdit={isWorkspace ? onEdit : undefined}
+      onActionComplete={isWorkspace ? onActionComplete : undefined}
+      nested={isWorkspace ? nested : undefined}
     />
   );
 }
