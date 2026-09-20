@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   createSlot,
   generateAiPlan,
@@ -19,7 +19,6 @@ import {
  * Hydrates proposal from localStorage on mount; discards on date change.
  */
 export function useAiPlan(date: string, userId: string) {
-  const queryClient = useQueryClient();
   const proposalState = useProposalStore();
   const prevDateRef = useRef(date);
 
@@ -50,12 +49,11 @@ export function useAiPlan(date: string, userId: string) {
     const block = proposalState.proposal?.blocks[index];
     if (!block) return;
 
-    // Persist the real time_block first so the dayPlan query has it before we
-    // unmount the proposed overlay; otherwise the grid briefly shows nothing.
+    // Persist the real time_block. The server declares a dayPlan effect, so the
+    // day-plan query refreshes on its own.
     const slotData = blockToSlotRequest(block, date);
     try {
       await createSlot(slotData);
-      await queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
     } catch {
       // Slot creation failed — still mark accepted so the user sees feedback
     }
@@ -88,14 +86,11 @@ export function useAiPlan(date: string, userId: string) {
     const pending = getPendingBlocks(proposalState);
     if (pending.length === 0) return;
 
-    // Create all slots and wait for the dayPlan query to refresh before
-    // marking them accepted, so the overlays don't unmount before the real
-    // GridBlocks land.
+    // Create every pending slot; the server's dayPlan effect refreshes the grid.
     const slotPromises = pending.map(({ block }) =>
       createSlot(blockToSlotRequest(block, date)).catch(() => null),
     );
     await Promise.all(slotPromises);
-    await queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
 
     proposalStore.approveAll();
 
