@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ideas — lists you can star, and Jarvis can recall — mockup</title>
+  <style>
+    :root {
+      --page:#faf7f2; --rail:#f6f2ea; --card:#ffffff; --chip:#f0ebe2; --edit:#fffdf9;
+      --border:#e4ddd1; --border-subtle:#f0ebe2; --focus:#c89b63;
+      --ink:#2d2a26; --ink-2:#4a453d; --muted:#6b655c; --dim:#8a8379; --disabled:#c4beb4;
+      --gold:#c89b63; --gold-soft:#d9b889; --gold-pale:#ece0cc; --gold-dark:#b3874f;
+      --red:#c25a3e;
+      --work-bg:#eef2f7; --work-bd:#cfdae6; --work-tx:#4a5b6e;
+      --personal-bg:#f4efe2; --personal-bd:#e3d7bf; --personal-tx:#7a6a48;
+      --serif: Fraunces, Georgia, "Times New Roman", serif;
+      --sans: Inter, system-ui, -apple-system, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body { background: var(--page); color: var(--ink); font-family: var(--sans); padding: 40px 24px 96px; }
+    h1.doc { font: 400 32px/1.15 var(--serif); letter-spacing: -.02em; margin: 0 0 6px; }
+    .doc-sub { max-width: 940px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .doc-meta { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0 40px; }
+    .tag { font: 500 10px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; background: var(--chip); color: var(--muted); border-radius: 99px; padding: 6px 10px; }
+    .section { max-width: 1180px; margin: 0 auto 56px; }
+    .section > h2 { font: 400 22px/1.2 var(--serif); letter-spacing: -.015em; margin: 0 0 4px; }
+    .section > p { color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 900px; margin: 0 0 20px; }
+    .artboard { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--page); }
+    .ab-label { font: 600 10px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); padding: 10px 14px; background: var(--card); border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; }
+    .ab-label span:last-child { text-transform: none; letter-spacing: .02em; font-weight: 400; color: var(--dim); }
+    .row { display: flex; gap: 28px; align-items: flex-start; }
+    .col { flex: 1; min-width: 0; }
+    .note { max-width: 320px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .note b { color: var(--ink-2); font-weight: 600; }
+    .note .k { display: block; margin-top: 10px; }
+    .k { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+    /* ---------- shell (conversation + workspace) ---------- */
+    .app { display: flex; min-height: 640px; background: var(--page); }
+    .conv { width: 380px; min-width: 380px; border-right: 1px solid var(--border); background: var(--edit); display: flex; flex-direction: column; padding: 22px 20px; }
+    .conv-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
+    .conv-head .t { font: 400 20px/1 var(--serif); }
+    .conv-head .s { font-size: 11px; color: var(--dim); }
+    .thread { flex: 1; display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+    .msg { max-width: 88%; font-size: 13px; line-height: 1.5; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--ink-2); }
+    .msg.user { align-self: flex-end; background: var(--ink); border-color: var(--ink); color: var(--page); }
+    .msg.jarvis { border-color: var(--border); }
+    .msg .w { font-family: var(--serif); }
+    .msg .sub { display: block; margin-top: 6px; color: var(--dim); font-size: 11px; }
+    .msg .sub .undo { color: var(--gold-dark); }
+    .msg .saved { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11px; color: var(--gold-dark); }
+    .composer { margin-top: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); padding: 10px 12px; color: var(--dim); font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .composer .send { background: var(--ink); color: var(--page); border-radius: 6px; padding: 5px 10px; font-size: 11px; }
+    .suggest { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .suggest span { border: 1px solid var(--border); background: var(--card); border-radius: 99px; padding: 5px 9px; font-size: 11px; color: var(--muted); }
+
+    /* ---------- workspace: ideas ---------- */
+    .workspace { flex: 1; min-width: 0; background: var(--rail); display: flex; }
+    .list-rail { width: 208px; min-width: 208px; border-right: 1px solid var(--border); padding: 18px 12px; }
+    .list-rail .lt { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); padding: 0 8px 8px; }
+    .lrow { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-radius: 7px; font-size: 13px; color: var(--ink-2); }
+    .lrow.active { background: var(--card); border: 1px solid var(--border); }
+    .lrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lrow .ct { font-size: 11px; color: var(--dim); }
+    .lrow.zero .nm { color: var(--dim); }
+    .lrow .lk { display: block; font-size: 10px; color: var(--gold-dark); margin-top: 2px; }
+    .newlist { margin: 10px 4px 0; padding: 8px 9px; border: 1px dashed var(--border); border-radius: 7px; color: var(--dim); font-size: 12px; text-align: center; }
+    .ideas-col { flex: 1; min-width: 0; padding: 20px 24px; background: var(--page); }
+    .ws-head { display: flex; align-items: flex-start; justify-content: space-between; }
+    .ws-head .t { font: 400 20px/1.1 var(--serif); }
+    .ws-head .s { font-size: 11px; color: var(--dim); margin-top: 4px; }
+    .toolbar { display: flex; gap: 8px; align-items: center; margin: 14px 0 14px; }
+    .toggle { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--card); border-radius: 99px; padding: 5px 10px; font-size: 11px; color: var(--muted); }
+    .toggle.on { border-color: var(--gold-soft); background: var(--gold-pale); color: var(--gold-dark); }
+    .btn { border: 1px solid var(--border); background: var(--card); border-radius: 6px; padding: 8px 12px; font: 500 12px var(--sans); color: var(--ink); }
+    .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--page); }
+    .btn.ghost { background: transparent; color: var(--muted); }
+    .btn.gold { background: var(--gold); border-color: var(--gold); color: #fff; }
+    .btn.sm { padding: 6px 10px; font-size: 11px; }
+
+    .idea { display: flex; gap: 11px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 13px 15px; margin-bottom: 10px; }
+    .idea.starred { border-left: 3px solid var(--gold); }
+    .star { flex: none; width: 20px; height: 20px; margin-top: 1px; display: grid; place-items: center; font-size: 15px; color: var(--disabled); cursor: pointer; }
+    .star.on { color: var(--gold); }
+    .idea .body { flex: 1; min-width: 0; }
+    .idea .ttl { font-size: 14px; color: var(--ink); }
+    .idea .nt { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 3px; }
+    .idea .url { font-size: 11px; color: var(--gold-dark); margin-top: 4px; }
+    .idea .meta { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-top: 7px; display: flex; gap: 10px; align-items: center; }
+    .idea .chip { font-size: 9px; letter-spacing: .04em; text-transform: uppercase; border-radius: 99px; padding: 2px 6px; background: var(--chip); color: var(--muted); }
+    .idea .chip.link { background: var(--gold-pale); color: var(--gold-dark); }
+    .empty-idea { border: 1px dashed var(--border); border-radius: 8px; padding: 28px; text-align: center; color: var(--dim); font-size: 13px; font-style: italic; }
+    .section-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 20px 0 10px; }
+
+    /* ---------- popover ---------- */
+    .pop { border: 1px solid var(--border); border-radius: 8px; background: var(--card); box-shadow: 0 6px 20px rgba(45,42,38,.08); padding: 14px; width: 320px; }
+    .pop h3 { margin: 0 0 12px; font: 500 13px/1 var(--sans); }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .07em; color: var(--dim); margin-bottom: 4px; }
+    .input { border: 1px solid var(--border); border-radius: 5px; background: var(--edit); padding: 7px 9px; font-size: 12px; color: var(--ink-2); }
+    .input.area { height: 52px; color: var(--dim); }
+    .inline { display: flex; gap: 8px; }
+    .inline > * { flex: 1; }
+    .switchrow { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--ink-2); padding: 6px 0; }
+    .switch { width: 34px; height: 19px; border-radius: 99px; background: var(--gold); position: relative; }
+    .switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 15px; height: 15px; border-radius: 99px; background: #fff; }
+    .chip-pick { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip-pick span { border: 1px solid var(--border); border-radius: 99px; padding: 4px 9px; font-size: 11px; color: var(--muted); background: var(--card); }
+    .chip-pick span.on { border-color: var(--gold-soft); background: var(--gold-pale); color: var(--gold-dark); }
+
+    /* ---------- recall result cards ---------- */
+    .recall { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+    .recall .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+    .recall .head .r { font: 400 16px/1.2 var(--serif); }
+    .recall .head .c { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+    .recall .rc { display: flex; gap: 9px; padding: 9px 0; border-top: 1px solid var(--border-subtle); }
+    .recall .rc:first-of-type { border-top: 0; }
+    .recall .rc .star { font-size: 14px; }
+    .recall .rc .ttl { font-size: 13px; color: var(--ink); }
+    .recall .rc .nt { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .divider { height: 1px; background: var(--border-subtle); margin: 16px 0; }
+  </style>
+</head>
+<body>
+
+  <h1 class="doc">Ideas — lists you can star, and Jarvis can recall</h1>
+  <p class="doc-sub">A warm mockup for review. Your own idea lists — Date ideas, Wedding ideas, Shopping ideas — that live in a workspace, attach to tasks, and can be searched by Jarvis so a request like <i>“suggest a date idea”</i> returns the things <b>you</b> already liked instead of a generic internet answer.</p>
+  <div class="doc-meta">
+    <span class="tag">List → Ideas</span>
+    <span class="tag">Star the good ones</span>
+    <span class="tag">Lists link to tasks</span>
+    <span class="tag">ideas.search, not generic</span>
+    <span class="tag">Writes are undoable</span>
+  </div>
+
+  <!-- ============================ 1. THE WORKSPACE ============================ -->
+  <section class="section">
+    <h2>1 · The Ideas workspace</h2>
+    <p>The Ideas route is a Workspace in the current shell: the Conversation stays on the left, the lists and their ideas fill the right zone. The list rail carries the counts and any task a list is attached to.</p>
+    <div class="artboard">
+      <div class="ab-label"><span>Artboard 1 — Ideas workspace, “Date ideas” open</span><span>/ideas · Workspace</span></div>
+      <div class="app">
+        <div class="conv">
+          <div class="conv-head"><span class="t">Jarvis</span><span class="s">9:41 AM</span></div>
+          <div class="thread">
+            <div class="msg user">show me my date ideas</div>
+            <div class="msg jarvis">Here they are — the two you starred are up top.<span class="sub">ideas.search · list “Date ideas”</span></div>
+            <div class="msg user">remember this as a date idea: pottery class on Lavelle Road</div>
+            <div class="msg jarvis">
+              Saved to <b>Date ideas</b>.
+              <span class="saved">★ Save to favourites</span>
+              <span class="sub">ideas.add · <span class="undo">undo available</span></span>
+            </div>
+          </div>
+          <div class="suggest"><span>Star the pottery one</span><span>Link to a task</span><span>Suggest a date idea</span></div>
+          <div class="composer"><span>Message Jarvis…</span><span class="send">Send</span></div>
+        </div>
+
+        <div class="workspace">
+          <div class="list-rail">
+            <div class="lt">Your lists</div>
+            <div class="lrow active"><span class="nm">Date ideas</span><span class="ct">12</span></div>
+            <div class="lrow"><span class="nm">Wedding ideas<span class="lk">↳ Wedding planning</span></span><span class="ct">30</span></div>
+            <div class="lrow"><span class="nm">Shopping ideas</span><span class="ct">8</span></div>
+            <div class="lrow"><span class="nm">Places to go</span><span class="ct">5</span></div>
+            <div class="lrow zero"><span class="nm">Gift ideas</span><span class="ct">0</span></div>
+            <div class="newlist">+ New list</div>
+          </div>
+
+          <div class="ideas-col">
+            <div class="ws-head">
+              <div>
+                <div class="t">Date ideas</div>
+                <div class="s">12 ideas · 2 starred · not linked to a task</div>
+              </div>
+              <button class="btn primary">+ New idea</button>
+            </div>
+            <div class="toolbar">
+              <span class="toggle on">★ Favourites only</span>
+              <span class="toggle">Newest first</span>
+            </div>
+
+            <div class="idea starred">
+              <div class="star on">★</div>
+              <div class="body">
+                <div class="ttl">Pottery class on Lavelle Road</div>
+                <div class="nt">Saturday afternoon, beginner-friendly — they do a two-hour wheel session.</div>
+                <div class="url">lavellepottery.example › classes</div>
+                <div class="meta"><span>Added 20 Sep</span><span class="chip">★ Favourite</span></div>
+              </div>
+            </div>
+
+            <div class="idea starred">
+              <div class="star on">★</div>
+              <div class="body">
+                <div class="ttl">Sunset walk at Cubbon Park</div>
+                <div class="nt">Best around 6pm — grab coffee first and walk the long loop.</div>
+                <div class="meta"><span>Added 14 Sep</span><span class="chip">★ Favourite</span></div>
+              </div>
+            </div>
+
+            <div class="idea">
+              <div class="star">☆</div>
+              <div class="body">
+                <div class="ttl">Try the new ramen place on 12th Main</div>
+                <div class="nt">Heard it fills up by 8 — go early.</div>
+                <div class="meta"><span>Added 9 Sep</span></div>
+              </div>
+            </div>
+
+            <div class="idea">
+              <div class="star">☆</div>
+              <div class="body">
+                <div class="ttl">Pasta cooking class</div>
+                <div class="meta"><span>Added 2 Sep</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note" style="max-width:940px; margin-top:14px;">
+      <b>What’s new here:</b> a list is a small named collection; an idea is one line you can star, note, and link. Counts and the <b>↳ task link</b> live in the rail so a list’s purpose is visible without opening it. Nothing else in the shell moves.
+    </div>
+  </section>
+
+  <!-- ============================ 2. EDITING + LINKING ============================ -->
+  <section class="section">
+    <h2>2 · Editing an idea, and linking a list to a task</h2>
+    <p>An idea is edited in a compact popover — title, note, link, favourite, and which list it belongs to. A list gets attached to a task from the same place you’d expect, with the task picker the rest of the app already uses.</p>
+    <div class="row">
+      <div class="col">
+        <div class="artboard">
+          <div class="ab-label"><span>Artboard 2a — idea editor</span><span>Click an idea row</span></div>
+          <div style="padding:22px; display:flex; justify-content:center; min-height:340px;">
+            <div class="pop">
+              <h3>Edit idea</h3>
+              <div class="field"><label>Title</label><div class="input">Pottery class on Lavelle Road</div></div>
+              <div class="field"><label>Note</label><div class="input area">Saturday afternoon, beginner-friendly — they do a two-hour wheel session.</div></div>
+              <div class="field"><label>Link (optional)</label><div class="input">lavellepottery.example › classes</div></div>
+              <div class="field inline">
+                <div><label>List</label><div class="input">Date ideas</div></div>
+              </div>
+              <div class="switchrow"><span>★ Favourite</span><span class="switch"></span></div>
+              <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+                <button class="btn ghost">Cancel</button>
+                <button class="btn gold">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="artboard">
+          <div class="ab-label"><span>Artboard 2b — link a list to a task</span><span>From the list header</span></div>
+          <div style="padding:22px; display:flex; justify-content:center; min-height:340px;">
+            <div class="pop">
+              <h3>Wedding ideas</h3>
+              <div class="field">
+                <label>Linked to</label>
+                <div class="chip-pick">
+                  <span class="on">Wedding planning</span>
+                  <span>Book the venue</span>
+                </div>
+              </div>
+              <div class="field">
+                <label>Link another task</label>
+                <div class="input" style="display:flex; justify-content:space-between; align-items:center; color:var(--dim);">
+                  <span>Search tasks…</span><span style="color:var(--disabled);">⌕</span>
+                </div>
+              </div>
+              <div class="k" style="color:var(--dim);">A task can carry more than one list, and a list more than one task.</div>
+              <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+                <button class="btn ghost">Close</button>
+                <button class="btn gold">Done</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 3. RECALL ============================ -->
+  <section class="section">
+    <h2>3 · Jarvis recalls <i>your</i> ideas</h2>
+    <p>The whole point. When you ask for a suggestion, the Assistant calls <code>ideas.search</code> first — matching against list names as well as idea text, favourites ranked first — and answers from what you saved. Intent is decided by a tool call, not by stuffing your lists into the prompt.</p>
+    <div class="row">
+      <div class="col">
+        <div class="artboard">
+          <div class="ab-label"><span>Artboard 3a — a list with favourites</span><span>the good outcome</span></div>
+          <div style="padding:20px;">
+            <div class="msg user" style="margin-bottom:10px;">suggest a date idea</div>
+            <div class="msg jarvis" style="max-width:100%; margin-bottom:12px;">From your <b>Date ideas</b> list — the ones you starred:</div>
+            <div class="recall">
+              <div class="head"><span class="r">Your starred ideas</span><span class="c">2 of 12 · ideas.search</span></div>
+              <div class="rc"><span class="star on">★</span><div><div class="ttl">Pottery class on Lavelle Road</div><div class="nt">Saturday afternoon, beginner-friendly.</div></div></div>
+              <div class="rc"><span class="star on">★</span><div><div class="ttl">Sunset walk at Cubbon Park</div><div class="nt">Best around 6pm — walk the long loop.</div></div></div>
+            </div>
+            <div class="msg jarvis" style="max-width:100%; margin-top:12px;">Want one of these, or should I look for something new?</div>
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="artboard">
+          <div class="ab-label"><span>Artboard 3b — empty list, honest fallback</span><span>nothing saved yet</span></div>
+          <div style="padding:20px;">
+            <div class="msg user" style="margin-bottom:10px;">suggest a gift idea</div>
+            <div class="msg jarvis" style="max-width:100%;">
+              I don’t have a <b>Gift ideas</b> list yet — it’s empty, so there’s nothing of yours for me to draw on.
+              <span class="sub">ideas.search · 0 results</span>
+            </div>
+            <div class="msg jarvis" style="max-width:100%; margin-top:12px;">Want me to start a <b>Gift ideas</b> list and drop a few starters in for you to keep or toss?</div>
+            <div class="divider"></div>
+            <div class="k"><b>No invented memories.</b> When the list is empty or nothing matches, Jarvis says so first — then offers generic suggestions clearly labelled as generic. It never dresses a web answer up as “something you saved”.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 4. HOW IT RETRIEVES ============================ -->
+  <section class="section">
+    <h2>4 · How retrieval is wired</h2>
+    <p>No list contents sit in the system prompt. The <code>ideas</code> namespace is exposed when your message mentions ideas, suggestion, or recommendation, and a short static instruction tells the model to search before it answers.</p>
+    <div class="row">
+      <div class="col">
+        <div class="artboard">
+          <div class="ab-label"><span>Artboard 4 — the capability round-trip</span><span>grounded, single path</span></div>
+          <div style="padding:20px;">
+            <div class="k" style="line-height:2;">
+              <b>You:</b> “suggest a date idea”<br>
+              <b>Router:</b> token <code>idea</code> → exposes the <code>ideas</code> namespace<br>
+              <b>Model:</b> calls <code>ideas.search(query="date")</code><br>
+              <b>Search:</b> matches list name “Date ideas” + idea text, favourites first<br>
+              <b>Model:</b> answers from the result, or says the list is empty
+            </div>
+            <div class="divider"></div>
+            <div class="k"><b>Writes are capabilities too.</b> “remember this as a date idea…” runs <code>ideas.add</code>; “link Date ideas to the wedding task” runs <code>ideas.link_task</code>. Both auto-apply and offer undo, exactly like the app’s other write tools.</div>
+          </div>
+        </div>
+      </div>
+      <div class="note" style="max-width:340px;">
+        <b>Why not put the lists in the prompt?</b> That would put your data into every single turn and create a second way for the model to “know” things — one that can’t be tested or scoped. A tool call keeps it grounded: the search is a real function, its result is real, and the empty case is honest.
+        <span class="k"><b>Discovery without leaking:</b> because <code>ideas.search</code> also matches on list names, asking for “a date idea” finds the “Date ideas” list without the model ever being told the list exists.</span>
+        <span class="k"><b>v1 keeps it small:</b> lists, ideas, stars, and task links. No ratings, tags, or Telegram capture yet.</span>
+      </div>
+    </div>
+  </section>
+
+  <p class="doc-sub" style="max-width:940px; margin-top:10px;">Once this mockup is approved, the design spec and the implementation plan get written, then it ships behind the usual tests, lint, and browser checks.</p>
+
+</body>
+</html>
