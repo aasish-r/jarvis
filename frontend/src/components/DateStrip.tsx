@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
 
 interface Props {
@@ -7,6 +7,8 @@ interface Props {
   onSelect: (date: string) => void;
   /** When true, all dates are clickable regardless of entryDates */
   allNavigable?: boolean;
+  /** Called with the Monday of the week currently on screen, on mount and on change. */
+  onVisibleWeekChange?: (weekStartIso: string) => void;
 }
 
 function todayDate(): string {
@@ -43,8 +45,9 @@ export function DateStrip({
   selectedDate,
   onSelect,
   allNavigable,
+  onVisibleWeekChange,
 }: Props) {
-  return <DateStripWeek key={selectedDate} entryDates={entryDates} selectedDate={selectedDate} onSelect={onSelect} allNavigable={allNavigable} />;
+  return <DateStripWeek key={selectedDate} entryDates={entryDates} selectedDate={selectedDate} onSelect={onSelect} allNavigable={allNavigable} onVisibleWeekChange={onVisibleWeekChange} />;
 }
 
 function DateStripWeek({
@@ -52,10 +55,16 @@ function DateStripWeek({
   selectedDate,
   onSelect,
   allNavigable = false,
+  onVisibleWeekChange,
 }: Props) {
   const today = todayDate();
   const [weekCenter, setWeekCenter] = useState(selectedDate);
   const weekDates = getWeekDates(weekCenter);
+  const weekStartIso = weekDates[0];
+
+  useEffect(() => {
+    onVisibleWeekChange?.(weekStartIso);
+  }, [weekStartIso, onVisibleWeekChange]);
 
   function handleClick(date: string) {
     const hasEntry = entryDates.has(date);
