@@ -1,0 +1,80 @@
+import type { QueryKey } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import { EFFECT_RESOURCES } from "./effects";
+import { queryKeys } from "./queryKeys";
+
+/**
+ * Regression invariant for the effect -> query-key seam.
+ *
+ * The server only knows resources; this module is the single place that maps a
+ * resource to the query keys it invalidates, and those keys must come from the
+ * typed factories in `lib/queryKeys.ts`. The golden map below pins both the
+ * resource set and the exact key shapes, so:
+ *
+ *   - adding a resource to EFFECT_RESOURCES without a factory fails `covers`;
+ *   - renaming or reshaping a key fails `invalidates` on the golden diff;
+ *   - deleting a factory that effects.ts still references fails `typecheck`.
+ */
+
+const EXPECTED: Record<string, QueryKey[]> = {
+  dayPlan: [["dayPlan"]],
+  momentum: [["momentum"]],
+  tasks: [["weekTasks"], ["backlog"], ["openTasks"], ["insights"], ["board"]],
+  goals: [["goals"]],
+  ideas: [["ideas"], ["ideaLists"]],
+  progress: [["progress", "transformation-calendar"]],
+  fitness: [["fitness"]],
+  suggestions: [["suggestions"], ["suggestionsCount"], ["planningSuggestions"]],
+  journal: [
+    ["journal-reflections"],
+    ["weekly-summary", "history"],
+    ["monthly-reflections", "history"],
+    ["entryDates"],
+  ],
+  conversation: [["conversation"]],
+  health: [["health"], ["health-connect"]],
+  wellbeing: [["wellbeing"]],
+  notifications: [["notificationInbox"], ["notifications", "channels"]],
+  gcal: [["gcal"]],
+  settings: [["settings"]],
+  profile: [["profile"]],
+  learnings: [["learnings"], ["learning"]],
+  guidelines: [["guidelines", "active"]],
+  limitations: [["limitations", "open"]],
+  mental: [["mental"]],
+};
+
+describe("effect -> query key mapping", () => {
+  it("covers exactly the resources in EFFECT_RESOURCES", () => {
+    expect(Object.keys(EFFECT_RESOURCES).sort()).toEqual(
+      Object.keys(EXPECTED).sort(),
+    );
+  });
+
+  it("gives every resource a typed factory in queryKeys", () => {
+    for (const resource of Object.keys(EFFECT_RESOURCES)) {
+      expect(
+        queryKeys,
+        `queryKeys is missing a factory for '${resource}'`,
+      ).toHaveProperty(resource);
+    }
+  });
+
+  it("invalidates exactly the documented keys", () => {
+    for (const [resource, expected] of Object.entries(EXPECTED)) {
+      const factory = EFFECT_RESOURCES[resource];
+      expect(factory, `no factory for '${resource}'`).toBeTypeOf("function");
+      expect(factory(undefined), `keys for '${resource}'`).toEqual(expected);
+      expect(factory(undefined).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("threads the identity through the identity-bearing resources", () => {
+    expect(EFFECT_RESOURCES.dayPlan("2026-09-16")).toEqual([
+      ["dayPlan", "2026-09-16"],
+    ]);
+    expect(EFFECT_RESOURCES.momentum("2026-09-16")).toEqual([
+      ["momentum", "2026-09-16"],
+    ]);
+  });
+});
