@@ -240,7 +240,7 @@ Sources: [6][15]
 
 Primary sources are marked ★. Numbers match inline citations.
 
-1.  ★ Jarvis UI Design System spec — `docs/product/specs/2026-04-29-ui-design-system.md` (internal; product principles §1.1 witness framing, §4.2 streak widget, §9 Progress, §10 Weekly Summary, §2.6 motion).
+1.  ★ Jarvis UI Design System spec — `docs/design-system.md` (internal; product principles §1.1 witness framing, §4.2 streak widget, §9 Progress, §10 Weekly Summary, §2.6 motion).
 2.  ★ Duolingo Blog — "The habit-building research behind your Duolingo streak" — https://blog.duolingo.com/how-duolingo-streak-builds-habit/
 3.  ★ Duolingo Blog — "Improving the streak: Forming habits one lesson at a time" — https://blog.duolingo.com/improving-the-streak/
 4.  ★ Duolingo Blog — "You're on fire! Or, how we brought the streak milestone to life" — https://blog.duolingo.com/streak-milestone-design-animation/
