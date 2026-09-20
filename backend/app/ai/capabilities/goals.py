@@ -6,7 +6,7 @@ the write Capabilities declare an ``UndoSpec`` so the Assistant can offer undo.
 """
 
 from datetime import date
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -19,15 +19,10 @@ from app.ai.capabilities.contract import (
     ViewReference,
     typed_runner,
 )
+from app.ai.serialization import jsonable
 from app.domains.goals import service as goals_service
 
 LifeArea = Literal["work", "personal"]
-
-
-def _jsonable(value: Any) -> Any:
-    if isinstance(value, date):
-        return value.isoformat()
-    return value
 
 
 class ListGoalsInput(BaseModel):
@@ -183,7 +178,7 @@ async def _run_update(context: CapabilityContext, params: UpdateGoalInput) -> Ca
         raise ValueError("no fields to update")
     undo_params = {"goal_id": goal.id}
     for key in data:
-        undo_params[key] = _jsonable(getattr(goal, key))
+        undo_params[key] = jsonable(getattr(goal, key))
     updated = await goals_service.update_goal(context.db, goal, data)
     output = UpdateGoalOutput(goal_id=updated.id, name=updated.name, status=updated.status)
     return CapabilityResult(

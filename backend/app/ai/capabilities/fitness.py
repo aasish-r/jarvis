@@ -18,12 +18,14 @@ from app.ai.capabilities.contract import (
     ViewReference,
     typed_runner,
 )
+from app.ai.serialization import restore_input_model, snapshot
 from app.domains.fitness.charts import deficit_chart, weight_chart
 from app.domains.fitness.service import (
     create_fitness_log,
     delete_fitness_log,
     get_fitness_log,
 )
+from app.domains.fitness.weight_models import WeightLog
 from app.domains.fitness.weight_service import (
     delete_weight_log,
     get_confirmed_weight_for_date,
@@ -224,9 +226,7 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
     # Snapshot the day's prior weigh-in before the upsert mutates it, so the
     # undo can restore the old value (or delete a freshly created row).
     prior = await get_confirmed_weight_for_date(context.db, context.user_id, day)
-    prior_state = (
-        {"weight_kg": prior.weight_kg, "notes": prior.notes} if prior is not None else None
-    )
+    prior_state = snapshot(prior, exclude=_WEIGHT_NON_RESTORABLE) if prior is not None else None
     log = await upsert_weight(
         context.db,
         context.user_id,
@@ -242,15 +242,9 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
         date=day.isoformat(),
         summary=summary,
     )
-    if prior_state is None:
-        undo_params: dict = {"log_id": log.id, "existed_before": False}
-    else:
-        undo_params = {
-            "log_id": log.id,
-            "existed_before": True,
-            "weight_kg": prior_state["weight_kg"],
-            "notes": prior_state["notes"],
-        }
+    undo_params: dict = {"log_id": log.id, "existed_before": prior_state is not None}
+    if prior_state is not None:
+        undo_params.update(prior_state)
     # Surface the refreshed trend so the user sees the new point immediately.
     chart = await weight_chart(context.db, context.user_id, "30d", day)
     payload = WeightTrendOutput.model_validate(chart).model_dump(mode="json")
@@ -315,21 +309,19 @@ delete_fitness_log_capability = Capability(
 )
 
 
-class RestoreWeightInput(BaseModel):
-    """Internal inverse of ``fitness.log_weight``.
+# The weigh-in columns an undo cannot put back; the rest are derived.
+_WEIGHT_NON_RESTORABLE = frozenset({"source_id", "date", "status"})
 
-    Not offered to the model (``hidden``); only referenced by that write's
-    ``UndoSpec``, so the Conversation's undo route can restore the day's prior
-    weigh-in — or delete the row when no weigh-in existed before.
-    """
-
-    log_id: str = Field(description="Id of the weigh-in created or updated by the write.")
-    existed_before: bool = Field(
-        default=False,
-        description="Whether a confirmed weigh-in already existed for the day.",
-    )
-    weight_kg: float | None = Field(default=None, description="The prior weight to restore.")
-    notes: str | None = Field(default=None, description="The prior notes to restore.")
+# Internal inverse of `fitness.log_weight`. Not offered to the model (hidden);
+# only referenced by that write's UndoSpec, so the Conversation's undo route can
+# restore the day's prior weigh-in — or delete the row when none existed before.
+RestoreWeightInput = restore_input_model(
+    WeightLog,
+    id_field="log_id",
+    name="RestoreWeightInput",
+    exclude=_WEIGHT_NON_RESTORABLE,
+    extra_fields={"existed_before": (bool, False)},
+)
 
 
 class RestoreWeightOutput(BaseModel):
