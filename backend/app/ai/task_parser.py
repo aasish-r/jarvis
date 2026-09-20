@@ -1,7 +1,9 @@
 import json
 import logging
+from dataclasses import dataclass
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
+from app.ai.runner import LLMTask, Prompt
 from app.ai.schemas import ParsedTask
 
 logger = logging.getLogger(__name__)
@@ -41,8 +43,37 @@ def _life_area_from_goals(goal_id: str | None, goals: list[dict] | None) -> str:
     return "personal"
 
 
+@dataclass(frozen=True)
+class _TaskParseInput:
+    text: str
+    goals: list[dict] | None
+    today: str | None
+
+
+def _render_task_parse(payload: _TaskParseInput) -> Prompt:
+    goals_block = json.dumps(payload.goals, indent=2) if payload.goals else "No active goals."
+    today_str = payload.today or "not specified"
+    user_msg = (
+        f"Today's date: {today_str}\nUser's active goals:\n{goals_block}\n\n"
+        f"Task input: {payload.text}"
+    )
+    return Prompt(system=TASK_PARSE_SYSTEM, user=user_msg)
+
+
+def _audit_task_parse(payload: _TaskParseInput, result: ParsedTask) -> ParsedTask:
+    life_area = _life_area_from_goals(result.goal_id, payload.goals)
+    return result.model_copy(update={"life_area": life_area})
+
+
+_PARSE_TASK = LLMTask(
+    render=_render_task_parse,
+    response_model=ParsedTask,
+    audit=_audit_task_parse,
+)
+
+
 class TaskParser:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def parse(
@@ -51,17 +82,9 @@ class TaskParser:
         goals: list[dict] | None = None,
         today: str | None = None,
     ) -> ParsedTask:
-        goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
-        today_str = today or "not specified"
-
-        user_msg = (
-            f"Today's date: {today_str}\nUser's active goals:\n{goals_block}\n\nTask input: {text}"
-        )
         logger.info("Parsing task text_len=%d", len(text))
-        result = await self.llm.complete(
-            user_msg, response_model=ParsedTask, system_prompt=TASK_PARSE_SYSTEM
+        result = await _PARSE_TASK.run(
+            self.llm, _TaskParseInput(text=text, goals=goals, today=today)
         )
-        life_area = _life_area_from_goals(result.goal_id, goals)
-        result = result.model_copy(update={"life_area": life_area})
         logger.info("Task parsed title=%s", result.title)
         return result

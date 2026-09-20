@@ -1,7 +1,9 @@
 import json
 import logging
+from dataclasses import dataclass
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
+from app.ai.runner import LLMTask, Prompt
 from app.ai.schemas import FullExtractionResult
 
 logger = logging.getLogger(__name__)
@@ -26,8 +28,39 @@ DECOMPOSE_SYSTEM = (
 )
 
 
+@dataclass(frozen=True)
+class _DecomposeInput:
+    goals: list[dict]
+    existing_tasks: list[dict]
+    recent_progress: list[dict]
+
+
+def _render_decompose(payload: _DecomposeInput) -> Prompt:
+    goals_block = json.dumps(payload.goals, indent=2)
+    tasks_block = (
+        json.dumps(payload.existing_tasks, indent=2)
+        if payload.existing_tasks
+        else "No existing tasks."
+    )
+    progress_block = (
+        json.dumps(payload.recent_progress, indent=2)
+        if payload.recent_progress
+        else "No recent progress."
+    )
+
+    user_msg = (
+        f"Active goals:\n{goals_block}\n\n"
+        f"Existing tasks for these goals:\n{tasks_block}\n\n"
+        f"Recent goal progress (last 2 weeks):\n{progress_block}"
+    )
+    return Prompt(system=DECOMPOSE_SYSTEM, user=user_msg)
+
+
+_DECOMPOSE = LLMTask(render=_render_decompose, response_model=FullExtractionResult)
+
+
 class GoalDecomposer:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def decompose(
@@ -36,23 +69,14 @@ class GoalDecomposer:
         existing_tasks: list[dict],
         recent_progress: list[dict],
     ) -> FullExtractionResult:
-        goals_block = json.dumps(goals, indent=2)
-        tasks_block = (
-            json.dumps(existing_tasks, indent=2) if existing_tasks else "No existing tasks."
-        )
-        progress_block = (
-            json.dumps(recent_progress, indent=2) if recent_progress else "No recent progress."
-        )
-
-        user_msg = (
-            f"Active goals:\n{goals_block}\n\n"
-            f"Existing tasks for these goals:\n{tasks_block}\n\n"
-            f"Recent goal progress (last 2 weeks):\n{progress_block}"
-        )
-
         logger.info("Goal decomposition starting goals=%d", len(goals))
-        result = await self.llm.complete(
-            user_msg, response_model=FullExtractionResult, system_prompt=DECOMPOSE_SYSTEM
+        result = await _DECOMPOSE.run(
+            self.llm,
+            _DecomposeInput(
+                goals=goals,
+                existing_tasks=existing_tasks,
+                recent_progress=recent_progress,
+            ),
         )
         logger.info("Goal decomposition complete items=%d", len(result.items))
         return result

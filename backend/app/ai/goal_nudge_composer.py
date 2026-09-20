@@ -1,9 +1,11 @@
 import logging
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
+from app.ai.runner import LLMTask, Prompt
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +29,37 @@ class NudgeBody(BaseModel):
     body_text: str
 
 
+@dataclass(frozen=True)
+class _NudgeInput:
+    goal_name: str
+    why: str
+    trigger: Trigger
+    last_progress_date: str | None
+    push_level: int
+
+
+def _render_nudge(payload: _NudgeInput) -> Prompt:
+    why_line = f'why: "{payload.why}"' if payload.why else "why: (not provided)"
+    last_line = (
+        f"last progress: {payload.last_progress_date}"
+        if payload.last_progress_date
+        else "last progress: none"
+    )
+    user_msg = (
+        f"goal: {payload.goal_name}\n"
+        f"{why_line}\n"
+        f"trigger: {payload.trigger}\n"
+        f"{last_line}\n"
+        f"push_level: {payload.push_level}/5"
+    )
+    return Prompt(system=COMPOSE_SYSTEM, user=user_msg)
+
+
+_COMPOSE_NUDGE = LLMTask(render=_render_nudge, response_model=NudgeBody)
+
+
 class GoalNudgeComposer:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def compose(
@@ -39,18 +70,14 @@ class GoalNudgeComposer:
         last_progress_date: str | None,
         push_level: int,
     ) -> NudgeBody:
-        why_line = f'why: "{why}"' if why else "why: (not provided)"
-        last_line = (
-            f"last progress: {last_progress_date}" if last_progress_date else "last progress: none"
-        )
-        user_msg = (
-            f"goal: {goal_name}\n"
-            f"{why_line}\n"
-            f"trigger: {trigger}\n"
-            f"{last_line}\n"
-            f"push_level: {push_level}/5"
-        )
         logger.info("Composing goal nudge goal=%s trigger=%s", goal_name, trigger)
-        return await self.llm.complete(
-            user_msg, response_model=NudgeBody, system_prompt=COMPOSE_SYSTEM
+        return await _COMPOSE_NUDGE.run(
+            self.llm,
+            _NudgeInput(
+                goal_name=goal_name,
+                why=why,
+                trigger=trigger,
+                last_progress_date=last_progress_date,
+                push_level=push_level,
+            ),
         )
