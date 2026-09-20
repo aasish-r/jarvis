@@ -2,8 +2,7 @@
 
 The only place UI styling lives. Build every new component, button, input, chip,
 and overlay from these. Tokens are defined in [`../index.css`](../index.css)
-(`@theme`) and match
-[`docs/product/specs/2026-04-29-ui-design-system.md`](../../../docs/product/specs/2026-04-29-ui-design-system.md).
+(`@theme`) and match [`docs/design-system.md`](../../../docs/design-system.md).
 
 See the live reference at `/design-system` (dev only).
 

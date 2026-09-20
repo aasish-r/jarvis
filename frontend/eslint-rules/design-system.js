@@ -6,7 +6,7 @@
  * default palette, raw colors, arbitrary type sizes, and off-system
  * radius/shadow utilities.
  *
- * See docs/product/specs/2026-09-11-design-system-migration-design.md.
+ * See docs/design-system.md.
  */
 
 const VARIANT = "(?:[a-z0-9-]+:)*";
