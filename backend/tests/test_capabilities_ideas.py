@@ -1,5 +1,7 @@
 """Capability tests for the ideas domain."""
 
+from datetime import date
+
 import pytest
 
 from app.ai.capabilities import build_default_registry
@@ -30,7 +32,7 @@ IDEA_CAPABILITIES = (
 
 
 def _context(db, user):
-    return CapabilityContext(db=db, user_id=user.id)
+    return CapabilityContext(db=db, user_id=user.id, today=date.today())
 
 
 async def _apply_undo(db, user, result):

@@ -1,6 +1,6 @@
 """Planner capabilities for recurrence, completion, focus, and the day pane."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -26,7 +26,7 @@ def _registry():
 
 
 def _context(db, sample_user) -> CapabilityContext:
-    return CapabilityContext(db=db, user_id=sample_user.id)
+    return CapabilityContext(db=db, user_id=sample_user.id, today=date.today())
 
 
 async def _run(db, sample_user, name: str, params):

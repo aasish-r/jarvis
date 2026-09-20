@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import _user_tz
+from app.core.time import user_tz
 from app.domains.planner.models import SlotSeries, TimeBlock
 
 logger = logging.getLogger(__name__)
@@ -171,7 +171,7 @@ async def _materialize_dates(
         return 0
     from app.domains.planner.service import sync_slot_notifications
 
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     existing = await _existing_starts(db, series, dates, tz)
     created = 0
     for day in dates:

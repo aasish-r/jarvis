@@ -8,6 +8,8 @@ opted in. The approval/rejection/undo routes are exercised through the HTTP
 client.
 """
 
+from datetime import date
+
 import pytest
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -390,4 +392,6 @@ async def test_typed_runner_rejects_a_mismatched_params_type():
         pass
 
     with pytest.raises(TypeError):
-        await _test_capability().run(CapabilityContext(db=None, user_id="u"), _OtherInput())
+        await _test_capability().run(
+            CapabilityContext(db=None, user_id="u", today=date.today()), _OtherInput()
+        )

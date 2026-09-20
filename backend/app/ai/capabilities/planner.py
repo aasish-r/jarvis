@@ -34,7 +34,7 @@ from app.ai.day_planner import DayPlanner
 from app.ai.llm import LiteLLMClient
 from app.ai.serialization import jsonable, restore_input_model, snapshot
 from app.config import settings
-from app.core.time import _user_tz, today
+from app.core.time import user_tz
 from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.models import SessionFeedback, TimeBlock
@@ -124,7 +124,7 @@ async def _run(context: CapabilityContext, params: PlanDayInput) -> CapabilityRe
         except ValueError as exc:
             raise ValueError("Invalid date format. Use YYYY-MM-DD.") from exc
     else:
-        day = await today(context.db, context.user_id)
+        day = context.today
 
     day_plan = await compute_day(context.db, context.user_id, day)
     planner = DayPlanner(_get_planner_llm())
@@ -254,7 +254,7 @@ def _as_utc(value: datetime) -> datetime:
 
 
 async def _local_day(context: CapabilityContext, block: TimeBlock) -> date_type:
-    tz = await _user_tz(context.db, context.user_id)
+    tz = await user_tz(context.db, context.user_id)
     return _as_utc(block.starts_at).astimezone(tz).date()
 
 
@@ -748,9 +748,9 @@ async def _run_show_day(context: CapabilityContext, params: ShowDayInput) -> Cap
         except ValueError as exc:
             raise ValueError("Invalid date format. Use YYYY-MM-DD.") from exc
     else:
-        day = await today(context.db, context.user_id)
+        day = context.today
     blocks = await list_slots_for_day(context.db, context.user_id, day)
-    tz = await _user_tz(context.db, context.user_id)
+    tz = await user_tz(context.db, context.user_id)
 
     def _local(value: datetime | None) -> str | None:
         if value is None:
@@ -879,7 +879,7 @@ class StartFocusOutput(BaseModel):
 @typed_runner(StartFocusInput)
 async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) -> CapabilityResult:
     block, created = await start_focus_session(context.db, context.user_id)
-    day = await today(context.db, context.user_id)
+    day = context.today
     output = StartFocusOutput(
         block_id=block.id, started_at=_as_utc(block.starts_at), already_running=not created
     )
@@ -943,7 +943,7 @@ async def _run_finish_focus(
     elapsed = max(0, int((ended_at - started_at).total_seconds() // 60))
     # Report the times in the user's own timezone so the Assistant doesn't quote
     # the raw UTC clock back at them.
-    tz = await _user_tz(context.db, context.user_id)
+    tz = await user_tz(context.db, context.user_id)
     local_start = started_at.astimezone(tz)
     local_end = ended_at.astimezone(tz)
     if elapsed <= 0:

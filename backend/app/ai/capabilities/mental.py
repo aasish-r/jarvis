@@ -102,7 +102,7 @@ class LogMentalSessionOutput(BaseModel):
 async def _run_log_mental_session(
     context: CapabilityContext, params: LogMentalSessionInput
 ) -> CapabilityResult:
-    day = params.date or Date.today()
+    day = params.date or context.today
     data = params.model_dump(exclude_none=True)
     data["date"] = day
     data["status"] = "confirmed"

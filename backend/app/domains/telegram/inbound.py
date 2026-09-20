@@ -9,8 +9,8 @@ from app.ai.llm import LiteLLMClient
 from app.ai.schemas import ExtractedItem
 from app.config import settings as app_settings
 from app.core.inputs.service import create_input_source, find_telegram_input_source
-from app.core.time import _user_tz
 from app.core.time import today as user_today
+from app.core.time import user_tz
 from app.domains.goals.service import list_goals
 from app.domains.journal.service import append_entry
 from app.domains.suggestions.models import Suggestion
@@ -42,7 +42,7 @@ async def resolve_message_date(
 ) -> date:
     if message_timestamp is None:
         return await user_today(db, user_id)
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     return datetime.fromtimestamp(message_timestamp, UTC).astimezone(tz).date()
 
 

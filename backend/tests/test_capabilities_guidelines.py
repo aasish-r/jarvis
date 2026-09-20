@@ -6,6 +6,8 @@ executable. The underlying service already has its own suite under
 `tests/domains/test_generic_guidelines.py`.
 """
 
+from datetime import date
+
 import pytest
 
 from app.ai.assistant import stream_turn
@@ -28,7 +30,7 @@ from app.domains.guidelines.service import get_guideline
 
 
 def _ctx(db, user):
-    return CapabilityContext(db=db, user_id=user.id)
+    return CapabilityContext(db=db, user_id=user.id, today=date.today())
 
 
 async def _undo(db, user, result):

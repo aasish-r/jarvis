@@ -73,9 +73,10 @@ class CapabilityContext:
 
     db: AsyncSession
     user_id: str
-    today: date | None = None
-    """The user-local date for this turn, resolved once by the assistant
-    (P0-B2/#67). Capabilities must read this instead of the database clock."""
+    today: date
+    """The user-local date for this turn, resolved once by the trust seam when
+    the Capability runs (P0-B2/#67). Capabilities must read this instead of the
+    database or server clock."""
 
 
 @dataclass

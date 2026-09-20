@@ -68,7 +68,7 @@ async def test_list_tasks_capability_reads_tasks_from_the_domain_service(db, sam
 
     capability = build_default_registry().get("tasks.list")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         ListTasksInput(status="open"),
     )
 
@@ -82,7 +82,7 @@ async def test_list_tasks_capability_surfaces_a_view_reference(db, sample_user):
 
     capability = build_default_registry().get("tasks.list")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         ListTasksInput(),
     )
 
@@ -104,7 +104,7 @@ async def test_list_tasks_capability_is_user_scoped(db, sample_user):
 
     capability = build_default_registry().get("tasks.list")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         ListTasksInput(),
     )
 
@@ -116,7 +116,7 @@ async def test_show_view_capability_renders_any_registered_component(db, sample_
     capability = build_default_registry().get("view.show")
 
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         ShowViewInput(component_id="tasks.list", params={"tasks": [{"id": "1", "title": "A"}]}),
     )
 
@@ -135,7 +135,7 @@ async def test_show_view_capability_rejects_an_unregistered_component(db, sample
 
     with pytest.raises(ValueError, match="not registered"):
         await capability.run(
-            CapabilityContext(db=db, user_id=sample_user.id),
+            CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
             ShowViewInput(component_id="does.not.exist"),
         )
 
@@ -200,7 +200,7 @@ async def test_create_task_capability_persists_the_task_and_offers_an_undo(db, s
     capability = build_default_registry().get("tasks.create")
 
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         CreateTaskInput(title="Ship ticket 25"),
     )
 
@@ -220,7 +220,7 @@ async def test_delete_task_capability_removes_the_task(db, sample_user):
 
     capability = build_default_registry().get("tasks.delete")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         DeleteTaskInput(task_id=task.id),
     )
 
@@ -229,7 +229,7 @@ async def test_delete_task_capability_removes_the_task(db, sample_user):
 
 
 def _context(db, sample_user) -> CapabilityContext:
-    return CapabilityContext(db=db, user_id=sample_user.id)
+    return CapabilityContext(db=db, user_id=sample_user.id, today=date.today())
 
 
 async def _apply_undo(db, sample_user, result):

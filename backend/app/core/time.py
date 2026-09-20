@@ -1,9 +1,12 @@
 """The user-local clock contract (ADR-0008).
 
-Resolve the user's day and instants through these four entries and nothing
-else: ``today``, ``now``, ``day_bounds``, ``week_bounds``. Server-local
-``date.today()`` and UTC ``datetime.now(UTC).date()`` are not the user's day and
-must never bucket data. Auth tokens and audit timestamps stay UTC.
+Resolve the user's day and instants through these five entries and nothing
+else: ``today``, ``now``, ``day_bounds``, ``week_bounds``, ``user_tz``.
+Server-local ``date.today()`` and UTC ``datetime.now(UTC).date()`` are not the
+user's day and must never bucket data. Auth tokens and audit timestamps stay
+UTC. ``user_tz`` is public because turning a local wall-clock into a UTC instant
+(or back) needs the zone, not just the day; callers that genuinely convert
+between local and UTC reach for it rather than duplicating the read.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -14,10 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import User
 
-__all__ = ["day_bounds", "now", "today", "week_bounds"]
+__all__ = ["day_bounds", "now", "today", "user_tz", "week_bounds"]
 
 
-async def _user_tz(db: AsyncSession, user_id: str) -> ZoneInfo:
+async def user_tz(db: AsyncSession, user_id: str) -> ZoneInfo:
     """Read the user's IANA tz from the database on every call (no caching, per D-06)."""
     tz_name = (await db.execute(select(User.timezone).where(User.id == user_id))).scalar_one()
     return ZoneInfo(tz_name)
@@ -37,13 +40,13 @@ async def today(db: AsyncSession, user_id: str) -> date:
 
 async def now(db: AsyncSession, user_id: str) -> datetime:
     """Return the current local datetime for the given user (tz-aware)."""
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     return datetime.now(UTC).astimezone(tz)
 
 
 async def day_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime, datetime]:
     """Return the (start_utc, end_utc) tz-aware UTC instants bracketing local day ``d``."""
-    return _local_window(await _user_tz(db, user_id), d, 1)
+    return _local_window(await user_tz(db, user_id), d, 1)
 
 
 async def week_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime, datetime]:
@@ -52,4 +55,4 @@ async def week_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime
     Monday-anchored per ISO 8601 (``weekday() == 0`` is Monday).
     """
     monday = d - timedelta(days=d.weekday())
-    return _local_window(await _user_tz(db, user_id), monday, 7)
+    return _local_window(await user_tz(db, user_id), monday, 7)

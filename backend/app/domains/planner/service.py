@@ -15,7 +15,7 @@ from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
-from app.core.time import _user_tz, day_bounds, today
+from app.core.time import day_bounds, today, user_tz
 from app.domains.goals.models import Goal
 from app.domains.learnings.service import create_evidence, create_learning
 from app.domains.notifications.service import cancel_by_ref, schedule
@@ -281,7 +281,7 @@ async def _get_series(db: AsyncSession, user_id: str, series_id: str) -> SlotSer
 
 
 async def _local_date(db: AsyncSession, user_id: str, block: TimeBlock) -> date_type:
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     return _as_utc(block.starts_at).astimezone(tz).date()
 
 
@@ -393,7 +393,7 @@ def _series_recurrence_dict(series: SlotSeries) -> dict:
 async def _create_recurring_slot(
     db: AsyncSession, user_id: str, data: dict, recurrence: dict
 ) -> TimeBlock:
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     starts_at = _as_utc(data["starts_at"])
     ends_at = _as_utc(data["ends_at"])
     local_start = starts_at.astimezone(tz)
@@ -508,7 +508,7 @@ async def update_series(
     occurrence_date: date_type,
 ) -> SlotSeries:
     """Apply an ``all`` scope edit to a series and its future occurrences."""
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     timing_before = _series_timing(series)
     _apply_series_metadata(series, data)
     if recurrence:
@@ -542,7 +542,7 @@ async def _split_series(
     data: dict,
     recurrence: dict | None,
 ) -> TimeBlock:
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     starts_at = (
         _as_utc(data["starts_at"])
         if data.get("starts_at") is not None
@@ -589,7 +589,7 @@ async def _convert_to_series(
 ) -> TimeBlock:
     if data:
         await update_slot(db, user_id, block, data)
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     local_start = _as_utc(block.starts_at).astimezone(tz)
     if block.ends_at is not None:
         local_end = _as_utc(block.ends_at).astimezone(tz)
@@ -671,7 +671,7 @@ async def update_occurrence_with_scope(
             recurrence=recurrence,
             occurrence_date=occurrence_date,
         )
-        tz = await _user_tz(db, user_id)
+        tz = await user_tz(db, user_id)
         refreshed = await _occurrence_on(db, user_id, series.id, occurrence_date, tz)
         return refreshed or block
 
@@ -811,7 +811,7 @@ async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock)
 
 async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) -> None:
     """Treat offset-free planner inputs as times in the user's timezone."""
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     for field in ("starts_at", "ends_at"):
         value = data.get(field)
         if value is not None and value.tzinfo is None:
@@ -1114,7 +1114,7 @@ async def complete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> Com
 
 async def momentum(db: AsyncSession, user_id: str, day: date_type) -> MomentumOut:
     """Witness-first momentum: trailing 7 days and this week's series effort."""
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     window_start = day - timedelta(days=6)
     monday = day - timedelta(days=day.weekday())
     sunday = monday + timedelta(days=6)

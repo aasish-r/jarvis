@@ -10,9 +10,15 @@ import pytest
 from app.core import time as core_time
 
 
-def test_only_the_four_clock_entries_are_public():
-    """ADR-0008: the clock contract exposes today/now/day_bounds/week_bounds."""
-    assert set(core_time.__all__) == {"today", "now", "day_bounds", "week_bounds"}
+def test_only_the_five_clock_entries_are_public():
+    """ADR-0008: the clock contract exposes today/now/day_bounds/week_bounds/user_tz."""
+    assert set(core_time.__all__) == {
+        "today",
+        "now",
+        "day_bounds",
+        "week_bounds",
+        "user_tz",
+    }
 
 
 class _FrozenDatetime(datetime):
