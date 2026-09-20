@@ -1,0 +1,3 @@
+# Pane and Workspace share one host interface
+
+A View Component renders in both Side Panel forms, so both hosts present one interface: `ViewComponentProps` carries every Workspace affordance (`onOpenDetail`, `onEdit`, `nested`, `onActionComplete`) as optional, and one `useViewActionInvoker` hook owns the busy/pending/result state that the task, goal, and guideline lists each duplicated. We chose this over per-form prop types and action machines because a component should not branch on which host mounted it, the Pane simply injects fewer affordances and the same action semantics run in both forms from a single tested seam. Revisit only if the Pane and Workspace need genuinely different component interfaces, or a third host form appears.
