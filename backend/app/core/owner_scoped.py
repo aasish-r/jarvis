@@ -18,17 +18,34 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.effects import EffectResource, write_effect
 from app.core.models import Base
 
 logger = logging.getLogger(__name__)
 
 
 class OwnerScopedResource[ModelT: Base]:
-    """CRUD plus a windowed read for a user-owned, date-stamped model."""
+    """CRUD plus a windowed read for a user-owned, date-stamped model.
 
-    def __init__(self, model: type[ModelT], *, label: str) -> None:
+    An optional ``effect`` makes the resource declare the resource it dirtied on
+    every write, so the effect travels with the data shape instead of being
+    restated by each service and router that touches the row.
+    """
+
+    def __init__(
+        self,
+        model: type[ModelT],
+        *,
+        label: str,
+        effect: EffectResource | None = None,
+    ) -> None:
         self.model = model
         self.label = label
+        self.effect = effect
+
+    def _declare_effect(self) -> None:
+        if self.effect is not None:
+            write_effect(self.effect)
 
     async def get(self, db: AsyncSession, user_id: str, row_id: str) -> ModelT | None:
         """Return the row with ``row_id`` owned by ``user_id``, or ``None``."""
@@ -68,6 +85,7 @@ class OwnerScopedResource[ModelT: Base]:
         db.add(row)
         await db.flush()
         await db.refresh(row)
+        self._declare_effect()
         logger.info("%s created id=%s user=%s", self.label, row.id, row.user_id)
         return row
 
@@ -85,6 +103,7 @@ class OwnerScopedResource[ModelT: Base]:
         """Flush and refresh a mutated row."""
         await db.flush()
         await db.refresh(row)
+        self._declare_effect()
         logger.info("%s updated id=%s user=%s", self.label, row.id, row.user_id)
         return row
 
@@ -98,6 +117,7 @@ class OwnerScopedResource[ModelT: Base]:
         logger.info("%s deleted id=%s user=%s", self.label, row.id, row.user_id)
         await db.delete(row)
         await db.flush()
+        self._declare_effect()
 
     async def recent(
         self,

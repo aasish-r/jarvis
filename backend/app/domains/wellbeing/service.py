@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy import func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,7 @@ from app.domains.wellbeing.rollups import (
     _compute_android_active_seconds,
     _ensure_utc,
 )
+from app.domains.wellbeing.schemas import TrackedDomainUpsert
 
 logger = logging.getLogger(__name__)
 
@@ -585,3 +586,152 @@ async def wipe_user_data(db: AsyncSession, user_id: str) -> dict:
     }
     logger.info("Wellbeing wipe user=%s counts=%s", user_id, counts)
     return counts
+
+
+# --- Paired devices (JWT) ---
+
+
+async def list_devices(db: AsyncSession, user_id: str) -> list[WellbeingDevice]:
+    """The user's paired devices, newest first."""
+    result = await db.execute(
+        select(WellbeingDevice)
+        .where(WellbeingDevice.user_id == user_id)
+        .order_by(WellbeingDevice.created_at.desc())
+    )
+    return list(result.scalars().all())
+
+
+async def revoke_device(db: AsyncSession, user_id: str, device_id: str) -> bool:
+    """Stamp ``revoked_at`` on an owned device. False when not found."""
+    result = await db.execute(
+        select(WellbeingDevice).where(
+            WellbeingDevice.id == device_id, WellbeingDevice.user_id == user_id
+        )
+    )
+    device = result.scalar_one_or_none()
+    if device is None:
+        return False
+    if device.revoked_at is None:
+        device.revoked_at = datetime.now(UTC)
+        await db.flush()
+    write_effect(EffectResource.wellbeing)
+    return True
+
+
+# --- Tracked domains (JWT + device plane) ---
+
+
+async def list_tracked_domains(
+    db: AsyncSession, user_id: str, kind: str | None = None
+) -> list[WellbeingTrackedDomain]:
+    stmt = select(WellbeingTrackedDomain).where(WellbeingTrackedDomain.user_id == user_id)
+    if kind is not None:
+        stmt = stmt.where(WellbeingTrackedDomain.kind == kind)
+    stmt = stmt.order_by(WellbeingTrackedDomain.domain.asc())
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def upsert_tracked_domain(
+    db: AsyncSession, user_id: str, payload: TrackedDomainUpsert
+) -> WellbeingTrackedDomain:
+    """Upsert a web domain or Android package. Raises ValueError when it names neither."""
+    if payload.app_package is not None:
+        app_pkg = payload.app_package.strip().lower()
+        if not app_pkg:
+            raise ValueError("app_package required")
+        result = await db.execute(
+            select(WellbeingTrackedDomain).where(
+                WellbeingTrackedDomain.user_id == user_id,
+                WellbeingTrackedDomain.kind == "android",
+                WellbeingTrackedDomain.app_package == app_pkg,
+            )
+        )
+        row = result.scalar_one_or_none()
+        if row is None:
+            row = WellbeingTrackedDomain(
+                user_id=user_id,
+                kind="android",
+                app_package=app_pkg,
+                category=payload.category or classify(app_package=app_pkg),
+                enabled=payload.enabled if payload.enabled is not None else True,
+                capture_titles=(
+                    payload.capture_titles if payload.capture_titles is not None else False
+                ),
+            )
+            db.add(row)
+        else:
+            if payload.category is not None:
+                row.category = payload.category
+            if payload.enabled is not None:
+                row.enabled = payload.enabled
+            if payload.capture_titles is not None:
+                row.capture_titles = payload.capture_titles
+    else:
+        domain = (payload.domain or "").strip().lower()
+        if not domain:
+            raise ValueError("domain required")
+        result = await db.execute(
+            select(WellbeingTrackedDomain).where(
+                WellbeingTrackedDomain.user_id == user_id,
+                WellbeingTrackedDomain.kind == "web",
+                WellbeingTrackedDomain.domain == domain,
+            )
+        )
+        row = result.scalar_one_or_none()
+        if row is None:
+            row = WellbeingTrackedDomain(
+                user_id=user_id,
+                kind="web",
+                domain=domain,
+                category=payload.category or categorize(domain),
+                enabled=payload.enabled if payload.enabled is not None else True,
+                capture_titles=(
+                    payload.capture_titles if payload.capture_titles is not None else True
+                ),
+            )
+            db.add(row)
+        else:
+            if payload.category is not None:
+                row.category = payload.category
+            if payload.enabled is not None:
+                row.enabled = payload.enabled
+            if payload.capture_titles is not None:
+                row.capture_titles = payload.capture_titles
+    await db.flush()
+    await db.refresh(row)
+    write_effect(EffectResource.wellbeing)
+    return row
+
+
+async def delete_tracked_domain(db: AsyncSession, user_id: str, identifier: str) -> bool:
+    """Delete the tracked web domain or Android package named by ``identifier``."""
+    normalized = identifier.strip().lower()
+    result = await db.execute(
+        select(WellbeingTrackedDomain).where(
+            WellbeingTrackedDomain.user_id == user_id,
+            or_(
+                WellbeingTrackedDomain.domain == normalized,
+                WellbeingTrackedDomain.app_package == normalized,
+            ),
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row is None:
+        return False
+    await db.delete(row)
+    await db.flush()
+    write_effect(EffectResource.wellbeing)
+    return True
+
+
+async def tracked_web_domains(db: AsyncSession, user_id: str) -> list[str]:
+    """Enabled web domains for the device config plane, in allowlist order."""
+    result = await db.execute(
+        select(WellbeingTrackedDomain).where(
+            WellbeingTrackedDomain.user_id == user_id,
+            WellbeingTrackedDomain.enabled.is_(True),
+            WellbeingTrackedDomain.kind == "web",
+        )
+    )
+    return [row.domain for row in result.scalars().all() if row.domain]

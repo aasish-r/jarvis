@@ -6,8 +6,8 @@ Ingestion boundary for Android Health Connect: a paired device pushes batches of
 
 - `models.py` — `HealthConnectSync` (per-user connection/cursor state) and `HealthConnectDailyActivity` (per-day steps and active calories).
 - `schemas.py` — `HealthConnectSyncRequest` plus the `PeriodImport` / `WorkoutImport` / `DailyActivityImport` row models and their ordering/dedup validators.
-- `service.py` — `sync_health_connect`, the ownership-validation and upsert routine.
-- `router.py` — HTTP surface mounted at `/api/health-connect`.
+- `service.py` — `sync_health_connect` (the ownership-validation and upsert routine), `disconnect_health_connect`, `get_sync_status`, and the `period_rail` read.
+- `router.py` — HTTP surface mounted at `/api/health-connect`; all ORM access lives in `service.py`.
 
 ## Model and invariants
 

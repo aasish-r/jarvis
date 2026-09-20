@@ -6,14 +6,14 @@ Owns the per-user `ai_audit_logs` trail: one row per AI/assistant call recording
 
 - `models.py` — `AiAuditLog`.
 - `schemas.py` — `AuditResponse`.
-- `service.py` — user-scoped reads (`list_audit_logs`, `get_audit_log`).
-- `router.py` — HTTP surface mounted at `/api/audit`.
+- `service.py` — the `audit_logs` `OwnerScopedResource` (no Effect; the write path is outside this domain) plus `list_audit_logs`.
+- `router.py` — HTTP surface mounted at `/api/audit`; the fetch-or-404 route comes from `app.core.resource_router.owned_resource_router`, while the filtered list route calls the service.
 
 ## Model and invariants
 
 - `AiAuditLog` fields: `user_id`, optional `source_id`, `action_type`, `input_summary`, `output_data` (JSON), `user_decision`, `user_edits` (JSON), `model_used`, `created_at` / `updated_at`.
 - `source_id` is a foreign key to `input_sources` (legacy ingestion table).
-- Reads are always user-scoped: `list` filters on `user_id` (plus optional `action_type`); `get` filters on both `id` and `user_id`.
+- Reads are always user-scoped through `OwnerScopedResource`: `list` filters on `user_id` (plus optional `action_type`); `get` filters on both `id` and `user_id`.
 
 ## Endpoints (`/api/audit`)
 

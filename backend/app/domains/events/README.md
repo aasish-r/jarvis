@@ -6,8 +6,8 @@ Owns generic, user-recorded events — a lightweight dated `GenericEvent` with a
 
 - `models.py` — `GenericEvent`.
 - `schemas.py` — create/update/response models.
-- `service.py` — thin CRUD over `GenericEvent` via the shared `OwnerScopedResource`.
-- `router.py` — HTTP surface, mounted at `/api/events`.
+- `service.py` — owns the `events` `OwnerScopedResource` (which declares the `events` Effect) and the `create_event` wrapper used by the suggestions materializer.
+- `router.py` — HTTP surface built by `app.core.resource_router.owned_resource_router`, mounted at `/api/events`.
 
 ## Model and invariants
 
@@ -24,7 +24,7 @@ Owns generic, user-recorded events — a lightweight dated `GenericEvent` with a
 ## Behavior and gotchas
 
 - No route calls `db.commit()` explicitly; the domain relies on `get_db()` committing at request end (services only `flush`).
-- `service.py` uses the shared `OwnerScopedResource` (the same shape as sleep/mental/fitness/nutrition). Every write (`create_event`, `update_event`, `delete_event`) declares the `events` Effect via `write_effect`; reads declare none.
+- The `events` resource uses the shared `OwnerScopedResource` (the same shape as sleep/mental/fitness/nutrition) and declares the `events` Effect on every write; reads declare none.
 - Cross-domain: `fitness.milestones` reads confirmed `fitness_milestone` events; `journal` links events by `source_id`; the suggestions domain materializes `event` and `fitness_milestone` extractions into here.
 - Distinct from `tasks/events_models.py` (`TaskEvent`), which is a task status-transition log.
 
