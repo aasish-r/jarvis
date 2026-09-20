@@ -40,8 +40,13 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   };
 
   async function handleCheck() {
-    if (!isDone) {
+    if (isDone) return;
+    try {
       await completeTask(task.id);
+    } catch {
+      // The write may still have persisted server-side even when the response
+      // is lost or errors, so reconcile below rather than staying stale.
+    } finally {
       onUpdate();
     }
   }

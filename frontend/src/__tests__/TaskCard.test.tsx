@@ -1,6 +1,7 @@
 import { DndContext } from "@dnd-kit/core";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { completeTask } from "../api/tasks";
 import { TaskCard } from "../components/TaskCard";
 import type { TaskResponse } from "../types/tasks";
 
@@ -86,5 +87,23 @@ describe("TaskCard completion animation (Phase 6 Plan 03)", () => {
 
     const title = screen.getByText("Strike-through task");
     expect(title.className).toContain("line-through");
+  });
+});
+
+describe("TaskCard completion refresh", () => {
+  it("refreshes the week when the completion response is lost after the write persisted", async () => {
+    vi.mocked(completeTask).mockRejectedValueOnce(new Error("500"));
+    const onUpdate = vi.fn();
+    const task = makeTask({ status: "scheduled", title: "Persisted task" });
+    const { container } = render(
+      <DndContext>
+        <TaskCard task={task} onUpdate={onUpdate} onOpenDetail={vi.fn()} />
+      </DndContext>,
+    );
+
+    const checkbox = container.querySelector("button") as HTMLButtonElement;
+    fireEvent.click(checkbox);
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
   });
 });
