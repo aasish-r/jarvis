@@ -11,7 +11,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,7 @@ from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.llm import LiteLLMClient, ToolCall
 from app.config import settings
 from app.core.time import now as local_now
+from app.domains.assistant_actions.models import AssistantAction, PendingAction
 from app.domains.conversation.models import Message
 from app.domains.conversation.service import (
     append_message,
@@ -139,6 +140,23 @@ def _system_prompt_for(current_time: datetime) -> str:
 CONFIRMATION_COMPONENT_ID = "assistant.confirmation"
 
 
+def confirmation_view(pending: PendingAction) -> ViewReference:
+    """The View Component asking the user to approve a staged PendingAction.
+
+    Constructed in one place so a turn and the conversation router present the
+    same confirmation card for the same pending row.
+    """
+    return ViewReference(
+        component_id=CONFIRMATION_COMPONENT_ID,
+        title="Confirm action",
+        params={
+            "pending_action_id": pending.id,
+            "capability": pending.capability_name,
+            "summary": pending.summary,
+        },
+    )
+
+
 @dataclass
 class AssistantEvent:
     type: str
@@ -200,6 +218,95 @@ async def _execute_capability(
         return None, f"{type(exc).__name__}: {exc}"
 
 
+@dataclass
+class ClaimCorrection:
+    """Retracts a success claim the turn cannot back and re-prompts the model.
+
+    Then lets the model either call the tool or own up rather than persisting a
+    false success. A false positive costs one extra model step, never a wrong
+    write.
+    """
+
+    max_corrections: int = MAX_CLAIM_CORRECTIONS
+    corrections: int = 0
+    mutation_recorded: bool = False
+
+    def record_mutation(self) -> None:
+        """Mark that the turn actually applied or staged a write."""
+        self.mutation_recorded = True
+
+    def should_retract(self, text: str) -> bool:
+        return (
+            self.corrections < self.max_corrections
+            and not self.mutation_recorded
+            and _claims_data_change(text)
+        )
+
+    def retract(self) -> None:
+        self.corrections += 1
+
+
+@dataclass
+class LimitationCapture:
+    """Records at most one Limitation per unknown Capability name per turn."""
+
+    recorded: set[str] = field(default_factory=set)
+
+    async def record(self, db: AsyncSession, user_id: str, message: str, tool_name: str) -> None:
+        if tool_name in self.recorded:
+            return
+        self.recorded.add(tool_name)
+        await record_limitation(db, user_id, message, tool_name.replace("__", "."))
+
+
+@dataclass
+class ViewDedup:
+    """Surfaces each View Component at most once per turn, and owns the list."""
+
+    references: list[ViewReference] = field(default_factory=list)
+    seen: set[str] = field(default_factory=set)
+
+    def offer(self, view: ViewReference, *, user_id: str) -> bool:
+        if view.component_id in self.seen:
+            logger.info(
+                "Ignoring duplicate View Component user=%s component=%s",
+                user_id,
+                view.component_id,
+            )
+            return False
+        self.seen.add(view.component_id)
+        self.references.append(view)
+        return True
+
+    def append(self, view: ViewReference) -> None:
+        """Add a view exempt from dedup (a confirmation card)."""
+        self.seen.add(view.component_id)
+        self.references.append(view)
+
+
+async def persist_turn(
+    db: AsyncSession,
+    conversation_id: str,
+    text_parts: list[str],
+    views: list[ViewReference],
+    applied_actions: list[AssistantAction],
+) -> Message:
+    """Persist the assistant's reply and link any applied actions to it."""
+    reply = "\n\n".join(text_parts).strip()
+    assistant_message = await append_message(
+        db,
+        conversation_id,
+        "assistant",
+        reply,
+        view_references=[view.to_dict() for view in views],
+    )
+    for action in applied_actions:
+        action.message_id = assistant_message.id
+    if applied_actions:
+        await db.flush()
+    return assistant_message
+
+
 async def stream_turn(
     db: AsyncSession,
     user_id: str,
@@ -225,14 +332,11 @@ async def stream_turn(
     decision = router.route(message, registry)
     tools = [capability.tool_definition() for capability in decision.capabilities]
 
+    claim_correction = ClaimCorrection()
+    limitations = LimitationCapture()
+    views = ViewDedup()
     text_parts: list[str] = []
-    views: list[ViewReference] = []
-    applied_actions = []
-    recorded_unknown: set[str] = set()
-    # True once this turn has actually applied or staged a write, which is the
-    # only thing that makes a success claim in the reply believable.
-    mutation_recorded = False
-    claim_corrections = 0
+    applied_actions: list[AssistantAction] = []
     try:
         for _ in range(MAX_CAPABILITY_STEPS):
             chunks: list[str] = []
@@ -249,15 +353,11 @@ async def stream_turn(
             text = "".join(chunks).strip()
 
             if not tool_calls:
-                if (
-                    claim_corrections < MAX_CLAIM_CORRECTIONS
-                    and not mutation_recorded
-                    and _claims_data_change(text)
-                ):
+                if claim_correction.should_retract(text):
                     # The model claimed a change nothing backs. Retract the
                     # streamed text and make it either call the tool or correct
                     # the record, rather than persisting a false success.
-                    claim_corrections += 1
+                    claim_correction.retract()
                     logger.warning(
                         "Assistant claimed an unbacked change user=%s text=%.120s",
                         user_id,
@@ -286,20 +386,11 @@ async def stream_turn(
                     call,
                 )
                 if error is not None:
-                    if (
-                        registry.resolve_tool(call.name) is None
-                        and call.name not in recorded_unknown
-                    ):
+                    if registry.resolve_tool(call.name) is None:
                         # The model reached for a Capability that does not exist:
                         # a strong signal of an unmet intent. Capture it once per
                         # turn so the user's request is visible for review.
-                        recorded_unknown.add(call.name)
-                        await record_limitation(
-                            db,
-                            user_id,
-                            message,
-                            call.name.replace("__", "."),
-                        )
+                        await limitations.record(db, user_id, message, call.name)
                     chat_messages.append(
                         {
                             "role": "tool",
@@ -315,17 +406,9 @@ async def stream_turn(
                 elif outcome.outcome is trust.TrustOutcome.staged:
                     # A staged write is a real change awaiting the user's click,
                     # so a "save this?" reply is grounded.
-                    mutation_recorded = True
+                    claim_correction.record_mutation()
                     pending = outcome.pending
-                    view = ViewReference(
-                        component_id=CONFIRMATION_COMPONENT_ID,
-                        title="Confirm action",
-                        params={
-                            "pending_action_id": pending.id,
-                            "capability": pending.capability_name,
-                            "summary": pending.summary,
-                        },
-                    )
+                    view = confirmation_view(pending)
                     views.append(view)
                     yield AssistantEvent(
                         "confirmation",
@@ -348,19 +431,12 @@ async def stream_turn(
                     ):
                         # A write/destructive capability ran and actually saved
                         # something (or produced a record) this turn.
-                        mutation_recorded = True
+                        claim_correction.record_mutation()
                     if outcome.action is not None:
                         applied_actions.append(outcome.action)
                     for view in result.views:
-                        if any(existing.component_id == view.component_id for existing in views):
-                            logger.info(
-                                "Ignoring duplicate View Component user=%s component=%s",
-                                user_id,
-                                view.component_id,
-                            )
-                            continue
-                        views.append(view)
-                        yield AssistantEvent("view", view=view)
+                        if views.offer(view, user_id=user_id):
+                            yield AssistantEvent("view", view=view)
                     tool_content = result.output
 
                 chat_messages.append(
@@ -378,18 +454,9 @@ async def stream_turn(
         yield AssistantEvent("error", text="Sorry, something went wrong. Please try again.")
         return
 
-    reply = "\n\n".join(text_parts).strip()
-    assistant_message = await append_message(
-        db,
-        conversation.id,
-        "assistant",
-        reply,
-        view_references=[view.to_dict() for view in views],
+    assistant_message = await persist_turn(
+        db, conversation.id, text_parts, views.references, applied_actions
     )
-    for action in applied_actions:
-        action.message_id = assistant_message.id
-    if applied_actions:
-        await db.flush()
     yield AssistantEvent("done", message=assistant_message)
 
 
