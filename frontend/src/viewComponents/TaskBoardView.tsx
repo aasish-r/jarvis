@@ -13,7 +13,8 @@ import { DatePickerPopover } from "../components/DatePickerPopover";
 import { SkipReasonPopover } from "../components/SkipReasonPopover";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
 import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
-import { todayLocalIso } from "../lib/dates";
+import { isOverdue } from "../lib/taskPresentation";
+import { canTransition } from "../lib/taskStatus";
 import type { BoardStatus, BoardTasks, TaskResponse } from "../types/tasks";
 import type { ViewComponentProps } from "./registry";
 import { TaskSummaryList } from "./TaskSummaryList";
@@ -44,14 +45,13 @@ const COLUMN_ORDER: { status: BoardStatus; label: string }[] = [
 ];
 
 function sortFor(status: BoardStatus, tasks: TaskResponse[]): TaskResponse[] {
-  const today = todayLocalIso();
   const rank = (t: TaskResponse) => t.sort_rank ?? 0;
 
   if (status === "scheduled") {
     const overdue: TaskResponse[] = [];
     const upcoming: TaskResponse[] = [];
     for (const t of tasks) {
-      if (t.scheduled_date && t.scheduled_date < today) overdue.push(t);
+      if (isOverdue(t)) overdue.push(t);
       else upcoming.push(t);
     }
     const cmp = (a: TaskResponse, b: TaskResponse) =>
@@ -67,17 +67,7 @@ function sortFor(status: BoardStatus, tasks: TaskResponse[]): TaskResponse[] {
 }
 
 function overdueCountFor(tasks: TaskResponse[]): number {
-  const today = todayLocalIso();
-  return tasks.filter((t) => t.scheduled_date && t.scheduled_date < today)
-    .length;
-}
-
-function isAllowedTransition(from: BoardStatus, to: BoardStatus): boolean {
-  if (to === "pending_review") return false; // never a manual target
-  if (from === "pending_review" && to !== "confirmed" && to !== "skipped") {
-    return false;
-  }
-  return true;
+  return tasks.filter((t) => isOverdue(t)).length;
 }
 
 /**
@@ -198,7 +188,7 @@ export function TaskBoardView({
     const toColumn = toColumnFromColumn;
     if (!toColumn) return;
     if (fromColumn === toColumn) return;
-    if (!isAllowedTransition(fromColumn, toColumn)) {
+    if (!canTransition(fromColumn, toColumn)) {
       flashRejected(task.id);
       return;
     }

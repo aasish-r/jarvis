@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { completeTask } from "../api/tasks";
 import { TaskCard } from "../components/TaskCard";
+import { taskBorder } from "../lib/taskPresentation";
 import type { TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
@@ -87,6 +88,29 @@ describe("TaskCard completion animation (Phase 6 Plan 03)", () => {
 
     const title = screen.getByText("Strike-through task");
     expect(title.className).toContain("line-through");
+  });
+});
+
+describe("TaskCard left-edge decoration (shared taskBorder)", () => {
+  it("gives a high-priority task the shared thick red edge", () => {
+    const task = makeTask({ priority: 1, title: "High priority" });
+    const { container } = renderCard(task);
+
+    expect(findCardWrapper(container, "High priority").className).toContain(
+      taskBorder(task),
+    );
+  });
+
+  it("gives an AI-suggested task the shared gold edge and edit background", () => {
+    const task = makeTask({ priority: 3, ai_reasoning: "because" });
+    const { container } = renderCard(task);
+
+    expect(findCardWrapper(container, task.title).className).toContain(
+      taskBorder(task),
+    );
+    expect(taskBorder(task)).toBe(
+      "border-l-[3px] border-l-accent-gold bg-bg-edit",
+    );
   });
 });
 

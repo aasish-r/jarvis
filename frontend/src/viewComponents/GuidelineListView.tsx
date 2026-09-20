@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
+import { dowLabel } from "../lib/dates";
 import { Button } from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -26,19 +28,6 @@ interface GuidelineListViewProps
   onActionComplete?: () => void;
 }
 
-function dowLabel(mask: string): string {
-  if (mask === "MTWTFSS") return "every day";
-  if (mask === "MTWTF--") return "weekdays";
-  if (mask === "-----SS") return "weekends";
-
-  const days = ["M", "T", "W", "T", "F", "S", "S"];
-  const active: string[] = [];
-  for (let i = 0; i < mask.length && i < days.length; i++) {
-    if (mask[i] !== "-") active.push(days[i]);
-  }
-  return active.join(", ") || "no days";
-}
-
 export function GuidelineListView({
   payload,
   componentId,
@@ -47,39 +36,36 @@ export function GuidelineListView({
   onActionComplete,
 }: GuidelineListViewProps) {
   const viewActions = useViewActions();
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const { invoke, busyKey, pendingById } = useViewActionInvoker(
+    componentId,
+    actions,
+  );
   const [hardById, setHardById] = useState<Record<string, boolean>>({});
-  const [pendingById, setPendingById] = useState<Record<string, boolean>>({});
   const guidelines = payload.guidelines ?? [];
   const canInvoke = Boolean(componentId && viewActions);
   const toggleAction = canInvoke ? actions?.toggle : undefined;
   const archiveAction = canInvoke ? actions?.archive : undefined;
 
-  async function invoke(
-    actionId: string,
-    guidelineId: string,
-    params: Record<string, unknown>,
-  ) {
-    if (!viewActions || !componentId) return;
-    setBusyKey(`${actionId}:${guidelineId}`);
-    try {
-      const result = await viewActions.invokeAction(
-        componentId,
-        actionId,
-        params,
-      );
-      if (result.status === "pending") {
-        setPendingById((prev) => ({ ...prev, [guidelineId]: true }));
-      } else if (actionId === "toggle") {
-        setHardById((prev) => ({
-          ...prev,
-          [guidelineId]: Boolean(params.is_hard),
-        }));
+  function toggleHardness(guideline: GuidelineListViewItem) {
+    const isHard = hardById[guideline.id] ?? guideline.is_hard;
+    const nextIsHard = !isHard;
+    void invoke("toggle", guideline.id, {
+      guideline_id: guideline.id,
+      is_hard: nextIsHard,
+    }).then((result) => {
+      if (result && result.status !== "pending") {
+        setHardById((prev) => ({ ...prev, [guideline.id]: nextIsHard }));
       }
       onActionComplete?.();
-    } finally {
-      setBusyKey(null);
-    }
+    });
+  }
+
+  function archiveGuideline(guideline: GuidelineListViewItem) {
+    void invoke("archive", guideline.id, {
+      guideline_id: guideline.id,
+    }).then(() => {
+      onActionComplete?.();
+    });
   }
 
   if (guidelines.length === 0) {
@@ -133,12 +119,7 @@ export function GuidelineListView({
                       size="sm"
                       data-testid={`guideline-action-toggle-${guideline.id}`}
                       loading={busyKey === `toggle:${guideline.id}`}
-                      onClick={() =>
-                        void invoke("toggle", guideline.id, {
-                          guideline_id: guideline.id,
-                          is_hard: !isHard,
-                        })
-                      }
+                      onClick={() => toggleHardness(guideline)}
                     >
                       {isHard ? "Soften" : "Make hard"}
                     </Button>
@@ -149,11 +130,7 @@ export function GuidelineListView({
                       size="sm"
                       data-testid={`guideline-action-archive-${guideline.id}`}
                       loading={busyKey === `archive:${guideline.id}`}
-                      onClick={() =>
-                        void invoke("archive", guideline.id, {
-                          guideline_id: guideline.id,
-                        })
-                      }
+                      onClick={() => archiveGuideline(guideline)}
                     >
                       {archiveAction.label}
                     </Button>

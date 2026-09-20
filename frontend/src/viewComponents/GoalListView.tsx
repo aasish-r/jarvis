@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { Button } from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -83,9 +84,11 @@ export function GoalListView({
   nested = false,
 }: GoalListViewProps) {
   const viewActions = useViewActions();
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const { invoke, busyKey, pendingById } = useViewActionInvoker(
+    componentId,
+    actions,
+  );
   const [statusById, setStatusById] = useState<Record<string, string>>({});
-  const [pendingById, setPendingById] = useState<Record<string, boolean>>({});
   const goals = useMemo(() => payload.goals ?? [], [payload.goals]);
   const canInvoke = Boolean(componentId && viewActions);
   const statusAction = canInvoke ? actions?.status : undefined;
@@ -95,31 +98,22 @@ export function GoalListView({
     [goals],
   );
 
-  async function invoke(
-    actionId: string,
-    goalId: string,
-    params: Record<string, unknown>,
-  ) {
-    if (!viewActions || !componentId) return;
-    setBusyKey(`${actionId}:${goalId}`);
-    try {
-      const result = await viewActions.invokeAction(
-        componentId,
-        actionId,
-        params,
-      );
-      if (result.status === "pending") {
-        setPendingById((prev) => ({ ...prev, [goalId]: true }));
-      } else if (actionId === "status") {
-        setStatusById((prev) => ({
-          ...prev,
-          [goalId]: String(params.status),
-        }));
+  function setGoalStatus(goal: GoalListViewItem, nextStatus: string) {
+    void invoke("status", goal.id, {
+      goal_id: goal.id,
+      status: nextStatus,
+    }).then((result) => {
+      if (result && result.status !== "pending") {
+        setStatusById((prev) => ({ ...prev, [goal.id]: nextStatus }));
       }
       onActionComplete?.();
-    } finally {
-      setBusyKey(null);
-    }
+    });
+  }
+
+  function deleteGoal(goal: GoalListViewItem) {
+    void invoke("delete", goal.id, { goal_id: goal.id }).then(() => {
+      onActionComplete?.();
+    });
   }
 
   if (goals.length === 0) {
@@ -177,12 +171,7 @@ export function GoalListView({
                   size="sm"
                   data-testid={`goal-action-status-${goal.id}`}
                   loading={busyKey === `status:${goal.id}`}
-                  onClick={() =>
-                    void invoke("status", goal.id, {
-                      goal_id: goal.id,
-                      status: nextStatus,
-                    })
-                  }
+                  onClick={() => setGoalStatus(goal, nextStatus)}
                 >
                   {nextStatus === "inactive" ? "Deactivate" : "Activate"}
                 </Button>
@@ -193,9 +182,7 @@ export function GoalListView({
                   size="sm"
                   data-testid={`goal-action-delete-${goal.id}`}
                   loading={busyKey === `delete:${goal.id}`}
-                  onClick={() =>
-                    void invoke("delete", goal.id, { goal_id: goal.id })
-                  }
+                  onClick={() => deleteGoal(goal)}
                 >
                   {deleteAction.label}
                 </Button>
