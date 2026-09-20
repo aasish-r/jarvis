@@ -80,12 +80,43 @@ async def test_week_question(client, auth_headers):
     assert "question" in res.json()
 
 
-async def test_related_entry(client, auth_headers):
-    res = await client.get("/api/widgets/related-entry", headers=auth_headers)
-    assert res.status_code == 200
+def test_registry_lists_surviving_widgets():
+    from app.widgets import registered_widgets
+
+    ids = {w.id for w in registered_widgets()}
+    assert ids == {
+        "yesterday",
+        "open_loops",
+        "patterns",
+        "body_today",
+        "open_goals",
+        "momentum",
+        "streak",
+        "week_question",
+        "task_backlog_peek",
+        "task_patterns",
+        "wellbeing_today",
+    }
+    assert "jarvis_memory" not in ids
+    assert "related_entry" not in ids
 
 
-async def test_jarvis_memory(client, auth_headers):
-    res = await client.get("/api/widgets/jarvis-memory", headers=auth_headers)
-    assert res.status_code == 200
-    assert res.json()["memories"] == []
+def test_registry_derives_url_path_from_id():
+    from app.widgets import registered_widgets
+
+    paths = {w.id: w.path for w in registered_widgets()}
+    assert paths["open_goals"] == "open-goals"
+    assert paths["task_backlog_peek"] == "task-backlog-peek"
+
+
+def test_registry_rejects_duplicate_ids():
+    from app.widgets import registered_widgets
+    from app.widgets.registry import WidgetDef, register_widget
+
+    widget = registered_widgets()[0]
+
+    async def fetch(db, user_id):
+        return {}
+
+    with pytest.raises(ValueError, match="duplicate widget id"):
+        register_widget(WidgetDef(widget.id, fetch))
