@@ -38,6 +38,7 @@ vi.mock("../../api/fitness", () => ({
   })),
   getWeightSeries: vi.fn(async () => ({ window: "30d", points: [] })),
   getKcalSeries: vi.fn(async () => ({ window: "7d", points: [] })),
+  getFitnessDays: vi.fn(async () => ({ days: [] })),
   getDeficitSeries: vi.fn(async () => ({
     window: "7d",
     summary: { total_kcal: 0, fat_kg: null, from_diet: 0, from_workouts: 0 },
@@ -152,7 +153,7 @@ vi.mock("../../api/profile", () => ({
   })),
   putProfile: vi.fn(),
 }));
-import { getDashboard, getMeals, postCapture } from "../../api/fitness";
+import { getDashboard, getFitnessDays, getMeals, postCapture } from "../../api/fitness";
 import { getProfile } from "../../api/profile";
 import { Fitness } from "../../pages/Fitness";
 
@@ -370,7 +371,10 @@ describe("Fitness page", () => {
     render(wrap("/fitness?date=2026-05-20"));
 
     expect(await screen.findByTestId("day-meals-list")).toBeInTheDocument();
-    expect(screen.getByLabelText("Pick meal date")).toHaveValue("2026-05-20");
+    expect(screen.getByTestId("date-2026-05-20")).toHaveAttribute(
+      "aria-current",
+      "date",
+    );
     await waitFor(() =>
       expect(getDashboard).toHaveBeenCalledWith("2026-05-20"),
     );
@@ -410,6 +414,42 @@ describe("Fitness page", () => {
     expect(await screen.findByTestId("weight-trend-view")).toBeInTheDocument();
     expect(await screen.findByTestId("deficit-view")).toBeInTheDocument();
     expect(await screen.findByTestId("day-meals-list")).toBeInTheDocument();
+  });
+
+  it("moves the selected day from the week strip and keeps trends a separate band", async () => {
+    render(wrap("/fitness?date=2026-05-20"));
+
+    expect(
+      await screen.findByTestId("fitness-trends-section"),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Pick meal date")).not.toBeInTheDocument();
+
+    const dayButtons = screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("data-date"));
+    const otherDay = dayButtons
+      .map((b) => b.getAttribute("data-date"))
+      .find((d) => d && d !== "2026-05-20");
+    expect(otherDay).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId(`date-${otherDay}`));
+    await waitFor(() => expect(getDashboard).toHaveBeenCalledWith(otherDay));
+  });
+
+  it("marks days returned by the days endpoint as having data", async () => {
+    vi.mocked(getFitnessDays).mockResolvedValueOnce({
+      days: ["2026-05-19", "2026-05-20"],
+    });
+    render(wrap("/fitness?date=2026-05-20"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("date-2026-05-19").className).toContain(
+        "bg-accent-gold-pale",
+      ),
+    );
+    expect(screen.getByTestId("date-2026-05-21").className).not.toContain(
+      "bg-accent-gold-pale",
+    );
   });
 
   it("keeps one natural-language capture box instead of separate logging inputs", async () => {

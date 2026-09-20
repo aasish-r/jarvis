@@ -191,6 +191,10 @@ export interface WorkoutHeatmapResponse {
   weeks: HeatmapWeek[];
 }
 
+export interface FitnessDaysResponse {
+  days: string[];
+}
+
 export interface MealIngredient {
   id?: string;
   food_item_id: string | null;

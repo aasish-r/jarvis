@@ -10,6 +10,7 @@ from app.core.models import User
 from app.domains.fitness.capture import capture_text
 from app.domains.fitness.charts import deficit_chart, kcal_chart, weight_chart, workout_heatmap
 from app.domains.fitness.dashboard import build_dashboard
+from app.domains.fitness.days import list_days_with_data
 from app.domains.fitness.milestones import list_milestones
 from app.domains.fitness.schemas import (
     CaptureSuggestion,
@@ -122,6 +123,26 @@ async def heatmap_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await workout_heatmap(db, current_user.id, weeks, date_type.today())
+
+
+@router.get("/days")
+async def days_route(
+    from_: date_type = Query(..., alias="from"),
+    to: date_type = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if from_ > to:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "validation_error", "message": "from must be on or before to"},
+        )
+    if (to - from_).days > 366:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "validation_error", "message": "range must be 366 days or fewer"},
+        )
+    return {"days": await list_days_with_data(db, current_user.id, from_, to)}
 
 
 @router.get("/milestones")
