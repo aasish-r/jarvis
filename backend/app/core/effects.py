@@ -8,12 +8,42 @@ every call site hand-writing invalidation.
 
 Tokens are ``resource`` or ``resource:identity`` — e.g. ``"tasks"`` or
 ``"dayPlan:2026-09-16"``. The server never knows a query key; the client owns
-the resource-to-key mapping.
+the resource-to-key mapping. The closed set of resources is ``EffectResource``
+(ADR-0007); ``write_effect`` is the preferred service-layer seam.
 """
 
 from __future__ import annotations
 
+import enum
 from contextvars import ContextVar
+
+
+class EffectResource(enum.StrEnum):
+    """A resource a write can declare stale.
+
+    The values are the wire tokens: ``resource`` on its own, or the
+    ``resource`` half of a ``resource:identity`` token.
+    """
+
+    day_plan = "dayPlan"
+    fitness = "fitness"
+    gcal = "gcal"
+    goals = "goals"
+    guidelines = "guidelines"
+    health = "health"
+    ideas = "ideas"
+    journal = "journal"
+    learnings = "learnings"
+    limitations = "limitations"
+    mental = "mental"
+    momentum = "momentum"
+    notifications = "notifications"
+    progress = "progress"
+    settings = "settings"
+    suggestions = "suggestions"
+    tasks = "tasks"
+    wellbeing = "wellbeing"
+
 
 _effects: ContextVar[list[str] | None] = ContextVar("data_effects", default=None)
 
@@ -23,19 +53,28 @@ def begin_effects() -> None:
     _effects.set([])
 
 
-def emit_effect(resource: str, identity: str | None = None) -> None:
+def emit_effect(resource: EffectResource | str, identity: str | None = None) -> None:
     """Declare that ``resource`` (optionally a specific ``identity``) is stale.
+
+    Raw strings remain accepted at runtime so call sites migrate to
+    ``EffectResource`` at their own pace (the Phase 1 sweep); new code should
+    call ``write_effect`` instead.
 
     Safe to call outside a request (e.g. direct service tests): a collector is
     created on demand and simply never drained.
     """
-    token = f"{resource}:{identity}" if identity else resource
+    token = f"{resource}:{identity}" if identity else str(resource)
     bucket = _effects.get()
     if bucket is None:
         bucket = []
         _effects.set(bucket)
     if token not in bucket:
         bucket.append(token)
+
+
+def write_effect(resource: EffectResource, identity: str | None = None) -> None:
+    """Preferred service-layer seam: declare ``resource`` stale after a write."""
+    emit_effect(resource, identity)
 
 
 def current_effects() -> list[str]:
