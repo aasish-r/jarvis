@@ -1,0 +1,3 @@
+# Undo snapshots are generated, not hand-maintained
+
+A hidden `*.restore` Capability is generated from a SQLAlchemy model plus its declared restorable field list, which is derived from the model's columns, rather than retyped per write. Snapshot capture (`snapshot`) and JSON coercion (`jsonable`) live at one seam in `app.ai.serialization`, so every write that declares an `UndoSpec` captures and restores the same field set. We chose generation over the previous hand-written restore input models and per-capability `_RESTORABLE_FIELDS` tuples, which duplicated the model's columns and drifted silently whenever a column was renamed or added.

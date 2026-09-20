@@ -18,8 +18,6 @@ import enum
 import json
 import logging
 from dataclasses import dataclass
-from datetime import date, time
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +28,7 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
 )
+from app.ai.serialization import jsonable
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
 
@@ -49,16 +48,6 @@ class TrustResult:
     pending: PendingAction | None = None
     action: AssistantAction | None = None
     message: str = ""
-
-
-def _jsonable(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _jsonable(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_jsonable(item) for item in value]
-    if isinstance(value, date | time):
-        return value.isoformat()
-    return value
 
 
 def summarize(capability: Capability, params) -> str:
@@ -85,13 +74,13 @@ async def _audit(
         db,
         user_id,
         action_type=f"assistant_capability:{capability.name}",
-        input_summary=f"assistant called {capability.name} with {json.dumps(_jsonable(params))}",
+        input_summary=f"assistant called {capability.name} with {json.dumps(jsonable(params))}",
         output_data={
             "capability": capability.name,
             "permission_scope": capability.permission_scope.value,
             "conversation_id": conversation_id,
-            "params": _jsonable(params),
-            "result": _jsonable(output),
+            "params": jsonable(params),
+            "result": jsonable(output),
         },
         model_used="assistant_capability",
     )
