@@ -321,6 +321,36 @@ async def test_summary_focus_blocks_compliance(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_summary_ignores_focus_block_without_end(db, sample_user):
+    device = await _setup(db, sample_user.id)
+    d = date(2026, 5, 20)
+    block_start = datetime(2026, 5, 20, 9, 0, 0, tzinfo=UTC)
+    db.add(
+        _ev(
+            sample_user.id,
+            device.id,
+            "tab_focused",
+            "x.com",
+            datetime(2026, 5, 20, 9, 30, 0, tzinfo=UTC),
+        )
+    )
+    db.add(
+        _ev(
+            sample_user.id,
+            device.id,
+            "tab_blurred",
+            "x.com",
+            datetime(2026, 5, 20, 9, 31, 0, tzinfo=UTC),
+        )
+    )
+    await db.flush()
+    await recompute_rollups_for_dates(db, sample_user.id, {d})
+
+    out = await compute_summary(db, sample_user.id, d, d, focus_blocks=[(block_start, None)])
+    assert out["focus_block_compliance"] == []
+
+
+@pytest.mark.asyncio
 async def test_summary_endpoint_requires_jwt(client):
     res = await client.get("/api/wellbeing/summary?start_date=2026-05-20&end_date=2026-05-20")
     assert res.status_code == 401

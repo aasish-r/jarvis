@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.core.models import User
 from app.domains.guidelines.models import Guideline
 from app.domains.mental import service as mental_service
+from app.domains.planner.models import TimeBlock
 from app.domains.wellbeing.models import WellbeingDailyRollup, WellbeingDevice, WellbeingEvent
 
 
@@ -371,6 +372,28 @@ async def test_focus_overview_has_no_history_fallback(client, auth_headers):
     body = response.json()
     assert body["coaching"] == []
     assert body["progress"]["has_history"] is False
+
+
+async def test_focus_overview_tolerates_in_progress_session(client, auth_headers, db):
+    user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
+    db.add(
+        TimeBlock(
+            user_id=user.id,
+            title="Focus session",
+            block_type="focus",
+            source="manual",
+            starts_at=datetime.fromisoformat("2026-07-28T09:00:00+00:00"),
+            ends_at=None,
+            status="in_progress",
+        )
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/mental/focus-overview?date=2026-07-28&weeks=2", headers=auth_headers
+    )
+
+    assert response.status_code == 200, response.text
 
 
 async def test_focus_dashboard_labels_app_packages(client, auth_headers, db):

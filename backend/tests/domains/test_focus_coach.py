@@ -169,6 +169,18 @@ async def test_top_rupture_source_returns_none_below_threshold(db, sample_user):
     assert await detect_top_rupture_source(db, sample_user.id, day, day) is None
 
 
+async def test_top_rupture_source_skips_in_progress_blocks(db, sample_user):
+    """In-progress focus sessions have ends_at=NULL and must not break compliance math."""
+    day = date(2026, 6, 20)
+    db.add(
+        TimeBlock(
+            **_block_kwargs(day, 9, user_id=sample_user.id, status="in_progress", ends_at=None)
+        )
+    )
+    await db.flush()
+    assert await detect_top_rupture_source(db, sample_user.id, day, day) is None
+
+
 async def test_follow_through_counts_done_missed_and_rate(db, sample_user):
     day = date(2026, 6, 20)
     for _ in range(3):
