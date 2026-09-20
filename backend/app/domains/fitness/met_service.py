@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.domains.fitness.met_models import ExerciseMetValue
 
@@ -27,6 +27,7 @@ async def lookup_met(
     exercise_name: str,
     user_id: str,
     source_id: str | None = None,
+    llm: LLMClient | None = None,
 ) -> tuple[float | None, str | None]:
     """Returns (met, source) where source is 'table'|'ai_cached'|'ai_fallback'|None.
 
@@ -49,7 +50,7 @@ async def lookup_met(
         f"(metabolic equivalent of task) value for this exercise: {exercise_name}. "
         "Reply with just the number, no units, no explanation."
     )
-    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    llm = llm or get_llm_client(model=settings.extraction_model)
     try:
         raw = await llm.complete(prompt, temperature=0.0)
     except Exception:

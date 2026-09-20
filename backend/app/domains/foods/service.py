@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.foods.models import FoodItem, UnitConversion
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ async def upsert_user_correction(
         food.fiber_g_per_100g = fiber_g_per_100g
     await db.flush()
     await db.refresh(food)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return food
 
 
@@ -90,7 +90,7 @@ async def upsert_unit_conversion(
         existing.grams_per_unit = grams_per_unit
         await db.flush()
         await db.refresh(existing)
-        emit_effect("fitness")
+        write_effect(EffectResource.fitness)
         return existing
     conv = UnitConversion(
         id=str(uuid.uuid4()),
@@ -103,7 +103,7 @@ async def upsert_unit_conversion(
     db.add(conv)
     await db.flush()
     await db.refresh(conv)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return conv
 
 

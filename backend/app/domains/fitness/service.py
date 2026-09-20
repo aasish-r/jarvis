@@ -2,7 +2,7 @@ import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.owner_scoped import OwnerScopedResource
 from app.domains.fitness.models import PhysicalFitnessLog
 
@@ -37,7 +37,7 @@ async def create_fitness_log(db: AsyncSession, user_id: str, data: dict) -> Phys
         cals,
         meta.get("source"),
     )
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return fitness_log
 
 
@@ -65,10 +65,10 @@ async def update_fitness_log(
         fitness_log.user_id,
         should_recompute,
     )
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return fitness_log
 
 
 async def delete_fitness_log(db: AsyncSession, fitness_log: PhysicalFitnessLog) -> None:
     await _fitness_logs.delete(db, fitness_log)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)

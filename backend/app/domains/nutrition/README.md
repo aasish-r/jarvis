@@ -25,7 +25,7 @@ Owns meal logs (`NutritionLog`) and their ingredients: what was eaten, its macro
 
 ## Behavior and gotchas
 
-- Every create/update/delete/skip/portion write emits `emit_effect("fitness")` — nutrition has no Effect of its own.
+- Every create/update/delete/skip/portion write emits `write_effect(EffectResource.fitness)` — nutrition has no Effect of its own.
 - `update_meal_ingredients` has four cases: (A) replace ingredients verbatim, (B) replace + scale by `consumed_g / prepared_total_g`, (C) rescale only — un-scale existing rows by the old ratio then re-scale by the new, (D) both absent — no-op.
 - `_ingredient_kwargs` coerces LLM-omitted NOT NULL fields (`raw_text`, `kcal`, `confidence`, `source`) to defaults rather than 500-ing.
 - The meal PATCH route reads the missing portion field from the log so a partial body still forms a complete ratio.

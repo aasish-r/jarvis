@@ -28,7 +28,7 @@ Owns the food catalogue (`FoodItem`), meal ingredients (`MealIngredient`), and p
 
 - Food lookup is global, not user-scoped; only `created_by` ordering personalizes results.
 - `upsert_user_correction` normalizes the name and overwrites macros on an existing user row.
-- Writes emit `emit_effect("fitness")` — foods has no Effect of its own.
+- Writes emit `write_effect(EffectResource.fitness)` — foods has no Effect of its own.
 - Search orders by `created_by == user_id` first, then `confidence` descending.
 - The seed catalogue lives in the fitness domain (`fitness/seed_foods.py`).
 

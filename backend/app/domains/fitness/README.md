@@ -43,7 +43,10 @@ Owns workout/activity logging, body-weight tracking, calorie and MET estimation,
 
 ## Behavior and gotchas
 
-- Every fitness write emits `emit_effect("fitness")`; capture additionally emits `suggestions`.
+- Every fitness write emits `write_effect(EffectResource.fitness)`; capture additionally emits `EffectResource.suggestions`.
+- Effect declarations go through `app.core.effects` (`EffectResource` + `write_effect`), never raw string tokens.
+- Chart reads and capture default to the user-local clock (`app.core.time.today`) rather than server `date.today()`.
+- MET lookup and text capture accept an optional injected `LLMClient`, defaulting to `get_llm_client(model=settings.extraction_model)`.
 - Capture commits the `InputSource` before re-raising on extraction failure, so the user's text survives a 500.
 - The capture-time calorie preview (`preview_calories_from_parsed`) is table-only (no AI) to stay fast; the AI MET fallback runs at materialization.
 - `days.py`, `charts.py`, and `dashboard.py` read across nutrition, health_connect, goals, and profiles.

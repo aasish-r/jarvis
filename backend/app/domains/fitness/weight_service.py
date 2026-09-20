@@ -5,7 +5,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.fitness.weight_models import WeightLog
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ async def upsert_weight(
         await db.flush()
         await db.refresh(existing)
         logger.info("WeightLog updated user=%s date=%s", user_id, date)
-        emit_effect("fitness")
+        write_effect(EffectResource.fitness)
         return existing
 
     log = WeightLog(
@@ -59,7 +59,7 @@ async def upsert_weight(
     await db.flush()
     await db.refresh(log)
     logger.info("WeightLog created user=%s date=%s", user_id, date)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return log
 
 
@@ -83,7 +83,7 @@ async def get_weight_log(db: AsyncSession, user_id: str, log_id: str) -> WeightL
 async def delete_weight_log(db: AsyncSession, log: WeightLog) -> None:
     await db.delete(log)
     await db.flush()
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
 
 
 async def list_weights_in_range(
