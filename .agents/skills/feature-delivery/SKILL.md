@@ -1,35 +1,37 @@
 ---
 name: feature-delivery
-description: "Use automatically for every Jarvis enhancement idea, feature request, or non-production product change. Challenge the idea, create and iterate a warm Jarvis visual, write product and backend designs, review intent, implement, browser-test, push, and monitor CI and deploys."
+description: "Use automatically for every Jarvis enhancement idea, feature request, or non-production product change. This repo's main flow: sharpen the idea, make it visible, specify and split, implement test-first, review, verify in the browser, then push and monitor CI and deploy."
 ---
 
 # Feature Delivery
 
-Run this workflow by default when the user proposes an enhancement. Do not use it for a one-line factual question, a production incident (use `production-debug`), or a user request limited to diagnosis/review.
+This repo's main flow. It is a thin overlay on the mattpocock skills: each step delegates to a named skill and adds only the Jarvis-specific deltas. Run `/ask-matt` to see how it relates to the other skills.
 
-## 1. Shape the idea
+Do not use this for a one-line factual question, a production incident (`/production-debug`), or a request limited to diagnosis/review. Hand off instead of forcing the flow: a foggy effort too big for one session → `/wayfinder`; a bug → `/diagnosing-bugs`; a design question you can't settle on paper → `/prototype`.
 
-Read the relevant feature, contracts, existing screens, `AGENTS.md`, and `docs/product/project/PROJECT.md`. Ask one focused question at a time. Identify missing user value, bad assumptions, scope creep, alternatives, and success criteria. Offer 2-3 approaches and recommend the smallest one that meets the intent.
+## 1. Sharpen the idea — `/grill-with-docs`
 
-Do not implement until the user approves the proposed design.
+Run the interview one focused question at a time, and let it record vocabulary and decisions in `CONTEXT.md` and `docs/adr/`. Jarvis deltas: read `docs/product/project/PROJECT.md`, the owning `backend/app/domains/<domain>/README.md`, and the contracts you'll touch. Identify missing user value, bad assumptions, scope creep, alternatives, and success criteria. Offer 2–3 approaches and recommend the smallest that meets the intent.
+
+Do not implement until the user approves the design.
 
 ## 2. Make it visible
 
-Use `docs/product/specs/2026-04-29-ui-design-system.md` and the closest shipped screen as the visual source of truth. Create `docs/product/mockups/YYYY-MM-DD-<feature>-mockup.html` for every enhancement: a warm UI mockup for user-facing work, or a warm flow/data diagram for backend-only work. Reuse the documented colors, type, spacing, borders, and card language; do not introduce a competing design system.
+For user-facing work, build a warm mockup under `.scratch/<slug>/` and iterate with the user until approved. It is a decision aid, not a committed artifact — discard it once the decision is made. Reuse the shipped design system (`frontend/src/ui`, see its `README.md`) and never introduce a competing one. For backend-only work, a warm flow or data diagram in the issue is enough. Use `/prototype` when the question needs runnable code to answer.
 
-Iterate on the mockup and the reasoning with the user until approved.
+## 3. Specify and split — `/to-spec` → `/to-tickets`
 
-## 3. Specify and review
+Publish the spec to the issue tracker with `/to-spec`: product intent, user flow, non-goals, API/data/migration changes, validation and error handling, acceptance criteria. Split it into tracer-bullet tickets with `/to-tickets`, each declaring its blocking edges. Requirements are point-in-time and live on the issue, not as dated repo docs.
 
-Write `docs/product/specs/YYYY-MM-DD-<feature>-design.md`. Include product intent, user flow, non-goals, API/data/migration changes, validation and error handling, and acceptance criteria. Write `docs/product/plans/YYYY-MM-DD-<feature>.md` with exact files, dependencies, tests, browser checks, and commit boundaries.
+## 4. Implement — `/implement` (drives `/tdd`)
 
-Review the mockup, spec, and plan against the original intent and existing contracts. Fix ambiguities before implementation. Request a final go-ahead when approval has not already covered the implementation and release.
+Build each ticket test-first, blockers first, `/clear`ing context between tickets. Reuse existing components and service boundaries. Keep domain reads/writes scoped by `user_id`, preserve review-before-save for AI-derived records, and do not change API contracts while doing visual-only work. When behavior changes, update the owning `backend/app/domains/<domain>/README.md`.
 
-## 4. Deliver
+## 5. Review — `/code-review`
 
-Implement the approved minimum. Reuse existing components and service boundaries. Keep domain reads/writes scoped by `user_id`, preserve review-before-save for AI-derived records, and do not change API contracts while doing visual-only work.
+Run the two-axis review (Standards + Spec) of the diff before committing.
 
-Run focused tests while working, then the relevant full checks. For browser-facing changes, use the local browser workflow: start at `/login` with the test credentials in `.env.test.local`, test the changed route plus an adjacent route, console/network errors, empty and populated states, and desktop/mobile layouts. Use `localhost:5173` if `127.0.0.1:5173` does not bind.
+## 6. Verify and ship
 
 Before every commit, run:
 
@@ -38,7 +40,9 @@ cd backend && uv run ruff check . && uv run ruff format .
 cd frontend && npm run lint
 ```
 
-Also run the affected backend/frontend tests, typecheck, and build when relevant. Commit only scoped files, push the approved branch, inspect the new push CI run, then monitor its deploy run. Diagnose and fix failures from current logs; report separately which checks, browser flows, CI, and deploy have actually passed.
+For browser-facing changes, use the local browser workflow: start at `/login` with the test credentials in `.env.test.local`, test the changed route plus an adjacent route, console/network errors, empty and populated states, and desktop/mobile layouts. Use `localhost:5173` if `127.0.0.1:5173` does not bind.
+
+Run the affected backend/frontend tests, typecheck, and build when relevant. Commit only scoped files, push the approved branch, inspect the new push CI run, then monitor its deploy run. Diagnose and fix failures from current logs; report separately which checks, browser flows, CI, and deploy have actually passed.
 
 ## Cost-aware routing
 
