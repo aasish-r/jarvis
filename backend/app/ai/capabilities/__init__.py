@@ -30,6 +30,16 @@ from app.ai.capabilities.guidelines import (
     list_guidelines_capability,
     update_guideline_capability,
 )
+from app.ai.capabilities.ideas import (
+    add_idea_capability,
+    create_idea_list_capability,
+    delete_idea_capability,
+    delete_idea_list_capability,
+    link_idea_list_capability,
+    list_idea_lists_capability,
+    search_ideas_capability,
+    unlink_idea_list_capability,
+)
 from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.mental import (
     delete_mental_log_capability,
@@ -150,6 +160,14 @@ def build_default_registry() -> CapabilityRegistry:
             create_guideline_capability,
             update_guideline_capability,
             archive_guideline_capability,
+            search_ideas_capability,
+            list_idea_lists_capability,
+            add_idea_capability,
+            create_idea_list_capability,
+            link_idea_list_capability,
+            unlink_idea_list_capability,
+            delete_idea_capability,
+            delete_idea_list_capability,
             read_settings_capability,
             update_settings_capability,
             update_impactful_settings_capability,
