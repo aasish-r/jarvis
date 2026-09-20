@@ -22,10 +22,14 @@ class EffectResource(enum.StrEnum):
     """A resource a write can declare stale.
 
     The values are the wire tokens: ``resource`` on its own, or the
-    ``resource`` half of a ``resource:identity`` token.
+    ``resource`` half of a ``resource:identity`` token. ``comments``,
+    ``events``, ``profiles`` and ``sleep`` were added by the Phase 1 sweep
+    (ADR-0007 amendment) for writes that previously declared nothing.
     """
 
+    comments = "comments"
     day_plan = "dayPlan"
+    events = "events"
     fitness = "fitness"
     gcal = "gcal"
     goals = "goals"
@@ -38,8 +42,10 @@ class EffectResource(enum.StrEnum):
     mental = "mental"
     momentum = "momentum"
     notifications = "notifications"
+    profiles = "profiles"
     progress = "progress"
     settings = "settings"
+    sleep = "sleep"
     suggestions = "suggestions"
     tasks = "tasks"
     wellbeing = "wellbeing"
