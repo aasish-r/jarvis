@@ -7,7 +7,25 @@ import type { ComponentType } from "react";
  */
 export type ViewPayload = Record<string, unknown>;
 
-export interface ViewComponentProps<P extends ViewPayload = ViewPayload> {
+/**
+ * The Workspace affordances the host injects per form. The Pane host omits them,
+ * so a component that needs one falls back to its read-only shape there. Every
+ * field is optional: the shared host interface must fit every registration, and
+ * the Pane must keep rendering components that never opt in.
+ */
+export interface ViewComponentAffordances {
+  /** Workspace-only affordance to open the heavy detail editor. */
+  onOpenDetail?(item: unknown): void;
+  /** Workspace-only affordance to open the heavy edit form. */
+  onEdit?(item: unknown): void;
+  /** Called after a view action resolves so a Workspace can refresh. */
+  onActionComplete?(): void;
+  /** Workspace-only hierarchy flag (for example, nested goals). */
+  nested?: boolean;
+}
+
+export interface ViewComponentProps<P extends ViewPayload = ViewPayload>
+  extends ViewComponentAffordances {
   payload: P;
   /** The registered component id, injected by the host for action invocation. */
   componentId?: string;
@@ -34,7 +52,8 @@ export type ViewComponentForm = (typeof VIEW_COMPONENT_FORMS)[number];
 /** The forms that can host a component (`both` matches either). */
 export type RenderableForm = Exclude<ViewComponentForm, "both">;
 
-export interface ViewComponentDef<P extends ViewPayload = ViewPayload> {
+export interface ViewComponentDef<P extends ViewPayload = ViewPayload>
+  extends ViewComponentAffordances {
   id: string;
   title: string;
   form: ViewComponentForm;
