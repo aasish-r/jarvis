@@ -2,7 +2,7 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DateStrip } from "../components/DateStrip";
-import { todayLocalIso } from "../lib/dates";
+import { formatLocalDate, mondayOf, todayLocalIso } from "../lib/dates";
 
 function today(): string {
   return todayLocalIso();
@@ -170,5 +170,24 @@ describe("DateStrip", () => {
       />,
     );
     expect(screen.getByTestId(`date-${pastDate}`)).toBeInTheDocument();
+  });
+
+  it("reports the visible week start on mount and on week change", () => {
+    const onVisibleWeekChange = vi.fn();
+    render(
+      <DateStrip
+        entryDates={new Set()}
+        selectedDate={today()}
+        onSelect={vi.fn()}
+        onVisibleWeekChange={onVisibleWeekChange}
+      />,
+    );
+    expect(onVisibleWeekChange).toHaveBeenLastCalledWith(mondayOf(today()));
+
+    fireEvent.click(screen.getByLabelText("Previous week"));
+
+    const prev = new Date(mondayOf(today()) + "T12:00:00");
+    prev.setDate(prev.getDate() - 7);
+    expect(onVisibleWeekChange).toHaveBeenLastCalledWith(formatLocalDate(prev));
   });
 });
