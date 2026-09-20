@@ -64,6 +64,9 @@ data/prod-snapshot.db
 # Local SPA build output (populated by frontend build / spa_fallback test)
 backend/static/
 
+# Decision aids (mockups, scratch specs) — not committed
+.scratch/
+
 # IDE HTTP client local env
 http-client.env.json
 

@@ -10,6 +10,10 @@ How the engineering skills should consume this repo's domain documentation when 
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
+## Domain READMEs (living behavior records)
+
+Each `backend/app/domains/<domain>/README.md` is the durable, in-repo record of what that domain does now: its responsibilities, the contracts it exposes, its edge cases and gotchas, and links to the governing ADR, issue, and tests. Read the README of any domain you touch before changing it, and update it when behavior changes. Unlike a spec or plan — which live on the issue tracker and are point-in-time — the domain README is kept current. See `backend/app/domains/planner/README.md` for the exemplar.
+
 ## File structure
 
 Single-context repo (most repos):
