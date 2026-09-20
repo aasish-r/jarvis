@@ -11,7 +11,7 @@
 - `inbound.py` — free-form pipeline: idempotent `InputSource`, `ExtractionEngine`, materialize/stage, journal fail-safe.
 - `inbound_reply.py` + `reply_classifier.py` — reply-to-task fast path (photos → comment; keyword match; LLM fallback).
 - `inbound_disambiguation.py` — stages a `PendingTelegramAction` with a candidate-task inline keyboard.
-- `pending_actions.py` / `pending_actions_models.py` — TTL'd pending action rows with atomic consume.
+- `pending_actions.py` / `pending_actions_models.py` — TTL'd pending action rows; `pending_actions` is a thin facade over the shared `PendingStore` (`app/core/pending.py`).
 - `outbound.py` — suggestion and notification pushes.
 - `outbound_messages.py` / `outbound_models.py` — `(chat_id, message_id)` → task mapping.
 - `photo_ingest.py` — Telegram photos → GCS comment attachments.

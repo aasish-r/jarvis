@@ -292,8 +292,16 @@ async def _run_update(context: CapabilityContext, params: UpdateTaskInput) -> Ca
         changed.add("sort_rank")
     undo = _task_undo(task, changed)
     data = params.model_dump(exclude_unset=True, exclude={"task_id"})
-    await tasks_service.update_task(context.db, task, data)
-    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+    await apply_task_action(
+        context.db,
+        context.user_id,
+        action="update",
+        target_task_id=params.task_id,
+        payload=data,
+        record_audit=False,
+    )
+    updated = await _load_task(context, params.task_id)
+    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 update_task_capability = Capability(
@@ -321,10 +329,19 @@ async def _run_reschedule(
 ) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _task_undo(task, {"status", "scheduled_date", "scheduled_time"})
-    await tasks_service.schedule_task(
-        context.db, task, params.scheduled_date, params.scheduled_time
+    await apply_task_action(
+        context.db,
+        context.user_id,
+        action="schedule",
+        target_task_id=params.task_id,
+        payload={
+            "schedule_date": params.scheduled_date,
+            "schedule_time": params.scheduled_time,
+        },
+        record_audit=False,
     )
-    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+    updated = await _load_task(context, params.task_id)
+    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 reschedule_task_capability = Capability(
@@ -348,8 +365,15 @@ class CompleteTaskInput(BaseModel):
 async def _run_complete(context: CapabilityContext, params: CompleteTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _task_undo(task, {"status", "completed_at"})
-    await tasks_service.complete_task(context.db, task)
-    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+    await apply_task_action(
+        context.db,
+        context.user_id,
+        action="complete",
+        target_task_id=params.task_id,
+        record_audit=False,
+    )
+    updated = await _load_task(context, params.task_id)
+    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 complete_task_capability = Capability(
@@ -371,8 +395,16 @@ class SkipTaskInput(BaseModel):
 async def _run_skip(context: CapabilityContext, params: SkipTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _task_undo(task, {"status"})
-    await tasks_service.skip_task(context.db, task, reason=params.reason)
-    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+    await apply_task_action(
+        context.db,
+        context.user_id,
+        action="skip",
+        target_task_id=params.task_id,
+        payload={"skip_reason": params.reason},
+        record_audit=False,
+    )
+    updated = await _load_task(context, params.task_id)
+    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 skip_task_capability = Capability(
@@ -393,8 +425,15 @@ class StartTaskInput(BaseModel):
 async def _run_start(context: CapabilityContext, params: StartTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _task_undo(task, {"status"})
-    await tasks_service.start_task(context.db, task)
-    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+    await apply_task_action(
+        context.db,
+        context.user_id,
+        action="start",
+        target_task_id=params.task_id,
+        record_audit=False,
+    )
+    updated = await _load_task(context, params.task_id)
+    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 start_task_capability = Capability(
@@ -422,8 +461,16 @@ class DeferTaskInput(BaseModel):
 async def _run_defer(context: CapabilityContext, params: DeferTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _task_undo(task, {"status", "scheduled_date", "scheduled_time", "deferred_count"})
-    await tasks_service.defer_task(context.db, task, new_date=params.new_date, reason=params.reason)
-    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+    await apply_task_action(
+        context.db,
+        context.user_id,
+        action="defer",
+        target_task_id=params.task_id,
+        payload={"defer_until": params.new_date, "defer_reason": params.reason},
+        record_audit=False,
+    )
+    updated = await _load_task(context, params.task_id)
+    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 defer_task_capability = Capability(
@@ -453,8 +500,19 @@ class ReorderTaskInput(BaseModel):
 async def _run_reorder(context: CapabilityContext, params: ReorderTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     undo = _task_undo(task, {"priority", "sort_rank"})
-    await tasks_service.reorder_task(context.db, task, params.before_task_id, params.after_task_id)
-    return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
+    await apply_task_action(
+        context.db,
+        context.user_id,
+        action="reorder",
+        target_task_id=params.task_id,
+        payload={
+            "before_task_id": params.before_task_id,
+            "after_task_id": params.after_task_id,
+        },
+        record_audit=False,
+    )
+    updated = await _load_task(context, params.task_id)
+    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 reorder_task_capability = Capability(

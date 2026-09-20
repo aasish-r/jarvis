@@ -1,13 +1,12 @@
-from datetime import UTC, datetime, timedelta
-
-from sqlalchemy import delete as sa_delete
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.pending import consume_pending_row
+from app.core.pending import PendingStore
 from app.domains.telegram.pending_actions_models import PendingTelegramAction
 
 PENDING_ACTION_TTL_SECONDS = 3600
+
+# The Telegram disambiguation flow shares the core pending store.
+_pending_store = PendingStore(PendingTelegramAction, ttl_seconds=PENDING_ACTION_TTL_SECONDS)
 
 
 async def create(
@@ -20,41 +19,27 @@ async def create(
     telegram_message_id: int,
     ttl_seconds: int = PENDING_ACTION_TTL_SECONDS,
 ) -> PendingTelegramAction:
-    p = PendingTelegramAction(
+    return await _pending_store.create(
+        db,
         user_id=user_id,
+        ttl_seconds=ttl_seconds,
         payload=payload,
         staged_attachment_ids=staged_attachment_ids,
         chat_id=chat_id,
         telegram_message_id=telegram_message_id,
-        expires_at=datetime.now(UTC) + timedelta(seconds=ttl_seconds),
     )
-    db.add(p)
-    await db.flush()
-    return p
 
 
 async def get(db: AsyncSession, pending_id: str) -> PendingTelegramAction | None:
-    result = await db.execute(
-        select(PendingTelegramAction).where(PendingTelegramAction.id == pending_id)
-    )
-    return result.scalar_one_or_none()
+    return await _pending_store.get(db, pending_id)
 
 
 async def get_active(db: AsyncSession, pending_id: str) -> PendingTelegramAction | None:
-    p = await get(db, pending_id)
-    if p is None:
-        return None
-    expires = p.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if expires <= datetime.now(UTC):
-        return None
-    return p
+    return await _pending_store.get_active(db, pending_id)
 
 
 async def delete(db: AsyncSession, pending_id: str) -> None:
-    await db.execute(sa_delete(PendingTelegramAction).where(PendingTelegramAction.id == pending_id))
-    await db.flush()
+    await _pending_store.delete(db, pending_id)
 
 
 async def consume(db: AsyncSession, *, pending_id: str) -> PendingTelegramAction | None:
@@ -63,4 +48,4 @@ async def consume(db: AsyncSession, *, pending_id: str) -> PendingTelegramAction
     Returns None if the row doesn't exist or has expired. Use this as the
     gate before dispatching: only one caller can succeed.
     """
-    return await consume_pending_row(db, PendingTelegramAction, pending_id)
+    return await _pending_store.consume(db, pending_id=pending_id)

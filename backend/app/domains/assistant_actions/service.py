@@ -6,18 +6,19 @@ atomic gate that lets exactly one caller execute it.
 """
 
 import logging
-from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.pending import consume_pending_row
+from app.core.pending import PendingStore
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
 
 logger = logging.getLogger(__name__)
 
 PENDING_ACTION_TTL_SECONDS = 3600
+
+# The Conversation's staged destructive Capabilities all share this store.
+_pending_store = PendingStore(PendingAction, ttl_seconds=PENDING_ACTION_TTL_SECONDS)
 
 
 async def create_pending(
@@ -30,40 +31,29 @@ async def create_pending(
     summary: str,
     ttl_seconds: int = PENDING_ACTION_TTL_SECONDS,
 ) -> PendingAction:
-    pending = PendingAction(
+    pending = await _pending_store.create(
+        db,
         user_id=user_id,
+        ttl_seconds=ttl_seconds,
         conversation_id=conversation_id,
         capability_name=capability_name,
         params=params,
         summary=summary,
-        expires_at=datetime.now(UTC) + timedelta(seconds=ttl_seconds),
     )
-    db.add(pending)
-    await db.flush()
     logger.info("Pending action staged user=%s capability=%s", user_id, capability_name)
     return pending
 
 
 async def get_pending(db: AsyncSession, pending_id: str) -> PendingAction | None:
-    result = await db.execute(select(PendingAction).where(PendingAction.id == pending_id))
-    return result.scalar_one_or_none()
+    return await _pending_store.get(db, pending_id)
 
 
 async def get_active_pending(db: AsyncSession, pending_id: str) -> PendingAction | None:
-    pending = await get_pending(db, pending_id)
-    if pending is None:
-        return None
-    expires = pending.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if expires <= datetime.now(UTC):
-        return None
-    return pending
+    return await _pending_store.get_active(db, pending_id)
 
 
 async def delete_pending(db: AsyncSession, pending_id: str) -> None:
-    await db.execute(sa_delete(PendingAction).where(PendingAction.id == pending_id))
-    await db.flush()
+    await _pending_store.delete(db, pending_id)
 
 
 async def consume_pending(db: AsyncSession, *, pending_id: str) -> PendingAction | None:
@@ -71,7 +61,7 @@ async def consume_pending(db: AsyncSession, *, pending_id: str) -> PendingAction
 
     Returns None if the row doesn't exist or has expired. Only one caller wins.
     """
-    return await consume_pending_row(db, PendingAction, pending_id)
+    return await _pending_store.consume(db, pending_id=pending_id)
 
 
 async def record_action(
