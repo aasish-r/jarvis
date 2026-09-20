@@ -52,7 +52,7 @@ def _registry():
 
 
 def _context(db, user_id):
-    return CapabilityContext(db=db, user_id=user_id)
+    return CapabilityContext(db=db, user_id=user_id, today=date.today())
 
 
 async def _rows(db, model, user_id):

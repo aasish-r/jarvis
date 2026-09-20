@@ -165,7 +165,7 @@ def _qualifier_note(qualifiers: list[str]) -> str | None:
 
 @typed_runner(LogMealInput)
 async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> CapabilityResult:
-    day = params.date or Date.today()
+    day = params.date or context.today
     qualifiers: list[str] = []
     if params.total_kcal is not None:
         data = params.model_dump(exclude_none=True)
@@ -353,7 +353,7 @@ class NutritionLogInput(BaseModel):
 async def _run_nutrition_log(
     context: CapabilityContext, params: NutritionLogInput
 ) -> CapabilityResult:
-    return await _build_log_view(context, params.date or Date.today())
+    return await _build_log_view(context, params.date or context.today)
 
 
 nutrition_log_capability = Capability(

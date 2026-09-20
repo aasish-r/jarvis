@@ -6,6 +6,8 @@ executable. The underlying service already has its own suite under
 `tests/domains/test_goals.py`.
 """
 
+from datetime import date
+
 import pytest
 
 from app.ai.assistant import stream_turn
@@ -28,7 +30,7 @@ from app.domains.goals.service import get_goal
 
 
 def _ctx(db, user):
-    return CapabilityContext(db=db, user_id=user.id)
+    return CapabilityContext(db=db, user_id=user.id, today=date.today())
 
 
 async def _create_goal(db, user, **fields):

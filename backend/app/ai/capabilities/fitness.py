@@ -73,7 +73,7 @@ def _workout_summary(
 
 @typed_runner(LogWorkoutInput)
 async def _run_log_workout(context: CapabilityContext, params: LogWorkoutInput) -> CapabilityResult:
-    day = params.date or Date.today()
+    day = params.date or context.today
     data = params.model_dump(exclude_none=True)
     data["date"] = day
     data["status"] = "confirmed"
@@ -124,7 +124,7 @@ class WeightTrendOutput(BaseModel):
 async def _run_weight_trend(
     context: CapabilityContext, params: WeightTrendInput
 ) -> CapabilityResult:
-    chart = await weight_chart(context.db, context.user_id, params.window, Date.today())
+    chart = await weight_chart(context.db, context.user_id, params.window, context.today)
     output = WeightTrendOutput.model_validate(chart)
     payload = output.model_dump(mode="json")
     return CapabilityResult(
@@ -177,7 +177,7 @@ class DeficitOutput(BaseModel):
 @typed_runner(DeficitInput)
 async def _run_deficit(context: CapabilityContext, params: DeficitInput) -> CapabilityResult:
     payload = DeficitOutput.model_validate(
-        await deficit_chart(context.db, context.user_id, params.window, Date.today())
+        await deficit_chart(context.db, context.user_id, params.window, context.today)
     ).model_dump(mode="json")
     return CapabilityResult(
         output=payload,
@@ -219,7 +219,7 @@ class LogWeightOutput(BaseModel):
 
 @typed_runner(LogWeightInput)
 async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) -> CapabilityResult:
-    day = params.date or Date.today()
+    day = params.date or context.today
     error = validate_weight(params.weight_kg)
     if error:
         raise ValueError(error)

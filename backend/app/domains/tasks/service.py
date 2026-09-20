@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import has_committed_block as _has_committed_block
 from app.core.effects import EffectResource, write_effect
-from app.core.time import _user_tz, day_bounds
+from app.core.time import day_bounds, user_tz
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
 from app.domains.goals.models import Goal
@@ -185,11 +185,11 @@ async def _task_reminder_targets(db: AsyncSession, task: Task) -> dict[str, date
     if task.status in _TASK_REMINDER_INACTIVE_STATUSES:
         return {}
     if task.scheduled_date and task.scheduled_time:
-        tz = await _user_tz(db, task.user_id)
+        tz = await user_tz(db, task.user_id)
         local = datetime.combine(task.scheduled_date, task.scheduled_time, tzinfo=tz)
         return {"task_reminder": local.astimezone(UTC)}
     if task.due_date:
-        tz = await _user_tz(db, task.user_id)
+        tz = await user_tz(db, task.user_id)
         local = datetime.combine(task.due_date, time(DUE_REMINDER_HOUR, 0), tzinfo=tz)
         return {"task_due": local.astimezone(UTC)}
     return {}

@@ -5,6 +5,7 @@ persisted Limitation rows. The review API and the deterministic similarity
 helper are covered directly.
 """
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -158,7 +159,7 @@ async def test_turn_records_limitation_when_model_calls_unknown_capability(db, s
 @pytest.mark.asyncio
 async def test_report_limitation_capability_records_then_merges(db, sample_user):
     capability = build_default_registry().get("assistant.report_limitation")
-    context = CapabilityContext(db=db, user_id=sample_user.id)
+    context = CapabilityContext(db=db, user_id=sample_user.id, today=date.today())
 
     first = await capability.run(
         context,

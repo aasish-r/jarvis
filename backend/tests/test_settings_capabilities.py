@@ -7,6 +7,7 @@ impactful settings stage a destructive confirmation instead of applying.
 """
 
 import json
+from datetime import date
 
 from sqlalchemy import select
 
@@ -102,7 +103,7 @@ async def test_read_settings_capability_returns_settings_preferences_and_profile
 
     capability = build_default_registry().get("settings.read")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id), ReadSettingsInput()
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()), ReadSettingsInput()
     )
 
     assert result.output["push_level"] == 4
@@ -116,7 +117,7 @@ async def test_update_settings_capability_applies_low_risk_changes(db, sample_us
     capability = build_default_registry().get("settings.update")
 
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         UpdateSettingsInput(push_level=5, name="Aasish", preferences={"theme": "dark"}),
     )
 
@@ -137,14 +138,16 @@ async def test_update_settings_capability_offers_undo_that_restores_preferences(
     capability = build_default_registry().get("settings.update")
 
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         UpdateSettingsInput(preferences={"theme": "dark"}),
     )
     assert sample_user.preferences == {"theme": "dark", "density": "cozy"}
 
     # Replaying the recorded undo restores the prior preferences exactly.
     undo_params = UpdateSettingsInput.model_validate(result.undo.params)
-    await capability.run(CapabilityContext(db=db, user_id=sample_user.id), undo_params)
+    await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()), undo_params
+    )
 
     assert sample_user.preferences == {"theme": "light", "density": "cozy"}
 
@@ -153,7 +156,7 @@ async def test_update_impactful_settings_capability_applies_destructive_settings
     capability = build_default_registry().get("settings.update_impactful")
 
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         UpdateImpactfulSettingsInput(allow_destructive_actions=True),
     )
 
@@ -283,7 +286,7 @@ async def test_read_settings_is_user_scoped(db, sample_user):
 
     capability = build_default_registry().get("settings.read")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id), ReadSettingsInput()
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()), ReadSettingsInput()
     )
 
     assert result.output["push_level"] == 3

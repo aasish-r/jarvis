@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import _user_tz, day_bounds, today
+from app.core.time import day_bounds, today, user_tz
 from app.domains.gcal.service import list_events_for_day as gcal_list_events
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.reality_overlay import get_reality_overlay
@@ -47,7 +47,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     await ensure_series_materialized(db, user_id, materialize_through)
 
     day_blocks = await list_slots_for_day(db, user_id, d)
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     reality_map = await get_reality_overlay(db, user_id, d)
     blocks_out = []
     for block in day_blocks:

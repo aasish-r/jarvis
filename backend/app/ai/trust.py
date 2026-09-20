@@ -29,6 +29,7 @@ from app.ai.capabilities.contract import (
     PermissionScope,
 )
 from app.ai.serialization import jsonable
+from app.core.time import today
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
 
@@ -99,7 +100,8 @@ async def run_capability(
     Used for approved destructive actions and undos, where the user's explicit
     click *is* the confirmation.
     """
-    result = await capability.run(CapabilityContext(db=db, user_id=user_id), params)
+    context = CapabilityContext(db=db, user_id=user_id, today=await today(db, user_id))
+    result = await capability.run(context, params)
     if capability.output_schema is not None:
         validated = capability.output_schema.model_validate(result.output)
         result.output = validated.model_dump(mode="json")

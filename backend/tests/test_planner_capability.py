@@ -84,7 +84,7 @@ async def test_plan_day_capability_surfaces_a_plan_view(db, sample_user, monkeyp
 
     capability = build_default_registry().get("planner.plan_day")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()),
         PlanDayInput(),
     )
 
@@ -109,7 +109,9 @@ async def test_plan_day_defaults_to_the_users_today(db, sample_user, monkeypatch
     )
 
     capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(CapabilityContext(db=db, user_id=sample_user.id), PlanDayInput())
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()), PlanDayInput()
+    )
 
     assert date_type.fromisoformat(result.output["date"]) is not None
 
@@ -126,7 +128,9 @@ async def test_plan_day_reports_validation_failure_without_a_view(db, sample_use
     )
 
     capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(CapabilityContext(db=db, user_id=sample_user.id), PlanDayInput())
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()), PlanDayInput()
+    )
 
     assert result.output["error"] is True
     assert result.output["violations"]
@@ -142,7 +146,9 @@ async def test_proposed_block_commits_through_the_slot_creation_path(db, sample_
     )
 
     capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(CapabilityContext(db=db, user_id=sample_user.id), PlanDayInput())
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()), PlanDayInput()
+    )
     params = result.views[0].params
     block = params["proposal"]["blocks"][0]
     day = date_type.fromisoformat(params["date"])
@@ -170,7 +176,7 @@ def _registry():
 
 
 def _context(db, sample_user) -> CapabilityContext:
-    return CapabilityContext(db=db, user_id=sample_user.id)
+    return CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today())
 
 
 async def _apply_undo(db, sample_user, result):

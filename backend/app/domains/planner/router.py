@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.core.time import _user_tz, today
+from app.core.time import today, user_tz
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.schemas import (
     CompletionOut,
@@ -80,7 +80,7 @@ router = APIRouter(prefix="/api/planner", tags=["planner"])
 
 async def _slot_out(db: AsyncSession, user_id: str, block) -> TimeBlockOut:
     slot = TimeBlockOut.model_validate(block)
-    tz = await _user_tz(db, user_id)
+    tz = await user_tz(db, user_id)
     return slot.model_copy(
         update={
             "starts_at": slot.starts_at.astimezone(tz),

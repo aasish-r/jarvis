@@ -8,7 +8,7 @@ Three seams:
   lead/start reminders keep the Planner link (Android keys off kind + slot_id).
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -65,7 +65,7 @@ async def test_resolve_capability_marks_done_and_records_feedback(db, sample_use
 
     capability = build_default_registry().get("planner.resolve_session")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         ResolveSessionInput(
             block_id=block.id,
             outcome="done",
@@ -98,7 +98,7 @@ async def test_resolve_capability_marks_missed_with_reason(db, sample_user):
 
     capability = build_default_registry().get("planner.resolve_session")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id),
+        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         ResolveSessionInput(block_id=block.id, outcome="missed", missed_reason="interrupted"),
     )
     await db.refresh(block)

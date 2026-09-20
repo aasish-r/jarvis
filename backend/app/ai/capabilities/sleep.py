@@ -96,7 +96,7 @@ class LogSleepOutput(BaseModel):
 
 @typed_runner(LogSleepInput)
 async def _run_log_sleep(context: CapabilityContext, params: LogSleepInput) -> CapabilityResult:
-    day = params.date or Date.today()
+    day = params.date or context.today
     data = params.model_dump(exclude_none=True)
     data["date"] = day
     data["status"] = "confirmed"
