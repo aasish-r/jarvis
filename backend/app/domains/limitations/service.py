@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.limitations.models import Limitation
 from app.domains.limitations.similarity import (
     MERGE_THRESHOLD,
@@ -69,7 +69,9 @@ async def record_limitation(
             and intent_similarity(normalized, candidate.normalized_intent) >= MERGE_THRESHOLD
         )
         if same_key or similar:
-            return await _increment(db, candidate)
+            merged = await _increment(db, candidate)
+            write_effect(EffectResource.limitations)
+            return merged
 
     limitation = Limitation(
         user_id=user_id,
@@ -83,6 +85,7 @@ async def record_limitation(
     )
     db.add(limitation)
     await db.flush()
+    write_effect(EffectResource.limitations)
     logger.info("Limitation recorded id=%s user=%s key=%s", limitation.id, user_id, key)
     return limitation
 
@@ -107,5 +110,5 @@ async def close_limitation(db: AsyncSession, user_id: str, limitation_id: str) -
     limitation.closed_at = _now()
     await db.flush()
     logger.info("Limitation closed id=%s user=%s", limitation.id, user_id)
-    emit_effect("limitations")
+    write_effect(EffectResource.limitations)
     return limitation

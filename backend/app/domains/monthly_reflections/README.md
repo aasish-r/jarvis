@@ -23,7 +23,8 @@ Owns the month-scoped AI reflection: a narrative and one reflection question cov
 
 ## Behavior and gotchas
 
-- `generate_if_missing` gathers journal `InputSource` entries, **active** `Goal`s, and `GoalProgress` for the month, plus a wellbeing summary fetched through the wellbeing service boundary (never raw wellbeing tables), then calls the LLM and logs to the audit domain.
+- `generate_if_missing` gathers journal `InputSource` entries, **active** `Goal`s, and `GoalProgress` for the month, plus a wellbeing summary fetched through the wellbeing service boundary (never raw wellbeing tables), then calls the LLM through the injected `LLMClient` (defaulting to `get_llm_client()`) and logs to the audit domain.
+- A generated reflection declares the `journal` Effect (`write_effect(EffectResource.journal)`); the `journal` resource owns the `monthly-reflections` history key.
 - Month end is derived arithmetically (`replace(day=28) + 4 days` → next month start minus one day).
 - The scheduler's `_scheduled_reflections_job` at **22:00 local on the 1st** generates the reflection for the *previous* month.
 - User scoping is by `user_id` on every read.

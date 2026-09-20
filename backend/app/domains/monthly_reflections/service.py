@@ -4,10 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient, get_llm_client
 from app.ai.prompts import monthly_reflection_prompt
 from app.ai.schemas import MonthlyReflectionResult
 from app.config import settings
+from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.monthly_reflections.models import MonthlyReflection
@@ -38,7 +39,12 @@ async def list_history(db: AsyncSession, user_id: str) -> list[MonthlyReflection
 
 
 async def generate_if_missing(
-    db: AsyncSession, user_id: str, month_start: date, user_name: str
+    db: AsyncSession,
+    user_id: str,
+    month_start: date,
+    user_name: str,
+    *,
+    llm: LLMClient | None = None,
 ) -> MonthlyReflection:
     if existing := await get_by_month(db, user_id, month_start):
         return existing
@@ -102,7 +108,8 @@ async def generate_if_missing(
             for goal in goals
         ],
     )
-    result = await LiteLLMClient(model=settings.llm_model, api_key=settings.llm_api_key).complete(
+    client = llm or get_llm_client()
+    result = await client.complete(
         user_message, response_model=MonthlyReflectionResult, system_prompt=system
     )
     await log_llm_call(
@@ -122,4 +129,5 @@ async def generate_if_missing(
     )
     db.add(reflection)
     await db.flush()
+    write_effect(EffectResource.journal)
     return reflection

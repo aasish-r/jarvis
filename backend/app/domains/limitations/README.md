@@ -21,7 +21,9 @@ Records distinct user intents the Assistant could not fulfil because no Capabili
 ## Endpoints (`/api/limitations`)
 
 - `GET ""?status=open` — list by frequency (`count desc`, then `last_seen_at desc`).
-- `POST /{limitation_id}/close` — close a Limitation; 404 if it does not exist or belongs to another user. Emits the `limitations` effect.
+- `POST /{limitation_id}/close` — close a Limitation; 404 if it does not exist or belongs to another user.
+
+Both `record_limitation` (insert or merge) and `close_limitation` declare the `limitations` Effect through `write_effect(EffectResource.limitations)`, so the client reconciles the `limitations.open` query key after an Assistant turn or a close.
 
 ## Behavior and gotchas
 

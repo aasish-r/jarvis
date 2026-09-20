@@ -22,7 +22,8 @@ Owns the once-a-day AI reflection: a short narrative and one reflection question
 
 ## Behavior and gotchas
 
-- `generate_if_missing` reads `push_level` from the settings domain, aggregates the day via `app.ai.narration.aggregate_day`, calls the LLM, and logs the call to the audit domain.
+- `generate_if_missing` reads `push_level` from the settings domain, aggregates the day via `app.ai.narration.aggregate_day`, calls the LLM through the injected `LLMClient` (defaulting to `get_llm_client()`), and logs the call to the audit domain.
+- Every generated reflection declares the `journal` Effect (`write_effect(EffectResource.journal)`); the `journal` resource owns the `journal-reflections` query key. The scheduler path collects it but never drains it.
 - The scheduler's `_scheduled_reflections_job` (`app/core/scheduler.py`) runs every minute and, at **22:00 local** for each user's timezone, calls `generate_daily_for_user`, which commits the reflection. The same job at 23:00 extracts journal entries and creates the next-day reminder.
 - User scoping is by `user_id` on every read; no cross-user reads.
 
