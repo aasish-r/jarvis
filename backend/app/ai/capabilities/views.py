@@ -202,6 +202,12 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
             "archive": ViewComponentAction("guidelines.archive", "Archive"),
         },
     ),
+    ViewComponentSpec(
+        id="ideas.list",
+        title="Ideas",
+        description="The user's saved ideas, ranked favourites first.",
+        form="both",
+    ),
 )
 
 _VIEWS_BY_ID = {spec.id: spec for spec in VIEW_COMPONENTS}

@@ -201,6 +201,14 @@ def test_day_request_routes_to_planner_and_exposes_the_day_show_capability():
         assert "nutrition" not in decision.namespaces, message
 
 
+def test_idea_request_routes_to_ideas_and_exposes_search():
+    for message in ("suggest a date idea", "recommend a gift"):
+        decision = CapabilityRouter().route(message, build_default_registry())
+        exposed = {capability.name for capability in decision.capabilities}
+        assert "ideas" in decision.namespaces, message
+        assert "ideas.search" in exposed, message
+
+
 def test_every_registered_namespace_is_reachable():
     registry = build_default_registry()
 
