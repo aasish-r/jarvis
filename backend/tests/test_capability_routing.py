@@ -42,7 +42,13 @@ def _stub_capability(name: str, description: str) -> Capability:
 
 
 def _registry_with(*extra: Capability) -> CapabilityRegistry:
-    return CapabilityRegistry([*build_default_registry().all(), *extra])
+    # The registry rejects duplicate names, and some stubs intentionally shadow a
+    # real Capability (the ``sleep.log`` stub overrides the registered one), so
+    # merge by name with the extras taking precedence.
+    by_name = {capability.name: capability for capability in build_default_registry().all()}
+    for capability in extra:
+        by_name[capability.name] = capability
+    return CapabilityRegistry(list(by_name.values()))
 
 
 SLEEP = _stub_capability("sleep.log", "Log the user's sleep duration and quality each night.")
