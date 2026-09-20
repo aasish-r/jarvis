@@ -15,6 +15,7 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
   momentum: (id) => (id ? [["momentum", id]] : [["momentum"]]),
   tasks: () => [["weekTasks"], ["backlog"], ["openTasks"], ["insights"]],
   goals: () => [["goals"]],
+  ideas: () => [["ideas"], ["ideaLists"]],
   progress: () => [["progress", "transformation-calendar"]],
   fitness: () => [["fitness"]],
   suggestions: () => [

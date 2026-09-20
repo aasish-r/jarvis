@@ -59,6 +59,11 @@ export const PAGE_META: Record<PageId, PageMeta> = {
       "jarvis_memory",
     ],
   },
+  ideas: {
+    id: "ideas",
+    supportedWidgets: [],
+    defaultRailWidgets: [],
+  },
   progress: {
     id: "progress",
     supportedWidgets: [
