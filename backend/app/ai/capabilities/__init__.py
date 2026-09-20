@@ -69,6 +69,7 @@ from app.ai.capabilities.planner import (
     update_slot_capability,
 )
 from app.ai.capabilities.routing import CapabilityRouter, RoutingDecision
+from app.ai.capabilities.routing_keywords import with_route_tokens
 from app.ai.capabilities.settings import (
     read_settings_capability,
     update_impactful_settings_capability,
@@ -99,6 +100,7 @@ from app.ai.capabilities.views import (
     ViewForm,
     get_view_component_spec,
     show_view_capability,
+    validate_view_components,
     views_by_form,
 )
 
@@ -125,75 +127,85 @@ __all__ = [
 
 
 def build_default_registry() -> CapabilityRegistry:
-    """A fresh registry with the product's Capabilities registered."""
-    return CapabilityRegistry(
-        [
-            list_tasks_capability,
-            create_task_capability,
-            update_task_capability,
-            reschedule_task_capability,
-            complete_task_capability,
-            skip_task_capability,
-            start_task_capability,
-            defer_task_capability,
-            reorder_task_capability,
-            delete_task_capability,
-            restore_task_capability,
-            plan_day_capability,
-            resolve_session_capability,
-            show_day_capability,
-            complete_slot_capability,
-            uncomplete_slot_capability,
-            start_focus_capability,
-            finish_focus_capability,
-            create_slot_capability,
-            update_slot_capability,
-            delete_slot_capability,
-            restore_slot_capability,
-            restore_session_capability,
-            undo_focus_start_capability,
-            list_goals_capability,
-            create_goal_capability,
-            update_goal_capability,
-            delete_goal_capability,
-            list_guidelines_capability,
-            create_guideline_capability,
-            update_guideline_capability,
-            archive_guideline_capability,
-            search_ideas_capability,
-            list_idea_lists_capability,
-            add_idea_capability,
-            create_idea_list_capability,
-            link_idea_list_capability,
-            unlink_idea_list_capability,
-            delete_idea_capability,
-            delete_idea_list_capability,
-            read_settings_capability,
-            update_settings_capability,
-            update_impactful_settings_capability,
-            show_view_capability,
-            report_limitation_capability,
-            log_workout_capability,
-            weight_trend_capability,
-            deficit_capability,
-            log_weight_capability,
-            restore_weight_capability,
-            delete_fitness_log_capability,
-            log_meal_capability,
-            update_nutrition_log_capability,
-            skip_meal_capability,
-            nutrition_log_capability,
-            delete_nutrition_log_capability,
-            log_sleep_capability,
-            sleep_summary_capability,
-            delete_sleep_log_capability,
-            log_mental_session_capability,
-            mood_capability,
-            delete_mental_log_capability,
-        ]
-    )
+    """A fresh registry with the product's Capabilities registered.
+
+    Each Capability carries its routing metadata (ADR-0012); ``with_route_tokens``
+    projects the curated namespace vocabulary onto ``route_tokens`` so the router
+    derives its vocabulary from the Capabilities themselves.
+    """
+    capabilities = [
+        list_tasks_capability,
+        create_task_capability,
+        update_task_capability,
+        reschedule_task_capability,
+        complete_task_capability,
+        skip_task_capability,
+        start_task_capability,
+        defer_task_capability,
+        reorder_task_capability,
+        delete_task_capability,
+        restore_task_capability,
+        plan_day_capability,
+        resolve_session_capability,
+        show_day_capability,
+        complete_slot_capability,
+        uncomplete_slot_capability,
+        start_focus_capability,
+        finish_focus_capability,
+        create_slot_capability,
+        update_slot_capability,
+        delete_slot_capability,
+        restore_slot_capability,
+        restore_session_capability,
+        undo_focus_start_capability,
+        list_goals_capability,
+        create_goal_capability,
+        update_goal_capability,
+        delete_goal_capability,
+        list_guidelines_capability,
+        create_guideline_capability,
+        update_guideline_capability,
+        archive_guideline_capability,
+        search_ideas_capability,
+        list_idea_lists_capability,
+        add_idea_capability,
+        create_idea_list_capability,
+        link_idea_list_capability,
+        unlink_idea_list_capability,
+        delete_idea_capability,
+        delete_idea_list_capability,
+        read_settings_capability,
+        update_settings_capability,
+        update_impactful_settings_capability,
+        show_view_capability,
+        report_limitation_capability,
+        log_workout_capability,
+        weight_trend_capability,
+        deficit_capability,
+        log_weight_capability,
+        restore_weight_capability,
+        delete_fitness_log_capability,
+        log_meal_capability,
+        update_nutrition_log_capability,
+        skip_meal_capability,
+        nutrition_log_capability,
+        delete_nutrition_log_capability,
+        log_sleep_capability,
+        sleep_summary_capability,
+        delete_sleep_log_capability,
+        log_mental_session_capability,
+        mood_capability,
+        delete_mental_log_capability,
+    ]
+    return CapabilityRegistry(with_route_tokens(capabilities))
 
 
 def get_capability_registry() -> CapabilityRegistry:
     """FastAPI dependency: the Capability registry used for Conversation turns."""
     return build_default_registry()
+
+
+# Import-time guard (ADR-0012): a View Component that points at a missing
+# Capability, or a Capability pointing at a missing View Component, fails here
+# rather than at request time.
+validate_view_components(build_default_registry())

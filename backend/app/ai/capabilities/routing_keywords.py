@@ -16,7 +16,16 @@ assistant never saw ``nutrition.log_meal``.
 Maintenance: add a namespace here when a new domain lands. A namespace without
 an entry still routes by name, and the router's full-catalog fallback keeps
 every Capability reachable regardless.
+
+This table is the curated source the registry projects onto each Capability's
+``route_tokens`` metadata (ADR-0012). The router reads that metadata, not this
+table, so a Capability's synonyms travel with the Capability it routes.
 """
+
+from collections.abc import Iterable
+from dataclasses import replace
+
+from app.ai.capabilities.contract import Capability
 
 NAMESPACE_ROUTING_KEYWORDS: dict[str, frozenset[str]] = {
     "tasks": frozenset(
@@ -215,3 +224,25 @@ NAMESPACE_ROUTING_KEYWORDS: dict[str, frozenset[str]] = {
         }
     ),
 }
+
+
+def with_route_tokens(capabilities: Iterable[Capability]) -> tuple[Capability, ...]:
+    """Project this table onto each Capability's ``route_tokens`` metadata.
+
+    The router derives its vocabulary from ``Capability.route_tokens`` (ADR-0012)
+    rather than reading this table, so the curated synonyms live on the
+    Capability the router already holds. A Capability that declares its own
+    ``route_tokens`` keeps them untouched.
+    """
+
+    return tuple(
+        capability
+        if capability.route_tokens
+        else replace(
+            capability,
+            route_tokens=NAMESPACE_ROUTING_KEYWORDS.get(
+                capability.namespace or capability.name.split(".", 1)[0], frozenset()
+            ),
+        )
+        for capability in capabilities
+    )

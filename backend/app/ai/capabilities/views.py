@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
+    CapabilityRegistry,
     CapabilityResult,
     PermissionScope,
     ViewReference,
@@ -222,6 +223,30 @@ def get_view_component_spec(component_id: str) -> ViewComponentSpec | None:
 def views_by_form(form: RenderableForm) -> tuple[ViewComponentSpec, ...]:
     """Every spec that may render in the given form; a `both` spec always matches."""
     return tuple(spec for spec in VIEW_COMPONENTS if spec.form in (form, "both"))
+
+
+def validate_view_components(registry: CapabilityRegistry) -> None:
+    """Cross-check the view surface against the Capability metadata (ADR-0012).
+
+    Every View Component action names a Capability the endpoint resolves, and
+    every Capability ``view_spec`` names a registered component. Running this at
+    import time turns a renamed or removed Capability into a loud failure instead
+    of a dangling reference discovered at request time.
+    """
+    for spec in VIEW_COMPONENTS:
+        for action_id, action in spec.actions.items():
+            if registry.get(action.capability) is None:
+                raise ValueError(
+                    f"View Component {spec.id!r} action {action_id!r} references "
+                    f"unregistered Capability {action.capability!r}"
+                )
+    for capability in registry.all():
+        view_spec = capability.view_spec
+        if view_spec is not None and get_view_component_spec(view_spec.component_id) is None:
+            raise ValueError(
+                f"Capability {capability.name!r} declares unknown View Component "
+                f"{view_spec.component_id!r}"
+            )
 
 
 class ShowViewInput(BaseModel):

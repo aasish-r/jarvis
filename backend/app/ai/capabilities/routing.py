@@ -7,8 +7,9 @@ not. Routing stays a single agent (ADR-0002): it is a cheap, deterministic,
 testable keyword match, not a second model.
 
 A namespace matches on the tokens of its Capability names plus the curated
-synonyms in ``routing_keywords``. It deliberately does not mine free-text
-descriptions: generic prose words ("low", "current", "change") matched unrelated
+synonyms carried on each Capability's ``route_tokens`` metadata. It deliberately
+does not mine free-text descriptions: generic prose words ("low", "current",
+"change") matched unrelated
 turns and narrowed the tool set to the wrong namespace, silently starving the
 right Capability of its tools. Cross-cutting Capabilities (``always_available``)
 are kept exposed on every turn but are excluded from matching, so their
@@ -20,7 +21,6 @@ import re
 from dataclasses import dataclass
 
 from app.ai.capabilities.contract import Capability, CapabilityRegistry
-from app.ai.capabilities.routing_keywords import NAMESPACE_ROUTING_KEYWORDS
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -179,16 +179,16 @@ class CapabilityRouter:
         routable = [capability for capability in capabilities if not capability.always_available]
 
         # A namespace's vocabulary is its Capability-name tokens (namespace-
-        # defining, e.g. "tasks", "sleep") plus its curated synonyms. Both are
-        # matched; free-text descriptions are intentionally never consulted.
+        # defining, e.g. "tasks", "sleep") plus each Capability's ``route_tokens``
+        # metadata (ADR-0012: the curated synonyms travel with the Capability).
+        # Both are matched; free-text descriptions are intentionally never
+        # consulted.
         vocabulary_by_namespace: dict[str, set[str]] = {}
         for capability in routable:
-            namespace = _namespace_of(capability)
-            vocabulary_by_namespace.setdefault(namespace, set()).update(_tokens(capability.name))
-        for namespace in vocabulary_by_namespace:
-            vocabulary_by_namespace[namespace].update(
-                _tokens(" ".join(NAMESPACE_ROUTING_KEYWORDS.get(namespace, ())))
-            )
+            namespace = capability.namespace or _namespace_of(capability)
+            vocabulary = vocabulary_by_namespace.setdefault(namespace, set())
+            vocabulary.update(_tokens(capability.name))
+            vocabulary.update(_tokens(" ".join(capability.route_tokens)))
 
         message_tokens = _tokens(message)
         matched_namespaces = {
