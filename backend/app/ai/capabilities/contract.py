@@ -9,6 +9,7 @@ Capabilities from a registry by namespaced name.
 import enum
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from pydantic import BaseModel
@@ -52,12 +53,29 @@ class UndoSpec:
     params: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class ViewSpec:
+    """The View Component a Capability renders, as a dependency-free pointer.
+
+    The views registry (``app.ai.capabilities.views``) imports this contract, so
+    the pointer names a registered ``component_id`` and its preferred side-panel
+    ``form`` instead of importing the registry back. Routing and views derive
+    the renderable surface from this metadata.
+    """
+
+    component_id: str
+    form: str = "both"
+
+
 @dataclass
 class CapabilityContext:
     """The ambient dependencies a Capability runs against."""
 
     db: AsyncSession
     user_id: str
+    today: date | None = None
+    """The user-local date for this turn, resolved once by the assistant
+    (P0-B2/#67). Capabilities must read this instead of the database clock."""
 
 
 @dataclass
@@ -116,6 +134,23 @@ class Capability:
     survive per-turn namespace subsetting. Routing ignores their descriptions so
     they never pull themselves into a turn's namespace match."""
 
+    namespace: str | None = None
+    """The routing namespace. Defaults to the first dotted segment of ``name``,
+    so a Capability declares its namespace once in its name."""
+
+    route_tokens: frozenset[str] = field(default_factory=frozenset)
+    """Extra routing vocabulary beyond the tokens of ``name`` (e.g. domain
+    synonyms such as ``dinner`` for nutrition). Empty means name-tokens only."""
+
+    view_spec: ViewSpec | None = None
+    """The View Component this Capability renders, when it renders one."""
+
+    def __post_init__(self) -> None:
+        if self.namespace is None:
+            object.__setattr__(self, "namespace", self.name.split(".", 1)[0])
+        if not isinstance(self.route_tokens, frozenset):
+            object.__setattr__(self, "route_tokens", frozenset(self.route_tokens))
+
     @property
     def tool_name(self) -> str:
         """The provider-safe tool name. Namespaced names use dots; tools may not."""
@@ -136,7 +171,11 @@ class CapabilityRegistry:
     """Resolves Capabilities by namespaced name or provider tool name."""
 
     def __init__(self, capabilities: list[Capability] | tuple[Capability, ...] = ()):
-        self._by_name = {capability.name: capability for capability in capabilities}
+        self._by_name: dict[str, Capability] = {}
+        for capability in capabilities:
+            if capability.name in self._by_name:
+                raise ValueError(f"Duplicate Capability name: {capability.name!r}")
+            self._by_name[capability.name] = capability
         self._by_tool = {capability.tool_name: capability for capability in capabilities}
 
     def get(self, name: str) -> Capability | None:
