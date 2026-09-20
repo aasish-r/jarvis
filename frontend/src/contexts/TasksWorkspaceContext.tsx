@@ -16,7 +16,7 @@ import type { TaskResponse } from "../types/tasks";
 interface TasksWorkspaceHandlers {
   /** Fade a board card out while it is being completed (TaskBoardView → TaskDetailModal). */
   flashCompleting: (taskId: string) => void;
-  /** Drop a stale plan-week suggestion after it is scheduled (JarvisTasksRail → workspace DnD). */
+  /** Drop a stale plan-week suggestion after it is scheduled (workspace DnD). */
   removeSuggestion: (taskId: string) => void;
 }
 
