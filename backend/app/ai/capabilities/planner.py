@@ -14,7 +14,7 @@ offer a one-click undo (ADR-0001, ADR-0002). `planner.delete_slot` is
 destructive and stages a `PendingAction` for confirmation.
 """
 
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime
 from datetime import date as date_type
 from typing import Any, Literal
 
@@ -32,6 +32,7 @@ from app.ai.capabilities.contract import (
 )
 from app.ai.day_planner import DayPlanner
 from app.ai.llm import LiteLLMClient
+from app.ai.serialization import jsonable, restore_input_model, snapshot
 from app.config import settings
 from app.core.time import _user_tz, today
 from app.domains.notifications.service import cancel_by_ref
@@ -66,6 +67,9 @@ DAY_CALENDAR_TITLE = "Your day"
 
 _RESOLVABLE_STATUSES = ("planned", "done", "missed")
 _RESOLVABLE_BLOCK_TYPES = ("focus", "task")
+
+# Feedback columns a session restore does not put back; the rest are derived.
+_SESSION_FEEDBACK_NON_RESTORABLE = frozenset({"time_block_id", "learning_id"})
 
 BlockType = Literal["task", "focus", "break", "personal", "meeting"]
 LifeArea = Literal["work", "personal"]
@@ -286,16 +290,16 @@ async def _run_resolve_session(
     # Snapshot the pre-resolution status + feedback so the hidden
     # `planner.restore_session` capability can reverse this write.
     prior = await get_session_feedback(context.db, context.user_id, block.id)
+    feedback_state = (
+        snapshot(prior, exclude=_SESSION_FEEDBACK_NON_RESTORABLE) if prior is not None else {}
+    )
     undo = UndoSpec(
         capability="planner.restore_session",
         params={
             "block_id": block.id,
             "status": block.status,
             "had_feedback": prior is not None,
-            "focus_rating": prior.focus_rating if prior is not None else None,
-            "work_rating": prior.work_rating if prior is not None else None,
-            "missed_reason": prior.missed_reason if prior is not None else None,
-            "note": prior.note if prior is not None else None,
+            **feedback_state,
         },
     )
 
@@ -374,17 +378,6 @@ class SlotMutationOutput(BaseModel):
     notes: str | None = None
     goal_id: str | None = None
     task_ids: list[str] = Field(default_factory=list)
-
-
-def _jsonable(value: Any) -> Any:
-    if isinstance(value, datetime):
-        # SQLite drops tzinfo, so a naive stored datetime is really UTC.
-        if value.tzinfo is None:
-            value = value.replace(tzinfo=UTC)
-        return value.isoformat()
-    if isinstance(value, date_type | time):
-        return value.isoformat()
-    return value
 
 
 def _slot_output(block: TimeBlock) -> dict:
@@ -477,27 +470,15 @@ class UpdateSlotInput(BaseModel):
     )
 
 
-# The scalar slot fields a write can restore. `planner.restore_slot` is the
-# shared inverse every slot write points at.
-_SLOT_RESTORABLE_FIELDS = (
-    "title",
-    "starts_at",
-    "ends_at",
-    "block_type",
-    "life_area",
-    "effort_category",
-    "notes",
-    "goal_id",
-    "status",
-    "cancellation_reason",
-    "series_id",
-)
+# The slot columns a write cannot restore, declared once. The restorable set is
+# derived from the model; `planner.restore_slot` is the shared inverse every
+# slot write points at.
+_SLOT_NON_RESTORABLE = frozenset({"source", "snooze_count"})
 
 
 def _slot_snapshot(block: TimeBlock) -> dict:
-    params: dict = {"block_id": block.id}
-    for field in _SLOT_RESTORABLE_FIELDS:
-        params[field] = _jsonable(getattr(block, field))
+    params = snapshot(block, exclude=_SLOT_NON_RESTORABLE)
+    params["block_id"] = block.id
     params["task_ids"] = [task.id for task in block.tasks]
     return params
 
@@ -555,7 +536,7 @@ async def _run_delete_slot(context: CapabilityContext, params: DeleteSlotInput) 
         params={
             "block_id": block.id,
             "status": block.status,
-            "cancellation_reason": _jsonable(block.cancellation_reason),
+            "cancellation_reason": jsonable(block.cancellation_reason),
         },
     )
     title = block.title
@@ -589,27 +570,15 @@ delete_slot_capability = Capability(
 
 _UNSET = object()
 
-
-class RestoreSlotInput(BaseModel):
-    """Internal inverse: put a slot back into a previously captured state.
-
-    Not offered to the model (``hidden``); only referenced by the UndoSpec of a
-    slot write, so the Conversation's undo route can reverse it.
-    """
-
-    block_id: str
-    title: str | None = None
-    starts_at: datetime | None = None
-    ends_at: datetime | None = None
-    block_type: BlockType | None = None
-    life_area: LifeArea | None = None
-    effort_category: EffortCategory | None = None
-    notes: str | None = None
-    goal_id: str | None = None
-    status: str | None = None
-    cancellation_reason: str | None = None
-    series_id: str | None = None
-    task_ids: list[str] | None = None
+# Internal inverse: put a slot back into a previously captured state. Not
+# offered to the model (hidden); only referenced by a slot write's UndoSpec.
+RestoreSlotInput = restore_input_model(
+    TimeBlock,
+    id_field="block_id",
+    name="RestoreSlotInput",
+    exclude=_SLOT_NON_RESTORABLE,
+    extra_fields={"task_ids": (list[str] | None, None)},
+)
 
 
 @typed_runner(RestoreSlotInput)
@@ -627,6 +596,12 @@ async def _run_restore_slot(
     if data.get("ends_at", _UNSET) is None:
         ends_at_override = None
         data.pop("ends_at", None)
+    # `update_slot` reads an offset-free datetime as user-local, but a snapshot's
+    # naive datetime came from the database and is really UTC.
+    for field in ("starts_at", "ends_at"):
+        value = data.get(field)
+        if isinstance(value, datetime) and value.tzinfo is None:
+            data[field] = value.replace(tzinfo=UTC)
 
     if data:
         await update_slot(context.db, context.user_id, block, data)
@@ -663,16 +638,14 @@ restore_slot_capability = Capability(
 # --- Session-resolution undo ------------------------------------------------
 
 
-class RestoreSessionInput(BaseModel):
-    """Internal inverse for `planner.resolve_session` (status + feedback)."""
-
-    block_id: str
-    status: str
-    had_feedback: bool = False
-    focus_rating: int | None = Field(default=None, ge=1, le=5)
-    work_rating: int | None = Field(default=None, ge=1, le=5)
-    missed_reason: MissedReason | None = None
-    note: str | None = Field(default=None, max_length=4000)
+# Internal inverse for `planner.resolve_session` (status + feedback).
+RestoreSessionInput = restore_input_model(
+    SessionFeedback,
+    id_field="block_id",
+    name="RestoreSessionInput",
+    exclude=_SESSION_FEEDBACK_NON_RESTORABLE,
+    extra_fields={"status": (str, ...), "had_feedback": (bool, False)},
+)
 
 
 class RestoreSessionOutput(BaseModel):

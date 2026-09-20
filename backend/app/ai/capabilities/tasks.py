@@ -6,7 +6,7 @@ capability returns an `UndoSpec` pointing at the hidden `tasks.restore` capabili
 so the Conversation can offer a one-click undo (ADR-0001, ADR-0002).
 """
 
-from datetime import date, datetime, time
+from datetime import date, time
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -20,9 +20,11 @@ from app.ai.capabilities.contract import (
     ViewReference,
     typed_runner,
 )
+from app.ai.serialization import restorable_fields, restore_input_model, snapshot
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
+from app.domains.tasks.models import Task
 
 TaskView = Literal["list", "board", "backlog", "today"]
 
@@ -250,34 +252,25 @@ delete_task_capability = Capability(
 )
 
 
-# The fields a write can restore. `tasks.restore` is the shared inverse every
-# write points at, so each capability only has to snapshot the fields it touched.
-_RESTORABLE_FIELDS = (
-    "title",
-    "description",
-    "priority",
-    "life_area",
-    "due_date",
-    "estimated_minutes",
-    "status",
-    "scheduled_date",
-    "scheduled_time",
-    "sort_rank",
-    "deferred_count",
-    "completed_at",
+# The task columns a write cannot restore, declared once. The restorable set is
+# derived from the model, so a new column is restored without editing a tuple.
+_TASK_NON_RESTORABLE = frozenset(
+    {
+        "reference_number",
+        "source_id",
+        "goal_id",
+        "ai_reasoning",
+        "effort_level",
+        "effort_category",
+    }
 )
+_TASK_RESTORABLE = restorable_fields(Task, _TASK_NON_RESTORABLE)
 
 
-def _jsonable(value):
-    if isinstance(value, date | time | datetime):
-        return value.isoformat()
-    return value
-
-
-def _snapshot(task, fields) -> dict:
-    params: dict = {"task_id": task.id}
-    for field in fields:
-        params[field] = _jsonable(getattr(task, field))
+def _task_undo(task, touched: set[str]) -> dict:
+    """Snapshot the restorable fields this write touched."""
+    params = snapshot(task, exclude=set(_TASK_RESTORABLE) - touched)
+    params["task_id"] = task.id
     return params
 
 
@@ -294,11 +287,10 @@ class UpdateTaskInput(BaseModel):
 @typed_runner(UpdateTaskInput)
 async def _run_update(context: CapabilityContext, params: UpdateTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
-    changed = params.model_fields_set - {"task_id"}
-    undo_fields = tuple(field for field in _RESTORABLE_FIELDS if field in changed)
+    changed = set(params.model_fields_set) - {"task_id"}
     if "priority" in changed:
-        undo_fields += ("sort_rank",)
-    undo = _snapshot(task, undo_fields)
+        changed.add("sort_rank")
+    undo = _task_undo(task, changed)
     data = params.model_dump(exclude_unset=True, exclude={"task_id"})
     await tasks_service.update_task(context.db, task, data)
     return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
@@ -328,7 +320,7 @@ async def _run_reschedule(
     context: CapabilityContext, params: RescheduleTaskInput
 ) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
-    undo = _snapshot(task, ("status", "scheduled_date", "scheduled_time"))
+    undo = _task_undo(task, {"status", "scheduled_date", "scheduled_time"})
     await tasks_service.schedule_task(
         context.db, task, params.scheduled_date, params.scheduled_time
     )
@@ -355,7 +347,7 @@ class CompleteTaskInput(BaseModel):
 @typed_runner(CompleteTaskInput)
 async def _run_complete(context: CapabilityContext, params: CompleteTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
-    undo = _snapshot(task, ("status", "completed_at"))
+    undo = _task_undo(task, {"status", "completed_at"})
     await tasks_service.complete_task(context.db, task)
     return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
 
@@ -378,7 +370,7 @@ class SkipTaskInput(BaseModel):
 @typed_runner(SkipTaskInput)
 async def _run_skip(context: CapabilityContext, params: SkipTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
-    undo = _snapshot(task, ("status",))
+    undo = _task_undo(task, {"status"})
     await tasks_service.skip_task(context.db, task, reason=params.reason)
     return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
 
@@ -400,7 +392,7 @@ class StartTaskInput(BaseModel):
 @typed_runner(StartTaskInput)
 async def _run_start(context: CapabilityContext, params: StartTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
-    undo = _snapshot(task, ("status",))
+    undo = _task_undo(task, {"status"})
     await tasks_service.start_task(context.db, task)
     return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
 
@@ -429,7 +421,7 @@ class DeferTaskInput(BaseModel):
 @typed_runner(DeferTaskInput)
 async def _run_defer(context: CapabilityContext, params: DeferTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
-    undo = _snapshot(task, ("status", "scheduled_date", "scheduled_time", "deferred_count"))
+    undo = _task_undo(task, {"status", "scheduled_date", "scheduled_time", "deferred_count"})
     await tasks_service.defer_task(context.db, task, new_date=params.new_date, reason=params.reason)
     return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
 
@@ -460,7 +452,7 @@ class ReorderTaskInput(BaseModel):
 @typed_runner(ReorderTaskInput)
 async def _run_reorder(context: CapabilityContext, params: ReorderTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
-    undo = _snapshot(task, ("priority", "sort_rank"))
+    undo = _task_undo(task, {"priority", "sort_rank"})
     await tasks_service.reorder_task(context.db, task, params.before_task_id, params.after_task_id)
     return CapabilityResult(output=_task_output(task), undo=UndoSpec("tasks.restore", undo))
 
@@ -479,26 +471,14 @@ reorder_task_capability = Capability(
 )
 
 
-class RestoreTaskInput(BaseModel):
-    """Internal inverse: put a task back into a previously captured state.
-
-    Not offered to the model (``hidden``); only referenced by the UndoSpec of a
-    write capability, so the Conversation's undo route can reverse it.
-    """
-
-    task_id: str
-    title: str | None = None
-    description: str | None = None
-    priority: int | None = None
-    life_area: str | None = None
-    due_date: date | None = None
-    estimated_minutes: int | None = None
-    status: str | None = None
-    scheduled_date: date | None = None
-    scheduled_time: time | None = None
-    sort_rank: int | None = None
-    deferred_count: int | None = None
-    completed_at: datetime | None = None
+# Internal inverse: put a task back into a previously captured state. Not
+# offered to the model (hidden); only referenced by a write's UndoSpec.
+RestoreTaskInput = restore_input_model(
+    Task,
+    id_field="task_id",
+    name="RestoreTaskInput",
+    exclude=_TASK_NON_RESTORABLE,
+)
 
 
 @typed_runner(RestoreTaskInput)
