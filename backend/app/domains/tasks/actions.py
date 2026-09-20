@@ -10,6 +10,7 @@ from datetime import date, time
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.serialization import jsonable
 from app.domains.audit.models import AiAuditLog
 from app.domains.comments.service import create_comment
 from app.domains.tasks.service import (
@@ -18,23 +19,14 @@ from app.domains.tasks.service import (
     defer_task,
     delete_task,
     get_task,
+    reorder_task,
     schedule_task,
     skip_task,
+    start_task,
+    update_task,
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _jsonable(value):
-    """Coerce common non-JSON-serializable types (date/time) into strings so the
-    payload can be stored in the audit log's JSON column."""
-    if isinstance(value, dict):
-        return {k: _jsonable(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_jsonable(v) for v in value]
-    if isinstance(value, date | time):
-        return value.isoformat()
-    return value
 
 
 async def _load_task(db: AsyncSession, user_id: str, task_id: str):
@@ -105,9 +97,10 @@ async def _handle_comment(db, user_id, task_id, payload):
     return {"task_id": task_id, "comment_id": getattr(c, "id", None)}
 
 
-# The domain fields a create action may carry. Anything else (dispatch metadata,
-# Telegram-specific keys) is ignored so the payload can be reused across callers.
-_CREATE_FIELDS = frozenset(
+# The domain fields a create/update action may carry. Anything else (dispatch
+# metadata, Telegram-specific keys) is ignored so the payload can be reused
+# across callers.
+_WRITE_FIELDS = frozenset(
     {
         "title",
         "description",
@@ -127,16 +120,41 @@ _CREATE_FIELDS = frozenset(
 )
 
 
-async def _handle_create(db, user_id, task_id, payload):
-    data = {key: value for key, value in payload.items() if key in _CREATE_FIELDS}
-    if not data.get("title"):
-        raise ValueError("title required for create action")
+def _coerce_dates(data: dict) -> dict:
+    """Turn ISO strings from a wire payload back into date/time objects."""
     for key in ("due_date", "scheduled_date"):
         if isinstance(data.get(key), str):
             data[key] = date.fromisoformat(data[key])
     if isinstance(data.get("scheduled_time"), str):
         data["scheduled_time"] = time.fromisoformat(data["scheduled_time"])
-    task = await create_task(db, user_id, data)
+    return data
+
+
+async def _handle_create(db, user_id, task_id, payload):
+    data = {key: value for key, value in payload.items() if key in _WRITE_FIELDS}
+    if not data.get("title"):
+        raise ValueError("title required for create action")
+    task = await create_task(db, user_id, _coerce_dates(data))
+    return {"task_id": task.id, "title": task.title}
+
+
+async def _handle_update(db, user_id, task_id, payload):
+    task = await _load_task(db, user_id, task_id)
+    data = {key: value for key, value in payload.items() if key in _WRITE_FIELDS}
+    if data:
+        await update_task(db, task, _coerce_dates(data))
+    return {"task_id": task.id, "title": task.title}
+
+
+async def _handle_start(db, user_id, task_id, payload):
+    task = await _load_task(db, user_id, task_id)
+    await start_task(db, task)
+    return {"task_id": task.id, "title": task.title}
+
+
+async def _handle_reorder(db, user_id, task_id, payload):
+    task = await _load_task(db, user_id, task_id)
+    await reorder_task(db, task, payload.get("before_task_id"), payload.get("after_task_id"))
     return {"task_id": task.id, "title": task.title}
 
 
@@ -149,10 +167,13 @@ async def _handle_delete(db, user_id, task_id, payload):
 
 ACTION_HANDLERS = {
     "create": _handle_create,
+    "update": _handle_update,
     "complete": _handle_complete,
+    "start": _handle_start,
     "skip": _handle_skip,
     "defer": _handle_defer,
     "schedule": _handle_schedule,
+    "reorder": _handle_reorder,
     "comment": _handle_comment,
     "delete": _handle_delete,
 }
@@ -197,7 +218,7 @@ async def apply_task_action(
                 "target_task_id": target_task_id,
                 "confidence": confidence,
                 "auto_applied": auto_applied,
-                "payload": _jsonable(payload),
+                "payload": jsonable(payload),
                 "detail": detail,
             },
             model_used="task_action_dispatcher",

@@ -15,6 +15,7 @@ from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as today_helper
 from app.domains.goals.service import list_goals
+from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.events_service import list_events_for_task
 from app.domains.tasks.schemas import (
     BoardResponse,
@@ -32,20 +33,11 @@ from app.domains.tasks.schemas import (
     TaskUpdate,
 )
 from app.domains.tasks.service import (
-    complete_task,
-    create_task,
-    defer_task,
-    delete_task,
     get_task,
     list_backlog,
     list_board_tasks,
     list_tasks,
     list_tasks_for_week,
-    reorder_task,
-    schedule_task,
-    skip_task,
-    start_task,
-    update_task,
 )
 
 logger = logging.getLogger(__name__)
@@ -185,9 +177,12 @@ async def create_task_route(
     data = req.model_dump(exclude_unset=True)
     data.setdefault("status", "scheduled" if data.get("scheduled_date") else "confirmed")
     try:
-        task = await create_task(db, current_user.id, data)
+        detail = await apply_task_action(
+            db, current_user.id, action="create", payload=data, record_audit=False
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    task = await get_task(db, current_user.id, detail["task_id"])
     await db.commit()
     return TaskResponse.model_validate(task)
 
@@ -215,9 +210,17 @@ async def update_task_route(
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     try:
-        updated = await update_task(db, task, req.model_dump(exclude_unset=True))
+        await apply_task_action(
+            db,
+            current_user.id,
+            action="update",
+            target_task_id=task_id,
+            payload=req.model_dump(exclude_unset=True),
+            record_audit=False,
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)
 
@@ -231,7 +234,9 @@ async def delete_task_route(
     task = await get_task(db, current_user.id, task_id)
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    await delete_task(db, task)
+    await apply_task_action(
+        db, current_user.id, action="delete", target_task_id=task_id, record_audit=False
+    )
     await db.commit()
     return {"ok": True}
 
@@ -246,7 +251,15 @@ async def schedule_task_route(
     task = await get_task(db, current_user.id, task_id)
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    updated = await schedule_task(db, task, req.scheduled_date, req.scheduled_time)
+    await apply_task_action(
+        db,
+        current_user.id,
+        action="schedule",
+        target_task_id=task_id,
+        payload={"schedule_date": req.scheduled_date, "schedule_time": req.scheduled_time},
+        record_audit=False,
+    )
+    updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)
 
@@ -260,7 +273,10 @@ async def start_task_route(
     task = await get_task(db, current_user.id, task_id)
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    updated = await start_task(db, task)
+    await apply_task_action(
+        db, current_user.id, action="start", target_task_id=task_id, record_audit=False
+    )
+    updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)
 
@@ -274,7 +290,10 @@ async def complete_task_route(
     task = await get_task(db, current_user.id, task_id)
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    updated = await complete_task(db, task)
+    await apply_task_action(
+        db, current_user.id, action="complete", target_task_id=task_id, record_audit=False
+    )
+    updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)
 
@@ -290,7 +309,15 @@ async def skip_task_route(
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     reason = req.reason if req else None
-    updated = await skip_task(db, task, reason=reason)
+    await apply_task_action(
+        db,
+        current_user.id,
+        action="skip",
+        target_task_id=task_id,
+        payload={"skip_reason": reason},
+        record_audit=False,
+    )
+    updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)
 
@@ -307,7 +334,15 @@ async def defer_task_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     new_date = req.new_date if req else None
     reason = req.reason if req else None
-    updated = await defer_task(db, task, new_date=new_date, reason=reason)
+    await apply_task_action(
+        db,
+        current_user.id,
+        action="defer",
+        target_task_id=task_id,
+        payload={"defer_until": new_date, "defer_reason": reason},
+        record_audit=False,
+    )
+    updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)
 
@@ -336,10 +371,21 @@ async def reorder_task_route(
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     try:
-        updated = await reorder_task(db, task, req.before_task_id, req.after_task_id)
+        await apply_task_action(
+            db,
+            current_user.id,
+            action="reorder",
+            target_task_id=task_id,
+            payload={
+                "before_task_id": req.before_task_id,
+                "after_task_id": req.after_task_id,
+            },
+            record_audit=False,
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     except LookupError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)

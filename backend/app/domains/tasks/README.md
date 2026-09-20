@@ -8,7 +8,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 - `schemas.py` — `TaskCreate`, `TaskUpdate`, `TaskResponse`, and the board/parse/plan-week/insight payloads.
 - `service.py` — lifecycle, ranking/reorder, backlog/board/week queries, reminder sync, Effects.
 - `events_models.py` / `events_service.py` — `TaskEvent` status-transition log and deferral stats.
-- `actions.py` — generic `task_action` dispatcher for Telegram/AI callers; writes an `AiAuditLog` row.
+- `actions.py` — the single `apply_task_action` dispatcher every task write path (REST, Capability, Telegram) goes through; it owns date coercion and the create/update/start/complete/skip/defer/schedule/reorder/comment/delete handlers, and writes an `AiAuditLog` row for AI/Telegram callers.
 - `router.py` — HTTP surface, mounted at `/api/tasks`.
 
 ## Model and invariants
@@ -34,10 +34,10 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Behavior and gotchas
 
-- Every mutation declares the `tasks` Effect through the typed seam (`write_effect(EffectResource.tasks)`); dispatches through `actions.py` also write an `AiAuditLog`.
+- Every mutation declares the `tasks` Effect through the typed seam (`write_effect(EffectResource.tasks)`). REST and Capability writes dispatch with `record_audit=False`; Telegram/AI dispatches write an `AiAuditLog`.
 - Reads that bucket by the user's day (backlog, board window) resolve it through `app.core.time`; AI parse/plan-week build their client with `get_llm_client()`.
 - `create_task`/`update_task` call `sync_task_notifications`: pending reminders are cancelled and rescheduled to exactly match current state.
-- `actions.py` accepts only `_CREATE_FIELDS` on create; unknown keys are dropped so payloads are reusable across callers.
+- `actions.py` accepts only `_WRITE_FIELDS` on create/update; unknown keys are dropped so payloads are reusable across callers.
 - `has_committed_block` is defined but currently has no callers in `backend/app`.
 - `TaskEvent` is distinct from the `events` domain's `GenericEvent`; do not confuse the two.
 
