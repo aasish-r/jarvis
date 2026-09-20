@@ -14,6 +14,7 @@ from app.ai.capabilities.contract import (
     CapabilityContext,
     PermissionScope,
     ViewReference,
+    ViewSpec,
 )
 from app.ai.capabilities.tasks import (
     CompleteTaskInput,
@@ -478,3 +479,42 @@ async def test_list_tasks_capability_renders_the_today_view(db, sample_user):
 
     assert result.views[0].component_id == "tasks.today"
     assert [task["title"] for task in result.views[0].params["tasks"]] == ["Today's task"]
+
+
+def test_capabilities_carry_derived_route_tokens():
+    meal = build_default_registry().get("nutrition.log_meal")
+
+    assert meal is not None
+    assert "nutrition" in meal.namespace
+    assert "dinner" in meal.route_tokens
+
+
+def test_view_component_actions_reference_registered_capabilities():
+    from app.ai.capabilities.views import validate_view_components
+
+    validate_view_components(build_default_registry())
+
+
+def test_renamed_capability_breaks_view_validation():
+    from app.ai.capabilities.contract import CapabilityRegistry
+    from app.ai.capabilities.views import validate_view_components
+
+    renamed = CapabilityRegistry(
+        [cap for cap in build_default_registry().all() if cap.name != "goals.update"]
+    )
+
+    with pytest.raises(ValueError, match="goals.update"):
+        validate_view_components(renamed)
+
+
+def test_capability_view_spec_must_reference_a_registered_component():
+    from dataclasses import replace
+
+    from app.ai.capabilities.contract import CapabilityRegistry
+    from app.ai.capabilities.views import validate_view_components
+
+    capabilities = build_default_registry().all()
+    capabilities[0] = replace(capabilities[0], view_spec=ViewSpec("does.not.exist"))
+
+    with pytest.raises(ValueError, match="does.not.exist"):
+        validate_view_components(CapabilityRegistry(capabilities))
