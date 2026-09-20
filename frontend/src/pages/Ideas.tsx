@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import {
   Banner,
   Button,
@@ -18,18 +18,10 @@ import {
   Text,
   Textarea,
 } from "../ui";
-import { useIdeaLists, useIdeaMutations, useIdeas } from "../hooks/useIdeas";
-import { useOpenTasks } from "../hooks/useOpenTasks";
-import type { Idea, IdeaFilters, IdeaList } from "../types/ideas";
+import { useIdeasPage } from "../hooks/useIdeasPage";
+import type { IdeaFormValues } from "../hooks/useIdeasPage";
+import type { Idea, IdeaList } from "../types/ideas";
 import type { TaskSummaryOut } from "../types/planner";
-
-interface IdeaFormValues {
-  list_id: string;
-  title: string;
-  note: string;
-  url: string;
-  is_favourite: boolean;
-}
 
 function formatDate(value: string): string {
   const parsed = new Date(value);
@@ -329,82 +321,42 @@ function ListSettingsPopover({
 }
 
 export function Ideas() {
-  const { data: lists = [], isLoading: listsLoading } = useIdeaLists();
-  const [selectedListId, setSelectedListId] = useState<string | null>(null);
-  const [favouritesOnly, setFavouritesOnly] = useState(false);
-  const [editor, setEditor] = useState<
-    { mode: "new" } | { mode: "edit"; idea: Idea } | null
-  >(null);
-  const [newListOpen, setNewListOpen] = useState(false);
-  const [listSettingsOpen, setListSettingsOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const editorAnchorRef = useRef<HTMLElement | null>(null);
-  const newListAnchorRef = useRef<HTMLElement | null>(null);
-  const listAnchorRef = useRef<HTMLElement | null>(null);
-
-  const { tasks } = useOpenTasks();
   const {
-    createList,
-    updateList,
-    deleteList,
-    createIdea,
-    updateIdea,
-    deleteIdea,
-    linkTask,
-    unlinkTask,
-  } = useIdeaMutations();
-
-  // The rail selection is user intent; the effective list falls back to the
-  // first list when nothing is selected or the selected list was deleted.
-  const selectedList = useMemo(() => {
-    if (!selectedListId) return lists[0] ?? null;
-    return lists.find((list) => list.id === selectedListId) ?? lists[0] ?? null;
-  }, [lists, selectedListId]);
-  const activeListId = selectedList?.id ?? null;
-
-  const filters = useMemo<IdeaFilters>(
-    () => ({
-      ...(activeListId ? { list_id: activeListId } : {}),
-      ...(favouritesOnly ? { favourites_only: true } : {}),
-    }),
-    [activeListId, favouritesOnly],
-  );
-
-  const { data: ideas = [], isLoading: ideasLoading } = useIdeas(filters);
-  const starred = ideas.filter((idea) => idea.is_favourite).length;
-
-  async function run(action: () => Promise<void>) {
-    setPending(true);
-    setError(null);
-    try {
-      await action();
-    } catch {
-      setError("That didn’t save. Try again.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  function openNewIdea(event: React.MouseEvent<HTMLButtonElement>) {
-    editorAnchorRef.current = event.currentTarget;
-    setEditor({ mode: "new" });
-  }
-
-  function openEditIdea(event: React.MouseEvent<HTMLButtonElement>, idea: Idea) {
-    editorAnchorRef.current = event.currentTarget;
-    setEditor({ mode: "edit", idea });
-  }
-
-  function openNewList(event: React.MouseEvent<HTMLButtonElement>) {
-    newListAnchorRef.current = event.currentTarget;
-    setNewListOpen(true);
-  }
-
-  function openListSettings(event: React.MouseEvent<HTMLButtonElement>) {
-    listAnchorRef.current = event.currentTarget;
-    setListSettingsOpen(true);
-  }
+    lists,
+    listsLoading,
+    selectedList,
+    activeListId,
+    ideas,
+    ideasLoading,
+    starred,
+    favouritesOnly,
+    editor,
+    newListOpen,
+    listSettingsOpen,
+    error,
+    pending,
+    tasks,
+    editorAnchorRef,
+    newListAnchorRef,
+    listAnchorRef,
+    openNewIdea,
+    openEditIdea,
+    openNewList,
+    openListSettings,
+    selectList,
+    toggleFavouritesOnly,
+    closeEditor,
+    closeNewList,
+    closeListSettings,
+    toggleFavourite,
+    saveNewList,
+    saveIdea,
+    deleteCurrentIdea,
+    linkTaskToList,
+    unlinkTaskFromList,
+    saveListSettings,
+    removeSelectedList,
+  } = useIdeasPage();
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
@@ -423,7 +375,7 @@ export function Ideas() {
                   key={list.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedListId(list.id)}
+                  onClick={() => selectList(list.id)}
                   className={cn(
                     "flex w-full min-w-0 shrink-0 items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors md:shrink",
                     active
@@ -507,7 +459,7 @@ export function Ideas() {
             variant={favouritesOnly ? "gold" : "ghost"}
             size="sm"
             aria-pressed={favouritesOnly}
-            onClick={() => setFavouritesOnly((value) => !value)}
+            onClick={toggleFavouritesOnly}
           >
             <span aria-hidden="true">★</span> Favourites only
           </Button>
@@ -545,14 +497,7 @@ export function Ideas() {
                         ? `Remove “${idea.title}” from favourites`
                         : `Add “${idea.title}” to favourites`
                     }
-                    onClick={() =>
-                      void run(async () => {
-                        await updateIdea({
-                          id: idea.id,
-                          data: { is_favourite: !idea.is_favourite },
-                        });
-                      })
-                    }
+                    onClick={() => void toggleFavourite(idea)}
                     className={idea.is_favourite ? "text-accent-gold" : undefined}
                   >
                     <span aria-hidden="true">
@@ -600,7 +545,7 @@ export function Ideas() {
 
       <Popover
         open={newListOpen}
-        onClose={() => setNewListOpen(false)}
+        onClose={closeNewList}
         anchorRef={newListAnchorRef}
         width={320}
         role="dialog"
@@ -609,21 +554,15 @@ export function Ideas() {
       >
         <NewListPopover
           pending={pending}
-          onCancel={() => setNewListOpen(false)}
-          onSave={(values) =>
-            void run(async () => {
-              const created = await createList(values);
-              setNewListOpen(false);
-              if (created) setSelectedListId(created.id);
-            })
-          }
+          onCancel={closeNewList}
+          onSave={saveNewList}
         />
       </Popover>
 
       {selectedList ? (
         <Popover
           open={listSettingsOpen}
-          onClose={() => setListSettingsOpen(false)}
+          onClose={closeListSettings}
           anchorRef={listAnchorRef}
           align="end"
           width={320}
@@ -636,30 +575,11 @@ export function Ideas() {
             list={selectedList}
             tasks={tasks}
             pending={pending}
-            onClose={() => setListSettingsOpen(false)}
-            onLink={(taskId) =>
-              void run(async () => {
-                await linkTask({ listId: selectedList.id, taskId });
-              })
-            }
-            onUnlink={(taskId) =>
-              void run(async () => {
-                await unlinkTask({ listId: selectedList.id, taskId });
-              })
-            }
-            onSave={(values) =>
-              void run(async () => {
-                await updateList({ id: selectedList.id, data: values });
-                setListSettingsOpen(false);
-              })
-            }
-            onDelete={() =>
-              void run(async () => {
-                await deleteList(selectedList.id);
-                setListSettingsOpen(false);
-                setSelectedListId(null);
-              })
-            }
+            onClose={closeListSettings}
+            onLink={linkTaskToList}
+            onUnlink={unlinkTaskFromList}
+            onSave={saveListSettings}
+            onDelete={removeSelectedList}
           />
         </Popover>
       ) : null}
@@ -667,7 +587,7 @@ export function Ideas() {
       {editor ? (
         <Popover
           open
-          onClose={() => setEditor(null)}
+          onClose={closeEditor}
           anchorRef={editorAnchorRef}
           align="end"
           width={320}
@@ -681,24 +601,9 @@ export function Ideas() {
             lists={lists}
             defaultListId={activeListId}
             pending={pending}
-            onCancel={() => setEditor(null)}
-            onSave={(values) =>
-              void run(async () => {
-                if (editor.mode === "edit") {
-                  await updateIdea({ id: editor.idea.id, data: values });
-                } else {
-                  await createIdea(values);
-                }
-                setEditor(null);
-              })
-            }
-            onDelete={() =>
-              void run(async () => {
-                if (editor.mode !== "edit") return;
-                await deleteIdea(editor.idea.id);
-                setEditor(null);
-              })
-            }
+            onCancel={closeEditor}
+            onSave={saveIdea}
+            onDelete={deleteCurrentIdea}
           />
         </Popover>
       ) : null}

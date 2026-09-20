@@ -1,8 +1,17 @@
 import { useState, type FormEvent } from "react";
-import { useLearnings } from "../hooks/useLearnings";
+import { useLearningsPage } from "../hooks/useLearningsPage";
+import { useLearningDetailPanel } from "../hooks/useLearningDetailPanel";
+import { useLearningEvidenceForm } from "../hooks/useLearningEvidenceForm";
 import { Heading, SectionLabel } from "../ui";
-import { todayLocalIso } from "../lib/dates";
-import type { EvidenceCounts, EvidencePolarity, Learning, LearningDetail, LearningEvidence, LearningPatch } from "../types/learnings";
+import type {
+  EvidenceCounts,
+  EvidencePolarity,
+  Learning,
+  LearningDetail,
+  LearningEvidence,
+  LearningEvidenceCreate,
+  LearningPatch,
+} from "../types/learnings";
 
 const POLARITIES: EvidencePolarity[] = ["followed", "drifted", "noticed"];
 
@@ -18,22 +27,15 @@ export function Learnings() {
     isError,
     refetch,
     refetchDetail,
-    create,
-    update,
-    archive,
-    addEvidence,
-  } = useLearnings();
-  const [createOpen, setCreateOpen] = useState(false);
-
-  async function handleCreate(payload: { title: string; lesson: string }) {
-    try {
-      const created = await create(payload);
-      setSelectedId(created.id);
-      setCreateOpen(false);
-    } catch {
-      throw new Error("Could not save learning.");
-    }
-  }
+    createOpen,
+    openCreate,
+    toggleCreate,
+    closeCreate,
+    handleCreate,
+    addEvidenceToSelected,
+    updateSelected,
+    archiveSelected,
+  } = useLearningsPage();
 
   if (loading) {
     return <p className="text-sm italic text-text-dim">Loading...</p>;
@@ -70,7 +72,7 @@ export function Learnings() {
           </p>
         </div>
         <button
-          onClick={() => setCreateOpen((open) => !open)}
+          onClick={toggleCreate}
           className="text-xs text-accent-gold hover:underline"
         >
           + New learning
@@ -78,10 +80,7 @@ export function Learnings() {
       </div>
 
       {createOpen ? (
-        <LearningCreatePanel
-          onCreate={handleCreate}
-          onCancel={() => setCreateOpen(false)}
-        />
+        <LearningCreatePanel onCreate={handleCreate} onCancel={closeCreate} />
       ) : null}
 
       {learnings.length === 0 ? (
@@ -94,7 +93,7 @@ export function Learnings() {
             later.
           </p>
           <button
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreate}
             className="text-xs text-accent-gold hover:underline"
           >
             + Add your first learning
@@ -132,14 +131,9 @@ export function Learnings() {
               <LearningDetailPanel
                 key={selected.id}
                 learning={selected}
-                onAddEvidence={(payload) =>
-                  addEvidence({ learningId: selected.id, payload })
-                }
-                onUpdate={(patch) => update({ id: selected.id, patch })}
-                onArchive={async () => {
-                  await archive(selected.id);
-                  setSelectedId(null);
-                }}
+                onAddEvidence={addEvidenceToSelected}
+                onUpdate={updateSelected}
+                onArchive={archiveSelected}
               />
             ) : (
               <p className="text-sm italic text-text-dim">Select a learning.</p>
@@ -307,44 +301,20 @@ function LearningDetailPanel({
   onArchive,
 }: {
   learning: LearningDetail;
-  onAddEvidence: (payload: {
-    occurred_on: string;
-    polarity: EvidencePolarity;
-    summary: string;
-    quote: null;
-    input_source_id: null;
-  }) => Promise<unknown>;
+  onAddEvidence: (payload: LearningEvidenceCreate) => Promise<unknown>;
   onUpdate: (patch: LearningPatch) => Promise<unknown>;
   onArchive: () => Promise<void>;
 }) {
-  const [editOpen, setEditOpen] = useState(false);
-  const [draft, setDraft] = useState(() => learningToDraft(learning));
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const next = draftToPatch(draft);
-    if (!next.title || !next.lesson) {
-      setError("Add both a title and lesson.");
-      return;
-    }
-
-    setError(null);
-    try {
-      await onUpdate(next);
-      setDraft({
-        title: next.title,
-        lesson: next.lesson,
-        trigger_pattern: next.trigger_pattern ?? "",
-        reframe: next.reframe ?? "",
-        jarvis_reminder: next.jarvis_reminder ?? "",
-        tags: (next.tags ?? []).join(", "),
-      });
-      setEditOpen(false);
-    } catch {
-      setError("Could not save changes.");
-    }
-  }
+  const {
+    editOpen,
+    draft,
+    setDraft,
+    error,
+    handleSave,
+    toggleEdit,
+    cancelEdit,
+    handleArchive,
+  } = useLearningDetailPanel({ learning, onUpdate, onArchive });
 
   return (
     <div className="bg-bg-card border border-border-default rounded-md p-5">
@@ -357,25 +327,13 @@ function LearningDetailPanel({
         </div>
         <div className="flex items-center gap-3">
           <button
-            onClick={() => {
-              setEditOpen((open) => {
-                if (open) setDraft(learningToDraft(learning));
-                return !open;
-              });
-              setError(null);
-            }}
+            onClick={toggleEdit}
             className="text-xs text-text-muted hover:text-text-primary"
           >
             {editOpen ? "Close" : "Edit"}
           </button>
           <button
-            onClick={async () => {
-              try {
-                await onArchive();
-              } catch {
-                setError("Could not archive learning.");
-              }
-            }}
+            onClick={handleArchive}
             className="text-xs text-text-muted hover:text-accent-red"
           >
             Archive
@@ -484,11 +442,7 @@ function LearningDetailPanel({
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => {
-                setDraft(learningToDraft(learning));
-                setEditOpen(false);
-                setError(null);
-              }}
+              onClick={cancelEdit}
               className="rounded-md border border-border-default px-3 py-1.5 text-xs text-text-muted hover:text-text-primary"
             >
               Cancel
@@ -534,35 +488,6 @@ function LearningDetailPanel({
   );
 }
 
-function learningToDraft(learning: LearningDetail) {
-  return {
-    title: learning.title,
-    lesson: learning.lesson,
-    trigger_pattern: learning.trigger_pattern ?? "",
-    reframe: learning.reframe ?? "",
-    jarvis_reminder: learning.jarvis_reminder ?? "",
-    tags: learning.tags.join(", "),
-  };
-}
-
-function draftToPatch(
-  draft: ReturnType<typeof learningToDraft>,
-): LearningPatch {
-  const tags = draft.tags
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-
-  return {
-    title: draft.title.trim(),
-    lesson: draft.lesson.trim(),
-    trigger_pattern: draft.trigger_pattern.trim() || null,
-    reframe: draft.reframe.trim() || null,
-    jarvis_reminder: draft.jarvis_reminder.trim() || null,
-    tags,
-  };
-}
-
 function EvidenceColumn({
   polarity,
   evidence,
@@ -570,45 +495,20 @@ function EvidenceColumn({
 }: {
   polarity: EvidencePolarity;
   evidence: LearningEvidence[];
-  onAddEvidence: (payload: {
-    occurred_on: string;
-    polarity: EvidencePolarity;
-    summary: string;
-    quote: null;
-    input_source_id: null;
-  }) => Promise<unknown>;
+  onAddEvidence: (payload: LearningEvidenceCreate) => Promise<unknown>;
 }) {
   const items = evidence.filter((item) => item.polarity === polarity);
-  const [formOpen, setFormOpen] = useState(false);
-  const [occurredOn, setOccurredOn] = useState(todayDate());
-  const [summary, setSummary] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedSummary = summary.trim();
-
-    if (!occurredOn || !trimmedSummary) {
-      setError("Add both a date and summary.");
-      return;
-    }
-
-    setError(null);
-    try {
-      await onAddEvidence({
-        occurred_on: occurredOn,
-        polarity,
-        summary: trimmedSummary,
-        quote: null,
-        input_source_id: null,
-      });
-      setSummary("");
-      setOccurredOn(todayDate());
-      setFormOpen(false);
-    } catch {
-      setError("Could not save evidence.");
-    }
-  }
+  const {
+    formOpen,
+    occurredOn,
+    summary,
+    error,
+    changeOccurredOn,
+    changeSummary,
+    toggleForm,
+    cancelForm,
+    handleSubmit,
+  } = useLearningEvidenceForm({ polarity, onAddEvidence });
 
   return (
     <div className="border border-border-subtle rounded-md p-3">
@@ -618,7 +518,7 @@ function EvidenceColumn({
         </h3>
         <button
           type="button"
-          onClick={() => setFormOpen((open) => !open)}
+          onClick={toggleForm}
           className="text-label text-accent-gold hover:underline"
           aria-label={`Add ${polarity} evidence`}
         >
@@ -636,10 +536,7 @@ function EvidenceColumn({
             <input
               type="date"
               value={occurredOn}
-              onChange={(event) => {
-                setOccurredOn(event.target.value);
-                setError(null);
-              }}
+              onChange={(event) => changeOccurredOn(event.target.value)}
               className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
             />
           </label>
@@ -647,10 +544,7 @@ function EvidenceColumn({
             Summary
             <textarea
               value={summary}
-              onChange={(event) => {
-                setSummary(event.target.value);
-                setError(null);
-              }}
+              onChange={(event) => changeSummary(event.target.value)}
               rows={3}
               className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold resize-none"
             />
@@ -661,10 +555,7 @@ function EvidenceColumn({
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => {
-                setFormOpen(false);
-                setError(null);
-              }}
+              onClick={cancelForm}
               className="rounded-md border border-border-default px-2 py-1 text-label text-text-muted hover:text-text-primary"
             >
               Cancel
@@ -693,10 +584,6 @@ function EvidenceColumn({
       </div>
     </div>
   );
-}
-
-function todayDate() {
-  return todayLocalIso();
 }
 
 function Section({ label, value }: { label: string; value: string | null }) {

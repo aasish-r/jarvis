@@ -1,23 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  completeTask,
-  deferTask,
-  deleteTask,
-  getTaskEvents,
-  scheduleTask,
-  skipTask,
-  startTask,
-  updateTask,
-} from "../api/tasks";
-import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
-import { useGoals } from "../hooks/useGoals";
-import type { TaskEvent, TaskResponse } from "../types/tasks";
+import type { TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
-import { reactivateStatus } from "../lib/taskStatus";
+import { useTaskDetailModal } from "../hooks/useTaskDetailModal";
 import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
 import { CyclePill, GoalSelectPill, SelectPill } from "./pills";
-import { StatusMenu, type StatusMenuItem } from "./StatusMenu";
+import { StatusMenu } from "./StatusMenu";
 
 interface Props {
   task: TaskResponse;
@@ -31,255 +18,40 @@ const primaryBtnClass =
 const editInputClass =
   "bg-bg-edit border border-dashed border-border-focus rounded-sm px-2 py-1 text-xs text-text-primary outline-none";
 
-type OpenForm = "defer" | "skip" | "schedule" | null;
-
 const PRIORITY_OPTIONS = [1, 2, 3, 4, 5] as const;
 const LIFE_AREAS = ["work", "personal"] as const;
 
-type EditField =
-  | "title"
-  | "priority"
-  | "estimate"
-  | "due_date"
-  | "scheduled_date"
-  | "scheduled_time"
-  | "goal_id"
-  | null;
-
 export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
-  const { flashCompleting } = useTasksWorkspace();
-  const [events, setEvents] = useState<TaskEvent[]>([]);
-  const [deferDate, setDeferDate] = useState("");
-  const [deferReason, setDeferReason] = useState("");
-  const [skipReason, setSkipReason] = useState("");
-  const [openForm, setOpenForm] = useState<OpenForm>(null);
-  const [scheduleDate, setScheduleDate] = useState("");
+  const {
+    events,
+    deferDate,
+    setDeferDate,
+    deferReason,
+    setDeferReason,
+    skipReason,
+    setSkipReason,
+    openForm,
+    scheduleDate,
+    setScheduleDate,
+    editingField,
+    setEditingField,
+    localTask,
+    saveError,
+    activeGoals,
+    goalName,
+    lifeArea,
+    commitField,
+    handleDelete,
+    primaryAction,
+    statusMenuItems,
+    submitSchedule,
+    submitDefer,
+    submitSkip,
+    changeGoal,
+    changeLifeArea,
+  } = useTaskDetailModal({ task, onClose, onUpdate });
 
-  // Click-to-edit state: only one field at a time, plus a localTask snapshot
-  // for optimistic updates and a save-error message for rollback feedback.
-  const [editingField, setEditingField] = useState<EditField>(null);
-  const [localTask, setLocalTask] = useState<TaskResponse>(task);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
-  // Reset local edit state when the parent swaps to a different task
-  // (modal reused). Resetting during render is the canonical React pattern
-  // for "derive state from prop change" without a useEffect-driven sync.
-  const [trackedTaskId, setTrackedTaskId] = useState(task.id);
-  if (trackedTaskId !== task.id) {
-    setTrackedTaskId(task.id);
-    setLocalTask(task);
-    setEditingField(null);
-    setSaveError(null);
-    setLifeAreaTouched(false);
-  }
-
-  const { data: goalList = [] } = useGoals();
-  const activeGoals = useMemo(
-    () => goalList.filter((g) => g.status !== "completed"),
-    [goalList],
-  );
-
-  useEffect(() => {
-    getTaskEvents(task.id).then(setEvents);
-  }, [task.id]);
-
-  function toggleForm(form: OpenForm) {
-    setOpenForm((prev) => (prev === form ? null : form));
-  }
-
-  async function runAndClose(fn: () => Promise<unknown>) {
-    await fn();
-    onUpdate();
-    onClose();
-  }
-
-  // Phase 6 Plan 03 / UI-SPEC I-03 / D-06: signal the source-column board
-  // card to fade out for 200ms before the data refetch removes it. Safe
-  // no-op when TaskBoard isn't mounted (e.g. Week view).
-  function completeWithFade() {
-    flashCompleting(task.id);
-    return runAndClose(() => completeTask(task.id));
-  }
-
-  // Optimistic update for click-to-edit fields. On success, parent refetches
-  // via onUpdate(); on failure, revert localTask and surface an inline alert.
-  async function commitPatch(patch: Partial<TaskResponse>) {
-    const before = localTask;
-    setLocalTask({ ...localTask, ...patch });
-    setEditingField(null);
-    setSaveError(null);
-    try {
-      await updateTask(task.id, patch);
-      onUpdate();
-    } catch {
-      setLocalTask(before);
-      setSaveError("Could not save changes. Please try again.");
-    }
-  }
-
-  async function commitField<K extends keyof TaskResponse>(
-    field: K,
-    newValue: TaskResponse[K],
-  ) {
-    await commitPatch({ [field]: newValue } as Partial<TaskResponse>);
-  }
-
-  async function handleDelete() {
-    const confirmed = window.confirm(
-      `Delete "${localTask.title}"? This can't be undone.`,
-    );
-    if (!confirmed) return;
-    await runAndClose(() => deleteTask(task.id));
-  }
-
-  function renderPrimaryButton() {
-    switch (task.status) {
-      case "scheduled":
-        return (
-          <button
-            onClick={() => runAndClose(() => startTask(task.id))}
-            className={primaryBtnClass}
-          >
-            Start
-          </button>
-        );
-      case "in_progress":
-        return (
-          <button
-            onClick={() => completeWithFade()}
-            className={primaryBtnClass}
-          >
-            Complete
-          </button>
-        );
-      case "confirmed":
-        return (
-          <button
-            onClick={() => toggleForm("schedule")}
-            className={primaryBtnClass}
-          >
-            Schedule…
-          </button>
-        );
-      case "done":
-      case "skipped":
-        return (
-          <button
-            onClick={() =>
-              runAndClose(() =>
-                updateTask(task.id, { status: reactivateStatus(task) }),
-              )
-            }
-            className={primaryBtnClass}
-          >
-            Reopen
-          </button>
-        );
-      case "pending_review":
-        return (
-          <button
-            onClick={() =>
-              runAndClose(() => updateTask(task.id, { status: "confirmed" }))
-            }
-            className={primaryBtnClass}
-          >
-            Confirm
-          </button>
-        );
-      default:
-        return null;
-    }
-  }
-
-  function menuItems(): StatusMenuItem[] {
-    switch (task.status) {
-      case "scheduled":
-        return [
-          {
-            label: "Mark complete",
-            onSelect: () => completeWithFade(),
-          },
-          { label: "Defer…", onSelect: () => toggleForm("defer") },
-          { label: "Skip…", onSelect: () => toggleForm("skip") },
-          {
-            label: "Move to backlog",
-            onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: "confirmed" })),
-          },
-        ];
-      case "in_progress":
-        return [
-          {
-            label: "Back to scheduled",
-            onSelect: () =>
-              runAndClose(() =>
-                updateTask(task.id, { status: reactivateStatus(task) }),
-              ),
-          },
-          { label: "Defer…", onSelect: () => toggleForm("defer") },
-          { label: "Skip…", onSelect: () => toggleForm("skip") },
-        ];
-      case "confirmed":
-        return [
-          {
-            label: "Mark complete",
-            onSelect: () => completeWithFade(),
-          },
-          { label: "Skip…", onSelect: () => toggleForm("skip") },
-        ];
-      case "done":
-        return [
-          ...(task.scheduled_date
-            ? [
-                {
-                  label: "Move to in progress",
-                  onSelect: () =>
-                    runAndClose(() =>
-                      updateTask(task.id, { status: "in_progress" }),
-                    ),
-                },
-              ]
-            : []),
-          {
-            label: "Move to scheduled",
-            onSelect: () =>
-              runAndClose(() =>
-                updateTask(task.id, { status: reactivateStatus(task) }),
-              ),
-          },
-        ];
-      case "skipped":
-        return [
-          {
-            label: "Move to scheduled",
-            onSelect: () =>
-              runAndClose(() =>
-                updateTask(task.id, { status: reactivateStatus(task) }),
-              ),
-          },
-          {
-            label: "Move to backlog",
-            onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: "confirmed" })),
-          },
-        ];
-      case "pending_review":
-        return [{ label: "Skip…", onSelect: () => toggleForm("skip") }];
-      default:
-        return [];
-    }
-  }
-
-  const goalName =
-    localTask.goal_id != null
-      ? (activeGoals.find((g) => g.id === localTask.goal_id)?.name ?? "—")
-      : "—";
-  const lifeArea = localTask.life_area ?? "personal";
-  const goalLifeArea =
-    localTask.goal_id != null
-      ? (goalList.find((g) => g.id === localTask.goal_id)?.life_area ??
-        "personal")
-      : "personal";
+  const primary = primaryAction();
 
   return (
     <div
@@ -335,8 +107,15 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
               Status: {task.status}
             </span>
             <div className="flex gap-2 flex-wrap items-center">
-              {renderPrimaryButton()}
-              <StatusMenu items={menuItems()} />
+              {primary ? (
+                <button
+                  onClick={() => void primary.onSelect()}
+                  className={primaryBtnClass}
+                >
+                  {primary.label}
+                </button>
+              ) : null}
+              <StatusMenu items={statusMenuItems()} />
             </div>
 
             {openForm === "schedule" && (
@@ -348,9 +127,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                   className="w-full border border-border-default rounded px-2 py-1 text-xs"
                 />
                 <button
-                  onClick={() =>
-                    runAndClose(() => scheduleTask(task.id, scheduleDate))
-                  }
+                  onClick={() => void submitSchedule()}
                   disabled={!scheduleDate}
                   className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs disabled:opacity-50"
                 >
@@ -376,15 +153,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                   placeholder="Reason (optional)"
                 />
                 <button
-                  onClick={() =>
-                    runAndClose(() =>
-                      deferTask(
-                        task.id,
-                        deferDate || undefined,
-                        deferReason || undefined,
-                      ),
-                    )
-                  }
+                  onClick={() => void submitDefer()}
                   className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs"
                 >
                   Confirm defer
@@ -402,11 +171,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                   placeholder="Reason (optional)"
                 />
                 <button
-                  onClick={() =>
-                    runAndClose(() =>
-                      skipTask(task.id, skipReason || undefined),
-                    )
-                  }
+                  onClick={() => void submitSkip()}
                   className="bg-text-primary text-bg-page px-3 py-1 rounded text-xs"
                 >
                   Confirm skip
@@ -587,12 +352,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                     value={draft}
                     onChange={(v) => {
                       setDraft(v);
-                      const nextLifeArea = v ? goalLifeArea : "personal";
-                      void commitPatch(
-                        lifeAreaTouched
-                          ? { goal_id: v }
-                          : { goal_id: v, life_area: nextLifeArea },
-                      );
+                      void changeGoal(v);
                     }}
                     placeholder="No goal"
                   />
@@ -606,8 +366,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 options={LIFE_AREAS}
                 format={lifeAreaLabel}
                 onChange={(v) => {
-                  setLifeAreaTouched(true);
-                  void commitField("life_area", v);
+                  void changeLifeArea(v);
                 }}
               />
             </div>
