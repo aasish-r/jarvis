@@ -1,0 +1,3 @@
+# One owned-row base
+
+Every user-owned row repeats the same columns — a UUID `id`, a `user_id` foreign key to `users.id`, and `created_at`/`updated_at` server timestamps — copied with identical options into dozens of models, so drift in any one of them is invisible until a migration or test catches it. We froze that shape as `OwnedBase` (id, user_id, created_at) plus `TimestampMixin` (updated_at), transcribed from the options used today, so Phase 1 domains can adopt one definition instead of restating it; the base adds no table and no domain adopts it until `P1-M1`. Revisit only if an owned row legitimately needs a different id or timestamp contract.
