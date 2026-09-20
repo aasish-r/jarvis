@@ -13,12 +13,18 @@ from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import get_llm_client
 from app.ai.schemas import ExtractedItem, TaskAction
 from app.config import settings
+from app.core.cross_domain_reads import (
+    FitnessCreate,
+    PhysicalFitnessLog,
+    WeightLog,
+    WeightLogCreate,
+    estimate_calories,
+    upsert_weight,
+)
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
 from app.domains.events.schemas import GenericEventCreate
-from app.domains.fitness.models import PhysicalFitnessLog
-from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.goals.schemas import GoalProgressCreate
 from app.domains.goals.service import list_goals
@@ -296,8 +302,6 @@ async def _materialize_fitness(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> PhysicalFitnessLog:
     """Direct ORM: ``create_fitness_log`` cannot express user-declared kcal."""
-    from app.domains.fitness.calories import estimate_calories
-
     parsed = suggestion.parsed_data or {}
     record = PhysicalFitnessLog(
         user_id=user_id,
@@ -377,9 +381,6 @@ async def _materialize_meal_skip(
 async def _materialize_weight(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
-    from app.domains.fitness.weight_models import WeightLog
-    from app.domains.fitness.weight_service import upsert_weight
-
     parsed = suggestion.parsed_data or {}
     log_date = _parse_date(parsed.get("date")) or await _resolve_suggestion_log_date(
         db, user_id, suggestion

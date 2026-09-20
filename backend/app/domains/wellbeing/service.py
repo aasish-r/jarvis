@@ -18,6 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy import func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cross_domain_reads import source_label as canonical_source_label
 from app.core.effects import EffectResource, write_effect
 from app.core.time import day_bounds
 from app.domains.wellbeing.classifier import categorize, classify
@@ -88,9 +89,7 @@ def _sessions_for_events(events: list[WellbeingEvent]) -> list[list[WellbeingEve
 
 
 def _canonical_source_label_for_event(event: WellbeingEvent) -> str:
-    from app.domains.mental.service import _source_label as _mental_source_label
-
-    return _mental_source_label({"domain": event.domain, "app_package": event.app_package})
+    return canonical_source_label({"domain": event.domain, "app_package": event.app_package})
 
 
 def _closed_focus_blocks(

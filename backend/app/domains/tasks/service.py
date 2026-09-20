@@ -5,13 +5,13 @@ from sqlalchemy import func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cross_domain_reads import has_committed_block as _has_committed_block
 from app.core.effects import EffectResource, write_effect
 from app.core.time import _user_tz, day_bounds
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
 from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
-from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
 
@@ -520,16 +520,4 @@ async def has_committed_block(db: AsyncSession, user_id: str, task_id: str) -> b
 
     Used by Phase 10's board-view InlineEdit lock on scheduled_time.
     """
-    stmt = (
-        select(TimeBlock.id)
-        .join(time_block_tasks)
-        .where(
-            TimeBlock.user_id == user_id,
-            time_block_tasks.c.task_id == task_id,
-            TimeBlock.status == "planned",
-            TimeBlock.ends_at >= datetime.now(UTC),
-        )
-        .limit(1)
-    )
-    result = await db.execute(stmt)
-    return result.first() is not None
+    return await _has_committed_block(db, user_id, task_id)
