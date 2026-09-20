@@ -124,11 +124,9 @@ export function useTaskDetailModal({
     await commitPatch({ [field]: newValue } as Partial<TaskResponse>);
   }
 
+  // Confirmation is a UI concern: the surface calls useConfirm() first and
+  // only invokes this once the user has confirmed.
   async function handleDelete() {
-    const confirmed = window.confirm(
-      `Delete "${localTask.title}"? This can't be undone.`,
-    );
-    if (!confirmed) return;
     await runAndClose(() => deleteTask(task.id));
   }
 

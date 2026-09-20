@@ -1,10 +1,8 @@
 import type {
+  ComponentPropsWithRef,
   HTMLAttributes,
-  InputHTMLAttributes,
   LabelHTMLAttributes,
   ReactNode,
-  SelectHTMLAttributes,
-  TextareaHTMLAttributes,
 } from "react";
 import { cn } from "./cn";
 
@@ -23,7 +21,7 @@ export function Label({
   );
 }
 
-interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+interface InputProps extends ComponentPropsWithRef<"input"> {
   invalid?: boolean;
 }
 
@@ -42,7 +40,7 @@ export function Input({ invalid, className, ...rest }: InputProps) {
   );
 }
 
-interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+interface TextareaProps extends ComponentPropsWithRef<"textarea"> {
   invalid?: boolean;
 }
 
@@ -61,7 +59,7 @@ export function Textarea({ invalid, className, ...rest }: TextareaProps) {
   );
 }
 
-interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
+interface SelectProps extends ComponentPropsWithRef<"select"> {
   invalid?: boolean;
 }
 
@@ -83,7 +81,7 @@ export function Select({ invalid, className, ...rest }: SelectProps) {
 export function InlineInput({
   className,
   ...rest
-}: InputHTMLAttributes<HTMLInputElement>) {
+}: ComponentPropsWithRef<"input">) {
   return (
     <input
       className={cn(

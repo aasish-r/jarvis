@@ -11,12 +11,7 @@ export {
   Field,
   FieldHint,
 } from "./Field";
-export {
-  Chip,
-  type ChipVariant,
-  type ChipShape,
-  type ChipSize,
-} from "./Chip";
+export { Chip, type ChipVariant, type ChipShape, type ChipSize } from "./Chip";
 export { LifeAreaChip, type LifeArea } from "./LifeAreaChip";
 export {
   Text,
@@ -32,6 +27,8 @@ export { ProgressBar } from "./ProgressBar";
 export { Banner, type BannerTone } from "./Banner";
 export { Spinner, type SpinnerSize } from "./Spinner";
 export { Modal, type ModalSize } from "./Modal";
+export { ConfirmProvider } from "./ConfirmDialog";
+export { useConfirm, type ConfirmFn, type ConfirmOptions } from "./useConfirm";
 export { Drawer } from "./Drawer";
 export { Popover, MenuItem, MenuSeparator, MenuLabel } from "./Popover";
 export { ToastProvider } from "./Toast";

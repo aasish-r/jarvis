@@ -27,4 +27,19 @@ export default defineConfig([
       'design-system/no-off-system-utilities': 'error',
     },
   },
+  {
+    // The interactive-element seam (P3-F1). Enforced only on the surfaces
+    // migrated onto the src/ui primitives so far; enabling it app-wide would
+    // flag the legacy tree. Add each file here as it migrates. See
+    // src/ui/README.md and the rule's doc comment.
+    files: [
+      'src/components/AssistantConversation.tsx',
+      'src/components/TaskDetailModal.tsx',
+      'src/hooks/useTaskDetailModal.ts',
+    ],
+    plugins: { 'design-system': designSystem },
+    rules: {
+      'design-system/no-raw-interactive': 'error',
+    },
+  },
 ])

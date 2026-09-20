@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConversationAction } from "../types/conversation";
+import {
+  Button,
+  EmptyState,
+  Heading,
+  LoadingText,
+  Text,
+  Textarea,
+} from "../ui";
 import { useConversationSpine } from "./useConversationSpine";
 
 export function AssistantConversation() {
@@ -33,75 +41,77 @@ export function AssistantConversation() {
   const showEmptyState = !loading && messages.length === 0 && !pendingUser;
 
   return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="mb-4 flex items-center justify-between">
-          <h1 className="font-serif text-2xl text-text-primary">Jarvis</h1>
-          <button
-            onClick={() => clear()}
-            disabled={isStreaming}
-            className="text-xs text-text-dim hover:text-text-primary disabled:opacity-40"
-          >
-            Clear
-          </button>
-        </div>
-
-        <div
-          className="min-h-0 flex-1 space-y-4 overflow-y-auto"
-          data-testid="conversation-transcript"
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mb-4 flex items-center justify-between">
+        <Heading variant="hero">Jarvis</Heading>
+        <Button
+          variant="text"
+          size="sm"
+          onClick={() => clear()}
+          disabled={isStreaming}
         >
-          {loading && <p className="text-sm text-text-dim">Loading…</p>}
-          {showEmptyState && (
-            <p className="text-sm text-text-dim">Ask me anything.</p>
-          )}
-
-          {messages.map((message) => (
-            <MessageBubble
-              key={message.id}
-              role={message.role}
-              content={message.content}
-              actions={message.actions}
-              onUndo={undoAction}
-            />
-          ))}
-
-          {pendingUser && <MessageBubble role="user" content={pendingUser} />}
-
-          {isStreaming && (
-            <MessageBubble
-              role="assistant"
-              content={streamingText}
-              thinking={thinking && streamingText.length === 0}
-            />
-          )}
-
-          {error && <p className="text-sm text-accent-red">{error}</p>}
-          <div ref={bottomRef} />
-        </div>
-
-        <div className="mt-6 flex items-end gap-2">
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            rows={1}
-            placeholder="Message Jarvis…"
-            aria-label="Message Jarvis"
-            className="flex-1 resize-none rounded-md border border-border-default bg-bg-card px-3 py-2 text-sm text-text-primary outline-none focus:border-border-focus"
-          />
-          <button
-            onClick={() => void handleSend()}
-            disabled={isStreaming || draft.trim().length === 0}
-            className="rounded-md bg-bg-button-primary px-4 py-2 text-sm text-text-oncard-dark transition-colors hover:bg-bg-button-primary-hover disabled:opacity-40"
-          >
-            Send
-          </button>
-        </div>
+          Clear
+        </Button>
       </div>
+
+      <div
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto"
+        data-testid="conversation-transcript"
+      >
+        {loading && <LoadingText />}
+        {showEmptyState && <EmptyState>Ask me anything.</EmptyState>}
+
+        {messages.map((message) => (
+          <MessageBubble
+            key={message.id}
+            role={message.role}
+            content={message.content}
+            actions={message.actions}
+            onUndo={undoAction}
+          />
+        ))}
+
+        {pendingUser && <MessageBubble role="user" content={pendingUser} />}
+
+        {isStreaming && (
+          <MessageBubble
+            role="assistant"
+            content={streamingText}
+            thinking={thinking && streamingText.length === 0}
+          />
+        )}
+
+        {error && (
+          <Text as="p" variant="body" className="text-accent-red">
+            {error}
+          </Text>
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      <div className="mt-6 flex items-end gap-2">
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void handleSend();
+            }
+          }}
+          rows={1}
+          placeholder="Message Jarvis…"
+          aria-label="Message Jarvis"
+          className="flex-1"
+        />
+        <Button
+          onClick={() => void handleSend()}
+          disabled={isStreaming || draft.trim().length === 0}
+        >
+          Send
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -117,25 +127,26 @@ function ActionList({
     <div className="mt-2 flex flex-wrap items-center gap-2">
       {actions.map((action) =>
         action.undoable ? (
-          <button
+          <Button
             key={action.id}
             type="button"
+            variant="ghost"
+            size="sm"
             data-testid="undo-action"
             disabled={pendingId !== null}
             onClick={() => {
               setPendingId(action.id);
               void onUndo(action.id).finally(() => setPendingId(null));
             }}
-            className="rounded-md border border-border-default bg-bg-card px-3 py-1 text-xs text-text-secondary transition-colors hover:border-border-focus hover:text-text-primary disabled:opacity-40"
           >
             Undo {action.label.toLowerCase()}
-          </button>
+          </Button>
         ) : (
-          <span key={action.id} className="text-label text-text-dim">
+          <Text key={action.id} variant="label">
             {action.status === "undone"
               ? `${action.label} undone`
               : `${action.label} applied`}
-          </span>
+          </Text>
         ),
       )}
     </div>
@@ -165,7 +176,7 @@ function MessageBubble({
             : "border border-border-subtle bg-bg-card text-text-primary"
         }`}
       >
-        {thinking ? <span className="text-text-dim">Thinking…</span> : content}
+        {thinking ? <Text variant="dim">Thinking…</Text> : content}
       </div>
       {actions && actions.length > 0 && onUndo && (
         <div className="max-w-[80%]">
