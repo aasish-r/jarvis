@@ -1,17 +1,9 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button, Modal } from "../ui";
+import { useWellbeingPanel } from "../hooks/useWellbeingPanel";
 import {
-  deleteDomain,
-  generateLinkCode,
-  listDevices,
-  listDomains,
-  revokeDevice,
-  upsertDomain,
-  wipeAllData,
   type UpsertDomainPayload,
   type WellbeingTrackedDomain,
-  type WellbeingWipeResponse,
 } from "../api/wellbeing";
 
 const CATEGORIES = ["social", "entertainment", "news", "professional", "other"];
@@ -27,77 +19,46 @@ function formatRelative(iso: string | null): string {
 }
 
 export function WellbeingPanel() {
-  const [code, setCode] = useState<string | null>(null);
-  const [codeExpiresAt, setCodeExpiresAt] = useState<string | null>(null);
-  const [androidCode, setAndroidCode] = useState<string | null>(null);
-  const [androidCodeExpiresAt, setAndroidCodeExpiresAt] = useState<
-    string | null
-  >(null);
   const [newDomain, setNewDomain] = useState("");
   const [newCategory, setNewCategory] = useState("social");
   const [newKind, setNewKind] = useState<"web" | "android">("web");
-  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
-  const [wipeResult, setWipeResult] = useState<
-    WellbeingWipeResponse["deleted"] | null
-  >(null);
 
-  const devicesQ = useQuery({
-    queryKey: ["wellbeing", "devices"],
-    queryFn: listDevices,
-  });
-  const domainsQ = useQuery({
-    queryKey: ["wellbeing", "domains"],
-    queryFn: () => listDomains(),
-  });
-
-  const linkMut = useMutation({
-    mutationFn: generateLinkCode,
-    onSuccess: (data) => {
-      setCode(data.code);
-      setCodeExpiresAt(data.expires_at);
-    },
-  });
-
-  const androidLinkMut = useMutation({
-    mutationFn: generateLinkCode,
-    onSuccess: (data) => {
-      setAndroidCode(data.code);
-      setAndroidCodeExpiresAt(data.expires_at);
-    },
-  });
-
-  const revokeMut = useMutation({
-    mutationFn: revokeDevice,
-  });
-
-  const upsertMut = useMutation({
-    mutationFn: upsertDomain,
-  });
-
-  const deleteMut = useMutation({
-    mutationFn: deleteDomain,
-  });
-
-  const wipeMut = useMutation({
-    mutationFn: wipeAllData,
-    onSuccess: (data) => {
-      setWipeResult(data.deleted);
-      setWipeConfirmOpen(false);
-    },
-  });
-
-  const activeDevices = devicesQ.data?.filter((d) => !d.revoked_at) ?? [];
-
-  // Group tracked items by kind
-  const allDomains = domainsQ.data ?? [];
-  const webDomains = allDomains.filter((d) => (d.kind ?? "web") === "web");
-  const androidApps = allDomains.filter((d) => d.kind === "android");
+  const {
+    activeDevices,
+    devicesLoading,
+    webDomains,
+    androidApps,
+    domainsLoading,
+    linkCode,
+    linkExpiresAt,
+    requestLinkCode,
+    isGeneratingLinkCode,
+    clearLinkCode,
+    androidCode,
+    androidExpiresAt,
+    requestAndroidCode,
+    isGeneratingAndroidCode,
+    clearAndroidCode,
+    revokeDevice,
+    isRevokingDevice,
+    upsertDomain,
+    isUpsertingDomain,
+    deleteDomain,
+    isDeletingDomain,
+    wipeConfirmOpen,
+    openWipeConfirm,
+    closeWipeConfirm,
+    wipe,
+    isWiping,
+    wipeError,
+    wipeResult,
+  } = useWellbeingPanel();
 
   const handleAddDomain = () => {
     const trimmed = newDomain.trim().toLowerCase();
     if (!trimmed) return;
     if (newKind === "android") {
-      upsertMut.mutate({
+      upsertDomain({
         kind: "android",
         app_package: trimmed,
         category: newCategory,
@@ -105,7 +66,7 @@ export function WellbeingPanel() {
         capture_titles: false,
       });
     } else {
-      upsertMut.mutate({
+      upsertDomain({
         domain: trimmed,
         kind: "web",
         category: newCategory,
@@ -134,23 +95,20 @@ export function WellbeingPanel() {
         <p className="text-label text-text-secondary mb-3">
           Connect a Chrome extension to track time on attention-risk sites.
         </p>
-        {code ? (
+        {linkCode ? (
           <div className="bg-bg-chip rounded-md px-3 py-2.5 flex items-center justify-between">
             <div>
               <div className="font-mono text-base text-text-primary tracking-wider">
-                {code}
+                {linkCode}
               </div>
-              {codeExpiresAt && (
+              {linkExpiresAt && (
                 <div className="text-label text-text-muted mt-0.5">
-                  Expires {new Date(codeExpiresAt).toLocaleTimeString()}
+                  Expires {new Date(linkExpiresAt).toLocaleTimeString()}
                 </div>
               )}
             </div>
             <button
-              onClick={() => {
-                setCode(null);
-                setCodeExpiresAt(null);
-              }}
+              onClick={clearLinkCode}
               className="text-xs text-text-muted hover:text-text-primary"
             >
               Hide
@@ -158,11 +116,11 @@ export function WellbeingPanel() {
           </div>
         ) : (
           <button
-            onClick={() => linkMut.mutate()}
-            disabled={linkMut.isPending}
+            onClick={() => requestLinkCode()}
+            disabled={isGeneratingLinkCode}
             className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover"
           >
-            {linkMut.isPending ? "Generating..." : "Generate pairing code"}
+            {isGeneratingLinkCode ? "Generating..." : "Generate pairing code"}
           </button>
         )}
       </div>
@@ -195,18 +153,15 @@ export function WellbeingPanel() {
                 <div className="font-mono text-base text-text-primary tracking-wider">
                   {androidCode}
                 </div>
-                {androidCodeExpiresAt && (
+                {androidExpiresAt && (
                   <div className="text-label text-text-muted mt-0.5">
                     Expires{" "}
-                    {new Date(androidCodeExpiresAt).toLocaleTimeString()}
+                    {new Date(androidExpiresAt).toLocaleTimeString()}
                   </div>
                 )}
               </div>
               <button
-                onClick={() => {
-                  setAndroidCode(null);
-                  setAndroidCodeExpiresAt(null);
-                }}
+                onClick={clearAndroidCode}
                 className="text-xs text-text-muted hover:text-text-primary"
               >
                 Hide
@@ -227,11 +182,11 @@ export function WellbeingPanel() {
           </div>
         ) : (
           <button
-            onClick={() => androidLinkMut.mutate()}
-            disabled={androidLinkMut.isPending}
+            onClick={() => requestAndroidCode()}
+            disabled={isGeneratingAndroidCode}
             className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover"
           >
-            {androidLinkMut.isPending
+            {isGeneratingAndroidCode
               ? "Generating..."
               : "Generate pairing code"}
           </button>
@@ -243,7 +198,7 @@ export function WellbeingPanel() {
         <h3 className="text-xs font-medium text-text-primary mb-2">
           Linked devices ({activeDevices.length})
         </h3>
-        {devicesQ.isLoading ? (
+        {devicesLoading ? (
           <div className="text-xs text-text-muted">Loading...</div>
         ) : activeDevices.length === 0 ? (
           <div className="text-xs text-text-muted">No devices linked yet.</div>
@@ -261,8 +216,8 @@ export function WellbeingPanel() {
                   </div>
                 </div>
                 <button
-                  onClick={() => revokeMut.mutate(d.id)}
-                  disabled={revokeMut.isPending}
+                  onClick={() => revokeDevice(d.id)}
+                  disabled={isRevokingDevice}
                   className="px-2.5 py-1 border border-border-default text-text-muted text-label rounded-md hover:bg-bg-chip"
                 >
                   Revoke
@@ -278,7 +233,7 @@ export function WellbeingPanel() {
         <h3 className="text-xs font-medium text-text-primary mb-2">
           Tracked items
         </h3>
-        {domainsQ.isLoading ? (
+        {domainsLoading ? (
           <div className="text-xs text-text-muted">Loading...</div>
         ) : (
           <div className="space-y-4 mb-3">
@@ -298,10 +253,10 @@ export function WellbeingPanel() {
                       key={d.domain}
                       domain={d}
                       onToggle={(updated: UpsertDomainPayload) =>
-                        upsertMut.mutate(updated)
+                        upsertDomain(updated)
                       }
-                      onDelete={() => deleteMut.mutate(d.domain!)}
-                      disabled={upsertMut.isPending || deleteMut.isPending}
+                      onDelete={() => deleteDomain(d.domain!)}
+                      disabled={isUpsertingDomain || isDeletingDomain}
                     />
                   ))}
                 </ul>
@@ -324,10 +279,10 @@ export function WellbeingPanel() {
                       key={d.app_package}
                       domain={d}
                       onToggle={(updated: UpsertDomainPayload) =>
-                        upsertMut.mutate(updated)
+                        upsertDomain(updated)
                       }
-                      onDelete={() => deleteMut.mutate(d.app_package!)}
-                      disabled={upsertMut.isPending || deleteMut.isPending}
+                      onDelete={() => deleteDomain(d.app_package!)}
+                      disabled={isUpsertingDomain || isDeletingDomain}
                     />
                   ))}
                 </ul>
@@ -370,7 +325,7 @@ export function WellbeingPanel() {
           </select>
           <button
             onClick={handleAddDomain}
-            disabled={upsertMut.isPending || !newDomain.trim()}
+            disabled={isUpsertingDomain || !newDomain.trim()}
             className="px-3 py-1.5 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover disabled:opacity-50"
           >
             Add
@@ -401,17 +356,14 @@ export function WellbeingPanel() {
             tokens, {wipeResult.devices} devices.
           </p>
         )}
-        {wipeMut.isError && (
+        {wipeError && (
           <p className="text-label text-accent-red mb-3">
             Failed to erase data. Please try again.
           </p>
         )}
         <button
-          onClick={() => {
-            setWipeResult(null);
-            setWipeConfirmOpen(true);
-          }}
-          disabled={wipeMut.isPending}
+          onClick={openWipeConfirm}
+          disabled={isWiping}
           className="px-3 py-1.5 bg-accent-red text-white text-xs font-medium rounded-md hover:bg-accent-red-dark disabled:opacity-50"
         >
           Erase all wellbeing data
@@ -421,24 +373,24 @@ export function WellbeingPanel() {
       {wipeConfirmOpen && (
         <Modal
           open
-          onClose={() => !wipeMut.isPending && setWipeConfirmOpen(false)}
+          onClose={() => !isWiping && closeWipeConfirm()}
           title="Are you absolutely sure?"
           size="sm"
           showClose={false}
-          closeOnBackdrop={!wipeMut.isPending}
+          closeOnBackdrop={!isWiping}
           footer={
             <>
               <Button
                 variant="ghost"
-                disabled={wipeMut.isPending}
-                onClick={() => setWipeConfirmOpen(false)}
+                disabled={isWiping}
+                onClick={closeWipeConfirm}
               >
                 Cancel
               </Button>
               <Button
                 variant="danger"
-                loading={wipeMut.isPending}
-                onClick={() => wipeMut.mutate()}
+                loading={isWiping}
+                onClick={() => wipe()}
               >
                 Erase
               </Button>
