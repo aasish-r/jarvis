@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { EFFECT_RESOURCES } from "./effects";
+import { queryKeys } from "./queryKeys";
+
+describe("queryKeys", () => {
+  it("has a factory for every resource in EFFECT_RESOURCES", () => {
+    for (const resource of Object.keys(EFFECT_RESOURCES)) {
+      expect(queryKeys).toHaveProperty(resource);
+    }
+  });
+
+  it("returns a namespace key when the identity is omitted", () => {
+    expect(queryKeys.dayPlan()).toEqual(["dayPlan"]);
+    expect(queryKeys.momentum()).toEqual(["momentum"]);
+    expect(queryKeys.tasks.weekTasks()).toEqual(["weekTasks"]);
+    expect(queryKeys.tasks.insights()).toEqual(["insights"]);
+    expect(queryKeys.journal.reflections()).toEqual(["journal-reflections"]);
+    expect(queryKeys.journal.entryDates()).toEqual(["entryDates"]);
+    expect(queryKeys.learnings.detail()).toEqual(["learning"]);
+  });
+
+  it("builds identity-scoped keys", () => {
+    expect(queryKeys.dayPlan("2026-09-16")).toEqual(["dayPlan", "2026-09-16"]);
+    expect(queryKeys.momentum("2026-09-16")).toEqual([
+      "momentum",
+      "2026-09-16",
+    ]);
+    expect(queryKeys.tasks.weekTasks("2026-09-14")).toEqual([
+      "weekTasks",
+      "2026-09-14",
+    ]);
+    expect(queryKeys.tasks.insights("2026-09-14")).toEqual([
+      "insights",
+      "2026-09-14",
+    ]);
+    expect(queryKeys.journal.reflections("2026-09-16")).toEqual([
+      "journal-reflections",
+      "2026-09-16",
+    ]);
+    expect(queryKeys.journal.entryDates("2026-09-01", "2026-09-30")).toEqual([
+      "entryDates",
+      "2026-09-01",
+      "2026-09-30",
+    ]);
+    expect(queryKeys.learnings.detail("abc")).toEqual(["learning", "abc"]);
+  });
+
+  it("exposes the task keys the tasks effect owns", () => {
+    expect(queryKeys.tasks.backlog()).toEqual(["backlog"]);
+    expect(queryKeys.tasks.openTasks()).toEqual(["openTasks"]);
+    expect(queryKeys.tasks.board()).toEqual(["board"]);
+  });
+
+  it("keeps idea list filters in the key", () => {
+    expect(queryKeys.ideas.list()).toEqual(["ideas"]);
+    expect(queryKeys.ideas.list({ archived: false })).toEqual([
+      "ideas",
+      { archived: false },
+    ]);
+    expect(queryKeys.ideas.lists()).toEqual(["ideaLists"]);
+  });
+
+  it("scopes the transformation calendar by goal and month", () => {
+    expect(queryKeys.progress.transformationCalendar()).toEqual([
+      "progress",
+      "transformation-calendar",
+    ]);
+    expect(queryKeys.progress.transformationCalendar("g1")).toEqual([
+      "progress",
+      "transformation-calendar",
+      "g1",
+    ]);
+    expect(
+      queryKeys.progress.transformationCalendar("g1", "2026-09"),
+    ).toEqual(["progress", "transformation-calendar", "g1", "2026-09"]);
+  });
+
+  it("covers the fitness sub-keys", () => {
+    expect(queryKeys.fitness.all()).toEqual(["fitness"]);
+    expect(queryKeys.fitness.weight("4w")).toEqual(["fitness", "weight", "4w"]);
+    expect(queryKeys.fitness.deficit("4w")).toEqual([
+      "fitness",
+      "deficit",
+      "4w",
+    ]);
+    expect(queryKeys.fitness.meals("2026-09-16")).toEqual([
+      "fitness",
+      "meals",
+      "2026-09-16",
+    ]);
+    expect(queryKeys.fitness.days("2026-09-01", "2026-09-30")).toEqual([
+      "fitness",
+      "days",
+      "2026-09-01",
+      "2026-09-30",
+    ]);
+    expect(queryKeys.fitness.kcal("4w")).toEqual(["fitness", "kcal", "4w"]);
+    expect(queryKeys.fitness.milestones(5)).toEqual([
+      "fitness",
+      "milestones",
+      5,
+    ]);
+    expect(queryKeys.fitness.dashboard("2026-09-16")).toEqual([
+      "fitness",
+      "dashboard",
+      "2026-09-16",
+    ]);
+    expect(queryKeys.fitness.heatmap(12)).toEqual([
+      "fitness",
+      "heatmap",
+      12,
+    ]);
+  });
+
+  it("covers the suggestion keys", () => {
+    expect(queryKeys.suggestions.list()).toEqual(["suggestions"]);
+    expect(queryKeys.suggestions.count()).toEqual(["suggestionsCount"]);
+    expect(queryKeys.suggestions.planning()).toEqual(["planningSuggestions"]);
+    expect(queryKeys.suggestions.planning("2026-09-16")).toEqual([
+      "planningSuggestions",
+      "2026-09-16",
+    ]);
+  });
+
+  it("covers the journal history keys", () => {
+    expect(queryKeys.journal.weeklySummaries()).toEqual([
+      "weekly-summary",
+      "history",
+    ]);
+    expect(queryKeys.journal.monthlyReflections()).toEqual([
+      "monthly-reflections",
+      "history",
+    ]);
+  });
+
+  it("covers the health keys", () => {
+    expect(queryKeys.health.all()).toEqual(["health"]);
+    expect(queryKeys.health.connect()).toEqual(["health-connect"]);
+    expect(queryKeys.health.timeline("u1", { status: "open" })).toEqual([
+      "health",
+      "timeline",
+      "u1",
+      { status: "open" },
+    ]);
+    expect(queryKeys.health.issues("diet", { category: "a" }, "u1")).toEqual([
+      "health",
+      "issues",
+      "diet",
+      { category: "a" },
+      "u1",
+    ]);
+    expect(
+      queryKeys.health.cycleRail("u1", "2026-09-01", "2026-09-30"),
+    ).toEqual(["health-connect", "rail", "u1", "2026-09-01", "2026-09-30"]);
+  });
+
+  it("covers wellbeing, notifications, and gcal namespaces", () => {
+    expect(queryKeys.wellbeing.all()).toEqual(["wellbeing"]);
+    expect(queryKeys.wellbeing.devices()).toEqual(["wellbeing", "devices"]);
+    expect(queryKeys.wellbeing.domains()).toEqual(["wellbeing", "domains"]);
+    expect(queryKeys.notifications.inbox()).toEqual(["notificationInbox"]);
+    expect(queryKeys.notifications.channels()).toEqual([
+      "notifications",
+      "channels",
+    ]);
+    expect(queryKeys.gcal.all()).toEqual(["gcal"]);
+    expect(queryKeys.gcal.calendars()).toEqual(["gcal", "calendars"]);
+    expect(queryKeys.gcal.connection()).toEqual(["gcal", "connection"]);
+  });
+
+  it("covers single-key resources and mental", () => {
+    expect(queryKeys.goals()).toEqual(["goals"]);
+    expect(queryKeys.conversation()).toEqual(["conversation"]);
+    expect(queryKeys.settings()).toEqual(["settings"]);
+    expect(queryKeys.profile()).toEqual(["profile"]);
+    expect(queryKeys.guidelines()).toEqual(["guidelines", "active"]);
+    expect(queryKeys.limitations()).toEqual(["limitations", "open"]);
+    expect(queryKeys.learnings.list()).toEqual(["learnings"]);
+    expect(queryKeys.learnings.active()).toEqual(["learnings", "active"]);
+    expect(queryKeys.mental.all()).toEqual(["mental"]);
+    expect(queryKeys.mental.focusDashboard("2026-09-16")).toEqual([
+      "mental",
+      "focus-dashboard",
+      "2026-09-16",
+    ]);
+    expect(queryKeys.mental.focusOverview("2026-09-16")).toEqual([
+      "mental",
+      "focus-overview",
+      "2026-09-16",
+      2,
+    ]);
+    expect(queryKeys.mental.focusOverview("2026-09-16", 4)).toEqual([
+      "mental",
+      "focus-overview",
+      "2026-09-16",
+      4,
+    ]);
+  });
+});
