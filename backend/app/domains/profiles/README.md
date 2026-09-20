@@ -25,7 +25,7 @@ Owns the user's body/profile facts (sex at birth, birth year, height, primary go
 - `ensure_profile` is the get-or-create used everywhere: both routes, the fitness dashboard/charts, and the assistant `settings.read` / `settings.update` capabilities.
 - An incomplete profile makes the fitness kcal target `None`; `primary_goal_id` selects weight-loss vs surplus mode (see `backend/app/domains/fitness/dashboard.py`).
 - The assistant's `settings.update` capability can write the body and cheat-limit fields but **not `primary_goal_id`** (not in its `PROFILE_FIELDS`); the HTTP `PUT` can.
-- No cache Effects are emitted.
+- `PUT` emits the `profiles` Effect (via `update_profile`); the lazy create in `ensure_profile` does not.
 
 ## Frontend
 

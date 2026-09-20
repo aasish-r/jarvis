@@ -3,6 +3,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import EffectResource, write_effect
 from app.domains.profiles.models import UserProfile
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ async def update_profile(db: AsyncSession, profile: UserProfile, data: dict) -> 
     for k, v in data.items():
         setattr(profile, k, v)
     await db.flush()
+    write_effect(EffectResource.profiles)
     await db.refresh(profile)
     logger.info("UserProfile updated user=%s", profile.user_id)
     return profile
