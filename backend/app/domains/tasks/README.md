@@ -34,7 +34,8 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Behavior and gotchas
 
-- Every mutation emits the `tasks` Effect; dispatches through `actions.py` also write an `AiAuditLog`.
+- Every mutation declares the `tasks` Effect through the typed seam (`write_effect(EffectResource.tasks)`); dispatches through `actions.py` also write an `AiAuditLog`.
+- Reads that bucket by the user's day (backlog, board window) resolve it through `app.core.time`; AI parse/plan-week build their client with `get_llm_client()`.
 - `create_task`/`update_task` call `sync_task_notifications`: pending reminders are cancelled and rescheduled to exactly match current state.
 - `actions.py` accepts only `_CREATE_FIELDS` on create; unknown keys are dropped so payloads are reusable across callers.
 - `has_committed_block` is defined but currently has no callers in `backend/app`.

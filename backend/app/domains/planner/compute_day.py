@@ -65,7 +65,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
         blocks_out.append(block_out)
 
     gcal_events = await gcal_list_events(db, user_id, d)
-    unscheduled_out = await _load_unscheduled_tasks(db, user_id, today=d)
+    unscheduled_out = await _load_unscheduled_tasks(db, user_id, for_today=d)
     guidelines_out = await _evaluate_guidelines(db, user_id, d, day_blocks, gcal_events, tz)
 
     focus_windows = [
@@ -116,17 +116,17 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
 
 
 async def _load_unscheduled_tasks(
-    db: AsyncSession, user_id: str, today: date | None = None
+    db: AsyncSession, user_id: str, for_today: date | None = None
 ) -> list[TaskSummaryOut]:
     """Query plannable tasks for the left rail (D-04)."""
     from sqlalchemy import or_
 
     from app.domains.planner.models import TimeBlock, time_block_tasks
 
-    if today is None:
-        today = date.today()
+    if for_today is None:
+        for_today = await today(db, user_id)
 
-    start_utc, end_utc = await day_bounds(db, user_id, today)
+    start_utc, end_utc = await day_bounds(db, user_id, for_today)
     scheduled_task_ids_stmt = (
         select(time_block_tasks.c.task_id)
         .join(TimeBlock, TimeBlock.id == time_block_tasks.c.time_block_id)
@@ -148,8 +148,8 @@ async def _load_unscheduled_tasks(
             or_(
                 (Task.scheduled_date.is_(None))
                 & (Task.status.in_(["pending_review", "confirmed"])),
-                Task.due_date < today,
-                Task.scheduled_date < today,
+                Task.due_date < for_today,
+                Task.scheduled_date < for_today,
             ),
         )
         .order_by(Task.priority.asc(), Task.due_date.asc().nulls_last())
@@ -198,12 +198,12 @@ async def _evaluate_guidelines(
         return results
 
     from app.ai.guideline_evaluator import audit_generic_reality
-    from app.ai.llm import LiteLLMClient
+    from app.ai.llm import get_llm_client
     from app.config import settings
     from app.domains.planner.schemas import RuleViolation
     from app.domains.sleep.models import SleepLog
 
-    llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+    llm = get_llm_client(model=settings.simple_model)
     sleep_log_result = await db.execute(
         select(SleepLog).where(SleepLog.user_id == user_id, SleepLog.date == d)
     )

@@ -21,6 +21,7 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 - **Recurring slots do not link tasks in v1** (see `frontend/src/components/SlotFormFields.tsx`).
 - Completion is **witness-first**: gold fill + one witness line, momentum on Progress only. No streaks, points, or currency. See `docs/adr/0006-witness-first-momentum.md`.
 - PATCH updates are restricted to `_UPDATABLE_FIELDS` (title, starts_at, ends_at, block_type, effort_category, notes).
+- Day bucketing goes through the user-local clock (`app.core.time`); slot writes declare `dayPlan` / `momentum` / `tasks` effects through `write_effect(EffectResource.*)`; guideline evaluation and learning extraction build their client with `get_llm_client()`.
 
 ## Endpoints (`/api/planner`)
 

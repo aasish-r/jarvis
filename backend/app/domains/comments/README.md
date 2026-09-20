@@ -10,6 +10,11 @@ Owns per-task comments and their image attachments, including the direct-to-GCS 
 - `storage.py` — GCS wrapper: signed upload/view URLs, stat, delete.
 - `router.py` — HTTP surface mounted at `/api`.
 
+Comment writes declare the `comments` Effect through the typed seam
+(`write_effect(EffectResource.comments)`); the resource was added by the Phase 1
+sweep (ADR-0007 amendment) so these writes are no longer invisible to the
+client cache.
+
 ## Model and invariants
 
 - `TaskComment` stores `task_id`, `user_id`, nullable `body`, `source` (`web | telegram_reply | telegram_ai`), optional `source_message_id`, and `ai_confidence`.
@@ -32,6 +37,7 @@ Owns per-task comments and their image attachments, including the direct-to-GCS 
 - All bytes flow browser/Telegram ↔ GCS via short-lived signed URLs; the FastAPI process never holds image data.
 - `storage.py` signs locally with key-file credentials, but on GCE metadata credentials routes signing through the IAM `signBlob` API (`service_account_email` + `access_token`).
 - `create_comment` is also called by the task action materializer (default source `telegram_ai`); `create_telegram_attachment` lets the Telegram photo-ingest pipeline create already-uploaded detached rows.
+- Every persisted comment/attachment write (comment create/update/delete, attachment register/finalize, Telegram attachment create) declares `EffectResource.comments`.
 
 ## Frontend
 

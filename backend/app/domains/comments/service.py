@@ -4,6 +4,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import EffectResource, write_effect
 from app.domains.comments import storage
 from app.domains.comments.models import CommentAttachment, TaskComment
 from app.domains.health.models import HealthOccurrenceAttachment
@@ -74,6 +75,7 @@ async def create_comment(
         await db.flush()
 
     await db.refresh(c)
+    write_effect(EffectResource.comments)
     logger.info("Comment created id=%s task=%s user=%s source=%s", c.id, task_id, user_id, source)
     return c
 
@@ -88,6 +90,7 @@ async def update_comment(db: AsyncSession, user_id: str, comment_id: str, body: 
     c.body = body
     await db.flush()
     await db.refresh(c)
+    write_effect(EffectResource.comments)
     return c
 
 
@@ -111,6 +114,7 @@ async def delete_comment(db: AsyncSession, user_id: str, comment_id: str) -> Non
 
     await db.delete(c)
     await db.flush()
+    write_effect(EffectResource.comments)
 
 
 async def register_attachment_for_upload(
@@ -142,6 +146,7 @@ async def register_attachment_for_upload(
     )
     db.add(a)
     await db.flush()
+    write_effect(EffectResource.comments)
     return a
 
 
@@ -168,6 +173,7 @@ async def finalize_attachment(
     a.uploaded = True
     await db.flush()
     await db.refresh(a)
+    write_effect(EffectResource.comments)
     return a
 
 
@@ -198,6 +204,7 @@ async def create_telegram_attachment(
     )
     db.add(a)
     await db.flush()
+    write_effect(EffectResource.comments)
     return a
 
 

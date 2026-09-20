@@ -532,7 +532,7 @@ async def generate_ai_plan(
     a valid plan).
     """
     from app.ai.day_planner import DayPlanner
-    from app.ai.llm import LiteLLMClient
+    from app.ai.llm import get_llm_client
     from app.config import settings
 
     # Parse date (default to user's today)
@@ -551,7 +551,7 @@ async def generate_ai_plan(
     day_plan = await compute_day(db, current_user.id, d)
 
     # Instantiate planner and generate
-    llm = LiteLLMClient(model=settings.planning_model, api_key=settings.llm_api_key)
+    llm = get_llm_client(model=settings.planning_model)
     day_planner = DayPlanner(llm)
 
     try:
