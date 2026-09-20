@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { listBoardTasks } from "../api/tasks";
+import { queryKeys } from "../lib/queryKeys";
 import type { BoardTasks } from "../types/tasks";
 
 const EMPTY_BOARD: BoardTasks = {
@@ -11,33 +12,19 @@ const EMPTY_BOARD: BoardTasks = {
   skipped: [],
 };
 
+/**
+ * The board is a plain React Query entry. Server-declared `tasks` effects
+ * invalidate `queryKeys.tasks.board()`, so callers never refresh it by hand.
+ */
 export function useBoardTasks() {
-  const [board, setBoard] = useState<BoardTasks>(EMPTY_BOARD);
-  const [loading, setLoading] = useState(true);
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: queryKeys.tasks.board(),
+    queryFn: listBoardTasks,
+  });
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listBoardTasks();
-      setBoard(data);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    listBoardTasks()
-      .then((data) => {
-        if (!cancelled) setBoard(data);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return { board, setBoard, loading, refresh };
+  return {
+    board: data ?? EMPTY_BOARD,
+    loading: isLoading,
+    refresh: refetch,
+  };
 }

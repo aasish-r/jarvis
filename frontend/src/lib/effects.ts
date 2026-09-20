@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { queryKeys } from "./queryKeys";
 
 /**
  * Server-declared data effects.
@@ -7,39 +8,55 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
  * ``resource:identity`` tokens. The server never knows a query key; this module
  * is the single place that maps a resource to the keys it owns. Components and
  * hooks stop hand-writing invalidation and rely on the declaration instead.
+ *
+ * Keys come from the typed factories in `lib/queryKeys.ts`, so a resource and
+ * the keys it invalidates can never drift apart.
  */
 type KeyFactory = (identity?: string) => QueryKey[];
 
 export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
-  dayPlan: (id) => (id ? [["dayPlan", id]] : [["dayPlan"]]),
-  momentum: (id) => (id ? [["momentum", id]] : [["momentum"]]),
-  tasks: () => [["weekTasks"], ["backlog"], ["openTasks"], ["insights"]],
-  goals: () => [["goals"]],
-  ideas: () => [["ideas"], ["ideaLists"]],
-  progress: () => [["progress", "transformation-calendar"]],
-  fitness: () => [["fitness"]],
+  dayPlan: (id) => (id ? [queryKeys.dayPlan(id)] : [queryKeys.dayPlan()]),
+  momentum: (id) =>
+    id ? [queryKeys.momentum(id)] : [queryKeys.momentum()],
+  tasks: () => [
+    queryKeys.tasks.weekTasks(),
+    queryKeys.tasks.backlog(),
+    queryKeys.tasks.openTasks(),
+    queryKeys.tasks.insights(),
+    queryKeys.tasks.board(),
+  ],
+  goals: () => [queryKeys.goals()],
+  ideas: () => [queryKeys.ideas.list(), queryKeys.ideas.lists()],
+  progress: () => [queryKeys.progress.transformationCalendar()],
+  fitness: () => [queryKeys.fitness.all()],
   suggestions: () => [
-    ["suggestions"],
-    ["suggestionsCount"],
-    ["planningSuggestions"],
+    queryKeys.suggestions.list(),
+    queryKeys.suggestions.count(),
+    queryKeys.suggestions.planning(),
   ],
   journal: () => [
-    ["journal-reflections"],
-    ["weekly-summary", "history"],
-    ["monthly-reflections", "history"],
-    ["entryDates"],
+    queryKeys.journal.reflections(),
+    queryKeys.journal.weeklySummaries(),
+    queryKeys.journal.monthlyReflections(),
+    queryKeys.journal.entryDates(),
   ],
-  conversation: () => [["conversation"]],
-  health: () => [["health"], ["health-connect"]],
-  wellbeing: () => [["wellbeing"]],
-  notifications: () => [["notificationInbox"], ["notifications", "channels"]],
-  gcal: () => [["gcal"]],
-  settings: () => [["settings"]],
-  profile: () => [["profile"]],
-  learnings: () => [["learnings"], ["learning"]],
-  guidelines: () => [["guidelines", "active"]],
-  limitations: () => [["limitations", "open"]],
-  mental: () => [["mental"]],
+  conversation: () => [queryKeys.conversation()],
+  health: () => [queryKeys.health.all(), queryKeys.health.connect()],
+  wellbeing: () => [queryKeys.wellbeing.all()],
+  notifications: () => [
+    queryKeys.notifications.inbox(),
+    queryKeys.notifications.channels(),
+  ],
+  gcal: () => [queryKeys.gcal.all()],
+  settings: () => [queryKeys.settings()],
+  profile: () => [queryKeys.profile()],
+  learnings: () => [
+    queryKeys.learnings.list(),
+    queryKeys.learnings.detail(),
+  ],
+  guidelines: () => [queryKeys.guidelines()],
+  limitations: () => [queryKeys.limitations()],
+  mental: () => [queryKeys.mental.all()],
 };
 
 /** Split a comma-separated header value into clean tokens. */

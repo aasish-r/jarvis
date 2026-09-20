@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import type { QueryKey } from "@tanstack/react-query";
+import { queryClient } from "../lib/queryClient";
 import type { ProposedDayPlan } from "../types/planner";
 
 // ---- State shape ----
@@ -15,30 +17,50 @@ const EMPTY_STATE: ProposalState = {
   generatedAt: null,
 };
 
-// ---- Internal state + listeners ----
+// The proposal is client-owned state, so it lives in the query cache under its
+// own resource rather than in bespoke module state. It has no fetcher; the
+// query is a cache entry the store and its consumers read and write.
+const RESOURCE = "aiPlanProposal";
+queryClient.setQueryDefaults([RESOURCE], {
+  gcTime: Infinity,
+  staleTime: Infinity,
+});
 
-let state: ProposalState = { ...EMPTY_STATE };
-const listeners = new Set<() => void>();
+let identity: { userId: string; date: string } | null = null;
 
-// Track current localStorage key for persistence
-let currentKey: string | null = null;
-
-function emit() {
-  listeners.forEach((l) => l());
+function keyOf(userId: string, date: string): QueryKey {
+  return [RESOURCE, userId, date];
 }
 
-function persist() {
-  if (currentKey) {
-    try {
-      localStorage.setItem(currentKey, JSON.stringify(state));
-    } catch {
-      // localStorage full or unavailable — silently skip
-    }
-  }
+function currentKey(): QueryKey | null {
+  return identity ? keyOf(identity.userId, identity.date) : null;
 }
 
 function storageKey(userId: string, date: string): string {
   return `jarvis_plan_proposal_${userId}_${date}`;
+}
+
+function read(key: QueryKey): ProposalState {
+  return queryClient.getQueryData<ProposalState>(key) ?? EMPTY_STATE;
+}
+
+function write(key: QueryKey, next: ProposalState) {
+  queryClient.setQueryData(key, next);
+  if (!identity) return;
+  try {
+    localStorage.setItem(
+      storageKey(identity.userId, identity.date),
+      JSON.stringify(next),
+    );
+  } catch {
+    // localStorage full or unavailable — silently skip
+  }
+}
+
+function update(mutate: (state: ProposalState) => ProposalState) {
+  const key = currentKey();
+  if (!key) return;
+  write(key, mutate(read(key)));
 }
 
 // ---- Public store API ----
@@ -50,111 +72,104 @@ export const proposalStore = {
     for (let i = 0; i < proposal.blocks.length; i++) {
       blockStatuses[i] = "pending";
     }
-    state = {
+    update(() => ({
       proposal,
       blockStatuses,
       generatedAt: new Date().toISOString(),
-    };
-    persist();
-    emit();
+    }));
   },
 
   acceptBlock(index: number) {
-    if (state.proposal && index in state.blockStatuses) {
-      state = {
+    update((state) => {
+      if (!state.proposal || !(index in state.blockStatuses)) return state;
+      return {
         ...state,
         blockStatuses: { ...state.blockStatuses, [index]: "accepted" },
       };
-      persist();
-      emit();
-    }
+    });
   },
 
   rejectBlock(index: number) {
-    if (state.proposal && index in state.blockStatuses) {
-      state = {
+    update((state) => {
+      if (!state.proposal || !(index in state.blockStatuses)) return state;
+      return {
         ...state,
         blockStatuses: { ...state.blockStatuses, [index]: "rejected" },
       };
-      persist();
-      emit();
-    }
+    });
   },
 
   approveAll() {
-    if (state.proposal) {
+    update((state) => {
+      if (!state.proposal) return state;
       const updated: Record<number, "pending" | "accepted" | "rejected"> = {
         ...state.blockStatuses,
       };
       for (const key of Object.keys(updated)) {
-        if (updated[Number(key)] === "pending") {
-          updated[Number(key)] = "accepted";
-        }
+        if (updated[Number(key)] === "pending") updated[Number(key)] = "accepted";
       }
-      state = { ...state, blockStatuses: updated };
-      persist();
-      emit();
-    }
+      return { ...state, blockStatuses: updated };
+    });
   },
 
   rejectAll() {
-    if (state.proposal) {
+    update((state) => {
+      if (!state.proposal) return state;
       const updated: Record<number, "pending" | "accepted" | "rejected"> = {
         ...state.blockStatuses,
       };
       for (const key of Object.keys(updated)) {
-        if (updated[Number(key)] === "pending") {
-          updated[Number(key)] = "rejected";
-        }
+        if (updated[Number(key)] === "pending") updated[Number(key)] = "rejected";
       }
-      state = { ...state, blockStatuses: updated };
-      persist();
-      emit();
-    }
+      return { ...state, blockStatuses: updated };
+    });
   },
 
   clear() {
-    state = { ...EMPTY_STATE };
-    if (currentKey) {
+    for (const query of queryClient
+      .getQueryCache()
+      .findAll({ queryKey: [RESOURCE] })) {
+      queryClient.removeQueries({ queryKey: query.queryKey });
+    }
+    if (identity) {
       try {
-        localStorage.removeItem(currentKey);
+        localStorage.removeItem(storageKey(identity.userId, identity.date));
       } catch {
         // ignore
       }
     }
-    emit();
+    identity = null;
   },
 
   hydrate(userId: string, date: string) {
-    currentKey = storageKey(userId, date);
+    identity = { userId, date };
+    const key = keyOf(userId, date);
     try {
-      const raw = localStorage.getItem(currentKey);
+      const raw = localStorage.getItem(storageKey(userId, date));
       if (raw) {
         const parsed = JSON.parse(raw) as ProposalState;
         if (parsed.proposal && parsed.blockStatuses) {
-          state = parsed;
-          emit();
+          queryClient.setQueryData(key, parsed);
           return;
         }
       }
     } catch {
       // corrupted data — start fresh
     }
-    state = { ...EMPTY_STATE };
-    emit();
+    queryClient.setQueryData(key, EMPTY_STATE);
   },
 
   setKey(userId: string, date: string) {
-    currentKey = storageKey(userId, date);
+    identity = { userId, date };
   },
 
-  getSnapshot: () => state,
+  getSnapshot: (): ProposalState => {
+    const key = currentKey();
+    return key ? read(key) : EMPTY_STATE;
+  },
 
   subscribe: (listener: () => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+    return queryClient.getQueryCache().subscribe(() => listener());
   },
 };
 

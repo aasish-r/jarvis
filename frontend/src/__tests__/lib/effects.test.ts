@@ -29,6 +29,7 @@ describe("applyEffects", () => {
     expect(keys).toContainEqual(["dayPlan", "2026-09-16"]);
     expect(keys).toContainEqual(["backlog"]);
     expect(keys).toContainEqual(["openTasks"]);
+    expect(keys).toContainEqual(["board"]);
   });
 
   it("invalidates the whole namespace when no identity is given", async () => {
