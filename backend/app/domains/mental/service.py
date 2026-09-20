@@ -4,6 +4,7 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cross_domain_reads import YOUTUBE_ANDROID, YOUTUBE_WEB, source_label
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.owner_scoped import OwnerScopedResource
@@ -11,6 +12,7 @@ from app.core.time import today
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.models import MentalFitnessLog, MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.planner.service import list_slots_for_day
+from app.domains.wellbeing.service import planner_day_wellbeing
 from app.domains.wellbeing.service import summary as wellbeing_summary
 
 _mental_logs = OwnerScopedResource(MentalFitnessLog, label="Mental fitness log")
@@ -32,26 +34,6 @@ _INTENT_MARKERS = (
     "planning to ",
 )
 
-_ANDROID_APP_LABELS = {
-    "com.instagram.android": "Instagram",
-    "com.twitter.android": "X",
-    "com.reddit.frontpage": "Reddit",
-    "com.zhiliaoapp.musically": "TikTok",
-    "com.facebook.katana": "Facebook",
-    "org.telegram.messenger": "Telegram",
-    "com.snapchat.android": "Snapchat",
-    "com.whatsapp": "WhatsApp",
-    "com.google.android.youtube": "YouTube",
-    "com.netflix.mediaclient": "Netflix",
-    "com.spotify.music": "Spotify",
-    "com.google.android.apps.magazines": "Google News",
-    "flipboard.app": "Flipboard",
-    "com.linkedin.android": "LinkedIn",
-    "com.slack": "Slack",
-}
-
-_YOUTUBE_WEB = "youtube.com"
-_YOUTUBE_ANDROID = "com.google.android.youtube"
 _FOCUS_TARGET_RE = re.compile(
     r"(?=.*\b(?:focus(?:ed)?|deep work)\b)"
     r".*?\b(?P<amount>\d+)\s*(?P<unit>h(?:ours?)?|m(?:in(?:ute)?s?)?)\b",
@@ -78,25 +60,10 @@ def parse_daily_focus_target(text: str) -> int | None:
     return amount * 60 if match["unit"].lower().startswith("h") else amount
 
 
-def _source_label(item: dict) -> str:
-    domain = item.get("domain")
-    if domain:
-        if str(domain).lower() == _YOUTUBE_WEB:
-            return "YouTube"
-        return str(domain)
-    package = item.get("app_package") or ""
-    if package.lower() == _YOUTUBE_ANDROID:
-        return "YouTube"
-    if package in _ANDROID_APP_LABELS:
-        return _ANDROID_APP_LABELS[package]
-    friendly = package.rsplit(".", 1)[-1].replace("_", " ").strip()
-    return friendly.title() if friendly else "Unknown app"
-
-
 def _source_bucket_key(item: dict) -> str:
     domain = str(item.get("domain") or "").lower()
     package = str(item.get("app_package") or "").lower()
-    if domain == _YOUTUBE_WEB or package == _YOUTUBE_ANDROID:
+    if domain == YOUTUBE_WEB or package == YOUTUBE_ANDROID:
         return "youtube"
     if domain:
         return f"domain:{domain}"
@@ -428,7 +395,7 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
         bucket = top_distractions_by_key.setdefault(
             key,
             {
-                "label": _source_label(item),
+                "label": source_label(item),
                 "opens": 0,
                 "active_minutes": 0,
             },
@@ -467,7 +434,6 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
 
 async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks: int = 2) -> dict:
     from app.domains.mental.coach_service import get_focus_coach
-    from app.domains.wellbeing.service import planner_day_wellbeing
 
     focus_summary = await get_focus_summary(db, user_id, day)
     _, guidelines = await list_focus_guideline_evidence(
@@ -481,7 +447,7 @@ async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks
     for item in day_wellbeing.get("by_domain", []):
         key = _source_bucket_key(item)
         source = sources.setdefault(
-            key, {"label": _source_label(item), "opens": 0, "active_minutes": 0}
+            key, {"label": source_label(item), "opens": 0, "active_minutes": 0}
         )
         source["opens"] += int(item.get("opens", 0))
         source["active_minutes"] += _minutes(int(item.get("active_seconds", 0)))

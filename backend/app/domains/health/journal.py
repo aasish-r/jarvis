@@ -3,12 +3,12 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cross_domain_reads import Suggestion
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.domains.health.models import HealthOccurrence
 from app.domains.health.occurrences import create_occurrence
 from app.domains.health.schemas import HealthOccurrenceCreate, HealthSuggestionConfirmRequest
-from app.domains.suggestions.models import Suggestion
 
 HEALTH_SUGGESTION_DOMAINS = {
     "physical_health_issue": "physical",
