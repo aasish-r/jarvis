@@ -6,8 +6,8 @@ Owns sleep logs (`SleepLog`): bed/wake times, quality score, naps, and notes. Th
 
 - `models.py` — `SleepLog`.
 - `schemas.py` — create/update/response models.
-- `service.py` — thin `OwnerScopedResource` CRUD wrappers plus `list_recent_sleep_logs`.
-- `router.py` — HTTP surface, mounted at `/api/sleep`.
+- `service.py` — owns the `sleep_logs` `OwnerScopedResource` (which declares the `sleep` Effect) and the capability-facing get/create/delete plus `list_recent_sleep_logs` wrappers.
+- `router.py` — HTTP surface built by `app.core.resource_router.owned_resource_router`, mounted at `/api/sleep`.
 
 ## Model and invariants
 
@@ -24,7 +24,7 @@ Owns sleep logs (`SleepLog`): bed/wake times, quality score, naps, and notes. Th
 ## Behavior and gotchas
 
 - Routes do not call `db.commit()` explicitly; persistence relies on `get_db()` committing at request end.
-- Every create/update/delete declares `write_effect(EffectResource.sleep)` so clients are told sleep data went stale.
+- Every create/update/delete declares the `sleep` Effect: the `sleep_logs` resource emits it, so the router factory and the capability wrappers share one declaration.
 - `list_recent_sleep_logs` is not exposed by the router; it is consumed by the AI capability layer (`app/ai/capabilities/sleep.py`). Its window is anchored on the user-local date (`app.core.time.today`). Other domains read `SleepLog` directly (planner `compute_day`, journal, suggestions).
 
 ## Frontend

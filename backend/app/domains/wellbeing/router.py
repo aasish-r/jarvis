@@ -15,29 +15,26 @@ No-auth (the code itself authorizes):
 Device-token authed (extension data plane):
   POST /api/wellbeing/events
   GET  /api/wellbeing/config
+
+All ORM access lives in ``service.py``; this module only validates HTTP input,
+maps domain errors to status codes, and commits.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
-from app.core.effects import EffectResource, write_effect
 from app.core.models import User
 from app.domains.wellbeing import linking
 from app.domains.wellbeing.auth import get_device_from_token
-from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.ingest import ingest_events
-from app.domains.wellbeing.models import (
-    WellbeingDevice,
-    WellbeingTrackedDomain,
-)
+from app.domains.wellbeing.models import WellbeingDevice
 from app.domains.wellbeing.rollups import recompute_rollups_for_dates
 from app.domains.wellbeing.schemas import (
     ConfigResponse,
@@ -51,7 +48,13 @@ from app.domains.wellbeing.schemas import (
     TrackedDomainResponse,
     TrackedDomainUpsert,
 )
+from app.domains.wellbeing.service import delete_tracked_domain as delete_tracked_domain_service
+from app.domains.wellbeing.service import list_devices as list_devices_service
+from app.domains.wellbeing.service import list_tracked_domains as list_tracked_domains_service
+from app.domains.wellbeing.service import revoke_device as revoke_device_service
 from app.domains.wellbeing.service import summary as compute_summary
+from app.domains.wellbeing.service import tracked_web_domains as tracked_web_domains_service
+from app.domains.wellbeing.service import upsert_tracked_domain as upsert_tracked_domain_service
 from app.domains.wellbeing.service import wipe_user_data
 
 logger = logging.getLogger(__name__)
@@ -96,12 +99,7 @@ async def list_devices_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(WellbeingDevice)
-        .where(WellbeingDevice.user_id == current_user.id)
-        .order_by(WellbeingDevice.created_at.desc())
-    )
-    return [DeviceResponse.model_validate(d) for d in result.scalars().all()]
+    return await list_devices_service(db, current_user.id)
 
 
 @router.delete("/devices/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -110,18 +108,8 @@ async def revoke_device_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(WellbeingDevice).where(
-            WellbeingDevice.id == device_id, WellbeingDevice.user_id == current_user.id
-        )
-    )
-    device = result.scalar_one_or_none()
-    if device is None:
+    if not await revoke_device_service(db, current_user.id, device_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
-    if device.revoked_at is None:
-        device.revoked_at = datetime.now(UTC)
-        await db.flush()
-    write_effect(EffectResource.wellbeing)
     await db.commit()
     return None
 
@@ -135,12 +123,7 @@ async def list_domains_route(
     db: AsyncSession = Depends(get_db),
     kind: str | None = Query(default=None, description="Filter by kind: 'web' or 'android'"),
 ):
-    stmt = select(WellbeingTrackedDomain).where(WellbeingTrackedDomain.user_id == current_user.id)
-    if kind is not None:
-        stmt = stmt.where(WellbeingTrackedDomain.kind == kind)
-    stmt = stmt.order_by(WellbeingTrackedDomain.domain.asc())
-    result = await db.execute(stmt)
-    return [TrackedDomainResponse.model_validate(d) for d in result.scalars().all()]
+    return await list_tracked_domains_service(db, current_user.id, kind)
 
 
 @router.post("/domains", response_model=TrackedDomainResponse)
@@ -149,75 +132,12 @@ async def upsert_domain_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if payload.app_package is not None:
-        # Android package upsert: lookup by (user_id, kind='android', app_package)
-        app_pkg = payload.app_package.strip().lower()
-        if not app_pkg:
-            raise HTTPException(status_code=400, detail="app_package required")
-        result = await db.execute(
-            select(WellbeingTrackedDomain).where(
-                WellbeingTrackedDomain.user_id == current_user.id,
-                WellbeingTrackedDomain.kind == "android",
-                WellbeingTrackedDomain.app_package == app_pkg,
-            )
-        )
-        row = result.scalar_one_or_none()
-        if row is None:
-            row = WellbeingTrackedDomain(
-                user_id=current_user.id,
-                kind="android",
-                app_package=app_pkg,
-                category=payload.category or classify(app_package=app_pkg),
-                enabled=payload.enabled if payload.enabled is not None else True,
-                capture_titles=(
-                    payload.capture_titles if payload.capture_titles is not None else False
-                ),
-            )
-            db.add(row)
-        else:
-            if payload.category is not None:
-                row.category = payload.category
-            if payload.enabled is not None:
-                row.enabled = payload.enabled
-            if payload.capture_titles is not None:
-                row.capture_titles = payload.capture_titles
-    else:
-        # Web domain upsert: lookup by (user_id, kind='web', domain)
-        domain = payload.domain.strip().lower()
-        if not domain:
-            raise HTTPException(status_code=400, detail="domain required")
-        result = await db.execute(
-            select(WellbeingTrackedDomain).where(
-                WellbeingTrackedDomain.user_id == current_user.id,
-                WellbeingTrackedDomain.kind == "web",
-                WellbeingTrackedDomain.domain == domain,
-            )
-        )
-        row = result.scalar_one_or_none()
-        if row is None:
-            row = WellbeingTrackedDomain(
-                user_id=current_user.id,
-                kind="web",
-                domain=domain,
-                category=payload.category or categorize(domain),
-                enabled=payload.enabled if payload.enabled is not None else True,
-                capture_titles=(
-                    payload.capture_titles if payload.capture_titles is not None else True
-                ),
-            )
-            db.add(row)
-        else:
-            if payload.category is not None:
-                row.category = payload.category
-            if payload.enabled is not None:
-                row.enabled = payload.enabled
-            if payload.capture_titles is not None:
-                row.capture_titles = payload.capture_titles
-    await db.flush()
-    await db.refresh(row)
-    write_effect(EffectResource.wellbeing)
+    try:
+        row = await upsert_tracked_domain_service(db, current_user.id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     await db.commit()
-    return TrackedDomainResponse.model_validate(row)
+    return row
 
 
 @router.delete("/domains/{domain}", status_code=status.HTTP_204_NO_CONTENT)
@@ -226,22 +146,8 @@ async def delete_domain_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    domain_norm = domain.strip().lower()
-    result = await db.execute(
-        select(WellbeingTrackedDomain).where(
-            WellbeingTrackedDomain.user_id == current_user.id,
-            or_(
-                WellbeingTrackedDomain.domain == domain_norm,
-                WellbeingTrackedDomain.app_package == domain_norm,
-            ),
-        )
-    )
-    row = result.scalar_one_or_none()
-    if row is None:
+    if not await delete_tracked_domain_service(db, current_user.id, domain):
         raise HTTPException(status_code=404, detail="Domain not tracked")
-    await db.delete(row)
-    await db.flush()
-    write_effect(EffectResource.wellbeing)
     await db.commit()
     return None
 
@@ -267,16 +173,8 @@ async def get_config_route(
     device: WellbeingDevice = Depends(get_device_from_token),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(WellbeingTrackedDomain).where(
-            WellbeingTrackedDomain.user_id == device.user_id,
-            WellbeingTrackedDomain.enabled.is_(True),
-            WellbeingTrackedDomain.kind == "web",
-        )
-    )
-    domains = [r.domain for r in result.scalars().all() if r.domain]
     return ConfigResponse(
-        tracked_domains=domains,
+        tracked_domains=await tracked_web_domains_service(db, device.user_id),
         flush_interval_seconds=900,
         capture_titles=True,
         capture_incognito=False,

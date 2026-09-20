@@ -11,8 +11,8 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 - `ingest.py` — validates against the user's allowlist, drops titles when `capture_titles=False`, persists events.
 - `rollups.py` — idempotent per-`(user, date)` recompute; web and Android active-seconds pairing.
 - `classifier.py` — domain/package → category default maps (`social`, `entertainment`, `news`, `professional`, `other`) plus seed lists.
-- `service.py` — read-side `summary()`, `planner_day_wellbeing()`, `wipe_user_data()`.
-- `router.py` — HTTP surface, mounted at `/api/wellbeing`.
+- `service.py` — read-side `summary()`, `planner_day_wellbeing()`, `wipe_user_data()`, plus the device and tracked-domain CRUD helpers the router calls.
+- `router.py` — HTTP surface, mounted at `/api/wellbeing`; all ORM access lives in `service.py`.
 
 ## Model and invariants
 
