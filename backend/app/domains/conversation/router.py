@@ -9,13 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import trust
 from app.ai.assistant import (
-    CONFIRMATION_COMPONENT_ID,
     AssistantEvent,
+    confirmation_view,
     get_assistant_llm,
     stream_turn,
 )
 from app.ai.capabilities import get_capability_registry, get_view_component_spec
-from app.ai.capabilities.contract import ViewReference
 from app.ai.capabilities.planner import session_resolution_view
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
@@ -259,15 +258,7 @@ async def invoke_action_route(
 
     if outcome.outcome is trust.TrustOutcome.staged:
         pending = outcome.pending
-        view = ViewReference(
-            component_id=CONFIRMATION_COMPONENT_ID,
-            title="Confirm action",
-            params={
-                "pending_action_id": pending.id,
-                "capability": pending.capability_name,
-                "summary": pending.summary,
-            },
-        )
+        view = confirmation_view(pending)
         return InvokeActionResponse(
             status="pending",
             pending_action_id=pending.id,
