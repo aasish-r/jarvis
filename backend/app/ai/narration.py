@@ -96,7 +96,9 @@ async def aggregate_day(db: AsyncSession, user_id: str, day: date) -> dict:
 
         slots = await list_slots_for_day(db, user_id, day)
         focus_blocks = [
-            (slot.starts_at, slot.ends_at) for slot in slots if slot.block_type in {"focus", "task"}
+            (slot.starts_at, slot.ends_at)
+            for slot in slots
+            if slot.block_type in {"focus", "task"} and slot.ends_at is not None
         ]
         wellbeing = await wellbeing_summary(db, user_id, day, day, focus_blocks=focus_blocks)
         if wellbeing["totals"]["active_seconds"] > 0:

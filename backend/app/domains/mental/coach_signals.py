@@ -142,6 +142,7 @@ async def detect_top_rupture_source(
             TimeBlock.block_type.in_(FOCUS_BLOCK_TYPES),
             TimeBlock.starts_at >= _start_of_day(start),
             TimeBlock.starts_at < _end_exclusive(end),
+            TimeBlock.ends_at.is_not(None),
         )
     )
     focus_blocks = [(starts_at, ends_at) for starts_at, ends_at in rows.all()]

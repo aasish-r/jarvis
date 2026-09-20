@@ -100,6 +100,13 @@ def _canonical_source_label_for_event(event: WellbeingEvent) -> str:
     return _mental_source_label({"domain": event.domain, "app_package": event.app_package})
 
 
+def _closed_focus_blocks(
+    focus_blocks: list[tuple[datetime, datetime | None]] | None,
+) -> list[tuple[datetime, datetime]]:
+    """Drop blocks without an end (in-progress sessions) so overlap/compliance math is defined."""
+    return [(start, end) for start, end in (focus_blocks or []) if end is not None]
+
+
 def _segment_overlaps_focus(
     start_dt: datetime, end_dt: datetime, focus_blocks: list[tuple[datetime, datetime]]
 ) -> bool:
@@ -186,10 +193,10 @@ async def planner_day_wellbeing(
     user_id: str,
     day: date,
     *,
-    focus_blocks: list[tuple[datetime, datetime]] | None = None,
+    focus_blocks: list[tuple[datetime, datetime | None]] | None = None,
 ) -> dict:
     start_dt, end_dt = await day_bounds(db, user_id, day)
-    focus_blocks = focus_blocks or []
+    focus_blocks = _closed_focus_blocks(focus_blocks)
 
     result = await db.execute(
         select(WellbeingEvent)
@@ -452,10 +459,11 @@ async def summary(
     end: date,
     *,
     group_by: str | None = None,  # accepted but informational; output always covers all groupings
-    focus_blocks: list[tuple[datetime, datetime]] | None = None,
+    focus_blocks: list[tuple[datetime, datetime | None]] | None = None,
 ) -> dict:
     """The extraction-ready boundary. Returns the summary dict per the spec."""
     start_dt, end_dt = _range_bounds(start, end)
+    focus_blocks = _closed_focus_blocks(focus_blocks)
 
     rollups_result = await db.execute(
         select(WellbeingDailyRollup).where(
