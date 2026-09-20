@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.models import User
 from app.domains.wellbeing import linking
 from app.domains.wellbeing.auth import get_device_from_token
@@ -121,7 +121,7 @@ async def revoke_device_route(
     if device.revoked_at is None:
         device.revoked_at = datetime.now(UTC)
         await db.flush()
-    emit_effect("wellbeing")
+    write_effect(EffectResource.wellbeing)
     await db.commit()
     return None
 
@@ -215,7 +215,7 @@ async def upsert_domain_route(
                 row.capture_titles = payload.capture_titles
     await db.flush()
     await db.refresh(row)
-    emit_effect("wellbeing")
+    write_effect(EffectResource.wellbeing)
     await db.commit()
     return TrackedDomainResponse.model_validate(row)
 
@@ -241,7 +241,7 @@ async def delete_domain_route(
         raise HTTPException(status_code=404, detail="Domain not tracked")
     await db.delete(row)
     await db.flush()
-    emit_effect("wellbeing")
+    write_effect(EffectResource.wellbeing)
     await db.commit()
     return None
 

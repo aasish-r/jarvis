@@ -21,7 +21,7 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 - `WellbeingDailyRollup` unique on `(user_id, date, platform, domain, app_package)`.
 - `WellbeingTrackedDomain` unique on `(user_id, kind, domain, app_package)`; `kind ∈ web | android`.
 - Pairing codes are 6 chars, 10-minute TTL, one-time (`consumed_at`). The raw token (`device_id.secret`) is returned once; only the bcrypt hash is stored.
-- Rollups bucket by the user's local day (`_day_bounds`), not UTC.
+- Rollups and the summary window bucket by the user's local day via `app.core.time.day_bounds`, not UTC.
 
 ## Endpoints (`/api/wellbeing`)
 
@@ -33,7 +33,7 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 
 - Ingest skips events whose domain/app_package has no enabled tracked entry; when the entry has `capture_titles=False` the stored `title` is `None`.
 - Android ingest additionally dedups on `(event_type, app_package, occurred_at)` per device, within the batch and against existing rows.
-- `summary()` reads `wellbeing_daily_rollups`; `by_hour` is recomputed from raw events because rollups carry no hour granularity; `group_by` is accepted but output always includes every grouping.
+- `summary()` reads `wellbeing_daily_rollups`; `by_hour` is recomputed from raw events because rollups carry no hour granularity; `group_by` is accepted but output always includes every grouping. Its UTC instant windows come from `app.core.time.day_bounds` for the requested local dates.
 - Web active-seconds pair `tab_focused` with the next terminator, clamp each session to 1800s, and use a 30s grace when no terminator arrives. Android pairs `app_focused` → `app_blurred`.
 - `POST /events` devices also enroll for FCM through notifications' `/device/enroll`, which reuses `get_device_from_token`.
 - Emits the `wellbeing` effect on ingest, tracked-domain upsert/delete, device revoke, link generation/exchange, and wipe.

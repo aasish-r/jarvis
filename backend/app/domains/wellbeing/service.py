@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy import func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.time import day_bounds
 from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.models import (
@@ -44,13 +44,6 @@ logger = logging.getLogger(__name__)
 
 TOP_DISTRACTIONS_LIMIT = 5
 TOP_TITLES_PER_DOMAIN = 3
-
-
-def _range_bounds(start: date, end: date) -> tuple[datetime, datetime]:
-    return (
-        datetime.combine(start, time(0, 0, 0), tzinfo=UTC),
-        datetime.combine(end, time(0, 0, 0), tzinfo=UTC) + timedelta(days=1),
-    )
 
 
 def _source_label_for_event(event: WellbeingEvent) -> str | None:
@@ -462,7 +455,8 @@ async def summary(
     focus_blocks: list[tuple[datetime, datetime | None]] | None = None,
 ) -> dict:
     """The extraction-ready boundary. Returns the summary dict per the spec."""
-    start_dt, end_dt = _range_bounds(start, end)
+    start_dt, _ = await day_bounds(db, user_id, start)
+    _, end_dt = await day_bounds(db, user_id, end)
     focus_blocks = _closed_focus_blocks(focus_blocks)
 
     rollups_result = await db.execute(
@@ -581,7 +575,7 @@ async def wipe_user_data(db: AsyncSession, user_id: str) -> dict:
         delete(WellbeingDevice).where(WellbeingDevice.user_id == user_id)
     )
     await db.flush()
-    emit_effect("wellbeing")
+    write_effect(EffectResource.wellbeing)
 
     counts = {
         "events": int(events_result.rowcount or 0),

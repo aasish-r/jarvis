@@ -24,13 +24,12 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.models import User
+from app.core.time import day_bounds
 from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.models import (
     WellbeingDailyRollup,
@@ -58,18 +57,6 @@ def _ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
-
-
-def _day_bounds(user_tz: ZoneInfo, d: date) -> tuple[datetime, datetime]:
-    """Return the (start_utc, end_utc) UTC instants spanning the user's local day ``d``.
-
-    Per D-10: rollups bucket events under the user's local day, not UTC. For
-    ``Asia/Kolkata`` (UTC+5:30), ``d=2026-01-16`` yields UTC ``2026-01-15T18:30:00``
-    .. ``2026-01-16T18:30:00`` — events at UTC 18:30 land in the IST Jan 16 row.
-    """
-    local_start = datetime.combine(d, time(0, 0, 0), tzinfo=user_tz)
-    local_end = local_start + timedelta(days=1)
-    return local_start.astimezone(UTC), local_end.astimezone(UTC)
 
 
 async def _category_overrides(db: AsyncSession, user_id: str) -> dict[str, str]:
@@ -174,18 +161,12 @@ async def recompute_rollups_for_dates(
     existing rollup rows for those dates and rebuilds from raw events.
 
     ``dates`` are interpreted as LOCAL dates in the user's tz (per D-10/D-12);
-    the per-day window is mapped to UTC via :func:`_day_bounds` before querying
-    raw events.
+    each local day is mapped to its UTC window through the ``app.core.time``
+    clock contract before querying raw events.
     """
     dates = list(dates)
     if not dates:
         return
-
-    # Per D-10: fetch the user's tz ONCE at function entry — the user is constant
-    # across the date loop, and we want to read users.timezone exactly once per
-    # recompute call (no per-date round-trips).
-    tz_result = await db.execute(select(User.timezone).where(User.id == user_id))
-    user_tz = ZoneInfo(tz_result.scalar_one())
 
     overrides = await _category_overrides(db, user_id)
 
@@ -198,7 +179,7 @@ async def recompute_rollups_for_dates(
     )
 
     for d in dates:
-        day_start, day_end = _day_bounds(user_tz, d)
+        day_start, day_end = await day_bounds(db, user_id, d)
         result = await db.execute(
             select(WellbeingEvent)
             .where(

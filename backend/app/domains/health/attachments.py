@@ -3,7 +3,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.comments import storage
 from app.domains.comments.models import CommentAttachment
 from app.domains.health.models import HealthOccurrence, HealthOccurrenceAttachment
@@ -75,7 +75,7 @@ async def update_attachment_metadata(
     link.caption = caption
     link.body_area_note = body_area_note
     await db.flush()
-    emit_effect("health")
+    write_effect(EffectResource.health)
     return link
 
 

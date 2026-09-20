@@ -43,7 +43,8 @@ Owns the user's health record: issues and their dated occurrences, visit briefs,
 - Writing to a merged issue raises `CannotWriteThroughMergedIssueError` → `409`; invalid date ranges → `422`.
 - Categories are inferred from keywords (`infer_health_category`) when not supplied; issue names are normalized (casefold + collapse whitespace).
 - Attachments are claimed from uploaded, unlinked comment attachments; deleting an occurrence schedules GCS object deletion via a post-commit callback.
-- Emits Effect `health` on writes; `journal.py` marks a confirmed suggestion `approved`.
+- Emits Effect `health` on writes via `write_effect(EffectResource.health)`; `journal.py` marks a confirmed suggestion `approved`.
+- `similarity.py` reads the model through an injected `LLMClient` (default `get_llm_client(model=settings.simple_model)`); quick-add extraction receives `observed_on` from `app.core.time.today` at the router boundary.
 
 ## Frontend
 

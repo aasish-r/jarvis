@@ -30,11 +30,12 @@ Owns mental-fitness logs (focus/meditation/mood sessions) and the focus system: 
 
 ## Behavior and gotchas
 
-- Mental-log writes and habit/completion writes emit `emit_effect("mental")`.
+- Mental-log writes and habit/completion writes declare the `mental` Effect via `write_effect(EffectResource.mental)`.
+- The recent-logs window and coach "today" resolve through `app.core.time` (`today(db, user_id)`), so days are the user's local days, not server-local.
 - Focus summaries read across planner (`TimeBlock`, `SessionFeedback`), wellbeing, and guidelines (`parse_daily_focus_target`).
 - Journal entries auto-complete matching habits via `complete_focus_habits_from_journal`, skipping intent-like sentences (`should`, `need to`, `tomorrow`, …).
 - Wellbeing source labels canonicalize YouTube web + Android into one "YouTube" bucket.
-- The focus coach composes suggestions with the LLM, falling back to the raw signal text on failure.
+- The focus coach composes suggestions with an injected `LLMClient` (defaulting to `get_llm_client(model=settings.simple_model)`), falling back to the raw signal text on failure.
 - `planner/compute_day.py` calls `get_reality_overlay` to attach reality data to focus blocks.
 
 ## Frontend

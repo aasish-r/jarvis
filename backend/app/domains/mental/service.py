@@ -1,12 +1,13 @@
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.owner_scoped import OwnerScopedResource
+from app.core.time import today
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.models import MentalFitnessLog, MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.planner.service import list_slots_for_day
@@ -104,11 +105,6 @@ def _source_bucket_key(item: dict) -> str:
     return "unknown"
 
 
-def _day_bounds(day: date) -> tuple[datetime, datetime]:
-    start = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
-    return start, start + timedelta(days=1)
-
-
 def _sentences(text: str) -> list[str]:
     return [s.strip(" .!?") for s in re.split(r"[.!?\n]+", text) if s.strip()]
 
@@ -193,7 +189,7 @@ async def create_focus_habit(db: AsyncSession, user_id: str, data: dict) -> Ment
     db.add(habit)
     await db.flush()
     await db.refresh(habit)
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
     return habit
 
 
@@ -210,7 +206,7 @@ async def update_focus_habit(
         habit.sort_rank = data["sort_rank"]
     await db.flush()
     await db.refresh(habit)
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
     return habit
 
 
@@ -218,7 +214,7 @@ async def delete_focus_habit(db: AsyncSession, habit: MentalFocusHabit) -> Menta
     habit.active = False
     await db.flush()
     await db.refresh(habit)
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
     return habit
 
 
@@ -259,7 +255,7 @@ async def complete_focus_habit(
         completion.source_id = source_id
         completion.evidence = evidence
     await db.flush()
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
     return completion
 
 
@@ -278,7 +274,7 @@ async def delete_focus_habit_completion(
         return False
     await db.delete(completion)
     await db.flush()
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
     return True
 
 
@@ -544,7 +540,7 @@ async def list_recent_mental_logs(
         db,
         user_id,
         days,
-        today=date.today(),
+        today=await today(db, user_id),
         where=MentalFitnessLog.status.in_(RECENT_MENTAL_STATUSES),
     )
 
@@ -555,7 +551,7 @@ async def get_mental_log(db: AsyncSession, user_id: str, log_id: str) -> MentalF
 
 async def create_mental_log(db: AsyncSession, user_id: str, data: dict) -> MentalFitnessLog:
     log = await _mental_logs.create(db, user_id, data)
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
     return log
 
 
@@ -563,10 +559,10 @@ async def update_mental_log(
     db: AsyncSession, mental_log: MentalFitnessLog, data: dict
 ) -> MentalFitnessLog:
     updated = await _mental_logs.update(db, mental_log, data)
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
     return updated
 
 
 async def delete_mental_log(db: AsyncSession, mental_log: MentalFitnessLog) -> None:
     await _mental_logs.delete(db, mental_log)
-    emit_effect("mental")
+    write_effect(EffectResource.mental)
