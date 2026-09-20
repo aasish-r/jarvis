@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Physical — day navigation &amp; page structure</title>
+<style>
+  :root{
+    --page:#faf7f2; --rail:#f6f2ea; --card:#ffffff; --chip:#f0ebe2; --edit:#fffdf9;
+    --btn:#2d2a26; --border:#e4ddd1; --soft:#f0ebe2;
+    --gold:#c89b63; --gold-soft:#d9b889; --gold-pale:#ece0cc; --gold-dark:#b3874f;
+    --red:#c25a3e; --text:#2d2a26; --secondary:#4a453d; --muted:#6b655c; --dim:#8a8379;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--page);color:var(--text);font:14px/1.55 Inter,system-ui,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:44px 24px 72px}
+  h1,h2,h3{font-family:Fraunces,Georgia,serif;font-weight:400;margin:0;line-height:1.2}
+  h1{font-size:30px;letter-spacing:-.02em}
+  h2{font-size:21px;margin-top:4px}
+  h3{font-size:16px}
+  code{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:12px;background:var(--gold-pale);border-radius:4px;padding:1px 5px;color:var(--secondary)}
+  .eyebrow{margin:0;color:var(--dim);text-transform:uppercase;letter-spacing:.13em;font-size:10px;font-weight:700}
+  .lead{max-width:760px;margin:14px 0 0;color:var(--muted);font-size:15px;line-height:1.7}
+  .lead b{color:var(--text)}
+  .sect{margin-top:56px;border-top:1px solid var(--soft);padding-top:26px}
+  .note{color:var(--muted);line-height:1.65;margin:12px 0 0;max-width:780px}
+  .muted{color:var(--muted)} .dim{color:var(--dim)}
+  .gold{color:var(--gold-dark);font-weight:600}
+
+  /* ---- section 1 map ---- */
+  table.map{width:100%;border-collapse:collapse;margin-top:20px;font-size:13px;table-layout:fixed}
+  table.map th{text-align:left;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);font-weight:700;padding:0 12px 8px 0;border-bottom:1px solid var(--border)}
+  table.map td{padding:11px 12px 11px 0;border-bottom:1px solid var(--soft);vertical-align:top;color:var(--muted)}
+  table.map td.n{width:34px;color:var(--dim);font-family:"JetBrains Mono",monospace;font-size:11px}
+  table.map td.b{width:34%;color:var(--text)}
+  table.map td.b b{font-weight:600}
+  table.map td.b small{display:block;color:var(--muted);margin-top:2px;font-size:12px;font-weight:400}
+  table.map td.s{width:110px;text-align:right;font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--dim);white-space:nowrap}
+  table.map td.s.day{color:var(--gold-dark)}
+  .swatch{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:middle}
+  .swatch.day{background:var(--gold)} .swatch.range{background:var(--dim)}
+
+  .calloutgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:26px}
+  .callout{position:relative;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px 16px 14px 48px}
+  .callout .n{position:absolute;left:14px;top:14px;width:24px;height:24px;border-radius:50%;border:1px solid var(--border);color:var(--gold-dark);display:flex;align-items:center;justify-content:center;font-family:Fraunces,serif;font-size:13px}
+  .callout b{display:block;color:var(--text);margin-bottom:3px}
+  .callout p{margin:0;color:var(--muted);line-height:1.6;font-size:13px}
+
+  /* ---- tables ---- */
+  table.pat{width:100%;border-collapse:collapse;margin-top:20px;font-size:13px}
+  table.pat th{text-align:left;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);font-weight:700;padding:0 14px 8px 0;border-bottom:1px solid var(--border)}
+  table.pat td{padding:11px 14px 11px 0;border-bottom:1px solid var(--soft);vertical-align:top;color:var(--muted)}
+  table.pat td:first-child{color:var(--text);font-weight:600;white-space:nowrap}
+
+  /* ---- section 3: device ---- */
+  .stage{display:flex;gap:34px;align-items:flex-start;margin-top:24px}
+  .device{flex:0 0 396px;background:var(--page);border:1px solid var(--border);border-radius:14px;overflow:hidden;box-shadow:0 8px 24px rgba(45,42,38,.10)}
+  .topnav{display:flex;justify-content:space-between;background:var(--rail);border-bottom:1px solid var(--soft);padding:9px 15px;font-size:11px;color:var(--muted)}
+  .topnav b{font-family:Fraunces,serif;font-weight:400;color:var(--text);font-size:13px}
+  .screen{padding:14px 15px 22px}
+  .dayhead{border-bottom:1px solid var(--soft);padding-bottom:12px;margin-bottom:14px}
+  .dayhead h1{font-size:23px}
+  .dayline{margin-top:7px;font-size:12px;color:var(--muted)}
+  .dayline b{color:var(--text)}
+  .weekstrip{display:flex;align-items:center;gap:8px;margin-top:11px}
+  .wk{border:0;background:none;color:var(--dim);font-size:15px;padding:0 2px}
+  .days{display:flex;gap:4px}
+  .day{width:31px;height:31px;border-radius:50%;border:0;background:transparent;color:var(--dim);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;position:relative;padding:0}
+  .day .dw{font-size:7px;text-transform:uppercase;letter-spacing:.05em;opacity:.75;line-height:1}
+  .day .dn{line-height:1.25}
+  .day.has{background:var(--gold-pale);color:var(--secondary)}
+  .day.today{background:var(--btn);color:var(--page);font-weight:600}
+  .day.sel{background:var(--gold);color:#fff;font-weight:600}
+  .day .mk{position:absolute;bottom:3px;width:3px;height:3px;border-radius:50%;background:var(--gold)}
+  .day.today .mk,.day.sel .mk{background:currentColor}
+
+  .cap textarea{display:block;width:100%;border:1px solid var(--border);border-radius:6px;background:var(--card);padding:9px 11px;font:inherit;font-size:13px;resize:none;color:var(--text)}
+  .caprow{display:flex;align-items:center;justify-content:space-between;margin-top:7px}
+  .caprow span{font-size:11px;color:var(--muted)}
+  .btn{border:0;border-radius:6px;background:var(--btn);color:var(--page);font-size:12px;font-weight:600;padding:6px 13px}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:16px}
+  .stat{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:9px 11px}
+  .stat .k{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim);font-weight:700}
+  .stat .v{font-size:16px;margin-top:2px}
+  .stat .s{font-size:11px;color:var(--muted)}
+  .stepsmargin{margin:8px 0 0;font-size:12px;color:var(--muted)}
+
+  .blk{margin-top:18px}
+  .blkhead{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:7px}
+  .blkhead h4{margin:0;font-family:Inter,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.11em;color:var(--dim);font-weight:700}
+  .blkhead .rng{font-size:11px;color:var(--dim)}
+  .row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;border:1px solid var(--border);border-radius:6px;background:var(--card);padding:8px 11px;font-size:13px;margin-bottom:6px}
+  .row .m{color:var(--muted);font-size:12px;white-space:nowrap}
+  .row.dash{border-style:dashed}
+  .row.dash .l{color:var(--dim);font-style:italic}
+
+  .band{margin:26px -15px 0;padding:14px 15px 4px;background:var(--rail);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  .band .bh{display:flex;align-items:baseline;justify-content:space-between}
+  .band h2{font-size:18px}
+  .band .bsub{font-size:11px;color:var(--muted);margin:3px 0 0}
+  .tog{display:inline-flex;border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  .tog span{padding:3px 9px;font-size:10px;color:var(--muted)}
+  .tog span.on{background:var(--chip);color:var(--text);font-weight:600}
+  .chart{height:96px;border:1px solid var(--border);border-radius:6px;margin-top:7px;background:repeating-linear-gradient(0deg,var(--card) 0 31px,var(--soft) 31px 32px)}
+  .heat{display:flex;gap:3px;margin-top:7px}
+  .heat .col{display:flex;flex-direction:column;gap:3px}
+  .heat i{width:10px;height:10px;border-radius:2px;background:var(--chip);display:block}
+  .heat i.a{background:var(--gold-soft)} .heat i.b{background:var(--gold)} .heat i.c{background:var(--gold-dark)}
+
+  .notes{flex:1 1 auto;display:grid;gap:13px}
+  .note2{position:relative;padding-left:38px}
+  .note2 .n{position:absolute;left:0;top:0;width:25px;height:25px;border-radius:50%;border:1px solid var(--border);background:var(--card);color:var(--gold-dark);display:flex;align-items:center;justify-content:center;font-family:Fraunces,serif;font-size:13px}
+  .note2 b{display:block;color:var(--text)}
+  .note2 p{margin:2px 0 0;color:var(--muted);line-height:1.6;font-size:13px}
+
+  /* ---- options ---- */
+  .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:22px}
+  .opt{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:16px}
+  .opt.rec{border-color:var(--gold);box-shadow:0 0 0 3px var(--gold-pale)}
+  .opt .badge{display:inline-block;border-radius:14px;padding:2px 9px;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px;background:var(--chip);color:var(--muted)}
+  .opt.rec .badge{background:var(--gold);color:#fff}
+  .opt h3{font-size:16px;margin-bottom:7px}
+  .opt p{margin:0 0 8px;font-size:13px;color:var(--muted);line-height:1.6}
+  .opt .pro{color:var(--secondary)} .opt .con{color:var(--dim)}
+
+  ul.clean{margin:14px 0 0;padding-left:18px;color:var(--muted);line-height:1.75}
+  ul.clean li{margin-bottom:6px}
+  ul.clean b{color:var(--text)}
+  .footer{margin-top:52px;border-top:1px solid var(--soft);padding-top:16px;color:var(--dim);font-size:11px;line-height:1.7}
+
+  @media (max-width:900px){
+    .stage{flex-direction:column}
+    .device{flex:0 0 auto;width:100%;max-width:420px}
+    .calloutgrid,.opts{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">Physical · day navigation · mockup for review</p>
+  <h1>Put the day at the top, put trends below</h1>
+  <p class="lead">The Physical page hides its date control at the very bottom, labelled “Pick meal date” — yet that date silently drives the stat cards, steps and workouts at the top as well. The charts in the middle ignore it entirely. This mockup reviews every block on the page, shows how common health apps avoid the tangle, and proposes one clear structure: <b>one day up top, trends in their own band</b>.</p>
+
+  <!-- ============ 1 ============ -->
+  <section class="sect">
+    <p class="eyebrow">1 — the page as it stands</p>
+    <h2>Twelve blocks, three time scopes, no page-level date</h2>
+    <p class="note">Reading <code>frontend/src/pages/Fitness.tsx</code> top to bottom. <span class="swatch day"></span>Gold follows the selected day. <span class="swatch range"></span>Grey has its own fixed or toggled range and ignores the selected day. The only date control sits inside block 12.</p>
+
+    <table class="map">
+      <thead>
+        <tr><th class="n">#</th><th class="b">Block</th><th class="s">Follows the day?</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="n">01</td><td class="b"><b>Header “Physical”</b><small>No date anywhere in it.</small></td><td class="s">—</td></tr>
+        <tr><td class="n">02</td><td class="b"><b>Profile setup banner</b><small>Conditional.</small></td><td class="s">—</td></tr>
+        <tr><td class="n">03</td><td class="b"><b>Capture box</b><small>“Log a meal, weight, workout…” — writes to the selected day.</small></td><td class="s day">yes · hidden</td></tr>
+        <tr><td class="n">04</td><td class="b"><b>Pending meal cards</b><small>Review newly captured meals.</small></td><td class="s day">yes</td></tr>
+        <tr><td class="n">05</td><td class="b"><b>Stat row — Weight / Calories / Macros / Burn</b><small>Numbers change with the day, but nothing says so.</small></td><td class="s day">yes · hidden</td></tr>
+        <tr><td class="n">06</td><td class="b"><b>Steps line</b><small>Health Connect activity.</small></td><td class="s day">yes · hidden</td></tr>
+        <tr><td class="n">07</td><td class="b"><b>Day workouts</b><small>Heading reveals the date only when it isn’t today.</small></td><td class="s day">yes · partial</td></tr>
+        <tr><td class="n">08</td><td class="b"><b>Weight trend chart</b><small>Own 30d / 90d / 1y toggles.</small></td><td class="s">30d/90d/1y</td></tr>
+        <tr><td class="n">09</td><td class="b"><b>Calorie deficit card</b><small>Fixed 7-day window.</small></td><td class="s">fixed 7d</td></tr>
+        <tr><td class="n">10</td><td class="b"><b>Diet chart</b><small>Own 7d / 30d / 90d toggles.</small></td><td class="s">7d/30d/90d</td></tr>
+        <tr><td class="n">11</td><td class="b"><b>Movement heatmap</b><small>Fixed 12 weeks.</small></td><td class="s">fixed 12w</td></tr>
+        <tr><td class="n">12</td><td class="b"><b>Meals list + the date picker</b><small>Native date input labelled “Pick meal date”.</small></td><td class="s day">yes</td></tr>
+      </tbody>
+    </table>
+
+    <div class="calloutgrid">
+      <div class="callout"><span class="n">1</span><b>The control is buried and mislabelled</b><p>To see Tuesday’s meals you scroll past six charts. “Pick meal date” implies it only touches meals, but it also changes blocks 5, 6 and 7 above it.</p></div>
+      <div class="callout"><span class="n">2</span><b>Day and range blocks are interleaved</b><p>Change the day and the top and bottom move, but the middle (08–11) stays put. The eye can’t tell which numbers belong to the chosen day.</p></div>
+      <div class="callout"><span class="n">3</span><b>No date at the top of the page</b><p>Only the meals heading (“Meals · Tue, Sep 16”) and the workouts heading carry a date. The stat row never does.</p></div>
+      <div class="callout"><span class="n">4</span><b>Capture writes to a past day silently</b><p>On a previous day, the capture box still reads “Log a meal…” and files the entry to that old date. Easy to mis-file.</p></div>
+      <div class="callout"><span class="n">5</span><b>Two date-nav idioms in one app</b><p>Planner uses a Google-Calendar-style week strip (<code>DateStrip</code>) with keyboard arrows and dots. Physical uses a raw date input; Mental uses a “Day” input. Same job, three looks.</p></div>
+      <div class="callout"><span class="n">6</span><b>Nothing shows which days have data</b><p>You can’t see at a glance whether yesterday was logged. The journal already solves this with dots on a calendar; the meal picker discards the idea.</p></div>
+    </div>
+  </section>
+
+  <!-- ============ 2 ============ -->
+  <section class="sect">
+    <p class="eyebrow">2 — how other apps handle the same page</p>
+    <h2>The near-universal rule: the day is the page, trends are a separate surface</h2>
+    <table class="pat">
+      <thead><tr><th>App</th><th>Day navigation</th><th>What follows the day</th><th>Where trends live</th></tr></thead>
+      <tbody>
+        <tr><td>MyFitnessPal</td><td>Top-of-diary strip with ←/→ and a calendar icon</td><td>Meals, exercise, water — the whole diary</td><td>Separate “Reports” area with its own range</td></tr>
+        <tr><td>Apple Fitness</td><td>Prominent date header; day scrubber</td><td>The whole Summary for that day</td><td>“Trends” tab with week/month comparison</td></tr>
+        <tr><td>Whoop</td><td>Horizontal date scroller pinned to the top</td><td>Recovery, strain, sleep for the selected day</td><td>“Trends” view with week/month/6-month toggles</td></tr>
+        <tr><td>Fitbit</td><td>Date header with back/forward</td><td>The whole Today dashboard</td><td>“Trends” tab; range chosen independently</td></tr>
+        <tr><td>Google Fit</td><td>Date at the top of the Journal view</td><td>Journal entries for that day</td><td>Separate charts surface with a range selector</td></tr>
+        <tr><td>Notion / Cron</td><td>Sticky day-week header, ←/→ keys, “Today” button</td><td>Everything in the grid</td><td>n/a</td></tr>
+      </tbody>
+    </table>
+    <p class="note"><span class="gold">Takeaway:</span> no mainstream health app mixes a single day picker into a page where some charts are day-scoped and others are range-scoped. The date sits in the header and owns the top of the page; ranges are chosen <i>inside</i> the trends surface. Jarvis already has the right primitive — the <code>DateStrip</code> week nav in the Planner — so this is mostly re-composition, not new machinery.</p>
+  </section>
+
+  <!-- ============ 3 ============ -->
+  <section class="sect">
+    <p class="eyebrow">3 — proposed layout (direction A, recommended)</p>
+    <h2>One day in the header, trends in a labelled band</h2>
+    <p class="note">The week strip becomes the page’s spine and the <i>only</i> date control. Every block that is about one day (capture, stats, activity, nutrition) sits contiguously under it. The charts move into a visually distinct “Trends” band with a one-line explanation that they don’t follow the day. Gold dot = a day with any logged data.</p>
+
+    <div class="stage">
+      <div class="device">
+        <div class="topnav"><span>Health / <b>Physical</b></span><span>Aasish ⚙</span></div>
+        <div class="screen">
+
+          <div class="dayhead">
+            <h1>Physical</h1>
+            <div class="weekstrip">
+              <button class="wk">←</button>
+              <div class="days">
+                <button class="day has"><span class="dw">M</span><span class="dn">14</span></button>
+                <button class="day has"><span class="dw">T</span><span class="dn">15</span></button>
+                <button class="day has"><span class="dw">W</span><span class="dn">16</span><span class="mk"></span></button>
+                <button class="day has"><span class="dw">T</span><span class="dn">17</span></button>
+                <button class="day has"><span class="dw">F</span><span class="dn">18</span><span class="mk"></span></button>
+                <button class="day has"><span class="dw">S</span><span class="dn">19</span></button>
+                <button class="day today sel"><span class="dw">S</span><span class="dn">20</span></button>
+              </div>
+              <button class="wk">→</button>
+            </div>
+            <div class="dayline"><b>Today · Sunday, Sep 20</b> · 1,840 kcal eaten · 1 workout</div>
+          </div>
+
+          <div class="cap">
+            <textarea rows="2" placeholder="Log a meal, weight, workout — natural language is fine."></textarea>
+            <div class="caprow"><span>Saving to <b class="gold">Sun, Sep 20</b></span><button class="btn">Capture</button></div>
+          </div>
+
+          <div class="stats">
+            <div class="stat"><div class="k">Weight</div><div class="v">78.4 kg</div><div class="s">−0.3 kg / 7d</div></div>
+            <div class="stat"><div class="k">Calories</div><div class="v">1,840 / 2,100</div><div class="s">260 under (net)</div></div>
+            <div class="stat"><div class="k">Macros</div><div class="v" style="font-size:12px">P 142 · C 180g<br>F 58 · Fib 24g</div></div>
+            <div class="stat"><div class="k">Activity burn</div><div class="v">420 kcal</div><div class="s">48 min · Run, Core</div></div>
+          </div>
+          <p class="stepsmargin">9,120 steps · Health Connect</p>
+
+          <div class="blk">
+            <div class="blkhead"><h4>Activity</h4><span class="rng">Sun, Sep 20</span></div>
+            <div class="row"><span>Run <span class="dim">7:10 AM</span></span><span class="m">32 min · 310 kcal</span></div>
+            <div class="row"><span>Core <span class="dim">7:45 AM</span></span><span class="m">16 min · 110 kcal</span></div>
+          </div>
+
+          <div class="blk">
+            <div class="blkhead"><h4>Nutrition</h4><span class="rng">Sun, Sep 20</span></div>
+            <div class="row"><span>Breakfast · 8:00 AM</span><span class="m">520 kcal</span></div>
+            <div class="row"><span>Lunch · 1:15 PM</span><span class="m">780 kcal</span></div>
+            <div class="row dash"><span class="l">Dinner — not tracked</span><span class="m">Skip</span></div>
+            <div class="row"><span>Snack · 4:30 PM</span><span class="m">540 kcal</span></div>
+          </div>
+
+          <div class="band">
+            <div class="bh"><h2>Trends</h2><span class="rng">own ranges</span></div>
+            <p class="bsub">These charts have their own ranges — they don’t follow the day above.</p>
+
+            <div class="blkhead" style="margin-top:13px"><h4>Weight</h4><span class="tog"><span class="on">30d</span><span>90d</span><span>1y</span></span></div>
+            <div class="chart"></div>
+
+            <div class="blkhead" style="margin-top:14px"><h4>Diet</h4><span class="tog"><span class="on">7d</span><span>30d</span><span>90d</span></span></div>
+            <div class="chart"></div>
+
+            <div class="blkhead" style="margin-top:14px"><h4>Deficit</h4><span class="rng">last 7d</span></div>
+            <div class="row"><span>1,540 kcal under</span><span class="m">diet 1,200 · activity 340</span></div>
+
+            <div class="blkhead" style="margin-top:14px"><h4>Movement</h4><span class="rng">12 active days · 6h</span></div>
+            <div class="heat">
+              <div class="col"><i></i><i class="a"></i><i></i><i class="b"></i><i class="a"></i></div>
+              <div class="col"><i class="a"></i><i></i><i class="b"></i><i></i><i class="c"></i></div>
+              <div class="col"><i></i><i class="b"></i><i class="a"></i><i></i><i class="a"></i></div>
+              <div class="col"><i class="a"></i><i></i><i></i><i class="b"></i><i class="a"></i></div>
+              <div class="col"><i></i><i class="a"></i><i class="b"></i><i></i><i></i></div>
+              <div class="col"><i class="b"></i><i></i><i class="a"></i><i class="c"></i><i></i></div>
+              <div class="col"><i></i><i class="a"></i><i></i><i class="a"></i><i class="b"></i></div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note2"><span class="n">1</span><b>The week strip is the only date control</b><p>Reuse <code>DateStrip</code> — the same idiom as the Planner. ←/→ moves a day (keyboard), the outer arrows move a week, and clicking the selected non-today day returns to today. “Back to today” appears only when off today.</p></div>
+        <div class="note2"><span class="n">2</span><b>A day line gives context even when scrolled</b><p>“Today · Sunday, Sep 20” — or “Tuesday, Sep 16 · 4 days ago” — plus a one-line digest. It answers “what am I editing?” without reading any heading.</p></div>
+        <div class="note2"><span class="n">3</span><b>Dots show which days have data</b><p>Derived from the same dashboard/meals payloads, or a small per-week summary read. This is the single biggest usability win over a bare date input.</p></div>
+        <div class="note2"><span class="n">4</span><b>Capture says where it will save</b><p>“Saving to Sun, Sep 20” sits next to the button. On a past day it reads the same, so a retro-log is intentional rather than a trap.</p></div>
+        <div class="note2"><span class="n">5</span><b>All day blocks are contiguous and headed with the date</b><p>Stats → steps → Activity → Nutrition. Each block carries a small “Sun, Sep 20”, so a scrolled or shared view still shows its scope.</p></div>
+        <div class="note2"><span class="n">6</span><b>Trends sit in their own warm band</b><p>A tinted rail background, a serif “Trends” heading, and one sentence: “they don’t follow the day above.” Range toggles stay per-chart. No page-level mixing.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 4 ============ -->
+  <section class="sect">
+    <p class="eyebrow">4 — options considered</p>
+    <h2>Three ways to get there</h2>
+    <div class="opts">
+      <div class="opt rec">
+        <span class="badge">Recommended</span>
+        <h3>A · Day header + trends band</h3>
+        <p>Sticky <code>DateStrip</code> header owns the day; day blocks group together; charts move into a labelled Trends band. Reuses an existing primitive.</p>
+        <p class="pro">Clear scope, one idiom, dots, keyboard nav, capture context.</p>
+        <p class="con">Reorders the page and adds a small week-summary read for dots.</p>
+      </div>
+      <div class="opt">
+        <span class="badge">Smallest</span>
+        <h3>B · Hoist the picker, relabel it</h3>
+        <p>Move the existing control to the top of the page, relabel it “Day”, and leave everything else in place.</p>
+        <p class="pro">Roughly one file. Removes the scroll-to-change-day problem.</p>
+        <p class="con">Day/range interleaving remains; still no top date, still no dots.</p>
+      </div>
+      <div class="opt">
+        <span class="badge">Strongest split</span>
+        <h3>C · “Day” / “Trends” tabs</h3>
+        <p>Two tabs at the top of Physical. The Day tab is the week strip plus day blocks; the Trends tab holds the four charts.</p>
+        <p class="pro">Maximum scope clarity; each tab gets its own ranges.</p>
+        <p class="con">Hides trends behind a click; adds navigation the page doesn’t need yet.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5 ============ -->
+  <section class="sect">
+    <p class="eyebrow">5 — if direction A is approved</p>
+    <h2>Scope notes</h2>
+    <ul class="clean">
+      <li><b>Visual-only + re-composition.</b> No API contract changes: <code>GET /fitness/dashboard?date=</code> and <code>GET /fitness/meals?date=</code> already exist; the charts keep their own window params.</li>
+      <li><b>Reuse, don’t fork.</b> <code>DateStrip</code> and <code>JournalCalendar</code> already encode the warm week/calendar language. A shared <code>DayHeader</code> could later replace the one-off pickers on Mental too.</li>
+      <li><b>Dots need one small read.</b> Either extend <code>dashboard</code> with a per-week “has data” flag, or add a lightweight <code>GET /fitness/days?from=&amp;to=</code> returning dates with meals/workouts/weight. Decide before implementation.</li>
+      <li><b>URL stays the source of truth.</b> Keep the existing <code>?date=YYYY-MM-DD</code> handling in <code>Fitness.tsx</code>; let the strip write to it.</li>
+      <li><b>Keep the empty states.</b> The quiet italic copy (“Workouts show up here.”) already fits the design system.</li>
+      <li><b>Deferred:</b> unifying Mental’s “Day” input and the Planner’s strip into one component — worth doing, but a separate change.</li>
+    </ul>
+  </section>
+
+  <p class="footer">Mockup only — no code changed. Reviewed: <code>Fitness.tsx</code>, <code>MealDatePicker</code>, <code>DayMealsList</code>, <code>DayWorkoutsList</code>, <code>FitnessStatRow</code>, <code>FitnessHeader</code>, <code>FitnessCaptureBox</code>, <code>DietChart</code>, <code>WorkoutHeatmap</code>, <code>WeightTrendChart</code>, <code>DeficitView</code>, plus <code>DateStrip</code> / <code>PlannerHeader</code> / <code>JournalCalendar</code>. Cross-app notes describe widely documented product patterns, not quoted specs.</p>
+
+</div>
+</body>
+</html>
