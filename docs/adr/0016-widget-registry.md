@@ -1,0 +1,3 @@
+# Widget routes come from one registry
+
+Every backend widget now registers a `WidgetDef` (its id and a `fetch(db, user_id)` callable) in `app/widgets/registry.py`, and the widgets router mounts one GET route per registration instead of restating the module list and path table by hand. The registry rejects duplicate ids and derives the URL path from the id, so adding or removing a widget is a single edit and the router cannot drift from the widgets that exist; this mirrors the frontend `VIEW_COMPONENTS` registry. The `related_entry` and `jarvis_memory` stubs, which returned hardcoded empty payloads, were deleted rather than migrated.
