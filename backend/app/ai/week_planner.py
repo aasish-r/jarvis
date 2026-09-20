@@ -1,7 +1,10 @@
 import json
 import logging
+from dataclasses import dataclass
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
+from app.ai.runner import LLMTask, Prompt
+from app.ai.schemas import WeekPlanResult
 from app.domains.tasks.schemas import InsightResponse
 
 logger = logging.getLogger(__name__)
@@ -36,8 +39,45 @@ def _format_insights(insights: list[InsightResponse]) -> str:
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class _WeekPlanInput:
+    backlog_tasks: list[dict]
+    already_scheduled: list[dict]
+    week_start: str
+    insights: list[InsightResponse]
+    calendar_events: list[dict] | None
+
+
+def _render_week_plan(payload: _WeekPlanInput) -> Prompt:
+    backlog_block = json.dumps(payload.backlog_tasks, indent=2)
+    scheduled_block = (
+        json.dumps(payload.already_scheduled, indent=2)
+        if payload.already_scheduled
+        else "Nothing scheduled yet."
+    )
+    calendar_block = (
+        json.dumps(payload.calendar_events, indent=2)
+        if payload.calendar_events
+        else "No calendar data available."
+    )
+    insights_block = _format_insights(payload.insights)
+
+    user_msg = (
+        f"Week starting: {payload.week_start}\n\n"
+        f"Calendar blocks this week:\n{calendar_block}\n\n"
+        f"Insights about this user's week:\n{insights_block}\n\n"
+        f"Factor these into your scheduling decisions.\n\n"
+        f"Backlog tasks to schedule:\n{backlog_block}\n\n"
+        f"Already scheduled this week:\n{scheduled_block}"
+    )
+    return Prompt(system=PLAN_SYSTEM, user=user_msg)
+
+
+_PLAN_WEEK = LLMTask(render=_render_week_plan, response_model=WeekPlanResult)
+
+
 class WeekPlanner:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def plan(
@@ -51,33 +91,16 @@ class WeekPlanner:
         if not backlog_tasks:
             return {"week_summary": "No backlog tasks to schedule.", "arrangements": []}
 
-        backlog_block = json.dumps(backlog_tasks, indent=2)
-        scheduled_block = (
-            json.dumps(already_scheduled, indent=2)
-            if already_scheduled
-            else "Nothing scheduled yet."
-        )
-        calendar_block = (
-            json.dumps(calendar_events, indent=2)
-            if calendar_events
-            else "No calendar data available."
-        )
-        insights_block = _format_insights(insights)
-
-        user_msg = (
-            f"Week starting: {week_start}\n\n"
-            f"Calendar blocks this week:\n{calendar_block}\n\n"
-            f"Insights about this user's week:\n{insights_block}\n\n"
-            f"Factor these into your scheduling decisions.\n\n"
-            f"Backlog tasks to schedule:\n{backlog_block}\n\n"
-            f"Already scheduled this week:\n{scheduled_block}"
-        )
-
         logger.info("Week plan starting backlog=%d insights=%d", len(backlog_tasks), len(insights))
-        from app.ai.schemas import WeekPlanResult
-
-        result = await self.llm.complete(
-            user_msg, response_model=WeekPlanResult, system_prompt=PLAN_SYSTEM
+        result = await _PLAN_WEEK.run(
+            self.llm,
+            _WeekPlanInput(
+                backlog_tasks=backlog_tasks,
+                already_scheduled=already_scheduled,
+                week_start=week_start,
+                insights=insights,
+                calendar_events=calendar_events,
+            ),
         )
         logger.info(
             "Week plan complete arrangements=%d summary_len=%d",

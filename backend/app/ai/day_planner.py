@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from inspect import isawaitable
 
@@ -20,7 +21,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
+from app.ai.runner import LLMTask, Prompt
 from app.ai.schemas import ProposedDayPlan
 from app.domains.planner.schemas import (
     DayPlan,
@@ -116,6 +118,22 @@ DAY_PLAN_SYSTEM = (
 MAX_ATTEMPTS = 3
 _VALID_LIFE_AREAS = {"work", "personal"}
 _LEARNING_CONTEXT_LIMIT = 8
+
+
+@dataclass(frozen=True)
+class _DayPlanPrompt:
+    user: str
+
+
+def _render_day_plan(payload: _DayPlanPrompt) -> Prompt:
+    return Prompt(system=DAY_PLAN_SYSTEM, user=payload.user)
+
+
+_DAY_PLAN = LLMTask(
+    render=_render_day_plan,
+    response_model=ProposedDayPlan,
+    temperature=0.3,
+)
 
 
 def material_tradeoff_question(day_plan, preferences: list[dict]) -> dict | None:
@@ -253,7 +271,7 @@ def _prioritize_weekday_tasks(
 
 
 class DayPlanner:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def generate(
@@ -329,12 +347,7 @@ class DayPlanner:
             )
 
             try:
-                result = await self.llm.complete(
-                    prompt,
-                    response_model=ProposedDayPlan,
-                    system_prompt=DAY_PLAN_SYSTEM,
-                    temperature=0.3,
-                )
+                result = await _DAY_PLAN.run(self.llm, _DayPlanPrompt(user=prompt))
                 result = _apply_life_area_fallback(result, task_life_areas)
             except Exception:
                 logger.exception("Day plan LLM call failed attempt=%d user=%s", attempts, user_id)

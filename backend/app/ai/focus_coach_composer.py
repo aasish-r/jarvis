@@ -2,11 +2,13 @@
 
 import json
 import logging
+from dataclasses import dataclass
 
 from pydantic import BaseModel
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
 from app.ai.prompts import WITNESS_FRAMING
+from app.ai.runner import LLMTask, Prompt
 from app.domains.mental.schemas import FocusSignal
 
 logger = logging.getLogger(__name__)
@@ -29,22 +31,34 @@ class ComposedSuggestion(BaseModel):
     body: str
 
 
+@dataclass(frozen=True)
+class _FocusComposeInput:
+    signal: FocusSignal
+    trend_context: dict
+
+
+def _render_focus_compose(payload: _FocusComposeInput) -> Prompt:
+    signal = payload.signal
+    user_msg = (
+        f"signal_kind: {signal.kind}\n"
+        f"signal_headline: {signal.headline}\n"
+        f"signal_body: {signal.body}\n"
+        f"evidence_source: {signal.evidence}\n"
+        f"comparison: {json.dumps(signal.comparison, default=str)}\n"
+        f"trend_context: {json.dumps(payload.trend_context, default=str)}\n"
+    )
+    return Prompt(system=COMPOSE_SYSTEM, user=user_msg)
+
+
+_COMPOSE_FOCUS = LLMTask(render=_render_focus_compose, response_model=ComposedSuggestion)
+
+
 class FocusCoachComposer:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def compose(self, signal: FocusSignal, *, trend_context: dict) -> ComposedSuggestion:
-        user_msg = (
-            f"signal_kind: {signal.kind}\n"
-            f"signal_headline: {signal.headline}\n"
-            f"signal_body: {signal.body}\n"
-            f"evidence_source: {signal.evidence}\n"
-            f"comparison: {json.dumps(signal.comparison, default=str)}\n"
-            f"trend_context: {json.dumps(trend_context, default=str)}\n"
-        )
         logger.info("Composing focus coach prose kind=%s", signal.kind)
-        return await self.llm.complete(
-            user_msg,
-            response_model=ComposedSuggestion,
-            system_prompt=COMPOSE_SYSTEM,
+        return await _COMPOSE_FOCUS.run(
+            self.llm, _FocusComposeInput(signal=signal, trend_context=trend_context)
         )
