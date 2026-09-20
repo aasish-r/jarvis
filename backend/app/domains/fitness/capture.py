@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.enrich import enrich_meal_extractions
 from app.ai.extraction import ExtractionEngine
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
+from app.core.time import today as user_today
 from app.domains.fitness.calories import preview_calories_from_parsed
 from app.domains.goals.service import list_goals
 from app.domains.suggestions.service import materialize_or_stage_extracted_item
@@ -24,10 +25,11 @@ async def capture_text(
     text: str,
     source_type: str,
     capture_date: date_type | None = None,
+    llm: LLMClient | None = None,
 ) -> dict:
     if not text.strip():
         raise ValueError("validation_error")
-    capture_date = capture_date or date_type.today()
+    capture_date = capture_date or await user_today(db, user_id)
     src = InputSource(
         user_id=user_id,
         type=source_type,
@@ -38,7 +40,7 @@ async def capture_text(
     db.add(src)
     await db.flush()
 
-    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    llm = llm or get_llm_client(model=settings.extraction_model)
     engine = ExtractionEngine(llm)
     goals = await list_goals(db, user_id)
     goals_ctx = [
@@ -84,8 +86,8 @@ async def capture_text(
 
     src.extraction_status = "extracted"
     await db.flush()
-    emit_effect("fitness")
-    emit_effect("suggestions")
+    write_effect(EffectResource.fitness)
+    write_effect(EffectResource.suggestions)
     return {
         "input_source": src,
         "suggestions": suggestions,

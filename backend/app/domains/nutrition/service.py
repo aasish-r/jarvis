@@ -5,7 +5,7 @@ from datetime import time as time_type
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.owner_scoped import OwnerScopedResource
 from app.domains.foods.models import MealIngredient
 from app.domains.nutrition.models import NutritionLog
@@ -37,7 +37,7 @@ async def get_nutrition_log(db: AsyncSession, user_id: str, log_id: str) -> Nutr
 
 async def create_nutrition_log(db: AsyncSession, user_id: str, data: dict) -> NutritionLog:
     log = await _nutrition_logs.create(db, user_id, data)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return log
 
 
@@ -45,13 +45,13 @@ async def update_nutrition_log(
     db: AsyncSession, nutrition_log: NutritionLog, data: dict
 ) -> NutritionLog:
     log = await _nutrition_logs.update(db, nutrition_log, data)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return log
 
 
 async def delete_nutrition_log(db: AsyncSession, nutrition_log: NutritionLog) -> None:
     await _nutrition_logs.delete(db, nutrition_log)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
 
 
 def _parse_time_str(val: str | None) -> time_type | None:
@@ -153,7 +153,7 @@ async def confirm_meal_with_ingredients(
 
     await db.flush()
     await db.refresh(log)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return log
 
 
@@ -217,7 +217,7 @@ async def create_skip(
         meal_type,
         log_date,
     )
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return log
 
 
@@ -372,5 +372,5 @@ async def update_meal_ingredients(
 
     await db.flush()
     await db.refresh(log)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return log

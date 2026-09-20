@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.core.time import today as user_today
 from app.domains.fitness.capture import capture_text
 from app.domains.fitness.charts import deficit_chart, kcal_chart, weight_chart, workout_heatmap
 from app.domains.fitness.dashboard import build_dashboard
@@ -95,7 +96,7 @@ async def weight_chart_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await weight_chart(db, current_user.id, window, date_type.today())
+    return await weight_chart(db, current_user.id, window, await user_today(db, current_user.id))
 
 
 @router.get("/kcal")
@@ -104,7 +105,7 @@ async def kcal_chart_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await kcal_chart(db, current_user.id, window, date_type.today())
+    return await kcal_chart(db, current_user.id, window, await user_today(db, current_user.id))
 
 
 @router.get("/deficit")
@@ -113,7 +114,7 @@ async def deficit_chart_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await deficit_chart(db, current_user.id, window, date_type.today())
+    return await deficit_chart(db, current_user.id, window, await user_today(db, current_user.id))
 
 
 @router.get("/workouts/heatmap")
@@ -122,7 +123,7 @@ async def heatmap_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await workout_heatmap(db, current_user.id, weeks, date_type.today())
+    return await workout_heatmap(db, current_user.id, weeks, await user_today(db, current_user.id))
 
 
 @router.get("/days")

@@ -62,7 +62,7 @@ async def test_lookup_met_normalizes_key(db):
 
 async def test_lookup_met_ai_fallback_caches(db, user_id):
     # Empty table — no seed call.
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+    with patch("app.domains.fitness.met_service.get_llm_client") as mock_client:
         instance = mock_client.return_value
         instance.complete = AsyncMock(return_value="6.5")
         met, source = await lookup_met(db, "underwater basket weaving", user_id=user_id)
@@ -88,7 +88,7 @@ async def test_lookup_met_ai_cached_after_first_fallback(db, user_id):
 
 
 async def test_lookup_met_ai_returns_garbage(db, user_id):
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+    with patch("app.domains.fitness.met_service.get_llm_client") as mock_client:
         instance = mock_client.return_value
         instance.complete = AsyncMock(return_value="banana")
         met, source = await lookup_met(db, "wibbling", user_id=user_id)
@@ -103,7 +103,7 @@ async def test_lookup_met_ai_returns_garbage(db, user_id):
 
 
 async def test_lookup_met_ai_returns_out_of_range(db, user_id):
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+    with patch("app.domains.fitness.met_service.get_llm_client") as mock_client:
         instance = mock_client.return_value
         instance.complete = AsyncMock(return_value="50")
         met, source = await lookup_met(db, "lava bathing", user_id=user_id)
@@ -162,7 +162,7 @@ async def test_estimate_calories_no_weight(db, user_id):
 async def test_estimate_calories_no_met(db, user_id):
     await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
     log = _make_log(user_id=user_id, exercise_name="invented sport")
-    with patch("app.domains.fitness.met_service.LiteLLMClient") as mock_client:
+    with patch("app.domains.fitness.met_service.get_llm_client") as mock_client:
         mock_client.return_value.complete = AsyncMock(return_value="nope")
         cals, meta = await estimate_calories(db, user_id, log)
     assert cals is None

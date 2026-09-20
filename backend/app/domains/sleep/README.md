@@ -14,7 +14,7 @@ Owns sleep logs (`SleepLog`): bed/wake times, quality score, naps, and notes. Th
 - `SleepLog.status` defaults to `pending_review`.
 - Fields: required `date`; optional `bed_time`, `wake_time`, `quality_score`, `nap_minutes`, `notes`, `source_id`.
 - All reads/writes are user-scoped through `OwnerScopedResource`.
-- **Legacy/thin domain**: no range validation on `quality_score`, no per-day uniqueness constraint, and no `emit_effect` calls.
+- **Legacy/thin domain**: no range validation on `quality_score` and no per-day uniqueness constraint. Writes declare the `sleep` Effect.
 
 ## Endpoints (`/api/sleep`)
 
@@ -24,8 +24,8 @@ Owns sleep logs (`SleepLog`): bed/wake times, quality score, naps, and notes. Th
 ## Behavior and gotchas
 
 - Routes do not call `db.commit()` explicitly; persistence relies on `get_db()` committing at request end.
-- Unlike fitness/nutrition/mental, writes declare no Effect, so clients are not told sleep data went stale.
-- `list_recent_sleep_logs` is not exposed by the router; it is consumed by the AI capability layer (`app/ai/capabilities/sleep.py`). Other domains read `SleepLog` directly (planner `compute_day`, journal, suggestions).
+- Every create/update/delete declares `write_effect(EffectResource.sleep)` so clients are told sleep data went stale.
+- `list_recent_sleep_logs` is not exposed by the router; it is consumed by the AI capability layer (`app/ai/capabilities/sleep.py`). Its window is anchored on the user-local date (`app.core.time.today`). Other domains read `SleepLog` directly (planner `compute_day`, journal, suggestions).
 
 ## Frontend
 
