@@ -4,14 +4,34 @@ from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pydantic import BaseModel
 
-from app.ai.llm import LiteLLMClient, LLMClient, get_llm_client
+from app.ai.llm import ChatChunk, LiteLLMClient, LLMClient, ToolCall, get_llm_client
 from app.ai.schemas import FullExtractionResult
 from app.config import settings
 
 
 def response(content: str) -> SimpleNamespace:
     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
+def delta(content: str | None = None, tool_calls: list | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        choices=[SimpleNamespace(delta=SimpleNamespace(content=content, tool_calls=tool_calls))]
+    )
+
+
+def tool_call_fragment(
+    index: int, id: str = "", name: str = "", arguments: str = ""
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        index=index, id=id, function=SimpleNamespace(name=name, arguments=arguments)
+    )
+
+
+async def _stream(chunks: list[SimpleNamespace]):
+    for chunk in chunks:
+        yield chunk
 
 
 @pytest.fixture
@@ -102,3 +122,89 @@ def test_litellm_client_satisfies_llm_client_protocol():
     assert all(
         callable(getattr(client, method)) for method in ("complete", "stream", "stream_chat")
     )
+
+
+def test_get_llm_client_satisfies_llm_client_protocol():
+    assert isinstance(get_llm_client(), LLMClient)
+
+
+@pytest.mark.asyncio
+async def test_complete_through_seam_with_response_model(mock_acompletion):
+    class Greeting(BaseModel):
+        greeting: str
+
+    mock_acompletion.return_value = response('{"greeting": "hello"}')
+
+    result = await get_llm_client().complete("Say hello", response_model=Greeting)
+
+    assert isinstance(result, Greeting)
+    assert result.greeting == "hello"
+    assert mock_acompletion.await_args.kwargs["model"] == settings.llm_model
+
+
+@pytest.mark.asyncio
+async def test_stream_yields_text_deltas_only(mock_acompletion):
+    mock_acompletion.return_value = _stream([delta("Hel"), delta(None), delta("lo")])
+    client = LiteLLMClient(model="test")
+
+    text = "".join([token async for token in client.stream("Say hello")])
+
+    assert text == "Hello"
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_prepends_system_prompt_and_passes_tools(mock_acompletion):
+    mock_acompletion.return_value = _stream([delta("ok")])
+    tools = [{"type": "function", "function": {"name": "log_weight"}}]
+    client = LiteLLMClient(model="test")
+
+    chunks = [
+        chunk
+        async for chunk in client.stream_chat(
+            [{"role": "user", "content": "hi"}], system_prompt="be terse", tools=tools
+        )
+    ]
+
+    assert [chunk.text for chunk in chunks] == ["ok"]
+    sent = mock_acompletion.await_args.kwargs
+    assert sent["messages"] == [
+        {"role": "system", "content": "be terse"},
+        {"role": "user", "content": "hi"},
+    ]
+    assert sent["tools"] == tools
+    assert sent["tool_choice"] == "auto"
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_accumulates_tool_call_fragments(mock_acompletion):
+    mock_acompletion.return_value = _stream(
+        [
+            delta(tool_calls=[tool_call_fragment(0, id="call_1", name="log_weight")]),
+            delta(tool_calls=[tool_call_fragment(0, arguments='{"kg": 92.6}')]),
+        ]
+    )
+    client = LiteLLMClient(model="test")
+
+    chunks = [chunk async for chunk in client.stream_chat([{"role": "user", "content": "hi"}])]
+
+    assert chunks == [
+        ChatChunk(tool_call=ToolCall(id="call_1", name="log_weight", arguments={"kg": 92.6}))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_bad_tool_arguments_degrade_to_empty_dict(mock_acompletion):
+    mock_acompletion.return_value = _stream(
+        [
+            delta(
+                tool_calls=[
+                    tool_call_fragment(0, id="call_1", name="log_weight", arguments="not json")
+                ]
+            )
+        ]
+    )
+    client = LiteLLMClient(model="test")
+
+    chunks = [chunk async for chunk in client.stream_chat([{"role": "user", "content": "hi"}])]
+
+    assert chunks == [ChatChunk(tool_call=ToolCall(id="call_1", name="log_weight", arguments={}))]
