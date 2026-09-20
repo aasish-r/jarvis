@@ -3,7 +3,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.guidelines.models import Guideline
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ async def create_guideline(db: AsyncSession, user_id: str, data: dict) -> Guidel
     await db.flush()
     await db.refresh(guideline)
     logger.info("Guideline created id=%s user=%s", guideline.id, user_id)
-    emit_effect("guidelines")
+    write_effect(EffectResource.guidelines)
     return guideline
 
 
@@ -60,7 +60,7 @@ async def update_guideline(db: AsyncSession, guideline: Guideline, data: dict) -
     await db.flush()
     await db.refresh(guideline)
     logger.info("Guideline updated id=%s user=%s", guideline.id, guideline.user_id)
-    emit_effect("guidelines")
+    write_effect(EffectResource.guidelines)
     return guideline
 
 
@@ -70,5 +70,5 @@ async def archive_guideline(db: AsyncSession, guideline: Guideline) -> Guideline
     await db.flush()
     await db.refresh(guideline)
     logger.info("Guideline archived id=%s user=%s", guideline.id, guideline.user_id)
-    emit_effect("guidelines")
+    write_effect(EffectResource.guidelines)
     return guideline

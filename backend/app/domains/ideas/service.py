@@ -10,7 +10,7 @@ import logging
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.ideas.models import Idea, IdeaList, IdeaListTask
 from app.domains.tasks.models import Task
 
@@ -99,7 +99,7 @@ async def create_idea_list(
     idea_list = IdeaList(user_id=user_id, name=clean, description=description or "")
     db.add(idea_list)
     await db.flush()
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea list created id=%s user=%s", idea_list.id, user_id)
     return idea_list
 
@@ -124,7 +124,7 @@ async def update_idea_list(db: AsyncSession, list: IdeaList, data: dict) -> Idea
         setattr(list, key, value)
     await db.flush()
     await db.refresh(list)
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea list updated id=%s user=%s", list.id, list.user_id)
     return list
 
@@ -138,7 +138,7 @@ async def delete_idea_list(db: AsyncSession, list: IdeaList) -> None:
     )
     await db.delete(list)
     await db.flush()
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea list deleted id=%s user=%s", list.id, list.user_id)
 
 
@@ -190,7 +190,7 @@ async def create_idea(db: AsyncSession, user_id: str, data: dict) -> Idea:
     idea = Idea(user_id=user_id, **payload)
     db.add(idea)
     await db.flush()
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea created id=%s user=%s", idea.id, user_id)
     return idea
 
@@ -210,7 +210,7 @@ async def update_idea(db: AsyncSession, idea: Idea, data: dict) -> Idea:
         setattr(idea, key, value)
     await db.flush()
     await db.refresh(idea)
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea updated id=%s user=%s", idea.id, idea.user_id)
     return idea
 
@@ -218,7 +218,7 @@ async def update_idea(db: AsyncSession, idea: Idea, data: dict) -> Idea:
 async def delete_idea(db: AsyncSession, idea: Idea) -> None:
     await db.delete(idea)
     await db.flush()
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea deleted id=%s user=%s", idea.id, idea.user_id)
 
 
@@ -237,7 +237,7 @@ async def link_task(db: AsyncSession, user_id: str, list: IdeaList, task_id: str
         return
     db.add(IdeaListTask(user_id=user_id, list_id=list.id, task_id=task_id))
     await db.flush()
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea list linked list=%s task=%s user=%s", list.id, task_id, user_id)
 
 
@@ -254,7 +254,7 @@ async def unlink_task(db: AsyncSession, user_id: str, list: IdeaList, task_id: s
         return
     await db.delete(link)
     await db.flush()
-    emit_effect("ideas")
+    write_effect(EffectResource.ideas)
     logger.info("Idea list unlinked list=%s task=%s user=%s", list.id, task_id, user_id)
 
 
