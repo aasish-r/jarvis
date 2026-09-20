@@ -6,6 +6,7 @@ import {
 } from "../../viewComponents/ViewActionsContext";
 import { ViewComponentHost } from "../../viewComponents/ViewComponentHost";
 import { getViewComponent } from "../../viewComponents/registry";
+import { taskStatusLabel } from "../../lib/taskStatus";
 import "../../viewComponents";
 
 function renderList(
@@ -80,5 +81,20 @@ describe("TaskListView pane actions", () => {
     fireEvent.click(screen.getByTestId("task-action-complete-1"));
 
     expect(await screen.findByText("Done")).toBeInTheDocument();
+  });
+
+  it("labels a task status through the shared taskStatus module", () => {
+    render(
+      <ViewComponentHost
+        componentId="tasks.list"
+        payload={{
+          tasks: [{ id: "2", title: "Working", status: "in_progress" }],
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText(taskStatusLabel("in_progress")),
+    ).toBeInTheDocument();
   });
 });

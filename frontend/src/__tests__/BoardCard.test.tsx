@@ -2,6 +2,7 @@ import { DndContext } from "@dnd-kit/core";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BoardCard } from "../components/BoardCard";
+import { taskBorder } from "../lib/taskPresentation";
 import type { TaskResponse } from "../types/tasks";
 
 function makeTask(overrides: Partial<TaskResponse>): TaskResponse {
@@ -97,5 +98,48 @@ describe("BoardCard completion fade animation (Phase 6 Plan 03)", () => {
     const task = makeTask({ title: "Area task", life_area: "work" });
     renderCard({ task });
     expect(screen.getByText("Work")).toBeInTheDocument();
+  });
+});
+
+describe("BoardCard left-edge decoration (shared taskBorder)", () => {
+  it("marks an overdue scheduled task with the shared thin red edge", () => {
+    const task = makeTask({
+      status: "scheduled",
+      scheduled_date: "2000-01-01",
+    });
+    const { container } = renderCard({ task, column: "scheduled" });
+
+    expect(findCardWrapper(container).className).toContain(
+      taskBorder(task, { weight: "thin", overdue: true }),
+    );
+  });
+
+  it("gives a high-priority task the shared thin red edge", () => {
+    const task = makeTask({ priority: 1 });
+    const { container } = renderCard({ task });
+
+    expect(findCardWrapper(container).className).toContain(
+      taskBorder(task, { weight: "thin" }),
+    );
+  });
+
+  it("gives an AI-suggested task the shared thin gold edge", () => {
+    const task = makeTask({ priority: 3, ai_reasoning: "because" });
+    const { container } = renderCard({ task });
+
+    expect(findCardWrapper(container).className).toContain(
+      taskBorder(task, { weight: "thin" }),
+    );
+    expect(findCardWrapper(container).className).toContain(
+      "border-l-accent-gold",
+    );
+  });
+
+  it("leaves an ordinary task with no edge", () => {
+    const task = makeTask({ priority: 3 });
+    const { container } = renderCard({ task });
+
+    expect(taskBorder(task, { weight: "thin" })).toBe("");
+    expect(findCardWrapper(container).className).not.toContain("border-l-");
   });
 });

@@ -1,14 +1,12 @@
 import { useState } from "react";
+import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
+import { taskStatusLabel } from "../lib/taskStatus";
 import { Button } from "../ui";
 import type { ViewComponentAction } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 import type { TaskListViewItem } from "./TaskListView";
 
 export type { TaskListViewItem };
-
-function humanize(value: string): string {
-  return value.replace(/_/g, " ");
-}
 
 /** The inline actions a summary row may render, in display order. */
 const INLINE_ACTIONS = ["complete", "defer", "skip", "delete"] as const;
@@ -47,9 +45,13 @@ export function TaskSummaryList({
   testId?: string;
 }) {
   const viewActions = useViewActions();
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [handled, setHandled] = useState<
-    Record<string, "complete" | "skip" | "defer" | "pending" | "delete">
+  const { invoke, busyKey, pendingById, resultFor } = useViewActionInvoker(
+    componentId,
+    actions,
+  );
+  // Which inline action last resolved for a row, for its success affordance.
+  const [lastActionById, setLastActionById] = useState<
+    Record<string, InlineActionId>
   >({});
 
   const canInvoke = Boolean(componentId && viewActions);
@@ -57,21 +59,12 @@ export function TaskSummaryList({
     ? INLINE_ACTIONS.filter((id) => actions?.[id])
     : [];
 
-  async function invoke(actionId: InlineActionId, taskId: string) {
-    if (!viewActions || !componentId) return;
-    setBusyKey(`${actionId}:${taskId}`);
-    try {
-      const result = await viewActions.invokeAction(componentId, actionId, {
-        task_id: taskId,
-      });
-      setHandled((prev) => ({
-        ...prev,
-        [taskId]: result.status === "pending" ? "pending" : actionId,
-      }));
+  function run(actionId: InlineActionId, taskId: string) {
+    void invoke(actionId, taskId, { task_id: taskId }).then((result) => {
+      if (result === undefined) return;
+      setLastActionById((prev) => ({ ...prev, [taskId]: actionId }));
       onActionComplete?.();
-    } finally {
-      setBusyKey(null);
-    }
+    });
   }
 
   if (tasks.length === 0) {
@@ -81,7 +74,10 @@ export function TaskSummaryList({
   return (
     <ul className="space-y-2" data-testid={testId}>
       {tasks.map((task) => {
-        const state = handled[task.id];
+        const appliedAction = resultFor(task.id)
+          ? lastActionById[task.id]
+          : undefined;
+        const state = pendingById[task.id] ? "pending" : appliedAction;
         const isDone =
           task.status === "done" || state === "complete" || state === "skip";
         return (
@@ -110,7 +106,7 @@ export function TaskSummaryList({
                   )}
                   {task.status && !state && (
                     <span className="rounded-pill bg-bg-chip px-2 py-0.5">
-                      {humanize(task.status)}
+                      {taskStatusLabel(task.status)}
                     </span>
                   )}
                   {task.life_area && (
@@ -142,7 +138,7 @@ export function TaskSummaryList({
                         data-testid={`task-action-${actionId}-${task.id}`}
                         disabled={disabled}
                         loading={busyKey === `${actionId}:${task.id}`}
-                        onClick={() => void invoke(actionId, task.id)}
+                        onClick={() => run(actionId, task.id)}
                       >
                         {state === actionId
                           ? actionId === "complete"

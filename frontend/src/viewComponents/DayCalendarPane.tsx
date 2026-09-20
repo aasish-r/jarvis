@@ -1,6 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { formatLocalDate } from "../lib/dates";
+import {
+  formatEffortCategory,
+  formatElapsed,
+  formatTimeRange,
+} from "../lib/plannerSlots";
 import { cadenceLabel } from "../lib/recurrence";
 import type { DayPlan, TimeBlockOut } from "../types/planner";
 import {
@@ -40,31 +45,6 @@ function dateLabel(date: string): string {
     day: "numeric",
     month: "short",
   });
-}
-
-function timePart(value: string): string {
-  return value.includes("T") ? value.slice(11, 16) : value.slice(0, 5);
-}
-
-function timeRange(block: TimeBlockOut): string {
-  const start = timePart(block.starts_at);
-  return block.ends_at ? `${start} – ${timePart(block.ends_at)}` : start;
-}
-
-function formatElapsed(startsAt: string, now: Date): string {
-  const seconds = Math.max(
-    0,
-    Math.floor((now.getTime() - new Date(startsAt).getTime()) / 1000),
-  );
-  const minutes = Math.floor(seconds / 60);
-  return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-function humanize(value: string): string {
-  return value
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
 }
 
 /**
@@ -359,7 +339,8 @@ export function DayCalendarPane({
                 {open.block.title}
               </h3>
               <p className="mt-0.5 text-xs text-text-muted">
-                {timeRange(open.block)} · {humanize(open.block.block_type)}
+                {formatTimeRange(open.block.starts_at, open.block.ends_at)} ·{" "}
+                {formatEffortCategory(open.block.block_type)}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1">

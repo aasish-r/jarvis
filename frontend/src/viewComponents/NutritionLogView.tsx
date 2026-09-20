@@ -1,3 +1,4 @@
+import { humanize } from "../lib/plannerSlots";
 import type { ViewComponentProps } from "./registry";
 
 export interface NutritionLogMeal {
@@ -13,10 +14,6 @@ export interface NutritionLogMeal {
 export interface NutritionLogPayload extends Record<string, unknown> {
   date?: string;
   meals: NutritionLogMeal[];
-}
-
-function humanize(value: string): string {
-  return value.replace(/_/g, " ");
 }
 
 export function NutritionLogView({

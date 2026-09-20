@@ -13,6 +13,7 @@ import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
 import { useGoals } from "../hooks/useGoals";
 import type { TaskEvent, TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
+import { reactivateStatus } from "../lib/taskStatus";
 import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
 import { CyclePill, GoalSelectPill, SelectPill } from "./pills";
@@ -22,14 +23,6 @@ interface Props {
   task: TaskResponse;
   onClose: () => void;
   onUpdate: () => void;
-}
-
-// When reopening a terminal task or moving it "back to scheduled", route to
-// `scheduled` only if the task has a scheduled_date, otherwise `confirmed`.
-// Without this, a task with no date could land in status=scheduled + date=null,
-// which is an invalid state not produced by any other code path.
-function reactivateStatus(task: TaskResponse): "scheduled" | "confirmed" {
-  return task.scheduled_date ? "scheduled" : "confirmed";
 }
 
 const primaryBtnClass =

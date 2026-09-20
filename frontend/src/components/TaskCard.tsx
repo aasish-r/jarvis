@@ -1,6 +1,11 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { completeTask } from "../api/tasks";
+import {
+  taskBadges,
+  taskBorder,
+  type TaskBadgeId,
+} from "../lib/taskPresentation";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type { TaskResponse } from "../types/tasks";
 
@@ -12,9 +17,10 @@ interface Props {
 
 export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const isDone = task.status === "done";
-  const isHighPriority = task.priority <= 2;
   const isAiSuggested = task.ai_reasoning !== null;
   const lifeArea = task.life_area ?? "personal";
+  const badges = taskBadges(task);
+  const badgeFor = (id: TaskBadgeId) => badges.find((badge) => badge.id === id);
 
   const {
     attributes,
@@ -51,11 +57,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
     }
   }
 
-  const borderClass = isHighPriority
-    ? "border-l-[3px] border-l-accent-red"
-    : isAiSuggested
-      ? "border-l-[3px] border-l-accent-gold bg-bg-edit"
-      : "";
+  const borderClass = taskBorder(task);
 
   return (
     <div
@@ -104,33 +106,28 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         </p>
 
         <div className="flex flex-wrap gap-1.5 mt-1">
-          {isHighPriority && (
+          {badgeFor("priority") && (
             <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-danger-bg text-accent-red">
-              P{task.priority}
+              {badgeFor("priority")?.label}
             </span>
           )}
-          {task.priority >= 4 && (
-            <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-danger-bg text-accent-red">
-              P{task.priority}
-            </span>
-          )}
-          {task.goal_id && (
+          {badgeFor("goal") && (
             <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
-              &#8627; goal
+              {badgeFor("goal")?.label}
             </span>
           )}
           <LifeAreaChip lifeArea={lifeArea} />
-          {task.effort_level && task.effort_category && (
+          {badgeFor("effort") && (
             <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
-              {task.effort_level} &middot; {task.effort_category}
+              {badgeFor("effort")?.label}
             </span>
           )}
-          {task.comment_count > 0 && (
+          {badgeFor("comments") && (
             <span
               className="text-xs text-text-muted ml-1"
-              aria-label={`${task.comment_count} comments`}
+              aria-label={badgeFor("comments")?.ariaLabel}
             >
-              💬 {task.comment_count}
+              {badgeFor("comments")?.label}
             </span>
           )}
         </div>
@@ -142,9 +139,9 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         )}
       </div>
 
-      {task.estimated_minutes && (
+      {badgeFor("estimate") && (
         <span className="text-label text-text-dim shrink-0 mt-0.5">
-          ~{task.estimated_minutes}m
+          {badgeFor("estimate")?.label}
         </span>
       )}
     </div>

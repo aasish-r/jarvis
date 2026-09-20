@@ -1,6 +1,11 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { todayLocalIso } from "../lib/dates";
+import {
+  isOverdue,
+  taskBadges,
+  taskBorder,
+  type TaskBadgeId,
+} from "../lib/taskPresentation";
 import type { BoardStatus, TaskResponse } from "../types/tasks";
 import { LifeAreaChip } from "./LifeAreaChip";
 
@@ -34,18 +39,12 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
     data: { task, fromColumn: column },
   });
 
-  const today = todayLocalIso();
-  const isOverdue =
-    column === "scheduled" &&
-    task.scheduled_date !== null &&
-    task.scheduled_date < today;
+  const overdue = isOverdue(task, { column });
   const lifeArea = task.life_area ?? "personal";
+  const badges = taskBadges(task, { priority: "always" });
+  const badgeFor = (id: TaskBadgeId) => badges.find((badge) => badge.id === id);
 
-  const borderClass = isOverdue
-    ? "border-l-2 border-l-accent-red"
-    : task.priority <= 2
-      ? "border-l-2 border-l-accent-red"
-      : "";
+  const borderClass = taskBorder(task, { weight: "thin", overdue });
 
   const style: React.CSSProperties = {
     transform: CSS.Translate.toString(transform),
@@ -84,17 +83,19 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
       </div>
 
       <div className="flex flex-wrap gap-1.5 mt-1.5">
-        <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
-          P{task.priority}
-        </span>
-        {task.estimated_minutes && (
-          <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
-            ~{task.estimated_minutes}m
+        {badgeFor("priority") && (
+          <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+            {badgeFor("priority")?.label}
           </span>
         )}
-        {task.goal_id && (
+        {badgeFor("estimate") && (
+          <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+            {badgeFor("estimate")?.label}
+          </span>
+        )}
+        {badgeFor("goal") && (
           <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
-            ↳ goal
+            {badgeFor("goal")?.label}
           </span>
         )}
         <LifeAreaChip lifeArea={lifeArea} />
@@ -103,10 +104,10 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
       {column === "scheduled" && task.scheduled_date && (
         <p
           className={`text-tiny mt-1.5 ${
-            isOverdue ? "text-accent-red font-medium" : "text-text-dim"
+            overdue ? "text-accent-red font-medium" : "text-text-dim"
           }`}
         >
-          {isOverdue ? "Overdue · " : ""}
+          {overdue ? "Overdue · " : ""}
           {formatDate(task.scheduled_date)}
         </p>
       )}

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ProposedDayPlan } from "../types/planner";
 import { useAuth } from "../hooks/useAuth";
 import { useAiPlan } from "../hooks/useAiPlan";
+import { humanize } from "../lib/plannerSlots";
 import { proposalStore } from "../stores/proposalStore";
 import type { ViewComponentProps } from "./registry";
 
@@ -21,10 +22,6 @@ export interface DayPlanViewPayload extends Record<string, unknown> {
    * matching the active life-area filter without renumbering accept/reject.
    */
   visible_block_indices?: number[];
-}
-
-function humanize(value: string): string {
-  return value.replace(/_/g, " ");
 }
 
 function BlockLabel({
