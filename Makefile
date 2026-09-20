@@ -1,8 +1,14 @@
 .PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint format db-migrate db-reset docker-build docker-run
 
+# Frontend commands must run on the Node version pinned in .nvmrc (Node 24).
+# `make` runs recipes in a fresh non-interactive shell that never sources nvm,
+# so resolve it here: source nvm and switch when available, otherwise fall back
+# to whatever `node` is on PATH.
+NODE = export NVM_DIR="$${NVM_DIR:-$$HOME/.nvm}"; if [ -s "$$NVM_DIR/nvm.sh" ]; then . "$$NVM_DIR/nvm.sh"; nvm use >/dev/null 2>&1; fi;
+
 setup:
 	cd backend && python3 -m venv venv && . venv/bin/activate && pip install -e ".[dev]"
-	cd frontend && npm install
+	$(NODE) cd frontend && npm install
 
 dev:
 	( trap 'kill 0' INT TERM EXIT; $(MAKE) dev-backend & $(MAKE) dev-frontend & wait )
@@ -11,7 +17,7 @@ dev-backend:
 	cd backend && . venv/bin/activate && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 dev-frontend:
-	cd frontend && npm run dev
+	$(NODE) cd frontend && npm run dev
 
 test:
 	$(MAKE) test-backend
@@ -25,15 +31,15 @@ test-backend-serial:
 	cd backend && uv run pytest -v
 
 test-frontend:
-	cd frontend && npm test -- --run
+	$(NODE) cd frontend && npm test -- --run
 
 lint:
 	cd backend && . venv/bin/activate && ruff check . && ruff format --check .
-	cd frontend && npm run lint && npm run typecheck
+	$(NODE) cd frontend && npm run lint && npm run typecheck
 
 format:
 	cd backend && . venv/bin/activate && ruff check --fix . && ruff format .
-	cd frontend && npm run format
+	$(NODE) cd frontend && npm run format
 
 db-migrate:
 	cd backend && . venv/bin/activate && alembic upgrade head
