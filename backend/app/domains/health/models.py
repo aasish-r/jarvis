@@ -18,10 +18,10 @@ from sqlalchemy import (
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.models import Base, User
+from app.core.models import Base, OwnedBase, TimestampMixin, User
 
 
-class HealthIssue(Base):
+class HealthIssue(OwnedBase, TimestampMixin):
     __tablename__ = "health_issues"
     __table_args__ = (
         CheckConstraint("domain IN ('physical', 'mental')", name="ck_health_issues_domain"),
@@ -30,8 +30,6 @@ class HealthIssue(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     domain: Mapped[str] = mapped_column(String(16), nullable=False)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     normalized_name: Mapped[str] = mapped_column(Text, nullable=False)
@@ -43,10 +41,6 @@ class HealthIssue(Base):
         String(16), nullable=False, default="open", server_default="open"
     )
     resolved_at: Mapped[date | None] = mapped_column(Date, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
 
     occurrences: Mapped[list["HealthOccurrence"]] = relationship(back_populates="issue")
 
@@ -55,7 +49,7 @@ class HealthIssue(Base):
         super().__init__(**kwargs)
 
 
-class HealthIssueAlias(Base):
+class HealthIssueAlias(OwnedBase):
     __tablename__ = "health_issue_aliases"
     __table_args__ = (
         CheckConstraint("domain IN ('physical', 'mental')", name="ck_health_issue_aliases_domain"),
@@ -67,8 +61,6 @@ class HealthIssueAlias(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     domain: Mapped[str] = mapped_column(String(16), nullable=False)
     issue_id: Mapped[str] = mapped_column(ForeignKey("health_issues.id"), nullable=False)
     merge_id: Mapped[str | None] = mapped_column(
@@ -76,10 +68,9 @@ class HealthIssueAlias(Base):
     )
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     normalized_name: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class HealthOccurrence(Base):
+class HealthOccurrence(OwnedBase, TimestampMixin):
     __tablename__ = "health_occurrences"
     __table_args__ = (
         CheckConstraint(
@@ -92,8 +83,6 @@ class HealthOccurrence(Base):
         Index("ix_health_occurrences_user_issue_start_date", "user_id", "issue_id", "start_date"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     recorded_by_user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id"),
         nullable=False,
@@ -120,10 +109,6 @@ class HealthOccurrence(Base):
         ForeignKey("suggestions.id"), nullable=True, unique=True
     )
     source_excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
 
     issue: Mapped[HealthIssue] = relationship(back_populates="occurrences")
     recorded_by: Mapped["User"] = relationship(foreign_keys=[recorded_by_user_id])
@@ -161,11 +146,9 @@ class HealthProfileAccess(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class HealthIssueMerge(Base):
+class HealthIssueMerge(OwnedBase):
     __tablename__ = "health_issue_merges"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     source_issue_id: Mapped[str] = mapped_column(ForeignKey("health_issues.id"), nullable=False)
     destination_issue_id: Mapped[str] = mapped_column(
         ForeignKey("health_issues.id"), nullable=False
@@ -173,7 +156,6 @@ class HealthIssueMerge(Base):
     destination_name_before: Mapped[str] = mapped_column(Text, nullable=False)
     destination_normalized_name_before: Mapped[str] = mapped_column(Text, nullable=False)
     destination_category_before: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     reversed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     source_issue: Mapped[HealthIssue] = relationship(foreign_keys=[source_issue_id])
@@ -197,7 +179,7 @@ class HealthOccurrenceAttachment(Base):
     occurrence: Mapped[HealthOccurrence] = relationship(back_populates="attachments")
 
 
-class MenstrualCycle(Base):
+class MenstrualCycle(OwnedBase, TimestampMixin):
     __tablename__ = "menstrual_cycles"
     __table_args__ = (
         CheckConstraint(
@@ -208,8 +190,6 @@ class MenstrualCycle(Base):
         Index("ix_menstrual_cycles_user_start", "user_id", "start_date"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     source_kind: Mapped[str] = mapped_column(String(32), nullable=False, default="health_connect")
     source_record_id: Mapped[str] = mapped_column(String(255), nullable=False)
     source_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -218,13 +198,9 @@ class MenstrualCycle(Base):
     )
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
 
 
-class VisitBrief(Base):
+class VisitBrief(OwnedBase, TimestampMixin):
     __tablename__ = "visit_briefs"
     __table_args__ = (
         CheckConstraint(
@@ -234,8 +210,6 @@ class VisitBrief(Base):
         Index("ix_visit_briefs_user_domain_created_at", "user_id", "domain", "created_at"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     domain: Mapped[Literal["physical", "mental", "combined"]] = mapped_column(
         String(16), nullable=False
     )
@@ -251,7 +225,3 @@ class VisitBrief(Base):
     image_attachment_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     help_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     content_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )

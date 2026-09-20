@@ -4,10 +4,10 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.models import Base
+from app.core.models import Base, TimestampMixin
 
 
-class TaskComment(Base):
+class TaskComment(Base, TimestampMixin):
     __tablename__ = "task_comments"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -19,9 +19,6 @@ class TaskComment(Base):
     source_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ai_confidence: Mapped[float | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
 
     attachments: Mapped[list["CommentAttachment"]] = relationship(
         "CommentAttachment",

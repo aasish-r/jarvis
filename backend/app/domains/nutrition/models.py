@@ -1,21 +1,18 @@
-import uuid
-from datetime import date, datetime, time
+from datetime import date, time
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, Time, func
+from sqlalchemy import Boolean, Date, Float, ForeignKey, Integer, String, Text, Time
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.models import Base
+from app.core.models import OwnedBase, TimestampMixin
 
 if TYPE_CHECKING:
     from app.domains.foods.models import MealIngredient
 
 
-class NutritionLog(Base):
+class NutritionLog(OwnedBase, TimestampMixin):
     __tablename__ = "nutrition_logs"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     source_id: Mapped[str | None] = mapped_column(ForeignKey("input_sources.id"), nullable=True)
     date: Mapped[date] = mapped_column(Date, nullable=False)
     meal_type: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -36,10 +33,6 @@ class NutritionLog(Base):
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending_review")
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
 
     ingredients: Mapped[list["MealIngredient"]] = relationship(
         "MealIngredient",
