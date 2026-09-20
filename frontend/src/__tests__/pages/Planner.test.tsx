@@ -128,26 +128,6 @@ vi.mock("../../components/SessionFeedbackForm", () => ({
   ),
 }));
 
-vi.mock("../../components/BulkApproveBar", () => ({
-  BulkApproveBar: () => <div data-testid="bulk-approve-bar" />,
-}));
-
-vi.mock("../../components/PlanLoadingOverlay", () => ({
-  PlanLoadingOverlay: () => null,
-}));
-
-vi.mock("../../components/PlanErrorCard", () => ({
-  PlanErrorCard: () => null,
-}));
-
-vi.mock("../../components/FeedbackModal", () => ({
-  FeedbackModal: () => null,
-}));
-
-vi.mock("../../components/PlannerSetupCard", () => ({
-  PlannerSetupCard: () => null,
-}));
-
 vi.mock("../../hooks/useDayPlan", () => ({
   useDayPlan: (date: string) => {
     mocks.dayPlanDate = date;

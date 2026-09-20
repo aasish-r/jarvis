@@ -1,8 +1,5 @@
-import type { DragEndEvent } from "@dnd-kit/core";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -22,27 +19,23 @@ import { ReasoningRail } from "../components/ReasoningRail";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
-import { ToastContext } from "../ui/useToast";
-import { useViewActions } from "../viewComponents";
 import { useAiPlan } from "../hooks/useAiPlan";
 import { useAuth } from "../hooks/useAuth";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
+import { usePlannerDragReschedule } from "../hooks/usePlannerDragReschedule";
+import { usePlannerNotificationActions } from "../hooks/usePlannerNotificationActions";
+import { useSlotCompletion } from "../hooks/useSlotCompletion";
 import { useFocusSession } from "../hooks/useFocusSession";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
-import { cancelSlot, snoozeSlot } from "../api/planner";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { DayPlanView, getViewComponent } from "../viewComponents";
 import type { LifeArea } from "../types/api";
 import type {
   AiPlanResponse,
-  CompletionOut,
   RecurrenceScope,
-  SlotCreateRequest,
-  SlotUpdateRequest,
-  TaskSummaryOut,
   TimeBlockOut,
 } from "../types/planner";
 
@@ -112,9 +105,6 @@ export function Planner() {
     deleteSlot,
     completeSlotAsync,
   } = usePlannerSlots(selectedDate);
-  const queryClient = useQueryClient();
-  const viewActions = useViewActions();
-  const showToast = useContext(ToastContext);
   const {
     startFocus,
     finishFocus,
@@ -140,6 +130,38 @@ export function Planner() {
     approveAll,
     rejectAll,
   } = useAiPlan(selectedDate, user?.id ?? "");
+
+  const handleDragEnd = usePlannerDragReschedule({
+    selectedDate,
+    createSlot,
+    updateSlot,
+  });
+
+  const {
+    handleCompleteBlock,
+    handleFinishFocus,
+    handleFinishedSlotUpdate,
+    finishedBlockId,
+    focusCheckinBlockId,
+    clearFinishedBlock,
+    clearFocusCheckin,
+  } = useSlotCompletion({
+    selectedDate,
+    completeSlotAsync,
+    updateSlotAsync,
+    finishFocus,
+    refetch,
+  });
+
+  const {
+    notificationMessage,
+    setNotificationMessage,
+    notificationBlock,
+    notificationAction,
+    requestSnooze,
+    requestCancel,
+    clearAction,
+  } = usePlannerNotificationActions({ dayPlan, refetch });
 
   useEffect(() => {
     if (
@@ -194,76 +216,6 @@ export function Planner() {
   >(null);
   const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
   const [feedbackTarget, setFeedbackTarget] = useState<number | null>(null);
-  const [notificationMessage, setNotificationMessage] = useState<string | null>(
-    null,
-  );
-  const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
-  const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(
-    null,
-  );
-  const handledNotificationAction = useRef<string | null>(null);
-  const notificationSlotId = searchParams.get("slot_id");
-  const notificationAction = searchParams.get("action");
-  const notificationBlock = dayPlan?.scheduled_blocks.find(
-    (block) => block.id === notificationSlotId,
-  );
-
-  useEffect(() => {
-    if (
-      !notificationSlotId ||
-      !notificationAction ||
-      notificationAction === "checkin"
-    )
-      return;
-    if (notificationAction !== "snooze" && notificationAction !== "cancel") {
-      queueMicrotask(() =>
-        setNotificationMessage(
-          "This notification action is no longer available.",
-        ),
-      );
-      return;
-    }
-    const key = `${notificationSlotId}:${notificationAction}`;
-    if (handledNotificationAction.current === key) return;
-    handledNotificationAction.current = key;
-    const run =
-      notificationAction === "snooze"
-        ? snoozeSlot(notificationSlotId).then((result) =>
-            result.recommend_replan
-              ? "Moved 10 minutes later. Consider cancelling or replanning this slot."
-              : "Moved 10 minutes later.",
-          )
-        : cancelSlot(notificationSlotId).then(() => "Slot cancelled.");
-    run
-      .then((message) => {
-        setNotificationMessage(message);
-        refetch();
-      })
-      .catch(() => setNotificationMessage("This slot was already changed."));
-  }, [notificationAction, notificationSlotId, refetch]);
-
-  useEffect(() => {
-    if (!notificationSlotId || notificationAction !== "checkin" || !dayPlan)
-      return;
-    if (
-      notificationBlock?.block_type === "focus" &&
-      notificationBlock.status === "planned"
-    )
-      return;
-    queueMicrotask(() =>
-      setNotificationMessage("This slot was already changed."),
-    );
-    const next = new URLSearchParams(searchParams);
-    next.delete("action");
-    setSearchParams(next, { replace: true });
-  }, [
-    dayPlan,
-    notificationAction,
-    notificationBlock,
-    notificationSlotId,
-    searchParams,
-    setSearchParams,
-  ]);
 
   // Derive AI plan error from generateError or error response (no effect needed)
   // Hide while generating or dismissed
@@ -298,81 +250,6 @@ export function Planner() {
   // Conversation render the same day-plan review surface.
   const dayPlanDef = getViewComponent("planner.dayPlan");
 
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      const source = event.active.data.current as
-        | Record<string, unknown>
-        | undefined;
-      const target = event.over?.data.current as
-        | Record<string, unknown>
-        | undefined;
-
-      if (!source || !target) return;
-
-      // CASE 1: Rail-to-grid (create slot)
-      if (source.type === "backlog" && target.zone === "grid-slot") {
-        const task = source.task as TaskSummaryOut;
-        const startsAt = target.startsAt as string; // e.g. "09:00"
-        const starts_at = `${selectedDate}T${startsAt}:00`;
-        const durationMin = task.estimated_minutes || 30;
-        // Compute ends_at using string math to avoid timezone conversion
-        const [startH, startM] = startsAt.split(":").map(Number);
-        const totalMin = startH * 60 + startM + durationMin;
-        const endH = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
-        const endM = String(totalMin % 60).padStart(2, "0");
-        const ends_at = `${selectedDate}T${endH}:${endM}:00`;
-
-        createSlot({
-          block_type: "task",
-          source: "manual",
-          starts_at,
-          ends_at,
-          life_area: task.life_area,
-          task_ids: [task.id],
-          effort_category:
-            task.effort_category as SlotCreateRequest["effort_category"],
-        });
-        return;
-      }
-
-      // CASE 2: Grid-to-grid (move block)
-      if (
-        source.zone === "grid-block" &&
-        source.type === "scheduled" &&
-        target.zone === "grid-slot"
-      ) {
-        const block = source.block as TimeBlockOut;
-        if (block.status === "in_progress" || !block.ends_at) return;
-        const newStartsAt = target.startsAt as string; // e.g. "11:00"
-        const newStartsAtIso = `${selectedDate}T${newStartsAt}:00`;
-
-        // Preserve original duration using string math (avoid UTC conversion)
-        const origStartTime = block.starts_at.includes("T")
-          ? block.starts_at.split("T")[1].slice(0, 5)
-          : block.starts_at.slice(0, 5);
-        const origEndTime = block.ends_at.includes("T")
-          ? block.ends_at.split("T")[1].slice(0, 5)
-          : block.ends_at.slice(0, 5);
-        const [osH, osM] = origStartTime.split(":").map(Number);
-        const [oeH, oeM] = origEndTime.split(":").map(Number);
-        const durationMin = oeH * 60 + oeM - (osH * 60 + osM);
-
-        const [nsH, nsM] = newStartsAt.split(":").map(Number);
-        const totalMin = nsH * 60 + nsM + durationMin;
-        const endH = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
-        const endM = String(totalMin % 60).padStart(2, "0");
-        const newEndsAtIso = `${selectedDate}T${endH}:${endM}:00`;
-
-        updateSlot({
-          id: block.id,
-          data: { starts_at: newStartsAtIso, ends_at: newEndsAtIso },
-        });
-        return;
-      }
-    },
-    [selectedDate, createSlot, updateSlot],
-  );
-
   const handleDeleteBlock = useCallback(
     (id: string, scope?: RecurrenceScope) => {
       const block = (dayPlan?.scheduled_blocks ?? []).find(
@@ -387,68 +264,6 @@ export function Planner() {
     [dayPlan?.scheduled_blocks, deleteSlot],
   );
 
-  const handleCompleteBlock = useCallback(
-    async (blockId: string) => {
-      try {
-        if (viewActions) {
-          const result = await viewActions.invokeAction(
-            "planner.dayCalendar",
-            "complete",
-            { block_id: blockId },
-          );
-          if (result.status === "pending") {
-            showToast?.({ message: "Confirm this in the panel to finish." });
-            return;
-          }
-          if (result.status === "blocked") {
-            showToast?.({
-              message: result.message || "That slot can't be completed.",
-              tone: "danger",
-            });
-            return;
-          }
-          const output = (result.output ?? {}) as Partial<CompletionOut>;
-          await queryClient.invalidateQueries({
-            queryKey: ["dayPlan", selectedDate],
-          });
-          const summary =
-            typeof output.summary === "string"
-              ? output.summary
-              : "Done — that counts.";
-          const milestone =
-            typeof output.milestone === "string" ? output.milestone : null;
-          showToast?.({
-            message: milestone ? `${summary} ${milestone}` : summary,
-          });
-          return;
-        }
-
-        if (!completeSlotAsync) return;
-        const completion = await completeSlotAsync(blockId);
-        await queryClient.invalidateQueries({
-          queryKey: ["dayPlan", selectedDate],
-        });
-        showToast?.({
-          message: completion.milestone
-            ? `${completion.summary} ${completion.milestone}`
-            : completion.summary,
-        });
-      } catch {
-        showToast?.({
-          message: "Couldn't mark that done. Try again.",
-          tone: "danger",
-        });
-      }
-    },
-    [
-      viewActions,
-      showToast,
-      queryClient,
-      selectedDate,
-      completeSlotAsync,
-    ],
-  );
-
   if (loading || !dayPlan) {
     return (
       <div className="flex h-full min-h-0 items-center justify-center">
@@ -459,24 +274,6 @@ export function Planner() {
 
   const handleDismissSetup = () => {
     updateSettings({ show_planner_setup: false });
-  };
-
-  const handleFinishFocus = (id: string) => {
-    finishFocus(id, {
-      onSuccess: (block) => {
-        setFinishedBlockId(block.id);
-        refetch();
-      },
-    });
-  };
-
-  const handleFinishedSlotUpdate = async (
-    id: string,
-    data: SlotUpdateRequest,
-  ) => {
-    await updateSlotAsync({ id, data });
-    setFinishedBlockId(null);
-    setFocusCheckinBlockId(id);
   };
 
   return (
@@ -604,7 +401,7 @@ export function Planner() {
                 onUpdateBlock={(id, data) => updateSlot({ id, data })}
                 onCompleteBlock={handleCompleteBlock}
                 finishedBlockId={finishedBlockId}
-                onFinishedEditorClosed={() => setFinishedBlockId(null)}
+                onFinishedEditorClosed={clearFinishedBlock}
                 onFinishedSlotUpdate={handleFinishedSlotUpdate}
                 proposedBlocks={proposal?.blocks}
                 visibleProposedBlockIndices={visibleProposedBlockIndices}
@@ -719,22 +516,14 @@ export function Planner() {
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  next.set("action", "snooze");
-                  setSearchParams(next, { replace: true });
-                }}
+                onClick={requestSnooze}
                 className="rounded-md border border-border-default px-3 py-1.5 text-sm text-text-muted"
               >
                 Snooze
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  next.set("action", "cancel");
-                  setSearchParams(next, { replace: true });
-                }}
+                onClick={requestCancel}
                 className="rounded-md bg-bg-button-primary px-3 py-1.5 text-sm text-text-oncard-dark"
               >
                 Cancel
@@ -752,15 +541,9 @@ export function Planner() {
               mode="focus_checkin"
               onSaved={() => {
                 setNotificationMessage("Focus check-in saved.");
-                const next = new URLSearchParams(searchParams);
-                next.delete("action");
-                setSearchParams(next, { replace: true });
+                clearAction();
               }}
-              onClose={() => {
-                const next = new URLSearchParams(searchParams);
-                next.delete("action");
-                setSearchParams(next, { replace: true });
-              }}
+              onClose={clearAction}
             />
           </div>
         </div>
@@ -774,9 +557,9 @@ export function Planner() {
               mode="focus_checkin"
               onSaved={() => {
                 setNotificationMessage("Focus check-in saved.");
-                setFocusCheckinBlockId(null);
+                clearFocusCheckin();
               }}
-              onClose={() => setFocusCheckinBlockId(null)}
+              onClose={clearFocusCheckin}
             />
           </div>
         </div>
