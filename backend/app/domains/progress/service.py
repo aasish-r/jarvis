@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.time import day_bounds
+from app.core.time import today as today_helper
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.mental.service import get_focus_dashboard
 from app.domains.planner.models import TimeBlock
@@ -21,11 +23,6 @@ from app.domains.progress.schemas import (
     TransformationCalendarResponse,
 )
 from app.domains.tasks.models import Task
-
-
-def _day_bounds(day: date) -> tuple[datetime, datetime]:
-    start = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
-    return start, start + timedelta(days=1)
 
 
 def _goal_icon(goal: Goal) -> str:
@@ -156,8 +153,8 @@ async def _load_completed_tasks(db: AsyncSession, user_id: str, goal_ids: set[st
 
 
 async def _load_slots(db: AsyncSession, user_id: str, start: date, end: date) -> list[TimeBlock]:
-    start_dt = datetime.combine(start, datetime.min.time(), tzinfo=UTC)
-    end_dt = datetime.combine(end, datetime.min.time(), tzinfo=UTC) + timedelta(days=1)
+    start_dt, _ = await day_bounds(db, user_id, start)
+    _, end_dt = await day_bounds(db, user_id, end)
     result = await db.execute(
         select(TimeBlock)
         .options(selectinload(TimeBlock.tasks))
@@ -228,7 +225,7 @@ async def build_transformation_calendar(
     recovery_days = 0
     protected_focus_minutes = 0
     last_proof_day: date | None = None
-    today = datetime.now(UTC).date()
+    today = await today_helper(db, user_id)
 
     for offset in range((end - start).days + 1):
         current = start + timedelta(days=offset)

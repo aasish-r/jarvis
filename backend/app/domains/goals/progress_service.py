@@ -3,7 +3,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.domains.goals.models import GoalProgress
 
 
@@ -29,6 +29,6 @@ async def create_progress(db: AsyncSession, user_id: str, goal_id: str, data: di
     progress = GoalProgress(user_id=user_id, goal_id=goal_id, **data)
     db.add(progress)
     await db.flush()
-    emit_effect("goals")
-    emit_effect("progress")
+    write_effect(EffectResource.goals)
+    write_effect(EffectResource.progress)
     return progress
