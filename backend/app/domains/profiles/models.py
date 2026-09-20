@@ -1,12 +1,10 @@
-from datetime import datetime
-
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.models import Base
+from app.core.models import Base, TimestampMixin
 
 
-class UserProfile(Base):
+class UserProfile(Base, TimestampMixin):
     __tablename__ = "user_profiles"
 
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
@@ -16,6 +14,3 @@ class UserProfile(Base):
     primary_goal_id: Mapped[str | None] = mapped_column(ForeignKey("goals.id"), nullable=True)
     weekly_cheat_meals_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
     weekly_cheat_workouts_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )

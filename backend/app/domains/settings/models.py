@@ -5,10 +5,10 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueCon
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.models import Base
+from app.core.models import Base, TimestampMixin
 
 
-class UserSettings(Base):
+class UserSettings(Base, TimestampMixin):
     __tablename__ = "user_settings"
     __table_args__ = (
         UniqueConstraint("telegram_chat_id", name="uq_user_settings_telegram_chat_id"),
@@ -27,6 +27,3 @@ class UserSettings(Base):
     allow_destructive_actions: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     telegram_chat_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )

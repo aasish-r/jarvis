@@ -5,10 +5,10 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, func
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.models import Base
+from app.core.models import Base, TimestampMixin
 
 
-class FoodItem(Base):
+class FoodItem(Base, TimestampMixin):
     __tablename__ = "food_items"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -28,9 +28,6 @@ class FoodItem(Base):
         ForeignKey("users.id"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
 
 
 class MealIngredient(Base):
@@ -56,7 +53,7 @@ class MealIngredient(Base):
     user_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
-class UnitConversion(Base):
+class UnitConversion(Base, TimestampMixin):
     __tablename__ = "unit_conversions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -66,6 +63,3 @@ class UnitConversion(Base):
     unit: Mapped[str] = mapped_column(String(50), nullable=False)
     grams_per_unit: Mapped[float] = mapped_column(Float, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )

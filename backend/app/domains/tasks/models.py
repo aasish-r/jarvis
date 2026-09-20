@@ -1,4 +1,3 @@
-import uuid
 from datetime import date, datetime, time
 from typing import Literal
 
@@ -17,17 +16,15 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.core.models import Base
+from app.core.models import OwnedBase, TimestampMixin
 
 LifeArea = Literal["work", "personal"]
 
 
-class Task(Base):
+class Task(OwnedBase, TimestampMixin):
     __tablename__ = "tasks"
     __table_args__ = (UniqueConstraint("user_id", "reference_number"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     reference_number: Mapped[int] = mapped_column(Integer, nullable=False)
     source_id: Mapped[str | None] = mapped_column(ForeignKey("input_sources.id"), nullable=True)
     goal_id: Mapped[str | None] = mapped_column(ForeignKey("goals.id"), nullable=True)
@@ -48,10 +45,6 @@ class Task(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deferred_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sort_rank: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
 
     # Populated dynamically by service.py for response serialization. Not a column.
     comment_count: int = 0  # type: ignore[assignment]
