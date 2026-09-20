@@ -18,6 +18,7 @@ import { HealthAccess } from "./pages/HealthAccess";
 import { WholeHealth } from "./pages/WholeHealth";
 import { HealthProfileProvider } from "./contexts/HealthProfileContext";
 import { Goals } from "./pages/Goals";
+import { Ideas } from "./pages/Ideas";
 import { MentalHealth } from "./pages/MentalHealth";
 import { Guidelines } from "./pages/Guidelines";
 import { Journal } from "./pages/Journal";
@@ -83,6 +84,7 @@ function App() {
               <Route path="/learnings" element={<Learnings />} />
               <Route path="/limitations" element={<Limitations />} />
               <Route path="/goals" element={<Goals />} />
+              <Route path="/ideas" element={<Ideas />} />
               <Route path="/guidelines" element={<Guidelines />} />
               <Route path="/progress" element={<Progress />} />
               <Route path="/tasks" element={<Tasks />} />
