@@ -5,10 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
-from app.core.effects import emit_effect
 from app.core.models import User
 from app.domains.settings.schemas import UserSettingsResponse, UserSettingsUpdate
-from app.domains.settings.service import get_or_create, update_settings
+from app.domains.settings.service import begin_telegram_link, get_or_create, update_settings
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +42,10 @@ async def telegram_link_route(
     db: AsyncSession = Depends(get_db),
 ):
     from app.config import settings as app_settings
-    from app.domains.telegram.linking import generate_link_token
 
     if not app_settings.telegram_bot_token:
         raise HTTPException(status_code=501, detail="Telegram not configured")
-    token = await generate_link_token(db, current_user.id)
-    emit_effect("settings")
+    token = await begin_telegram_link(db, current_user.id)
     await db.commit()
     bot_username = app_settings.telegram_bot_username
     deep_link = f"https://t.me/{bot_username}?start={token}"

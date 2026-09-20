@@ -29,8 +29,8 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.effects import emit_effect
-from app.core.time import day_bounds
+from app.core.effects import EffectResource, write_effect
+from app.core.time import day_bounds, today
 from app.domains.gcal import client as gcal_client
 from app.domains.gcal.crypto import decrypt_refresh_token, encrypt_refresh_token
 from app.domains.gcal.models import GCalCalendar, GCalConnection
@@ -150,7 +150,7 @@ async def connect(db: AsyncSession, user_id: str, code: str) -> GCalConnection:
         db.add(cal)
 
     await db.flush()
-    emit_effect("gcal")
+    write_effect(EffectResource.gcal)
     logger.info(
         "GCal connect user=%s email=%s calendars=%d",
         user_id,
@@ -173,7 +173,7 @@ async def disconnect(db: AsyncSession, user_id: str) -> None:
     await db.execute(delete(GCalCalendar).where(GCalCalendar.user_id == user_id))
     await db.execute(delete(GCalConnection).where(GCalConnection.user_id == user_id))
     await db.flush()
-    emit_effect("gcal")
+    write_effect(EffectResource.gcal)
     logger.info("gcal_disconnect user=%s", user_id)
 
 
@@ -215,7 +215,7 @@ async def set_selected_calendars(db: AsyncSession, user_id: str, calendar_ids: l
             update(GCalCalendar).where(GCalCalendar.user_id == user_id).values(selected=False)
         )
     await db.flush()
-    emit_effect("gcal")
+    write_effect(EffectResource.gcal)
 
 
 async def list_events_for_day(db: AsyncSession, user_id: str, d: date) -> list[dict]:
@@ -284,10 +284,9 @@ async def ping_all_connections(db: AsyncSession) -> None:
     result = await db.execute(select(GCalConnection).where(GCalConnection.status == "active"))
     conns = list(result.scalars().all())
     now_utc_naive = datetime.now(UTC).replace(tzinfo=None)
-    today_local = datetime.now(UTC).date()
     for conn in conns:
         try:
-            await list_events_for_day(db, conn.user_id, today_local)
+            await list_events_for_day(db, conn.user_id, await today(db, conn.user_id))
         except Exception:
             logger.exception("GCal ping failed user=%s", conn.user_id)
         # Always stamp last_pinged_at — pinged means "we tried today".

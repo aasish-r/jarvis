@@ -10,10 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.enrich import is_low_quality_meal_extraction
 from app.ai.extraction import ExtractionEngine
 from app.ai.goal_nudge_composer import GoalNudgeComposer
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import get_llm_client
 from app.ai.schemas import ExtractedItem, TaskAction
 from app.config import settings
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
 from app.domains.events.schemas import GenericEventCreate
@@ -111,7 +111,7 @@ async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Sugge
     suggestion = Suggestion(user_id=user_id, **data)
     db.add(suggestion)
     await db.flush()
-    emit_effect("suggestions")
+    write_effect(EffectResource.suggestions)
     logger.info("Suggestion created id=%s type=%s user=%s", suggestion.id, suggestion.type, user_id)
 
     # Push to Telegram (best-effort, non-blocking)
@@ -129,7 +129,7 @@ async def update_suggestion(db: AsyncSession, suggestion: Suggestion, data: dict
     for key, value in data.items():
         setattr(suggestion, key, value)
     await db.flush()
-    emit_effect("suggestions")
+    write_effect(EffectResource.suggestions)
     await db.refresh(suggestion)
     return suggestion
 
@@ -138,7 +138,7 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
     if suggestion.type in {"physical_health_issue", "mental_health_issue"}:
         raise ValueError("Health suggestions require structured confirmation")
     logger.info("Reparse suggestion id=%s user=%s", suggestion.id, suggestion.user_id)
-    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    llm = get_llm_client(settings.extraction_model)
     engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, suggestion.user_id)
@@ -146,14 +146,16 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
         {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
 
-    result = await engine.reparse(new_body, goals=goals_context, today=date.today())
+    result = await engine.reparse(
+        new_body, goals=goals_context, today=await user_today(db, suggestion.user_id)
+    )
 
     suggestion.body_text = result.body_text
     suggestion.type = result.type
     suggestion.parsed_data = result.parsed_data
     suggestion.goal_id = result.goal_id
     await db.flush()
-    emit_effect("suggestions")
+    write_effect(EffectResource.suggestions)
     logger.info("Reparse complete id=%s new_type=%s", suggestion.id, suggestion.type)
     await db.refresh(suggestion)
     return suggestion
@@ -164,7 +166,7 @@ async def dismiss_suggestion(db: AsyncSession, suggestion: Suggestion) -> None:
     suggestion.status = "dismissed"
     suggestion.resolved_at = datetime.now(UTC)
     await db.flush()
-    emit_effect("suggestions")
+    write_effect(EffectResource.suggestions)
 
 
 async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_id: str) -> int:
@@ -180,7 +182,7 @@ async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_i
         s.status = "dismissed"
         s.resolved_at = datetime.now(UTC)
     await db.flush()
-    emit_effect("suggestions")
+    write_effect(EffectResource.suggestions)
     logger.info(
         "Dismissed %d suggestions for input_source=%s user=%s",
         len(suggestions),
@@ -323,7 +325,7 @@ async def _materialize_fitness(
         record.calorie_source = meta.get("source")
 
     db.add(record)
-    emit_effect("fitness")
+    write_effect(EffectResource.fitness)
     return record
 
 
@@ -417,7 +419,7 @@ async def _materialize_fitness_milestone(
     parsed = suggestion.parsed_data or {}
     data = {
         "source_id": suggestion.input_source_id,
-        "date": _parse_date(parsed.get("date")) or date.today(),
+        "date": _parse_date(parsed.get("date")) or await user_today(db, user_id),
         "event_type": "fitness_milestone",
         "category": parsed.get("category"),
         "title": parsed.get("title") or suggestion.body_text,
@@ -435,7 +437,7 @@ async def _materialize_sleep(
     parsed = suggestion.parsed_data or {}
     data = {
         "source_id": suggestion.input_source_id,
-        "date": date.today(),
+        "date": await user_today(db, user_id),
         "bed_time": _parse_time(parsed.get("bed_time")),
         "wake_time": _parse_time(parsed.get("wake_time")),
         "quality_score": parsed.get("quality_score"),
@@ -454,7 +456,7 @@ async def _materialize_mental(
     parsed = suggestion.parsed_data or {}
     data = {
         "source_id": suggestion.input_source_id,
-        "date": date.today(),
+        "date": await user_today(db, user_id),
         "session_type": parsed.get("session_type") or "mood",
         "duration_minutes": parsed.get("duration_minutes"),
         "mood_score": parsed.get("mood_score"),
@@ -475,7 +477,7 @@ async def _materialize_event(
     parsed = suggestion.parsed_data or {}
     data = {
         "source_id": suggestion.input_source_id,
-        "date": date.today(),
+        "date": await user_today(db, user_id),
         "event_type": parsed.get("event_type", "general"),
         "category": parsed.get("category"),
         "title": suggestion.body_text,
@@ -495,7 +497,7 @@ async def _materialize_goal_progress(
     if not suggestion.goal_id:
         data = {
             "source_id": suggestion.input_source_id,
-            "date": date.today(),
+            "date": await user_today(db, user_id),
             "event_type": "reflection",
             "category": "goal_progress",
             "title": suggestion.body_text,
@@ -549,7 +551,7 @@ async def _materialize_learning_evidence(
     parsed = dict(suggestion.parsed_data or {})
     occurred_on = _parse_date(parsed.get("occurred_on"))
     if occurred_on is None:
-        fallback_date = date.today()
+        fallback_date = await user_today(db, user_id)
         if suggestion.input_source_id:
             result = await db.execute(
                 select(InputSource).where(
@@ -638,6 +640,7 @@ async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggesti
     if parsed.get("action") == "activate":
         goal.status = "active"
         goal.finished_at = None
+        write_effect(EffectResource.goals)
         logger.info("Goal nudge activated goal=%s user=%s", goal.id, user_id)
         return True
     return False
@@ -1087,7 +1090,7 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
         suggestion.user_id,
     )
     await db.flush()
-    emit_effect("suggestions")
+    write_effect(EffectResource.suggestions)
     payload: dict = {
         "table": materializer.table,
         "id": result.record.id if result.record else None,
@@ -1119,16 +1122,16 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
                 continue
             processed += 1
     logger.info("Bulk action processed=%d user=%s", processed, user_id)
-    emit_effect("suggestions")
+    write_effect(EffectResource.suggestions)
     return processed
 
 
 async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestion]:
     nudges: list[Suggestion] = []
-    today = date.today()
+    today = await user_today(db, user_id)
     slippage_cutoff = today - timedelta(days=settings.goal_slippage_window_days)
 
-    llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+    llm = get_llm_client(settings.simple_model)
     composer = GoalNudgeComposer(llm)
 
     async def _compose_or_fallback(

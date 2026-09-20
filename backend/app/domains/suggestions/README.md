@@ -34,7 +34,7 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 - Low-quality meal extractions always stage, even at high confidence (unresolved ingredient / zero-kcal guard).
 - `create_suggestion` best-effort pushes to Telegram; failures are logged, not raised.
 - Materializers delegate to owning-domain services and emit that domain's Effects; suggestion writes emit the `suggestions` Effect.
-- `generate_goal_nudges` creates `goal_nudge` suggestions for inactive goals and active goals with no recent `GoalProgress`; approval can re-activate a goal.
+- `generate_goal_nudges` creates `goal_nudge` suggestions for inactive goals and active goals with no recent `GoalProgress`; approval can re-activate a goal, which also declares the `goals` Effect.
 - `tomorrow_candidate` approval materializes nothing — it keeps the reviewed preference on the Journal suggestion for the planner to read.
 
 ## Frontend

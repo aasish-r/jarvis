@@ -32,7 +32,7 @@ Google Calendar integration: OAuth connection lifecycle, calendar selection, and
 - Reads are read-through, not synced: events are fetched live for the user's day bounds across each selected calendar and merged.
 - Emits Effect `gcal` on connect, disconnect, and calendar-selection change.
 - Cross-domain read: `planner/compute_day.py` calls `list_events_for_day` to overlay external events.
-- `core/scheduler.py` runs `ping_all_connections` daily; it always stamps `last_pinged_at`, even on failure ("we tried today").
+- `core/scheduler.py` runs `ping_all_connections` daily; it always stamps `last_pinged_at`, even on failure ("we tried today"). Each connection is pinged for that user's local day (`app.core.time.today`), not a shared UTC date.
 - All-day `end.date` from Google is exclusive; renderers must subtract a day for display.
 
 ## Frontend

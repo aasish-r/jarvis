@@ -6,9 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
 from app.ai.extraction import ExtractionEngine
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import get_llm_client
 from app.config import settings
-from app.core.effects import emit_effect
+from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.domains.goals.service import list_goals
 from app.domains.suggestions.service import (
@@ -36,7 +36,7 @@ async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
             entry.extraction_status = "stale"
         entry.content = text
     await db.flush()
-    emit_effect("journal")
+    write_effect(EffectResource.journal)
     logger.info("Journal entry upserted date=%s user=%s id=%s", entry_date, user_id, entry.id)
     await db.refresh(entry)
     return entry
@@ -57,7 +57,7 @@ async def append_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
     else:
         entry.content = f"{entry.content}\n\n---\n{text}"
     await db.flush()
-    emit_effect("journal")
+    write_effect(EffectResource.journal)
     logger.info("Journal entry appended date=%s user=%s id=%s", entry_date, user_id, entry.id)
     await db.refresh(entry)
     return entry
@@ -150,7 +150,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     entry.extraction_status = "extracting"
     await db.flush()
 
-    llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+    llm = get_llm_client(settings.extraction_model)
     engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, user_id)
@@ -197,7 +197,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     existing = await list_by_input_source(db, user_id, entry.id)
 
     if result.items and existing:
-        judge_llm = LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+        judge_llm = get_llm_client(settings.simple_model)
         judge = SuggestionJudge(judge_llm)
         try:
             decisions = await judge.judge(existing, result.items)
@@ -309,6 +309,6 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
             exc_info=True,
         )
 
-    emit_effect("journal")
-    emit_effect("suggestions")
+    write_effect(EffectResource.journal)
+    write_effect(EffectResource.suggestions)
     return counters["new_created"] + counters["updated_in_place"]
