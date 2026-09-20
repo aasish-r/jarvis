@@ -9,22 +9,28 @@ See the live reference at `/design-system` (dev only).
 ## Rules
 
 1. **Import from `../ui`**, not Tailwind class strings, for anything a primitive
-   covers: `Button`, `Card`, `Input`/`Textarea`/`Select`, `Chip`, `Text`,
-   `Heading`, `SectionLabel`, `Modal`, `Drawer`, `Popover`/`MenuItem`, `Banner`,
-   `EmptyState`, `LoadingText`, `ProgressBar`, `Spinner`, `Divider`, `IconButton`.
-2. **Never** use Tailwind's default palette (`bg-gray-100`, `text-blue-700`),
+   covers: `Button`, `Card`, `Input`/`Textarea`/`Select`/`InlineInput`, `Chip`,
+   `Text`, `Heading`, `SectionLabel`, `Modal`, `Drawer`, `Popover`/`MenuItem`,
+   `Banner`, `EmptyState`, `LoadingText`, `ProgressBar`, `Spinner`, `Divider`,
+   `IconButton`.
+2. **Reach for a primitive, not the raw element.** No intrinsic `<button>`,
+   `<input>`, `<select>`, `<textarea>` or `<a>`; use `Button`, `IconButton`,
+   `Input`, `Textarea`, `Select`, `InlineInput`. No native `alert`/`confirm`
+   either — `useConfirm()` returns a promise-backed dialog and `useToast()`
+   reports non-blocking errors.
+3. **Never** use Tailwind's default palette (`bg-gray-100`, `text-blue-700`),
    raw hex or `rgba()` in `className`, arbitrary type sizes (`text-[11px]`,
    `tracking-[0.1em]`), or off-system radius/shadow (`rounded-2xl`, `shadow-lg`).
    `npm run lint` rejects these via `design-system/no-off-system-utilities`.
-3. **Pick a semantic type variant**, never a raw size: `Text variant="prose" |
+4. **Pick a semantic type variant**, never a raw size: `Text variant="prose" |
    "body" | "label" | "micro"`, `Heading variant="display" | "hero" | "section" |
    "rail"`. Future copy therefore looks like existing copy.
-4. **Use a variant prop, not a className override.** There is no tailwind-merge;
+5. **Use a variant prop, not a className override.** There is no tailwind-merge;
    conflicting utilities resolve by stylesheet order, not class order. If you
    need a variant the primitive lacks, add it to the primitive.
-5. **Warm only.** No blues, purples, cool grays, or green success. Absences are
+6. **Warm only.** No blues, purples, cool grays, or green success. Absences are
    quiet (`EmptyState`), never amber or red.
-6. `style={{…}}` is allowed only for data-driven values (e.g. Google Calendar
+7. `style={{…}}` is allowed only for data-driven values (e.g. Google Calendar
    colors, computed widths) — not for static styling.
 
 ## Tokens
@@ -49,3 +55,11 @@ Base its API on repeated real usage, not speculation. Add a test in
 `design-system/no-off-system-utilities` runs as an error across all of
 `frontend/src` (see `frontend/eslint.config.js`). There is no allowlist — the
 whole frontend is migrated. Adding a banned utility fails `npm run lint`.
+
+`design-system/no-raw-interactive` (raw `<button>`/`<input>`/`<select>`/
+`<textarea>`/`<a>` and native `alert`/`confirm`) is the interactive-element seam.
+It is **not** app-wide yet: the legacy tree is full of raw elements, so it runs
+as an error only on the files listed in `eslint.config.js` that have been
+migrated. `AssistantConversation` and `TaskDetailModal` are the first. Add a
+file to that list as you migrate it; there is no silent pass — a file in the
+list must be primitive-only.

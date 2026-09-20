@@ -2,11 +2,18 @@
  * Local ESLint rules that keep new frontend code on the Jarvis design system.
  *
  * The design tokens live in `src/index.css` (`@theme`) and the primitives in
- * `src/ui`. This rule rejects the ways code drifts away from them: Tailwind's
- * default palette, raw colors, arbitrary type sizes, and off-system
- * radius/shadow utilities.
+ * `src/ui`. These rules reject the ways code drifts away from them: Tailwind's
+ * default palette, raw colors, arbitrary type sizes, off-system radius/shadow
+ * utilities, and — where enabled — raw interactive elements and native dialogs.
  *
- * See docs/design-system.md.
+ * `no-raw-interactive` flags intrinsic `<button>`, `<input>`, `<select>`,
+ * `<textarea>` and `<a>` elements plus `window.alert`/`window.confirm` so
+ * surfaces build from the src/ui primitives. It is enforced only on the files
+ * migrated so far (see the targeted block in `eslint.config.js`); expanding it
+ * app-wide would flag the whole legacy tree. Add each surface there as it is
+ * migrated.
+ *
+ * See docs/design-system.md and src/ui/README.md.
  */
 
 const VARIANT = "(?:[a-z0-9-]+:)*";
@@ -37,9 +44,9 @@ const CHECKS = [
   {
     messageId: "offRadius",
     test: (token) =>
-      new RegExp(
-        `^${VARIANT}rounded(?:-[trblxy])?-(?:xl|2xl|3xl)$`,
-      ).test(token) || new RegExp(`^${VARIANT}rounded-\\[[^\\]]+\\]$`).test(token),
+      new RegExp(`^${VARIANT}rounded(?:-[trblxy])?-(?:xl|2xl|3xl)$`).test(
+        token,
+      ) || new RegExp(`^${VARIANT}rounded-\\[[^\\]]+\\]$`).test(token),
   },
   {
     messageId: "offShadow",
@@ -71,6 +78,13 @@ function collectStrings(node, out) {
 }
 
 const CALL_NAMES = new Set(["cn", "clsx", "classNames"]);
+
+// Intrinsic interactive elements must come from src/ui (Button, IconButton,
+// Input, Textarea, Select, ...).
+const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "a"]);
+
+// Native browser dialogs must route through src/ui (useConfirm / useToast).
+const NATIVE_DIALOGS = new Set(["alert", "confirm"]);
 
 // Raw colors are only rejected in className/cn() context (hex may legitimately
 // appear in other strings). The remaining categories are unambiguous enough to
@@ -167,8 +181,80 @@ const rule = {
   },
 };
 
+// True when `name` is an unresolved/global reference rather than a local
+// binding (e.g. a `confirm` mutation destructured from a hook must not be
+// mistaken for window.confirm).
+function isGlobalReference(context, node, name) {
+  let scope = context.sourceCode.getScope(node);
+  while (scope) {
+    const variable = scope.set.get(name);
+    if (variable) return variable.defs.length === 0;
+    scope = scope.upper;
+  }
+  return true;
+}
+
+function nativeDialogName(context, node) {
+  const callee = node.callee;
+  if (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "window" &&
+    callee.property.type === "Identifier" &&
+    NATIVE_DIALOGS.has(callee.property.name)
+  ) {
+    return `window.${callee.property.name}`;
+  }
+  if (
+    callee.type === "Identifier" &&
+    NATIVE_DIALOGS.has(callee.name) &&
+    isGlobalReference(context, node, callee.name)
+  ) {
+    return callee.name;
+  }
+  return null;
+}
+
+const interactiveRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow raw interactive elements and native dialogs outside the src/ui primitives.",
+    },
+    schema: [],
+    messages: {
+      rawElement:
+        "'<{{element}}>' is a raw interactive element. Build it from an src/ui primitive (Button, IconButton, Input, Textarea, Select) so styling and focus stay on-system.",
+      nativeDialog:
+        "'{{name}}()' opens a native browser dialog. Route it through the src/ui primitives (useConfirm / useToast).",
+    },
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type !== "JSXIdentifier") return;
+        if (!RAW_ELEMENTS.has(node.name.name)) return;
+        context.report({
+          node,
+          messageId: "rawElement",
+          data: { element: node.name.name },
+        });
+      },
+      CallExpression(node) {
+        const name = nativeDialogName(context, node);
+        if (name) {
+          context.report({ node, messageId: "nativeDialog", data: { name } });
+        }
+      },
+    };
+  },
+};
+
 export default {
   rules: {
     "no-off-system-utilities": rule,
+    "no-raw-interactive": interactiveRule,
   },
 };

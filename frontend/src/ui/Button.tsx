@@ -2,7 +2,13 @@ import type { ComponentPropsWithRef, ReactNode } from "react";
 import { cn } from "./cn";
 import { Spinner } from "./Spinner";
 
-export type ButtonVariant = "primary" | "gold" | "ghost" | "danger" | "text";
+export type ButtonVariant =
+  | "primary"
+  | "gold"
+  | "ghost"
+  | "danger"
+  | "danger-text"
+  | "text";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANTS: Record<ButtonVariant, string> = {
@@ -12,6 +18,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ghost:
     "border border-border-default text-text-muted hover:bg-bg-chip hover:text-text-primary",
   danger: "bg-accent-red text-text-oncard-dark hover:bg-accent-red-dark",
+  "danger-text": "px-0 py-0 text-accent-red hover:underline",
   text: "text-accent-gold hover:underline px-0 py-0",
 };
 

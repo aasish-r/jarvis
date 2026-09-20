@@ -35,6 +35,7 @@ import {
 } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
+import { ConfirmProvider } from "../ui";
 
 function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
@@ -92,7 +93,9 @@ function renderModal(task: TaskResponse) {
   });
   const utils = render(
     <QueryClientProvider client={client}>
-      <TaskDetailModal task={task} onClose={onClose} onUpdate={onUpdate} />
+      <ConfirmProvider>
+        <TaskDetailModal task={task} onClose={onClose} onUpdate={onUpdate} />
+      </ConfirmProvider>
     </QueryClientProvider>,
   );
   return { ...utils, onClose, onUpdate };

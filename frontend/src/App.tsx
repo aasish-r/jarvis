@@ -11,7 +11,7 @@ import { AppShell } from "./components/AppShell";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
-import { ToastProvider } from "./ui";
+import { ConfirmProvider, ToastProvider } from "./ui";
 import { Fitness } from "./pages/Fitness";
 import { HealthVisitBrief } from "./pages/HealthVisitBrief";
 import { HealthAccess } from "./pages/HealthAccess";
@@ -44,71 +44,73 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route
-              path="/login"
-              element={
-                user ? <Navigate to="/" replace /> : <Login onLogin={login} />
-              }
-            />
-            <Route
-              path="/register"
-              element={
-                user ? (
-                  <Navigate to="/" replace />
-                ) : (
-                  <Register onRegister={register} />
-                )
-              }
-            />
-            {DesignSystem ? (
+        <ConfirmProvider>
+          <BrowserRouter>
+            <Routes>
               <Route
-                path="/design-system"
+                path="/login"
                 element={
-                  <Suspense fallback={null}>
-                    <DesignSystem />
-                  </Suspense>
+                  user ? <Navigate to="/" replace /> : <Login onLogin={login} />
                 }
               />
-            ) : null}
-            <Route
-              element={
-                <ProtectedRoute user={user} loading={loading}>
-                  <AppShell userName={user?.name ?? ""} onLogout={logout} />
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/" element={<Today />} />
-              <Route path="/journal" element={<Journal />} />
-              <Route path="/learnings" element={<Learnings />} />
-              <Route path="/limitations" element={<Limitations />} />
-              <Route path="/goals" element={<Goals />} />
-              <Route path="/ideas" element={<Ideas />} />
-              <Route path="/guidelines" element={<Guidelines />} />
-              <Route path="/progress" element={<Progress />} />
-              <Route path="/tasks" element={<Tasks />} />
-              <Route path="/planner" element={<Planner />} />
+              <Route
+                path="/register"
+                element={
+                  user ? (
+                    <Navigate to="/" replace />
+                  ) : (
+                    <Register onRegister={register} />
+                  )
+                }
+              />
+              {DesignSystem ? (
+                <Route
+                  path="/design-system"
+                  element={
+                    <Suspense fallback={null}>
+                      <DesignSystem />
+                    </Suspense>
+                  }
+                />
+              ) : null}
               <Route
                 element={
-                  <HealthProfileProvider>
-                    <Outlet />
-                  </HealthProfileProvider>
+                  <ProtectedRoute user={user} loading={loading}>
+                    <AppShell userName={user?.name ?? ""} onLogout={logout} />
+                  </ProtectedRoute>
                 }
               >
-                <Route path="/fitness" element={<Fitness />} />
-                <Route path="/mental-health" element={<MentalHealth />} />
-                <Route path="/health" element={<WholeHealth />} />
-                <Route path="/health/access" element={<HealthAccess />} />
+                <Route path="/" element={<Today />} />
+                <Route path="/journal" element={<Journal />} />
+                <Route path="/learnings" element={<Learnings />} />
+                <Route path="/limitations" element={<Limitations />} />
+                <Route path="/goals" element={<Goals />} />
+                <Route path="/ideas" element={<Ideas />} />
+                <Route path="/guidelines" element={<Guidelines />} />
+                <Route path="/progress" element={<Progress />} />
+                <Route path="/tasks" element={<Tasks />} />
+                <Route path="/planner" element={<Planner />} />
                 <Route
-                  path="/health/visit-brief"
-                  element={<HealthVisitBrief />}
-                />
+                  element={
+                    <HealthProfileProvider>
+                      <Outlet />
+                    </HealthProfileProvider>
+                  }
+                >
+                  <Route path="/fitness" element={<Fitness />} />
+                  <Route path="/mental-health" element={<MentalHealth />} />
+                  <Route path="/health" element={<WholeHealth />} />
+                  <Route path="/health/access" element={<HealthAccess />} />
+                  <Route
+                    path="/health/visit-brief"
+                    element={<HealthVisitBrief />}
+                  />
+                </Route>
+                <Route path="/settings" element={<Settings />} />
               </Route>
-              <Route path="/settings" element={<Settings />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
+            </Routes>
+          </BrowserRouter>
+        </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>
   );
