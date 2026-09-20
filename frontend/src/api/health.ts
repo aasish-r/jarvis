@@ -56,25 +56,7 @@ export async function acceptHealthInvitation(id: string) { return (await api.pos
 // Compatibility wrappers: retained so unscoped or legacy call sites can still
 // pass an explicit `profileUserId`. New code should use `createHealthApi` /
 // `useHealthApi()` instead.
-export function listHealthIssues(domain: HealthDomain, params: IssueListParams = {}, profileUserId?: string) { return createHealthApi(profileUserId).listHealthIssues(domain, params); }
-export function getHealthIssue(id: string, params: DateRangeParams = {}, profileUserId?: string) { return createHealthApi(profileUserId).getHealthIssue(id, params); }
 export function findExactHealthIssue(domain: HealthDomain, name: string, profileUserId?: string) { return createHealthApi(profileUserId).findExactHealthIssue(domain, name); }
-export function createHealthOccurrence(payload: HealthOccurrenceCreate, profileUserId?: string) { return createHealthApi(profileUserId).createHealthOccurrence(payload); }
-export function extractHealthQuickAdd(domain: HealthDomain, text: string, profileUserId?: string) { return createHealthApi(profileUserId).extractHealthQuickAdd(domain, text); }
-export function patchHealthOccurrence(id: string, patch: HealthOccurrencePatch, profileUserId?: string) { return createHealthApi(profileUserId).patchHealthOccurrence(id, patch); }
-export function deleteHealthOccurrence(id: string, profileUserId?: string) { return createHealthApi(profileUserId).deleteHealthOccurrence(id); }
-export function patchHealthIssue(id: string, patch: HealthIssuePatch, profileUserId?: string) { return createHealthApi(profileUserId).patchHealthIssue(id, patch); }
-export function resolveHealthIssue(id: string, profileUserId?: string) { return createHealthApi(profileUserId).resolveHealthIssue(id); }
-export function reopenHealthIssue(id: string, profileUserId?: string) { return createHealthApi(profileUserId).reopenHealthIssue(id); }
 export function getHealthTimeline(params: TimelineParams = {}, profileUserId?: string) { return createHealthApi(profileUserId).getHealthTimeline(params); }
-export function patchHealthAttachment(id: string, patch: HealthAttachmentPatch, profileUserId?: string) { return createHealthApi(profileUserId).patchHealthAttachment(id, patch); }
-export function listMergeCandidates(id: string, params: DateRangeParams = {}, profileUserId?: string) { return createHealthApi(profileUserId).listMergeCandidates(id, params); }
-export function mergeHealthIssue(id: string, payload: HealthMergeRequest, profileUserId?: string) { return createHealthApi(profileUserId).mergeHealthIssue(id, payload); }
-export function reverseHealthIssueMerge(id: string, profileUserId?: string) { return createHealthApi(profileUserId).reverseHealthIssueMerge(id); }
 export function getHealthConnectRail(date_from: string, date_to: string, profileUserId?: string) { return createHealthApi(profileUserId).getHealthConnectRail(date_from, date_to); }
-export function createVisitBrief(payload: VisitBriefCreate, profileUserId?: string) { return createHealthApi(profileUserId).createVisitBrief(payload); }
-export function listVisitBriefs(domain: VisitBriefScope, profileUserId?: string) { return createHealthApi(profileUserId).listVisitBriefs(domain); }
-export function getVisitBrief(id: string, profileUserId?: string) { return createHealthApi(profileUserId).getVisitBrief(id); }
-export function updateVisitBrief(id: string, patch: VisitBriefPatch, profileUserId?: string) { return createHealthApi(profileUserId).updateVisitBrief(id, patch); }
-export function regenerateVisitBrief(id: string, profileUserId?: string) { return createHealthApi(profileUserId).regenerateVisitBrief(id); }
 export function confirmHealthSuggestion(id: string, payload: HealthSuggestion, profileUserId?: string) { return createHealthApi(profileUserId).confirmHealthSuggestion(id, payload); }
