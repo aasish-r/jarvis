@@ -9,10 +9,8 @@ interface Props {
   allNavigable?: boolean;
   /** Called with the Monday of the week currently on screen, on mount and on change. */
   onVisibleWeekChange?: (weekStartIso: string) => void;
-}
-
-function todayDate(): string {
-  return todayLocalIso();
+  /** The user-local today. Defaults to the real clock. */
+  today?: string;
 }
 
 function getWeekDates(centerDate: string): string[] {
@@ -46,8 +44,9 @@ export function DateStrip({
   onSelect,
   allNavigable,
   onVisibleWeekChange,
+  today,
 }: Props) {
-  return <DateStripWeek key={selectedDate} entryDates={entryDates} selectedDate={selectedDate} onSelect={onSelect} allNavigable={allNavigable} onVisibleWeekChange={onVisibleWeekChange} />;
+  return <DateStripWeek key={selectedDate} entryDates={entryDates} selectedDate={selectedDate} onSelect={onSelect} allNavigable={allNavigable} onVisibleWeekChange={onVisibleWeekChange} today={today} />;
 }
 
 function DateStripWeek({
@@ -56,8 +55,9 @@ function DateStripWeek({
   onSelect,
   allNavigable = false,
   onVisibleWeekChange,
+  today: todayProp,
 }: Props) {
-  const today = todayDate();
+  const today = todayProp ?? todayLocalIso();
   const [weekCenter, setWeekCenter] = useState(selectedDate);
   const weekDates = getWeekDates(weekCenter);
   const weekStartIso = weekDates[0];
