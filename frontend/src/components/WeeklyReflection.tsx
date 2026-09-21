@@ -16,17 +16,35 @@ export function WeeklyReflection({
       {(reflection.patterns.length > 0 ||
         (reflection.wins?.length ?? 0) > 0 ||
         reflection.promises.length > 0) && (
-        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-text-secondary">
-          {reflection.patterns.map((pattern, index) => (
-            <li key={`pattern-${index}`}>{pattern.observation}</li>
-          ))}
-          {reflection.wins?.map((win, index) => (
-            <li key={`win-${index}`}>{win}</li>
-          ))}
-          {reflection.promises.map((promise, index) => (
-            <li key={`promise-${index}`}>{promise.text}</li>
-          ))}
-        </ul>
+        <div className="mt-3 space-y-3 text-sm leading-relaxed text-text-secondary">
+          {reflection.patterns.length > 0 && (
+            <ul className="list-disc space-y-1 pl-5">
+              {reflection.patterns.map((pattern, index) => (
+                <li key={`pattern-${index}`}>{pattern.observation}</li>
+              ))}
+            </ul>
+          )}
+          {(reflection.wins?.length ?? 0) > 0 && (
+            <div>
+              <SectionLabel as="p">Done that week</SectionLabel>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {reflection.wins?.map((win, index) => (
+                  <li key={`win-${index}`}>{win}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {reflection.promises.length > 0 && (
+            <div>
+              <SectionLabel as="p">Planned next, not yet done</SectionLabel>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {reflection.promises.map((promise, index) => (
+                  <li key={`promise-${index}`}>{promise.text}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
 
       {reflection.wellbeing_week && (

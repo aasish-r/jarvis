@@ -29,6 +29,7 @@ Owns the week-scoped AI summary: narrative, patterns, wins, promises, and one re
 - `POST /generate` piggybacks two side effects after the summary, each in its own `try/except` so a failure does not fail the request: goal→task decomposition creating **pending suggestions**, and goal nudge generation.
 - The scheduler's weekly job (at 22:00 local on Sunday, covering the just-ended week) calls `generate_if_missing` and, only when a row was newly created, emits a `weekly_reflection_ready` notification.
 - `patterns` and `reflection_question` also feed the backend Widgets `patterns` and `week_question` (`app/widgets/registry.py`, ADR-0016).
+- `wins` are things **actually completed**; `promises` are future self-commitments not yet done. The prompt forbids folding plans into wins, and when promises outrun what was completed it asks the model to name the over-commitment warmly in the narrative or reflection question. The frontend keeps the two groups visually separate so planned work never reads as praise.
 
 ## Frontend
 
