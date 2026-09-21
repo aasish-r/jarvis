@@ -32,6 +32,7 @@ export function FitnessDayHeader({
         onSelect={onSelectDate}
         allNavigable
         onVisibleWeekChange={onVisibleWeekChange}
+        today={today}
       />
       <p className="-mt-2 pb-3 text-sm text-text-muted">
         <span className="font-medium text-text-primary">
