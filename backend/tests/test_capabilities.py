@@ -706,7 +706,7 @@ async def test_bulk_update_capability_applies_fields_and_undoes_all(db, sample_u
     capability = build_default_registry().get("tasks.bulk_update")
     result = await capability.run(
         _context(db, sample_user),
-        BulkUpdateInput(ids=[a.id, b.id], priority=1, life_area="work"),
+        BulkUpdateInput(ids=[a.id, b.id], set_priority=1, set_life_area="work"),
     )
 
     assert result.output["matched"] == 2
@@ -746,6 +746,26 @@ async def test_bulk_update_capability_can_clear_nullable_fields(db, sample_user)
     restored = await get_task(db, sample_user.id, a.id)
     assert restored.description == "detail"
     assert restored.due_date == date(2026, 9, 20)
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_treats_filter_fields_as_match_predicates(db, sample_user):
+    urgent = await create_task(
+        db, sample_user.id, {"title": "Urgent", "priority": 1, "life_area": "personal"}
+    )
+    later = await create_task(
+        db, sample_user.id, {"title": "Later", "priority": 3, "life_area": "personal"}
+    )
+
+    capability = build_default_registry().get("tasks.bulk_update")
+    result = await capability.run(
+        _context(db, sample_user),
+        BulkUpdateInput(priority=1, life_area="personal", set_life_area="work"),
+    )
+
+    assert result.output["task_ids"] == [urgent.id]
+    assert (await get_task(db, sample_user.id, urgent.id)).life_area == "work"
+    assert (await get_task(db, sample_user.id, later.id)).life_area == "personal"
 
 
 @pytest.mark.asyncio

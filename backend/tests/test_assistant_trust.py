@@ -677,7 +677,7 @@ async def test_view_component_bulk_update_takes_flat_values_from_the_selection(
         json={
             "component_id": "tasks.board",
             "action_id": "bulk_update",
-            "params": {"ids": [a.id, b.id], "priority": 1, "life_area": "work"},
+            "params": {"ids": [a.id, b.id], "set_priority": 1, "set_life_area": "work"},
         },
     )
 

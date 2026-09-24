@@ -101,6 +101,18 @@ class ListTasksInput(BaseModel):
     due_before: date | None = Field(
         default=None, description="Only tasks due before this date (exclusive)."
     )
+    created_after: date | None = Field(
+        default=None, description="Only tasks created on or after this date (inclusive)."
+    )
+    created_before: date | None = Field(
+        default=None, description="Only tasks created before this date (exclusive)."
+    )
+    scheduled_after: date | None = Field(
+        default=None, description="Only tasks scheduled on or after this date (inclusive)."
+    )
+    scheduled_before: date | None = Field(
+        default=None, description="Only tasks scheduled before this date (exclusive)."
+    )
     unscheduled: bool | None = Field(default=None, description="Only tasks with no scheduled date.")
     query: str | None = Field(
         default=None,
@@ -129,6 +141,10 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         goal_id=params.goal_id,
         due_after=params.due_after,
         due_before=params.due_before,
+        created_after=params.created_after,
+        created_before=params.created_before,
+        scheduled_after=params.scheduled_after,
+        scheduled_before=params.scheduled_before,
         unscheduled=params.unscheduled,
         query=params.query,
     )
@@ -673,6 +689,23 @@ def _describe_task_filter(filters: TaskFilter) -> str:
         parts.append(f"due on/after {filters.due_after.isoformat()}")
     elif filters.due_before is not None:
         parts.append(f"due before {filters.due_before.isoformat()}")
+    if filters.created_after is not None and filters.created_before is not None:
+        parts.append(
+            f"created {filters.created_after.isoformat()} to {filters.created_before.isoformat()}"
+        )
+    elif filters.created_after is not None:
+        parts.append(f"created on/after {filters.created_after.isoformat()}")
+    elif filters.created_before is not None:
+        parts.append(f"created before {filters.created_before.isoformat()}")
+    if filters.scheduled_after is not None and filters.scheduled_before is not None:
+        parts.append(
+            f"scheduled {filters.scheduled_after.isoformat()} to "
+            f"{filters.scheduled_before.isoformat()}"
+        )
+    elif filters.scheduled_after is not None:
+        parts.append(f"scheduled on/after {filters.scheduled_after.isoformat()}")
+    elif filters.scheduled_before is not None:
+        parts.append(f"scheduled before {filters.scheduled_before.isoformat()}")
     if filters.query:
         parts.append(f"matching '{filters.query}'")
     return " ".join(parts)
@@ -789,47 +822,43 @@ bulk_complete_capability = Capability(
 # --- Bulk update -------------------------------------------------------------
 
 
-_BULK_UPDATE_FIELDS = frozenset(
-    {"title", "description", "priority", "life_area", "due_date", "estimated_minutes"}
-)
+# The explicit update targets, keyed by the input field the View Component
+# sends and valued by the task column it sets. Every remaining TaskFilter field
+# is a pure match predicate, so setting a field never also filters on it.
+_BULK_UPDATE_TARGETS = {
+    "set_title": "title",
+    "set_description": "description",
+    "set_priority": "priority",
+    "set_life_area": "life_area",
+    "set_due_date": "due_date",
+    "set_estimated_minutes": "estimated_minutes",
+}
 
 
 class BulkUpdateInput(TaskFilter):
     """Apply the same field changes to every task matching the filter.
 
-    The View Component sends the selection as ``ids`` and the new values flat
-    (``{"ids": [...], "priority": 1}``), so ``priority`` and ``life_area`` mean
-    the value to set, not a predicate. ``_bulk_update_filter`` therefore drops
-    them from the match — otherwise setting a field would also filter on it.
+    The View Component sends the selection as ``ids`` and the new values under
+    explicit ``set_*`` names (``{"ids": [...], "set_priority": 1}``). The
+    inherited ``TaskFilter`` fields — including ``priority`` and ``life_area`` —
+    stay pure match predicates, so "set every priority-1 task to personal"
+    matches priority 1 rather than the value being written.
     """
 
-    title: str | None = Field(default=None, min_length=1, max_length=500)
-    description: str | None = None
-    priority: int | None = Field(default=None, ge=1, le=5)
-    life_area: LifeArea | None = None
-    due_date: date | None = None
-    estimated_minutes: int | None = Field(default=None, ge=1)
+    set_title: str | None = Field(default=None, min_length=1, max_length=500)
+    set_description: str | None = None
+    set_priority: int | None = Field(default=None, ge=1, le=5)
+    set_life_area: LifeArea | None = None
+    set_due_date: date | None = None
+    set_estimated_minutes: int | None = Field(default=None, ge=1)
     clear_fields: list[Literal["description", "due_date", "estimated_minutes"]] | None = Field(
         default=None, description="Fields to clear on every match."
     )
 
 
 def _bulk_update_filter(params: BulkUpdateInput) -> TaskFilter:
-    """The match predicate for a bulk update.
-
-    Every TaskFilter field except ``priority`` and ``life_area`` — those two
-    double as update targets in the flat wire shape, so honouring them as
-    predicates would make 'set these to work' match only tasks already in work.
-    """
-    return TaskFilter(
-        status=params.status,
-        goal_id=params.goal_id,
-        due_after=params.due_after,
-        due_before=params.due_before,
-        unscheduled=params.unscheduled,
-        query=params.query,
-        ids=params.ids,
-    )
+    """The match predicate for a bulk update: the inherited TaskFilter fields."""
+    return TaskFilter(**params.model_dump(include=set(TaskFilter.model_fields)))
 
 
 def _summarize_bulk_update(params: BulkUpdateInput) -> str:
@@ -843,8 +872,12 @@ async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) 
     )
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
-    changed = set(params.model_fields_set) & _BULK_UPDATE_FIELDS
-    data = params.model_dump(exclude_unset=True, include=set(_BULK_UPDATE_FIELDS))
+    changed: set[str] = set()
+    data: dict = {}
+    for source, target in _BULK_UPDATE_TARGETS.items():
+        if source in params.model_fields_set:
+            data[target] = getattr(params, source)
+            changed.add(target)
     for field in params.clear_fields or []:
         data[field] = None
         changed.add(field)
@@ -854,7 +887,7 @@ async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) 
         # A priority change re-ranks the task within its new band.
         changed.add("sort_rank")
     snapshots = [_task_undo(task, changed) for task in tasks]
-    await tasks_service.update_tasks(context.db, context.user_id, tasks, data)
+    await tasks_service.update_tasks(context.db, tasks, data)
     output = _bulk_output(tasks)
     return CapabilityResult(
         output=output.model_dump(mode="json"),

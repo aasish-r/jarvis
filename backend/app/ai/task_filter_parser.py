@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from app.ai.llm import LLMClient
 from app.ai.runner import LLMTask, Prompt
+from app.core.time import week_span
 from app.domains.tasks.schemas import TaskFilter
 
 logger = logging.getLogger(__name__)
@@ -99,6 +100,10 @@ _MONTHS = {
 }
 _RELATIVE_RE = re.compile(r"in (\d+) (day|days|week|weeks|month|months)$")
 
+# Week phrases are whole windows, not points: "due this week" means the current
+# Monday-to-Monday week, so both bounds are set from the shared week anchor.
+_WEEK_PHRASES = {"last week": -1, "this week": 0, "next week": 1}
+
 
 def _month_start(name: str, today: date) -> date | None:
     match = re.match(r"([a-z]+)(?:\s+(\d{4}))?$", name)
@@ -122,13 +127,13 @@ def _resolve_date(value: str | None, today: date | None) -> date | None:
         pass
     if today is None:
         return None
-    if text in ("today", "now", "this week"):
+    if text in ("today", "now"):
         return today
     if text in ("tomorrow", "tmrw", "tmr"):
         return today + timedelta(days=1)
     if text == "yesterday":
         return today - timedelta(days=1)
-    if text in ("next week", "in a week"):
+    if text == "in a week":
         return today + timedelta(days=7)
     if text in ("next month", "in a month", "end of month"):
         return today + timedelta(days=30)
@@ -148,6 +153,24 @@ def _resolve_date(value: str | None, today: date | None) -> date | None:
         delta = (_WEEKDAYS[text] - today.weekday()) % 7 or 7
         return today + timedelta(days=delta)
     return _month_start(text, today)
+
+
+def _resolve_week_window(draft: TaskFilterDraft, today: date | None) -> tuple[date, date] | None:
+    """Expand a week phrase in either due bound to the whole local week window.
+
+    A bare "this week"/"next week" resolves to a bounded ``(start, end)`` on the
+    shared Monday anchor (``app.core.time.week_span``), so "due this week" does
+    not leak into all future tasks.
+    """
+    if today is None:
+        return None
+    for value in (draft.due_after, draft.due_before):
+        offset = _WEEK_PHRASES.get((value or "").strip().lower())
+        if offset is not None:
+            monday, _ = week_span(today)
+            start = monday + timedelta(days=7 * offset)
+            return start, start + timedelta(days=7)
+    return None
 
 
 def _resolve_goal(
@@ -181,7 +204,10 @@ def _audit_filter_parse(payload: _FilterParseInput, draft: TaskFilterDraft) -> T
         priority = min(5, max(1, priority))
     due_after = _resolve_date(draft.due_after, payload.today)
     due_before = _resolve_date(draft.due_before, payload.today)
-    if due_after and due_before and due_before < due_after:
+    week_window = _resolve_week_window(draft, payload.today)
+    if week_window is not None:
+        due_after, due_before = week_window
+    elif due_after and due_before and due_before < due_after:
         due_before = None
     return draft.model_copy(
         update={

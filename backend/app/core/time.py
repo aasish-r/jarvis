@@ -49,10 +49,22 @@ async def day_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime,
     return _local_window(await user_tz(db, user_id), d, 1)
 
 
+def week_span(d: date) -> tuple[date, date]:
+    """Return the Monday-anchored local dates ``(start, end)`` of the week containing ``d``.
+
+    The date-level counterpart of :func:`week_bounds`, sharing its Monday anchor
+    (ISO 8601, ``weekday() == 0``): a caller working in local dates (a Task
+    Filter window) and one working in UTC instants agree on which week is "this
+    week".
+    """
+    monday = d - timedelta(days=d.weekday())
+    return monday, monday + timedelta(days=7)
+
+
 async def week_bounds(db: AsyncSession, user_id: str, d: date) -> tuple[datetime, datetime]:
     """Return Monday-anchored 7-day UTC window for the week containing ``d`` in user tz (D-29).
 
     Monday-anchored per ISO 8601 (``weekday() == 0`` is Monday).
     """
-    monday = d - timedelta(days=d.weekday())
-    return _local_window(await user_tz(db, user_id), monday, 7)
+    start, _ = week_span(d)
+    return _local_window(await user_tz(db, user_id), start, 7)

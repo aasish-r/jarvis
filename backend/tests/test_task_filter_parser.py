@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import AsyncMock, patch
 
 from sqlalchemy import select
@@ -57,6 +57,26 @@ async def test_parse_resolves_relative_dates_against_the_user_clock():
 
     assert result.due_after == date(2026, 9, 26)
     assert result.due_before == date(2026, 10, 1)
+
+
+async def test_parse_bounds_this_week_to_the_current_week():
+    today = date(2026, 9, 25)
+    monday = today - timedelta(days=today.weekday())
+
+    result = await _parse({"due_after": "this week"}, today=today)
+
+    assert result.due_after == monday
+    assert result.due_before == monday + timedelta(days=7)
+
+
+async def test_parse_bounds_next_week_to_the_following_week():
+    today = date(2026, 9, 25)
+    monday = today - timedelta(days=today.weekday()) + timedelta(days=7)
+
+    result = await _parse({"due_before": "next week"}, today=today)
+
+    assert result.due_after == monday
+    assert result.due_before == monday + timedelta(days=7)
 
 
 async def test_parse_clamps_an_inverted_due_window():

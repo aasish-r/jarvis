@@ -977,3 +977,88 @@ async def test_purge_removes_only_rows_deleted_more_than_30_days_ago(db, sample_
     assert not await _exists(old_id)
     assert not await _exists(boundary_id)
     assert await _exists(recent_id)
+
+
+# --- Created and scheduled windows (Task Filter spec gap) --------------------
+
+
+async def test_task_filter_applies_created_window_half_open(db, sample_user):
+    early = await create_task(db, sample_user.id, {"title": "Early", "status": "confirmed"})
+    late = await create_task(db, sample_user.id, {"title": "Late", "status": "confirmed"})
+    early.created_at = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    late.created_at = datetime(2026, 2, 15, 12, 0, tzinfo=UTC)
+    await db.flush()
+
+    matched = await list_tasks(
+        db,
+        sample_user.id,
+        filters=TaskFilter(created_after=date(2026, 1, 15), created_before=date(2026, 3, 1)),
+    )
+
+    assert [task.title for task in matched] == ["Late"]
+
+
+async def test_task_filter_applies_scheduled_window_half_open(db, sample_user):
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Scheduled", "status": "scheduled", "scheduled_date": date(2026, 2, 10)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Outside", "status": "scheduled", "scheduled_date": date(2026, 3, 10)},
+    )
+
+    matched = await list_tasks(
+        db,
+        sample_user.id,
+        filters=TaskFilter(scheduled_after=date(2026, 2, 1), scheduled_before=date(2026, 3, 1)),
+    )
+
+    assert [task.title for task in matched] == ["Scheduled"]
+
+
+async def test_list_tasks_filters_by_scheduled_window_and_count_clears_it(client, auth_headers):
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "In", "scheduled_date": "2026-02-10"}
+    )
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Out", "scheduled_date": "2026-03-10"}
+    )
+
+    res = await client.get(
+        "/api/tasks?scheduled_after=2026-02-01&scheduled_before=2026-03-01", headers=auth_headers
+    )
+
+    assert res.status_code == 200
+    assert [task["title"] for task in res.json()] == ["In"]
+    # X-Total-Count is the view size before the narrowing window is applied.
+    assert res.headers["X-Total-Count"] == "2"
+
+
+def test_view_count_filter_clears_every_field_but_status():
+    from app.domains.tasks.service import _view_count_filter
+
+    filters = TaskFilter(
+        status="open",
+        priority=1,
+        life_area="work",
+        goal_id="g1",
+        due_after=date(2026, 1, 1),
+        due_before=date(2026, 2, 1),
+        created_after=date(2026, 1, 1),
+        created_before=date(2026, 2, 1),
+        scheduled_after=date(2026, 1, 1),
+        scheduled_before=date(2026, 2, 1),
+        unscheduled=True,
+        query="x",
+        ids=["a"],
+    )
+
+    cleared = _view_count_filter(filters)
+    assert cleared is not None
+    assert cleared.status == "open"
+    for field in TaskFilter.model_fields:
+        if field != "status":
+            assert getattr(cleared, field) is None, field

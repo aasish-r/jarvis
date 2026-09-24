@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { formatLocalDate, getMonday } from "../../lib/dates";
@@ -333,6 +339,31 @@ describe("Tasks", () => {
     expect(
       screen.getByRole("button", { name: "Remove Priority: P2" }),
     ).toBeVisible();
+    expect(screen.getByRole("button", { name: /Ask Jarvis/ })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Re-ask/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("resets the Ask state when a parsed filter is changed by hand", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({ priority: 2 });
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "P2 tasks" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+    await screen.findByRole("button", { name: "Priority: P2" });
+    expect(screen.getByRole("button", { name: /Re-ask/ })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Priority: P2" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "P3" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Ask Jarvis/ })).toBeVisible(),
+    );
+    expect(parseTaskFilter).toHaveBeenCalledTimes(1);
   });
 
   it("defaults to the Week with its filters", async () => {
@@ -673,6 +704,54 @@ describe("Tasks select mode and bulk bar", () => {
     await waitFor(() =>
       expect(invokeAction).toHaveBeenCalledWith("tasks.list", "bulk_complete", {
         ids: ["task-1", "task-2"],
+      }),
+    );
+  });
+
+  it("bulk-sets the priority with set_priority", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderPageWithSpine(invokeAction);
+    await screen.findByText("First task");
+
+    await selectTwo();
+    const bulkBar = within(
+      screen.getByRole("toolbar", { name: "Bulk actions" }),
+    );
+    fireEvent.click(bulkBar.getByRole("button", { name: "Priority" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "P3" }));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("tasks.list", "bulk_update", {
+        ids: ["task-1", "task-2"],
+        set_priority: 3,
+      }),
+    );
+  });
+
+  it("bulk-sets the life area with set_life_area", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderPageWithSpine(invokeAction);
+    await screen.findByText("First task");
+
+    await selectTwo();
+    const bulkBar = within(
+      screen.getByRole("toolbar", { name: "Bulk actions" }),
+    );
+    fireEvent.click(bulkBar.getByRole("button", { name: "Life area" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Personal" }));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("tasks.list", "bulk_update", {
+        ids: ["task-1", "task-2"],
+        set_life_area: "personal",
       }),
     );
   });
