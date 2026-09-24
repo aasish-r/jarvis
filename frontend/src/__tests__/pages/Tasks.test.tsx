@@ -37,6 +37,10 @@ import {
 } from "../../api/tasks";
 import { Tasks } from "../../pages/Tasks";
 import type { ParsedTaskFilter } from "../../types/tasks";
+import {
+  ViewActionsProvider,
+  type ViewActions,
+} from "../../viewComponents/ViewActionsContext";
 
 const board = {
   pending_review: [],
@@ -127,6 +131,37 @@ function renderPage(entry = "/tasks") {
           />
         </Routes>
       </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+/**
+ * Render the page on the trust spine so the bulk bar's invoked capability can
+ * be observed. The page normally runs inside `ConversationSpineProvider`; this
+ * supplies the same `ViewActions` seam with a spy `invokeAction`.
+ */
+function renderPageWithSpine(
+  invokeAction: ViewActions["invokeAction"],
+  entry = "/tasks",
+) {
+  const actions: ViewActions = {
+    approvePending: vi.fn(async () => {}),
+    rejectPending: vi.fn(async () => {}),
+    undoAction: vi.fn(async () => {}),
+    invokeAction,
+  };
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ViewActionsProvider value={actions}>
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route path="/tasks" element={<Tasks />} />
+          </Routes>
+        </MemoryRouter>
+      </ViewActionsProvider>
     </QueryClientProvider>,
   );
 }
@@ -578,5 +613,145 @@ describe("Tasks", () => {
     renderPage();
 
     expect(await screen.findByText("Showing 1")).toBeVisible();
+  });
+});
+
+describe("Tasks select mode and bulk bar", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listGoals).mockResolvedValue([goal()]);
+    vi.mocked(parseTaskFilter).mockResolvedValue({});
+    vi.mocked(listBoardTasks).mockResolvedValue({ data: board, total: null });
+  });
+
+  function twoTasks(): TaskResponse[] {
+    return [
+      task({ id: "task-1", title: "First task", reference_number: 1 }),
+      task({ id: "task-2", title: "Second task", reference_number: 2 }),
+    ];
+  }
+
+  async function selectTwo() {
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+  }
+
+  it("reveals a checkbox per card in select mode and counts the selection", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    renderPageWithSpine(vi.fn(async () => ({ status: "executed" })));
+    await screen.findByText("First task");
+
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    expect(screen.getByText("1 selected")).toBeVisible();
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    expect(screen.getByText("2 selected")).toBeVisible();
+  });
+
+  it("bulk-completes the selected tasks through the list capability", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderPageWithSpine(invokeAction);
+    await screen.findByText("First task");
+
+    await selectTwo();
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("tasks.list", "bulk_complete", {
+        ids: ["task-1", "task-2"],
+      }),
+    );
+  });
+
+  it("surfaces the pending confirmation for a destructive bulk delete", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({
+      status: "pending",
+      pending_action_id: "p1",
+    }));
+    renderPageWithSpine(invokeAction);
+    await screen.findByText("First task");
+
+    await selectTwo();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("tasks.list", "bulk_delete", {
+        ids: ["task-1", "task-2"],
+      }),
+    );
+    expect(
+      await screen.findByText(/confirm the delete in the panel/i),
+    ).toBeVisible();
+  });
+
+  it("clearing the selection dismisses the bar and leaves the tasks", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderPageWithSpine(invokeAction);
+    await screen.findByText("First task");
+
+    await selectTwo();
+    expect(screen.getByText("2 selected")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+
+    expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
+    expect(screen.getByText("First task")).toBeVisible();
+    expect(screen.getByText("Second task")).toBeVisible();
+    expect(invokeAction).not.toHaveBeenCalled();
+  });
+
+  it("bulk-completes the board selection through the board capability", async () => {
+    vi.mocked(listBoardTasks).mockResolvedValue({
+      data: {
+        ...board,
+        confirmed: [
+          task({ id: "b1", title: "Board one", scheduled_date: null }),
+          task({ id: "b2", title: "Board two", scheduled_date: null }),
+        ],
+      },
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderPageWithSpine(invokeAction, "/tasks?view=board");
+    await screen.findByText("Board one");
+
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "tasks.board",
+        "bulk_complete",
+        {
+          ids: ["b1", "b2"],
+        },
+      ),
+    );
   });
 });

@@ -256,6 +256,11 @@ async def invoke_action_route(
     if outcome.outcome is trust.TrustOutcome.blocked:
         return InvokeActionResponse(status="blocked", message=outcome.message)
 
+    if outcome.outcome is trust.TrustOutcome.noop:
+        # A destructive predicate matched nothing; report it rather than opening
+        # a confirmation the user cannot act on.
+        return InvokeActionResponse(status="nothing_matched", message=outcome.message)
+
     if outcome.outcome is trust.TrustOutcome.staged:
         pending = outcome.pending
         view = confirmation_view(pending)

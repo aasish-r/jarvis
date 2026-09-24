@@ -9,7 +9,9 @@ export type ButtonVariant =
   | "ghost"
   | "danger"
   | "danger-text"
-  | "text";
+  | "text"
+  | "on-dark"
+  | "on-dark-danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANTS: Record<ButtonVariant, string> = {
@@ -23,6 +25,10 @@ const VARIANTS: Record<ButtonVariant, string> = {
   danger: "bg-accent-red text-text-oncard-dark hover:bg-accent-red-dark",
   "danger-text": "px-0 py-0 text-accent-red hover:underline",
   text: "text-accent-gold hover:underline px-0 py-0",
+  "on-dark":
+    "text-text-oncard-dark hover:bg-bg-button-primary-hover active:bg-bg-button-primary-active",
+  "on-dark-danger":
+    "text-accent-gold-soft hover:bg-accent-red/20 hover:text-text-oncard-dark",
 };
 
 const SIZES: Record<ButtonSize, string> = {

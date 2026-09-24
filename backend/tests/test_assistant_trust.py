@@ -453,3 +453,237 @@ async def test_typed_runner_rejects_a_mismatched_params_type():
         await _test_capability().run(
             CapabilityContext(db=None, user_id="u", today=date.today()), _OtherInput()
         )
+
+
+# --- Bulk actions through the trust spine (#109 / #110) ----------------------
+
+
+async def _task_rows(db, sample_user):
+    return (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+
+
+async def _pending_rows(db, sample_user):
+    return (
+        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+
+
+async def _assistant_actions(db, sample_user):
+    return (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+
+
+@pytest.mark.asyncio
+async def test_turn_stages_one_bulk_delete_pending_with_count_and_criteria(db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    db.add_all(
+        [
+            Task(user_id=sample_user.id, title="A", status="confirmed", life_area="work"),
+            Task(user_id=sample_user.id, title="B", status="confirmed", life_area="work"),
+            Task(user_id=sample_user.id, title="C", status="confirmed", life_area="personal"),
+        ]
+    )
+    await db.flush()
+
+    llm = ToolCallingLLM("tasks__bulk_delete", {"life_area": "work"})
+    events = await _turn(db, sample_user.id, llm)
+
+    # Nothing is deleted until the user confirms.
+    assert len(await _task_rows(db, sample_user)) == 3
+    pending = await _pending_rows(db, sample_user)
+    assert len(pending) == 1
+    assert pending[0].capability_name == "tasks.bulk_delete"
+    assert "2" in pending[0].summary
+    assert "work" in pending[0].summary
+
+    confirmation = [e for e in events if e.type == "confirmation"]
+    assert len(confirmation) == 1
+
+
+@pytest.mark.asyncio
+async def test_approved_bulk_delete_soft_deletes_exactly_the_matches_and_offers_batch_undo(
+    client, db, sample_user
+):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    a = Task(user_id=sample_user.id, title="A", status="confirmed", life_area="work")
+    b = Task(user_id=sample_user.id, title="B", status="confirmed", life_area="work")
+    c = Task(user_id=sample_user.id, title="C", status="confirmed", life_area="personal")
+    db.add_all([a, b, c])
+    await db.flush()
+
+    await _turn(db, sample_user.id, ToolCallingLLM("tasks__bulk_delete", {"life_area": "work"}))
+    pending = (await _pending_rows(db, sample_user))[0]
+
+    response = await client.post(
+        f"/api/conversation/pending-actions/{pending.id}/approve",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    assert await get_task(db, sample_user.id, a.id) is None
+    assert await get_task(db, sample_user.id, b.id) is None
+    assert await get_task(db, sample_user.id, c.id) is not None
+
+    action = (await _assistant_actions(db, sample_user))[0]
+    assert action.capability_name == "tasks.bulk_delete"
+    assert action.undo_capability_name == "tasks.restore_deleted"
+    assert set(action.undo_params["task_ids"]) == {a.id, b.id}
+
+    undo = await client.post(
+        f"/api/conversation/actions/{action.id}/undo",
+        headers=_headers(sample_user.id),
+    )
+    assert undo.status_code == 200
+    assert await get_task(db, sample_user.id, a.id) is not None
+    assert await get_task(db, sample_user.id, b.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_rejected_bulk_delete_leaves_every_task_untouched(client, db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    a = Task(user_id=sample_user.id, title="A", status="confirmed", life_area="work")
+    db.add(a)
+    await db.flush()
+
+    await _turn(db, sample_user.id, ToolCallingLLM("tasks__bulk_delete", {"life_area": "work"}))
+    pending = (await _pending_rows(db, sample_user))[0]
+
+    response = await client.post(
+        f"/api/conversation/pending-actions/{pending.id}/reject",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    assert await get_task(db, sample_user.id, a.id) is not None
+    assert await _pending_rows(db, sample_user) == []
+
+
+@pytest.mark.asyncio
+async def test_bulk_delete_with_no_matches_is_reported_not_staged(db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    db.add(Task(user_id=sample_user.id, title="Only", status="confirmed", life_area="personal"))
+    await db.flush()
+
+    llm = ToolCallingLLM("tasks__bulk_delete", {"life_area": "work"})
+    events = await _turn(db, sample_user.id, llm)
+
+    assert [e for e in events if e.type == "confirmation"] == []
+    assert await _pending_rows(db, sample_user) == []
+    tool_messages = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
+    assert "no tasks" in tool_messages[-1]["content"].lower()
+
+
+@pytest.mark.asyncio
+async def test_bulk_delete_is_blocked_when_destructive_actions_are_off(db, sample_user):
+    a = Task(user_id=sample_user.id, title="Keep", status="confirmed", life_area="work")
+    db.add(a)
+    await db.flush()
+
+    llm = ToolCallingLLM("tasks__bulk_delete", {"life_area": "work"})
+    events = await _turn(db, sample_user.id, llm)
+
+    assert await get_task(db, sample_user.id, a.id) is not None
+    assert await _pending_rows(db, sample_user) == []
+    assert [e for e in events if e.type == "confirmation"] == []
+    tool_messages = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
+    assert "destructive" in tool_messages[-1]["content"].lower()
+
+
+@pytest.mark.asyncio
+async def test_view_component_bulk_complete_invokes_through_the_action_path(
+    client, db, sample_user
+):
+    a = Task(user_id=sample_user.id, title="A", status="confirmed")
+    b = Task(user_id=sample_user.id, title="B", status="confirmed")
+    db.add_all([a, b])
+    await db.flush()
+
+    response = await client.post(
+        "/api/conversation/actions/invoke",
+        headers=_headers(sample_user.id),
+        json={
+            "component_id": "tasks.list",
+            "action_id": "bulk_complete",
+            "params": {"ids": [a.id, b.id]},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "executed"
+    assert (await get_task(db, sample_user.id, a.id)).status == "done"
+    assert (await get_task(db, sample_user.id, b.id)).status == "done"
+    action = (await _assistant_actions(db, sample_user))[0]
+    assert action.capability_name == "tasks.bulk_complete"
+    assert action.undo_capability_name == "tasks.restore_batch"
+
+
+@pytest.mark.asyncio
+async def test_view_component_bulk_delete_stages_and_approves_through_the_action_path(
+    client, db, sample_user
+):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    a = Task(user_id=sample_user.id, title="A", status="confirmed")
+    b = Task(user_id=sample_user.id, title="B", status="confirmed")
+    db.add_all([a, b])
+    await db.flush()
+
+    response = await client.post(
+        "/api/conversation/actions/invoke",
+        headers=_headers(sample_user.id),
+        json={
+            "component_id": "tasks.today",
+            "action_id": "bulk_delete",
+            "params": {"ids": [a.id, b.id]},
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "pending"
+    assert "2" in body["views"][0]["params"]["summary"]
+    assert await get_task(db, sample_user.id, a.id) is not None
+
+    approve = await client.post(
+        f"/api/conversation/pending-actions/{body['pending_action_id']}/approve",
+        headers=_headers(sample_user.id),
+    )
+    assert approve.status_code == 200
+    assert await get_task(db, sample_user.id, a.id) is None
+    assert await get_task(db, sample_user.id, b.id) is None
+
+
+@pytest.mark.asyncio
+async def test_view_component_bulk_update_takes_flat_values_from_the_selection(
+    client, db, sample_user
+):
+    a = Task(user_id=sample_user.id, title="A", status="confirmed", life_area="personal")
+    b = Task(user_id=sample_user.id, title="B", status="confirmed", life_area="personal")
+    db.add_all([a, b])
+    await db.flush()
+
+    response = await client.post(
+        "/api/conversation/actions/invoke",
+        headers=_headers(sample_user.id),
+        json={
+            "component_id": "tasks.board",
+            "action_id": "bulk_update",
+            "params": {"ids": [a.id, b.id], "priority": 1, "life_area": "work"},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "executed"
+    for task_id in (a.id, b.id):
+        updated = await get_task(db, sample_user.id, task_id)
+        assert updated.priority == 1
+        assert updated.life_area == "work"

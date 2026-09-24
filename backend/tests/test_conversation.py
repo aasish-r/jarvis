@@ -501,3 +501,44 @@ async def test_turn_route_requires_auth(client):
 async def test_conversation_routes_require_auth(client):
     assert (await client.get("/api/conversation")).status_code in (401, 403)
     assert (await client.post("/api/conversation/clear")).status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_turn_bulk_completes_every_matching_task_and_records_a_batch_undo(db, sample_user):
+    from app.domains.tasks.models import Task
+
+    a = Task(user_id=sample_user.id, title="A", status="confirmed")
+    b = Task(user_id=sample_user.id, title="B", status="confirmed")
+    c = Task(user_id=sample_user.id, title="Already done", status="done")
+    db.add_all([a, b, c])
+    await db.flush()
+
+    llm = ToolCallingLLM("tasks__bulk_complete", {"status": "open"})
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "mark everything done", llm, build_default_registry()
+        )
+    ]
+
+    await db.refresh(a)
+    await db.refresh(b)
+    await db.refresh(c)
+    assert a.status == "done"
+    assert b.status == "done"
+    assert c.status == "done"
+    assert events[-1].type == "done"
+
+    from sqlalchemy import select
+
+    from app.domains.assistant_actions.models import AssistantAction
+
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    assert action.capability_name == "tasks.bulk_complete"
+    assert action.undo_capability_name == "tasks.restore_batch"
+    assert len(action.undo_params["tasks"]) == 2

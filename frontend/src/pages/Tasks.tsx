@@ -2,6 +2,7 @@ import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { parseTaskFilter, reorderTask } from "../api/tasks";
+import { BulkActionBar } from "../components/BulkActionBar";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
@@ -12,11 +13,13 @@ import {
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { WeekStrip } from "../components/WeekStrip";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
+import { TaskSelectionProvider } from "../contexts/TaskSelectionContext";
 import { TasksWorkspaceProvider } from "../contexts/TasksWorkspaceContext";
 import { useBoardTasks } from "../hooks/useBoardTasks";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useGoals } from "../hooks/useGoals";
 import { useScheduleTask } from "../hooks/useScheduleTask";
+import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
 import {
@@ -32,7 +35,12 @@ import type {
   TaskFilter,
   TaskResponse,
 } from "../types/tasks";
-import { ViewComponentHost, WorkspaceView } from "../viewComponents";
+import { Button } from "../ui";
+import {
+  getViewComponent,
+  ViewComponentHost,
+  WorkspaceView,
+} from "../viewComponents";
 
 function getMonday(date: Date): Date {
   const day = date.getDay();
@@ -51,12 +59,12 @@ function lifeAreaLabel(area: LifeArea): string {
 function hasInterpretation(filter: ParsedTaskFilter): boolean {
   return Boolean(
     filter.priority != null ||
-      filter.life_area ||
-      filter.goal_id ||
-      filter.unscheduled ||
-      filter.due_after ||
-      filter.due_before ||
-      filter.query?.trim(),
+    filter.life_area ||
+    filter.goal_id ||
+    filter.unscheduled ||
+    filter.due_after ||
+    filter.due_before ||
+    filter.query?.trim(),
   );
 }
 
@@ -133,6 +141,27 @@ export function Tasks() {
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  // The bulk verbs are Capabilities on the current view's allowlist; the list
+  // component backs Week and the board backs Board, so both screens invoke the
+  // exact Capability the Assistant would.
+  const viewComponentId = isBoard ? "tasks.board" : "tasks.list";
+  const viewActions = getViewComponent(viewComponentId)?.actions;
+  const { invoke, busyKey, pendingById, resultFor } = useViewActionInvoker(
+    viewComponentId,
+    viewActions,
+  );
+  // The invoker keys pending/result state by the item id; using the action id
+  // keeps a staged delete's notice from colouring a later Complete.
+  const deleteResult = resultFor("bulk_delete");
+  const bulkNotice =
+    pendingById.bulk_delete || deleteResult?.status === "pending"
+      ? "Confirm the delete in the panel."
+      : deleteResult?.status === "blocked"
+        ? (deleteResult.message ?? "Bulk actions are turned off in settings.")
+        : null;
 
   const days = useMemo(
     () =>
@@ -224,7 +253,54 @@ export function Tasks() {
     const params = new URLSearchParams(searchParams);
     if (next === "board") params.set("view", "board");
     else params.delete("view");
+    // The other surface may not show the selected ids, so start clean.
+    setSelectedIds(new Set());
     setSearchParams(params, { replace: true });
+  }
+
+  const toggleSelect = useCallback((taskId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }, []);
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+  }
+
+  function toggleSelectMode() {
+    if (selectMode) setSelectedIds(new Set());
+    setSelectMode(!selectMode);
+  }
+
+  /**
+   * Route a bulk verb through the current view's allowlisted Capability with
+   * the selected ids. Non-destructive verbs auto-apply and clear the selection;
+   * a destructive delete returns `pending`, so the bar keeps the selection and
+   * shows the confirmation prompt.
+   */
+  async function runBulkAction(
+    actionId: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    try {
+      const result = await invoke(actionId, actionId, { ids, ...extra });
+      if (result?.status === "executed") {
+        setSelectedIds(new Set());
+        void refreshBoard();
+        void refreshWeek();
+      }
+    } catch {
+      // The write may have persisted server-side even when the response is
+      // lost, so reconcile both surfaces rather than staying stale.
+      void refreshBoard();
+      void refreshWeek();
+    }
   }
 
   function setGoalFilter(goalId: string | null) {
@@ -318,9 +394,7 @@ export function Tasks() {
       setParsing(false);
     }
     // An uninterpretable sentence is not an error: it falls back to plain text.
-    applyParsedFilter(
-      hasInterpretation(parsed) ? parsed : { query: sentence },
-    );
+    applyParsedFilter(hasInterpretation(parsed) ? parsed : { query: sentence });
   }
 
   const handleWeekDragEnd = useCallback(
@@ -367,128 +441,166 @@ export function Tasks() {
 
   return (
     <TasksWorkspaceProvider openTaskDetail={setDetailTask}>
-      <div className={isBoard ? "flex h-full min-h-0 flex-col" : "py-8"}>
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-baseline gap-4">
-            <div
-              className="hidden items-baseline gap-1 md:flex"
-              role="tablist"
-              aria-label="Tasks view"
-            >
-              {(["week", "board"] as const).map((option) => (
-                <button
-                  key={option}
-                  role="tab"
-                  aria-selected={view === option}
-                  onClick={() => setView(option)}
-                  className={`px-1 font-serif text-hero font-normal tracking-tight transition-colors ${view === option ? "text-text-primary" : "text-text-disabled hover:text-text-muted"}`}
-                >
-                  {option === "week" ? "Week" : "Board"}
-                </button>
-              ))}
-            </div>
-            {isBoard && (
-              <span className="text-xs text-text-dim">by status</span>
-            )}
-          </div>
-          <button
-            onClick={() => setShowQuickAdd(true)}
-            className="rounded-md bg-text-primary px-4 py-2 text-xs font-medium text-bg-page"
-          >
-            + Add
-          </button>
-        </div>
-        <TaskFilterBar
-          priority={priorityFilter}
-          onPriorityChange={setPriorityFilter}
-          due={dueFilter}
-          onDueChange={setDueFilter}
-          search={searchText}
-          onSearchChange={setSearchFilter}
-          onSearchSubmit={(text) => void askJarvis(text)}
-          parsing={parsing}
-          interpreted={askedSentence !== null}
-          shown={shownCount}
-          total={isBoard ? boardTotal : weekTotal}
-          activeFilters={activeFilters}
-        >
-          {([null, "work", "personal"] as const).map((area) => (
-            <button
-              key={area ?? "all"}
-              type="button"
-              onClick={() => setLifeAreaFilter(area)}
-              className={`rounded-full border px-3 py-1.5 text-label transition-colors ${lifeAreaFilter === area ? "border-accent-gold bg-accent-gold-pale text-text-primary" : "border-transparent bg-bg-chip text-text-muted hover:bg-border-subtle"}`}
-            >
-              {area === null ? "All" : area === "work" ? "Work" : "Personal"}
-            </button>
-          ))}
-          <GoalFilterBar
-            value={goalFilter}
-            onChange={setGoalFilter}
-            lifeArea={lifeAreaFilter}
-          />
-        </TaskFilterBar>
-        {isBoard ? (
-          <WorkspaceView onAction={() => void refreshBoard()}>
-            {boardLoading ? (
-              <p className="text-sm italic text-text-dim">Loading tasks…</p>
-            ) : (
-              <ViewComponentHost
-                form="workspace"
-                componentId="tasks.board"
-                payload={{ board }}
-                onOpenDetail={(task: TaskResponse) => setDetailTask(task)}
-                onActionComplete={() => void refreshBoard()}
-              />
-            )}
-          </WorkspaceView>
-        ) : (
-          <WorkspaceDnd onDragEnd={handleWeekDragEnd}>
-            <div className="mx-auto max-w-[640px]">
-              <WeekStrip weekStart={monday} />
-              {loading ? (
-                <p className="text-sm italic text-text-dim">Loading tasks…</p>
-              ) : (
-                days
-                  .filter(
-                    (date) =>
-                      (tasksByDay[date]?.length ?? 0) > 0 || date >= today,
-                  )
-                  .map((date) => (
-                    <DaySection
-                      key={date}
-                      date={date}
-                      tasks={tasksByDay[date] ?? []}
-                      isToday={date === today}
-                      onUpdate={() => void refreshWeek()}
-                      onOpenDetail={setDetailTask}
-                    />
-                  ))
+      <TaskSelectionProvider
+        selectable={selectMode}
+        selectedIds={selectedIds}
+        onToggle={toggleSelect}
+      >
+        <div className={isBoard ? "flex h-full min-h-0 flex-col" : "py-8"}>
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-baseline gap-4">
+              <div
+                className="hidden items-baseline gap-1 md:flex"
+                role="tablist"
+                aria-label="Tasks view"
+              >
+                {(["week", "board"] as const).map((option) => (
+                  <button
+                    key={option}
+                    role="tab"
+                    aria-selected={view === option}
+                    onClick={() => setView(option)}
+                    className={`px-1 font-serif text-hero font-normal tracking-tight transition-colors ${view === option ? "text-text-primary" : "text-text-disabled hover:text-text-muted"}`}
+                  >
+                    {option === "week" ? "Week" : "Board"}
+                  </button>
+                ))}
+              </div>
+              {isBoard && (
+                <span className="text-xs text-text-dim">by status</span>
               )}
             </div>
-          </WorkspaceDnd>
-        )}
-        {showQuickAdd && (
-          <QuickAddModal
-            onClose={() => setShowQuickAdd(false)}
-            onCreated={() => {
-              setShowQuickAdd(false);
-              void refreshBoard();
-              void refreshWeek();
-            }}
-          />
-        )}
-        {detailTask && (
-          <TaskDetailModal
-            task={detailTask}
-            onClose={() => setDetailTask(null)}
-            onUpdate={() => {
-              void refreshBoard();
-              void refreshWeek();
-            }}
-          />
-        )}
-      </div>
+            <button
+              onClick={() => setShowQuickAdd(true)}
+              className="rounded-md bg-text-primary px-4 py-2 text-xs font-medium text-bg-page"
+            >
+              + Add
+            </button>
+          </div>
+          <TaskFilterBar
+            priority={priorityFilter}
+            onPriorityChange={setPriorityFilter}
+            due={dueFilter}
+            onDueChange={setDueFilter}
+            search={searchText}
+            onSearchChange={setSearchFilter}
+            onSearchSubmit={(text) => void askJarvis(text)}
+            parsing={parsing}
+            interpreted={askedSentence !== null}
+            shown={shownCount}
+            total={isBoard ? boardTotal : weekTotal}
+            activeFilters={activeFilters}
+            trailing={
+              <Button
+                variant={selectMode ? "gold-outline" : "ghost"}
+                size="sm"
+                aria-pressed={selectMode}
+                onClick={toggleSelectMode}
+              >
+                Select
+              </Button>
+            }
+          >
+            {([null, "work", "personal"] as const).map((area) => (
+              <button
+                key={area ?? "all"}
+                type="button"
+                onClick={() => setLifeAreaFilter(area)}
+                className={`rounded-full border px-3 py-1.5 text-label transition-colors ${lifeAreaFilter === area ? "border-accent-gold bg-accent-gold-pale text-text-primary" : "border-transparent bg-bg-chip text-text-muted hover:bg-border-subtle"}`}
+              >
+                {area === null ? "All" : area === "work" ? "Work" : "Personal"}
+              </button>
+            ))}
+            <GoalFilterBar
+              value={goalFilter}
+              onChange={setGoalFilter}
+              lifeArea={lifeAreaFilter}
+            />
+          </TaskFilterBar>
+          {isBoard ? (
+            <WorkspaceView onAction={() => void refreshBoard()}>
+              {boardLoading ? (
+                <p className="text-sm italic text-text-dim">Loading tasks…</p>
+              ) : (
+                <ViewComponentHost
+                  form="workspace"
+                  componentId="tasks.board"
+                  payload={{ board }}
+                  onOpenDetail={(task: TaskResponse) => setDetailTask(task)}
+                  onActionComplete={() => void refreshBoard()}
+                />
+              )}
+            </WorkspaceView>
+          ) : (
+            <WorkspaceDnd onDragEnd={handleWeekDragEnd}>
+              <div className="mx-auto max-w-[640px]">
+                <WeekStrip weekStart={monday} />
+                {loading ? (
+                  <p className="text-sm italic text-text-dim">Loading tasks…</p>
+                ) : (
+                  days
+                    .filter(
+                      (date) =>
+                        (tasksByDay[date]?.length ?? 0) > 0 || date >= today,
+                    )
+                    .map((date) => (
+                      <DaySection
+                        key={date}
+                        date={date}
+                        tasks={tasksByDay[date] ?? []}
+                        isToday={date === today}
+                        onUpdate={() => void refreshWeek()}
+                        onOpenDetail={setDetailTask}
+                      />
+                    ))
+                )}
+              </div>
+            </WorkspaceDnd>
+          )}
+          {showQuickAdd && (
+            <QuickAddModal
+              onClose={() => setShowQuickAdd(false)}
+              onCreated={() => {
+                setShowQuickAdd(false);
+                void refreshBoard();
+                void refreshWeek();
+              }}
+            />
+          )}
+          {detailTask && (
+            <TaskDetailModal
+              task={detailTask}
+              onClose={() => setDetailTask(null)}
+              onUpdate={() => {
+                void refreshBoard();
+                void refreshWeek();
+              }}
+            />
+          )}
+          {selectedIds.size > 0 && (
+            <BulkActionBar
+              count={selectedIds.size}
+              busy={busyKey !== null}
+              notice={bulkNotice}
+              onComplete={() => void runBulkAction("bulk_complete")}
+              onPriority={(priority) =>
+                void runBulkAction("bulk_update", { priority })
+              }
+              onLifeArea={(life_area) =>
+                void runBulkAction("bulk_update", { life_area })
+              }
+              onReschedule={(scheduled_date) =>
+                void runBulkAction("bulk_reschedule", { scheduled_date })
+              }
+              onDefer={(new_date) =>
+                void runBulkAction("bulk_defer", { new_date })
+              }
+              onDelete={() => void runBulkAction("bulk_delete")}
+              onClear={clearSelection}
+            />
+          )}
+        </div>
+      </TaskSelectionProvider>
     </TasksWorkspaceProvider>
   );
 }

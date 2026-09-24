@@ -14,13 +14,16 @@ from pydantic import BaseModel, Field
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
+    CapabilityPreview,
     CapabilityResult,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_previewer,
     typed_runner,
 )
 from app.ai.serialization import restorable_fields, restore_input_model, snapshot
+from app.core.effects import EffectResource, write_effect
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
@@ -628,5 +631,385 @@ restore_task_capability = Capability(
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
     run=_run_restore,
+    hidden=True,
+)
+
+
+# --- Bulk Capabilities over the shared Task Filter ---------------------------
+#
+# Each bulk verb accepts the same TaskFilter the reads consume (a view selection
+# arrives as ``ids``; a sentence arrives as criteria), resolves the matching ids
+# server-side, and writes one UndoSpec covering the batch. Delete is destructive
+# and stages one confirmation carrying the count and readable criteria; the rest
+# auto-apply. The Capability layer owns only the filter and the snapshot — all
+# per-task lifecycle rules stay in the tasks domain service.
+
+
+class BulkMutationOutput(BaseModel):
+    matched: int
+    task_ids: list[str]
+
+
+def _describe_task_filter(filters: TaskFilter) -> str:
+    """A short, readable rendering of a Task Filter for a confirmation card."""
+    parts: list[str] = []
+    if filters.ids:
+        parts.append("selected")
+    if filters.status == "open":
+        parts.append("open")
+    elif filters.status:
+        parts.append(filters.status.replace("_", " "))
+    if filters.priority is not None:
+        parts.append(f"priority-{filters.priority}")
+    if filters.life_area:
+        parts.append(filters.life_area)
+    if filters.goal_id:
+        parts.append("goal-linked")
+    if filters.unscheduled:
+        parts.append("unscheduled")
+    if filters.due_after is not None and filters.due_before is not None:
+        parts.append(f"due {filters.due_after.isoformat()} to {filters.due_before.isoformat()}")
+    elif filters.due_after is not None:
+        parts.append(f"due on/after {filters.due_after.isoformat()}")
+    elif filters.due_before is not None:
+        parts.append(f"due before {filters.due_before.isoformat()}")
+    if filters.query:
+        parts.append(f"matching '{filters.query}'")
+    return " ".join(parts)
+
+
+def _bulk_summary(verb: str, filters: TaskFilter, count: int | None = None) -> str:
+    criteria = _describe_task_filter(filters)
+    if count is None:
+        return f"{verb} tasks matching {criteria}" if criteria else f"{verb} all matching tasks"
+    if criteria:
+        return f"{verb} {count} {criteria} tasks"
+    return f"{verb} {count} tasks"
+
+
+def _summarize_bulk(verb: str):
+    def summarize(filters: TaskFilter) -> str:
+        return _bulk_summary(verb, filters)
+
+    return summarize
+
+
+def _bulk_output(tasks) -> BulkMutationOutput:
+    return BulkMutationOutput(matched=len(tasks), task_ids=[task.id for task in tasks])
+
+
+# --- Bulk delete (destructive) ----------------------------------------------
+
+
+class BulkDeleteInput(TaskFilter):
+    """Delete every task matching the filter, as one staged action."""
+
+
+@typed_runner(BulkDeleteInput)
+async def _run_bulk_delete(context: CapabilityContext, params: BulkDeleteInput) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    await tasks_service.delete_tasks(context.db, tasks)
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_deleted", {"task_ids": output.task_ids}),
+    )
+
+
+@typed_previewer(BulkDeleteInput)
+async def _preview_bulk_delete(
+    context: CapabilityContext, params: BulkDeleteInput
+) -> CapabilityPreview:
+    count = await tasks_service.count_matching_tasks(context.db, context.user_id, params)
+    if count == 0:
+        return CapabilityPreview(
+            summary="No tasks match that filter, so there is nothing to delete.",
+            stage=False,
+        )
+    return CapabilityPreview(summary=_bulk_summary("Delete", params, count))
+
+
+bulk_delete_capability = Capability(
+    name="tasks.bulk_delete",
+    description=(
+        "Delete every task matching a filter in one action. Use this to clear a "
+        "set ('clear the backlog', 'delete everything due before Friday'). This "
+        "is destructive, so it always requires the user's confirmation and can "
+        "be undone."
+    ),
+    input_schema=BulkDeleteInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.destructive,
+    run=_run_bulk_delete,
+    preview=_preview_bulk_delete,
+    summarize=_summarize_bulk("Delete"),
+)
+
+
+# --- Bulk complete -----------------------------------------------------------
+
+
+class BulkCompleteInput(TaskFilter):
+    """Mark every task matching the filter complete."""
+
+
+@typed_runner(BulkCompleteInput)
+async def _run_bulk_complete(
+    context: CapabilityContext, params: BulkCompleteInput
+) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    snapshots = [_task_undo(task, {"status", "completed_at"}) for task in tasks]
+    await tasks_service.complete_tasks(context.db, tasks)
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_complete_capability = Capability(
+    name="tasks.bulk_complete",
+    description=(
+        "Mark every task matching a filter complete in one action ('mark "
+        "everything from today done'). Apps immediately and can be undone as a "
+        "batch."
+    ),
+    input_schema=BulkCompleteInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_complete,
+    summarize=_summarize_bulk("Complete"),
+)
+
+
+# --- Bulk update -------------------------------------------------------------
+
+
+_BULK_UPDATE_FIELDS = frozenset(
+    {"title", "description", "priority", "life_area", "due_date", "estimated_minutes"}
+)
+
+
+class BulkUpdateInput(TaskFilter):
+    """Apply the same field changes to every task matching the filter.
+
+    The View Component sends the selection as ``ids`` and the new values flat
+    (``{"ids": [...], "priority": 1}``), so ``priority`` and ``life_area`` mean
+    the value to set, not a predicate. ``_bulk_update_filter`` therefore drops
+    them from the match — otherwise setting a field would also filter on it.
+    """
+
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    description: str | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
+    life_area: LifeArea | None = None
+    due_date: date | None = None
+    estimated_minutes: int | None = Field(default=None, ge=1)
+    clear_fields: list[Literal["description", "due_date", "estimated_minutes"]] | None = Field(
+        default=None, description="Fields to clear on every match."
+    )
+
+
+def _bulk_update_filter(params: BulkUpdateInput) -> TaskFilter:
+    """The match predicate for a bulk update.
+
+    Every TaskFilter field except ``priority`` and ``life_area`` — those two
+    double as update targets in the flat wire shape, so honouring them as
+    predicates would make 'set these to work' match only tasks already in work.
+    """
+    return TaskFilter(
+        status=params.status,
+        goal_id=params.goal_id,
+        due_after=params.due_after,
+        due_before=params.due_before,
+        unscheduled=params.unscheduled,
+        query=params.query,
+        ids=params.ids,
+    )
+
+
+def _summarize_bulk_update(params: BulkUpdateInput) -> str:
+    return _bulk_summary("Update", _bulk_update_filter(params))
+
+
+@typed_runner(BulkUpdateInput)
+async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(
+        context.db, context.user_id, _bulk_update_filter(params)
+    )
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    changed = set(params.model_fields_set) & _BULK_UPDATE_FIELDS
+    data = params.model_dump(exclude_unset=True, include=set(_BULK_UPDATE_FIELDS))
+    for field in params.clear_fields or []:
+        data[field] = None
+        changed.add(field)
+    if not data:
+        raise ValueError("bulk_update requires at least one field to change")
+    if "priority" in changed:
+        # A priority change re-ranks the task within its new band.
+        changed.add("sort_rank")
+    snapshots = [_task_undo(task, changed) for task in tasks]
+    await tasks_service.update_tasks(context.db, context.user_id, tasks, data)
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_update_capability = Capability(
+    name="tasks.bulk_update",
+    description=(
+        "Update every task matching a filter at once: set priority, life area, "
+        "due date, title, description, or estimate, or clear a nullable field. "
+        "Apps immediately and can be undone as a batch."
+    ),
+    input_schema=BulkUpdateInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_update,
+    summarize=_summarize_bulk_update,
+)
+
+
+# --- Bulk reschedule ---------------------------------------------------------
+
+
+class BulkRescheduleInput(TaskFilter):
+    """Schedule every task matching the filter for one date."""
+
+    scheduled_date: date = Field(description="The new date to schedule every match for.")
+    scheduled_time: time | None = Field(default=None, description="Optional time of day.")
+
+
+@typed_runner(BulkRescheduleInput)
+async def _run_bulk_reschedule(
+    context: CapabilityContext, params: BulkRescheduleInput
+) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    snapshots = [_task_undo(task, {"status", "scheduled_date", "scheduled_time"}) for task in tasks]
+    await tasks_service.reschedule_tasks(
+        context.db, tasks, params.scheduled_date, params.scheduled_time
+    )
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_reschedule_capability = Capability(
+    name="tasks.bulk_reschedule",
+    description=(
+        "Reschedule every task matching a filter to one date and optional time. "
+        "Apps immediately and can be undone as a batch."
+    ),
+    input_schema=BulkRescheduleInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_reschedule,
+    summarize=_summarize_bulk("Reschedule"),
+)
+
+
+# --- Bulk defer --------------------------------------------------------------
+
+
+class BulkDeferInput(TaskFilter):
+    """Defer every task matching the filter, optionally to a new date."""
+
+    new_date: date | None = Field(
+        default=None,
+        description="The date to defer every match to. Omit to push them back to the backlog.",
+    )
+    reason: str | None = Field(default=None, description="Optional reason for deferring.")
+
+
+@typed_runner(BulkDeferInput)
+async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    snapshots = [
+        _task_undo(task, {"status", "scheduled_date", "scheduled_time", "deferred_count"})
+        for task in tasks
+    ]
+    await tasks_service.defer_tasks(
+        context.db, tasks, new_date=params.new_date, reason=params.reason
+    )
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_defer_capability = Capability(
+    name="tasks.bulk_defer",
+    description=(
+        "Defer every task matching a filter, optionally to a new date, or back "
+        "to the backlog when no date is given. Apps immediately and can be "
+        "undone as a batch."
+    ),
+    input_schema=BulkDeferInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_defer,
+    summarize=_summarize_bulk("Defer"),
+)
+
+
+# --- Hidden batch restore (the non-destructive bulk undo) --------------------
+
+
+class RestoreTasksBatchInput(BaseModel):
+    tasks: list[RestoreTaskInput] = Field(
+        default_factory=list,
+        description="Captured task snapshots to restore, one per affected task.",
+    )
+
+
+class RestoreTasksBatchOutput(BaseModel):
+    task_ids: list[str]
+
+
+@typed_runner(RestoreTasksBatchInput)
+async def _run_restore_batch(
+    context: CapabilityContext, params: RestoreTasksBatchInput
+) -> CapabilityResult:
+    restored: list[str] = []
+    for item in params.tasks:
+        task = await _load_task(context, item.task_id)
+        data = item.model_dump(exclude_unset=True, exclude={"task_id"})
+        for key, value in data.items():
+            setattr(task, key, value)
+        restored.append(task.id)
+    if restored:
+        # One declaration for the whole batch; the effect is the same token the
+        # forward write declared.
+        await context.db.flush()
+        write_effect(EffectResource.tasks)
+    return CapabilityResult(
+        output=RestoreTasksBatchOutput(task_ids=restored).model_dump(mode="json")
+    )
+
+
+restore_batch_capability = Capability(
+    name="tasks.restore_batch",
+    description=(
+        "Internal: restore a batch of tasks to previously captured states. Used "
+        "only to undo a bulk write and never called directly."
+    ),
+    input_schema=RestoreTasksBatchInput,
+    output_schema=RestoreTasksBatchOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_batch,
     hidden=True,
 )

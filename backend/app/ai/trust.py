@@ -40,6 +40,8 @@ class TrustOutcome(enum.StrEnum):
     executed = "executed"
     staged = "staged"
     blocked = "blocked"
+    noop = "noop"
+    """A staged action's predicate matched nothing, so nothing was staged."""
 
 
 @dataclass
@@ -135,7 +137,18 @@ async def execute(
             )
             logger.info("Destructive capability blocked user=%s cap=%s", user_id, capability.name)
             return TrustResult(TrustOutcome.blocked, message=message)
-        summary = summarize(capability, params)
+        summary: str
+        if capability.preview is not None:
+            context = CapabilityContext(db=db, user_id=user_id, today=await today(db, user_id))
+            preview = await capability.preview(context, params)
+            if not preview.stage:
+                # The predicate matched nothing: report it rather than staging a
+                # no-op confirmation the user would have to dismiss.
+                logger.info("Destructive capability no-op user=%s cap=%s", user_id, capability.name)
+                return TrustResult(TrustOutcome.noop, message=preview.summary)
+            summary = preview.summary.strip().rstrip(".") or summarize(capability, params)
+        else:
+            summary = summarize(capability, params)
         pending = await actions_service.create_pending(
             db,
             user_id=user_id,
