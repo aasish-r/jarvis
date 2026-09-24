@@ -26,6 +26,25 @@ export interface TaskResponse {
   updated_at: string;
 }
 
+/**
+ * The narrowing predicate shared by every task read. v1 carries priority only;
+ * ticket #105 extends the same value with life area, goal, and due windows.
+ */
+export interface TaskFilter {
+  /** Exact priority: 1 (highest) through 5 (lowest). */
+  priority?: number;
+}
+
+/**
+ * A task read's payload plus the count for that view before the priority
+ * filter, read from the `X-Total-Count` response header.
+ */
+export interface TaskListResult<T> {
+  data: T;
+  /** Null when the server omits the header, so callers fall back to the shown count. */
+  total: number | null;
+}
+
 export interface TaskCreate {
   title: string;
   description?: string;

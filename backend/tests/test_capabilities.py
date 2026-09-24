@@ -93,6 +93,47 @@ async def test_list_tasks_capability_surfaces_a_view_reference(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_priority(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="High priority", status="confirmed", priority=1))
+    db.add(Task(user_id=sample_user.id, title="Low priority", status="confirmed", priority=5))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(priority=1))
+
+    assert [task["title"] for task in result.output["tasks"]] == ["High priority"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_board_by_priority(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="High priority", status="confirmed", priority=1))
+    db.add(Task(user_id=sample_user.id, title="Low priority", status="confirmed", priority=5))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(
+        _context(db, sample_user), ListTasksInput(view="board", priority=1)
+    )
+
+    confirmed = result.views[0].params["board"]["confirmed"]
+    assert [task["title"] for task in confirmed] == ["High priority"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_backlog_by_priority(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="High priority", status="confirmed", priority=1))
+    db.add(Task(user_id=sample_user.id, title="Low priority", status="confirmed", priority=5))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(
+        _context(db, sample_user), ListTasksInput(view="backlog", priority=1)
+    )
+
+    assert [task["title"] for task in result.views[0].params["tasks"]] == ["High priority"]
+
+
+@pytest.mark.asyncio
 async def test_list_tasks_capability_is_user_scoped(db, sample_user):
     from app.core.models import User
 

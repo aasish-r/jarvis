@@ -56,7 +56,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Data-Effects"],
+    expose_headers=["X-Data-Effects", "X-Total-Count"],
 )
 
 app.add_middleware(EffectsMiddleware)

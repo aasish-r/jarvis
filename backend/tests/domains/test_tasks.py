@@ -1,6 +1,19 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
+
+from app.domains.tasks.schemas import TaskFilter
+from app.domains.tasks.service import (
+    count_backlog,
+    count_board_tasks,
+    count_tasks,
+    count_tasks_for_week,
+    create_task,
+    list_backlog,
+    list_board_tasks,
+    list_tasks,
+    list_tasks_for_week,
+)
 
 
 @pytest.fixture
@@ -469,3 +482,159 @@ async def test_create_task_declares_tasks_effect(client, auth_headers):
     res = await client.post("/api/tasks", headers=auth_headers, json={"title": "Declare me"})
     assert res.status_code == 200, res.text
     assert "tasks" in res.headers.get("x-data-effects", "").split(",")
+
+
+# --- TaskFilter: the shared narrowing spine (service seam) -------------------
+
+
+async def test_list_tasks_filters_by_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "High", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "Low", "priority": 5, "status": "confirmed"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert [t.title for t in tasks] == ["High"]
+
+
+async def test_list_tasks_filter_keeps_status_narrowing(db, sample_user):
+    await create_task(
+        db, sample_user.id, {"title": "Open high", "priority": 1, "status": "confirmed"}
+    )
+    await create_task(db, sample_user.id, {"title": "Done high", "priority": 1, "status": "done"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(status="open", priority=1))
+
+    assert [t.title for t in tasks] == ["Open high"]
+
+
+async def test_list_tasks_unfiltered_read_is_unchanged(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "A", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "B", "priority": 5, "status": "confirmed"})
+
+    no_filters = await list_tasks(db, sample_user.id)
+    empty_filters = await list_tasks(db, sample_user.id, filters=TaskFilter())
+
+    assert {t.title for t in no_filters} == {"A", "B"}
+    assert {t.title for t in empty_filters} == {"A", "B"}
+
+
+async def test_list_board_tasks_filters_by_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "High", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "Low", "priority": 5, "status": "confirmed"})
+
+    buckets = await list_board_tasks(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert [t.title for t in buckets["confirmed"]] == ["High"]
+
+
+async def test_list_tasks_for_week_filters_by_priority(db, sample_user):
+    week_start = date(2026, 5, 4)
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "High", "priority": 1, "status": "scheduled", "scheduled_date": date(2026, 5, 5)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Low", "priority": 5, "status": "scheduled", "scheduled_date": date(2026, 5, 6)},
+    )
+
+    tasks = await list_tasks_for_week(
+        db, sample_user.id, week_start, filters=TaskFilter(priority=1)
+    )
+
+    assert [t.title for t in tasks] == ["High"]
+
+
+async def test_list_backlog_filters_by_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "High", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "Low", "priority": 5, "status": "confirmed"})
+
+    tasks = await list_backlog(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert [t.title for t in tasks] == ["High"]
+
+
+async def test_counts_report_the_view_before_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "C1", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "C5", "priority": 5, "status": "confirmed"})
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "W1", "priority": 1, "status": "scheduled", "scheduled_date": date(2099, 5, 5)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "W5", "priority": 5, "status": "scheduled", "scheduled_date": date(2099, 5, 6)},
+    )
+
+    list_total = await count_tasks(
+        db, sample_user.id, filters=TaskFilter(status="confirmed", priority=1)
+    )
+    week_total = await count_tasks_for_week(
+        db, sample_user.id, date(2099, 5, 4), filters=TaskFilter(priority=1)
+    )
+    backlog_total = await count_backlog(db, sample_user.id, filters=TaskFilter(priority=1))
+    board_total = await count_board_tasks(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert list_total == 2
+    assert week_total == 2
+    assert backlog_total == 2
+    assert board_total == 4
+
+
+# --- X-Total-Count: the request-scoped view size (router seam) ---------------
+
+
+async def test_list_tasks_response_reports_total_before_priority(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P5", "priority": 5})
+
+    res = await client.get("/api/tasks?priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["P1"]
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_week_response_filters_and_reports_total(client, auth_headers):
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "High", "priority": 1, "scheduled_date": "2026-05-05"},
+    )
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Low", "priority": 5, "scheduled_date": "2026-05-06"},
+    )
+
+    res = await client.get("/api/tasks/week?date=2026-05-04&priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["High"]
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_backlog_response_filters_and_reports_total(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "High", "priority": 1})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Low", "priority": 5})
+
+    res = await client.get("/api/tasks/backlog?priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["High"]
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_board_response_filters_and_reports_total(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "High", "priority": 1})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Low", "priority": 5})
+
+    res = await client.get("/api/tasks/board?priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()["confirmed"]] == ["High"]
+    assert res.headers["x-total-count"] == "2"
