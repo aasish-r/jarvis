@@ -5,6 +5,7 @@ import { Spinner } from "./Spinner";
 export type ButtonVariant =
   | "primary"
   | "gold"
+  | "gold-outline"
   | "ghost"
   | "danger"
   | "danger-text"
@@ -15,6 +16,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     "bg-bg-button-primary text-text-oncard-dark hover:bg-bg-button-primary-hover active:bg-bg-button-primary-active",
   gold: "bg-accent-gold text-text-oncard-dark hover:bg-accent-gold-dark",
+  "gold-outline":
+    "border border-accent-gold bg-accent-gold-pale text-accent-gold-dark hover:bg-accent-gold-soft",
   ghost:
     "border border-border-default text-text-muted hover:bg-bg-chip hover:text-text-primary",
   danger: "bg-accent-red text-text-oncard-dark hover:bg-accent-red-dark",

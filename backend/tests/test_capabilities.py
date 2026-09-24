@@ -24,6 +24,7 @@ from app.ai.capabilities.tasks import (
     ListTasksInput,
     ReorderTaskInput,
     RescheduleTaskInput,
+    RestoreDeletedTasksInput,
     SkipTaskInput,
     StartTaskInput,
     UpdateTaskInput,
@@ -370,8 +371,42 @@ def test_restore_capability_is_registered_but_hidden_from_the_model():
 
     assert registry.get("tasks.restore") is not None
     assert registry.get("tasks.restore").permission_scope is PermissionScope.write
+    assert registry.get("tasks.restore_deleted") is not None
+    assert registry.get("tasks.restore_deleted").permission_scope is PermissionScope.write
     tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
     assert "tasks__restore" not in tool_names
+    assert "tasks__restore_deleted" not in tool_names
+
+
+@pytest.mark.asyncio
+async def test_delete_task_capability_offers_a_restore_deleted_undo(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Delete me", "status": "confirmed"})
+    capability = build_default_registry().get("tasks.delete")
+
+    result = await capability.run(_context(db, sample_user), DeleteTaskInput(task_id=task.id))
+
+    assert await get_task(db, sample_user.id, task.id) is None
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.restore_deleted"
+    assert result.undo.params == {"task_ids": [task.id]}
+
+
+@pytest.mark.asyncio
+async def test_restore_deleted_capability_restores_the_task(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Bring me back", "status": "confirmed"})
+    registry = build_default_registry()
+    await registry.get("tasks.delete").run(
+        _context(db, sample_user), DeleteTaskInput(task_id=task.id)
+    )
+
+    result = await registry.get("tasks.restore_deleted").run(
+        _context(db, sample_user), RestoreDeletedTasksInput(task_ids=[task.id])
+    )
+
+    assert result.output["task_ids"] == [task.id]
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored is not None
+    assert restored.deleted_at is None
 
 
 @pytest.mark.asyncio

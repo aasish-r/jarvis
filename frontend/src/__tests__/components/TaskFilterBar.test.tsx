@@ -47,6 +47,32 @@ describe("TaskFilterBar", () => {
     expect(props.onSearchChange).toHaveBeenCalledWith("retro");
   });
 
+  it("asks Jarvis with the search text from the button", () => {
+    const onSearchSubmit = vi.fn();
+    renderBar({ search: "retro soon", onSearchSubmit });
+
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+
+    expect(onSearchSubmit).toHaveBeenCalledWith("retro soon");
+  });
+
+  it("asks Jarvis with the search text on Enter", () => {
+    const onSearchSubmit = vi.fn();
+    renderBar({ search: "retro soon", onSearchSubmit });
+
+    fireEvent.submit(
+      screen.getByLabelText<HTMLInputElement>("Search tasks").form!,
+    );
+
+    expect(onSearchSubmit).toHaveBeenCalledWith("retro soon");
+  });
+
+  it("shows the understanding state while parsing", () => {
+    renderBar({ parsing: true });
+
+    expect(screen.getByText("Understanding…")).toBeVisible();
+  });
+
   it("renders the count and clears an active filter chip", () => {
     const onRemove = vi.fn();
     renderBar({

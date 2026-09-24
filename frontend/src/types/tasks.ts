@@ -49,6 +49,22 @@ export interface TaskFilter {
 }
 
 /**
+ * The `TaskFilter`-shaped result of interpreting a natural-language sentence.
+ * Field names mirror the server predicate: free text arrives as `query`, which
+ * the page maps to the `q` URL param.
+ */
+export interface ParsedTaskFilter {
+  status?: string | null;
+  priority?: number | null;
+  life_area?: LifeArea | null;
+  goal_id?: string | null;
+  due_after?: string | null;
+  due_before?: string | null;
+  unscheduled?: boolean | null;
+  query?: string | null;
+}
+
+/**
  * A task read's payload plus the count for that view before the priority
  * filter, read from the `X-Total-Count` response header.
  */

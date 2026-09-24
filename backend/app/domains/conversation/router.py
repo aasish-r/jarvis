@@ -344,6 +344,21 @@ async def _execute_pending(
         f"Done — {pending.summary.lower()}.",
         view_references=[view.to_dict() for view in result.views],
     )
+    # An approved destructive action runs through the same trust seam as an
+    # auto-applied write, so record its UndoSpec and link it to the confirmation
+    # message. That is what makes the Conversation offer undo for it.
+    if result.undo is not None:
+        action = await actions_service.record_action(
+            db,
+            user_id=user_id,
+            conversation_id=conversation.id,
+            capability_name=pending.capability_name,
+            params=pending.params,
+            undo_capability_name=result.undo.capability,
+            undo_params=result.undo.params,
+        )
+        action.message_id = message.id
+        await db.flush()
     # Commit before responding so the declared effects are durable when the
     # client receives the X-Data-Effects header and refetches.
     await db.commit()

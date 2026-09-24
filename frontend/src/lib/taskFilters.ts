@@ -20,6 +20,14 @@ export function parseDuePreset(value: string | null): DuePreset | null {
     : null;
 }
 
+/** A short, local label for a parsed due-window bound, e.g. `Oct 1`. */
+export function formatDueBound(iso: string): string {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+}
+
 /**
  * Expand a due-window shortcut into the server's half-open window:
  * `[due_after, due_before)` over the user's local dates. `unscheduled` opts out

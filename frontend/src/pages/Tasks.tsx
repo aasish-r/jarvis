@@ -1,7 +1,7 @@
 import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { reorderTask } from "../api/tasks";
+import { parseTaskFilter, reorderTask } from "../api/tasks";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
@@ -22,11 +22,16 @@ import { formatLocalDate } from "../lib/dates";
 import {
   DUE_PRESET_LABELS,
   duePresetFilter,
+  formatDueBound,
   parseDuePreset,
   type DuePreset,
 } from "../lib/taskFilters";
 import type { LifeArea } from "../types/api";
-import type { TaskFilter, TaskResponse } from "../types/tasks";
+import type {
+  ParsedTaskFilter,
+  TaskFilter,
+  TaskResponse,
+} from "../types/tasks";
 import { ViewComponentHost, WorkspaceView } from "../viewComponents";
 
 function getMonday(date: Date): Date {
@@ -40,6 +45,19 @@ function getMonday(date: Date): Date {
 
 function lifeAreaLabel(area: LifeArea): string {
   return area === "work" ? "Work" : "Personal";
+}
+
+/** Whether a parse produced any usable narrowing at all. */
+function hasInterpretation(filter: ParsedTaskFilter): boolean {
+  return Boolean(
+    filter.priority != null ||
+      filter.life_area ||
+      filter.goal_id ||
+      filter.unscheduled ||
+      filter.due_after ||
+      filter.due_before ||
+      filter.query?.trim(),
+  );
 }
 
 export function Tasks() {
@@ -57,9 +75,17 @@ export function Tasks() {
   const priorityFilter =
     parsedPriority >= 1 && parsedPriority <= 5 ? parsedPriority : null;
   const dueFilter = parseDuePreset(searchParams.get("due"));
+  const dueBefore = searchParams.get("due_before");
+  const dueAfter = searchParams.get("due_after");
+  const unscheduledFilter = searchParams.get("unscheduled") === "true";
   const searchFilter = searchParams.get("q") ?? "";
   const debouncedSearch = useDebouncedValue(searchFilter, 250);
   const { data: goals } = useGoals();
+  // The sentence a user asked Jarvis stays in the box even after its
+  // interpretation replaces the query, so they can re-ask or edit it.
+  const [askedSentence, setAskedSentence] = useState<string | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const searchText = askedSentence ?? searchFilter;
 
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatLocalDate(monday);
@@ -71,6 +97,11 @@ export function Tasks() {
     if (goalFilter) filter.goal_id = goalFilter;
     if (dueFilter)
       Object.assign(filter, duePresetFilter(dueFilter, today, weekStart));
+    else {
+      if (dueAfter) filter.due_after = dueAfter;
+      if (dueBefore) filter.due_before = dueBefore;
+      if (unscheduledFilter) filter.unscheduled = true;
+    }
     const q = debouncedSearch.trim();
     if (q) filter.q = q;
     return filter;
@@ -79,6 +110,9 @@ export function Tasks() {
     lifeAreaFilter,
     goalFilter,
     dueFilter,
+    dueAfter,
+    dueBefore,
+    unscheduledFilter,
     debouncedSearch,
     today,
     weekStart,
@@ -159,6 +193,26 @@ export function Tasks() {
       label: DUE_PRESET_LABELS[dueFilter],
       onRemove: () => setDueFilter(null),
     });
+  else {
+    if (dueBefore)
+      activeFilters.push({
+        key: "due_before",
+        label: `Due before ${formatDueBound(dueBefore)}`,
+        onRemove: () => clearDueWindow("due_before"),
+      });
+    if (dueAfter)
+      activeFilters.push({
+        key: "due_after",
+        label: `Due after ${formatDueBound(dueAfter)}`,
+        onRemove: () => clearDueWindow("due_after"),
+      });
+    if (unscheduledFilter)
+      activeFilters.push({
+        key: "unscheduled",
+        label: "Unscheduled",
+        onRemove: () => clearDueWindow("unscheduled"),
+      });
+  }
   if (searchFilter.trim())
     activeFilters.push({
       key: "q",
@@ -196,16 +250,77 @@ export function Tasks() {
 
   function setDueFilter(due: DuePreset | null) {
     const params = new URLSearchParams(searchParams);
+    params.delete("due_before");
+    params.delete("due_after");
+    params.delete("unscheduled");
     if (due) params.set("due", due);
     else params.delete("due");
     setSearchParams(params, { replace: true });
   }
 
+  function clearDueWindow(key: "due_before" | "due_after" | "unscheduled") {
+    const params = new URLSearchParams(searchParams);
+    params.delete(key);
+    setSearchParams(params, { replace: true });
+  }
+
   function setSearchFilter(value: string) {
+    setAskedSentence(null);
     const params = new URLSearchParams(searchParams);
     if (value) params.set("q", value);
     else params.delete("q");
     setSearchParams(params, { replace: true });
+  }
+
+  /**
+   * Replace the filter params with a sentence's interpretation so the chips,
+   * summary, and count all reflect it. The sentence is the whole predicate, so
+   * any existing manual filters are cleared.
+   */
+  function applyParsedFilter(parsed: ParsedTaskFilter) {
+    const params = new URLSearchParams(searchParams);
+    for (const key of [
+      "priority",
+      "area",
+      "goal",
+      "due",
+      "due_before",
+      "due_after",
+      "unscheduled",
+      "q",
+    ])
+      params.delete(key);
+    if (parsed.priority != null)
+      params.set("priority", String(parsed.priority));
+    if (parsed.life_area) params.set("area", parsed.life_area);
+    if (parsed.goal_id) params.set("goal", parsed.goal_id);
+    if (parsed.unscheduled) params.set("unscheduled", "true");
+    else {
+      if (parsed.due_after) params.set("due_after", parsed.due_after);
+      if (parsed.due_before) params.set("due_before", parsed.due_before);
+    }
+    const q = parsed.query?.trim();
+    if (q) params.set("q", q);
+    setSearchParams(params, { replace: true });
+  }
+
+  async function askJarvis(text: string) {
+    const sentence = text.trim();
+    if (!sentence) return;
+    setAskedSentence(sentence);
+    setParsing(true);
+    let parsed: ParsedTaskFilter;
+    try {
+      parsed = await parseTaskFilter(sentence);
+    } catch {
+      parsed = {};
+    } finally {
+      setParsing(false);
+    }
+    // An uninterpretable sentence is not an error: it falls back to plain text.
+    applyParsedFilter(
+      hasInterpretation(parsed) ? parsed : { query: sentence },
+    );
   }
 
   const handleWeekDragEnd = useCallback(
@@ -288,8 +403,11 @@ export function Tasks() {
           onPriorityChange={setPriorityFilter}
           due={dueFilter}
           onDueChange={setDueFilter}
-          search={searchFilter}
+          search={searchText}
           onSearchChange={setSearchFilter}
+          onSearchSubmit={(text) => void askJarvis(text)}
+          parsing={parsing}
+          interpreted={askedSentence !== null}
           shown={shownCount}
           total={isBoard ? boardTotal : weekTotal}
           activeFilters={activeFilters}

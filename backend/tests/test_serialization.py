@@ -34,6 +34,7 @@ _TASK_RESTORABLE = {
     "sort_rank",
     "deferred_count",
     "completed_at",
+    "deleted_at",
 }
 
 

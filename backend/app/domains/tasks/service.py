@@ -164,7 +164,9 @@ def _coerce_task_filter(
 
 
 def _tasks_query(user_id: str):
-    return select(Task).where(Task.user_id == user_id)
+    # Soft-deleted tasks leave every read. The exclusion lives in the base query
+    # (not in ``_apply_task_filter``) so it is never cleared by a filter value.
+    return select(Task).where(Task.user_id == user_id, Task.deleted_at.is_(None))
 
 
 def _week_query(user_id: str, week_start: date):
@@ -209,7 +211,9 @@ async def count_tasks(db: AsyncSession, user_id: str, filters: TaskFilter | None
 
 
 async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
-    result = await db.execute(select(Task).where(Task.id == task_id, Task.user_id == user_id))
+    result = await db.execute(
+        select(Task).where(Task.id == task_id, Task.user_id == user_id, Task.deleted_at.is_(None))
+    )
     task = result.scalar_one_or_none()
     if task is None:
         return None
@@ -267,12 +271,87 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
 
 
 async def delete_task(db: AsyncSession, task: Task) -> None:
-    logger.info("Task deleted id=%s user=%s", task.id, task.user_id)
+    """Soft-delete a task: stamp ``deleted_at`` and cancel its reminders.
+
+    The row is kept so the task can be restored and so its comments and
+    transition log survive (ADR-0023). It leaves every read because the base
+    task query excludes ``deleted_at IS NOT NULL``.
+    """
+    task.deleted_at = datetime.now(UTC)
     for kind in TASK_REMINDER_KINDS:
         await cancel_by_ref(db, task.user_id, kind, task.id)
-    await db.delete(task)
     await db.flush()
+    logger.info("Task soft-deleted id=%s user=%s", task.id, task.user_id)
     write_effect(EffectResource.tasks)
+
+
+async def restore_deleted_tasks(db: AsyncSession, user_id: str, task_ids: list[str]) -> list[Task]:
+    """Clear ``deleted_at`` on the named soft-deleted tasks the user owns.
+
+    Re-fetches including soft-deleted rows, so a restore that arrives after a
+    purge simply restores nothing. Restored tasks reappear in every read and
+    have their reminders rescheduled.
+    """
+    if not task_ids:
+        return []
+    result = await db.execute(
+        select(Task).where(
+            Task.id.in_(task_ids),
+            Task.user_id == user_id,
+            Task.deleted_at.is_not(None),
+        )
+    )
+    tasks = list(result.scalars().all())
+    for task in tasks:
+        task.deleted_at = None
+    await db.flush()
+    for task in tasks:
+        await db.refresh(task)
+        await sync_task_notifications(db, task)
+    logger.info("Tasks restored user=%s count=%d", user_id, len(tasks))
+    if tasks:
+        write_effect(EffectResource.tasks)
+    return tasks
+
+
+PURGE_AFTER_DAYS = 30
+
+
+async def purge_deleted_tasks(db: AsyncSession, *, now: datetime | None = None) -> int:
+    """Hard-delete tasks soft-deleted more than ``PURGE_AFTER_DAYS`` ago.
+
+    Dependent rows (comments, transition events, idea links, Telegram outbound
+    links, planner links) are removed first so the hard delete cannot violate a
+    foreign key. Returns the number of tasks purged.
+    """
+    from sqlalchemy import delete as sa_delete
+
+    from app.core.models import Base
+
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=PURGE_AFTER_DAYS)
+    result = await db.execute(
+        select(Task.id).where(Task.deleted_at.is_not(None), Task.deleted_at < cutoff)
+    )
+    task_ids = list(result.scalars().all())
+    if not task_ids:
+        return 0
+
+    # Delete every row that foreign-keys the task before the task itself, so the
+    # hard delete cannot violate a constraint. The child tables are discovered
+    # from metadata rather than imported, which keeps the tasks domain free of
+    # edges back into the domains that link to it.
+    task_table = Task.__table__
+    for table in Base.metadata.tables.values():
+        if table is task_table:
+            continue
+        for fk in table.foreign_keys:
+            if fk.column.table is task_table and fk.column.name == "id":
+                await db.execute(sa_delete(table).where(fk.parent.in_(task_ids)))
+    await db.execute(sa_delete(Task).where(Task.id.in_(task_ids)))
+    await db.flush()
+    logger.info("Purged soft-deleted tasks count=%d", len(task_ids))
+    write_effect(EffectResource.tasks)
+    return len(task_ids)
 
 
 async def _task_reminder_targets(db: AsyncSession, task: Task) -> dict[str, datetime]:

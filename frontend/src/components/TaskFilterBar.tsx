@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   DUE_PRESET_LABELS,
   DUE_PRESETS,
@@ -11,6 +11,7 @@ import {
   Input,
   MenuItem,
   Popover,
+  Spinner,
   Text,
 } from "../ui";
 
@@ -34,6 +35,12 @@ interface Props {
   /** The raw search term; the page owns debouncing the request. */
   search: string;
   onSearchChange: (search: string) => void;
+  /** Parse the current search text into structured filters (button or Enter). */
+  onSearchSubmit?: (text: string) => void;
+  /** True while the sentence is being interpreted. */
+  parsing?: boolean;
+  /** True once a sentence has been submitted, so the trigger reads "Re-ask". */
+  interpreted?: boolean;
   /** How many tasks the current view is showing. */
   shown: number;
   /** Count for the view before the filters, or null when absent. */
@@ -57,6 +64,9 @@ export function TaskFilterBar({
   onDueChange,
   search,
   onSearchChange,
+  onSearchSubmit,
+  parsing = false,
+  interpreted = false,
   shown,
   total,
   activeFilters = [],
@@ -72,17 +82,35 @@ export function TaskFilterBar({
   const countLabel =
     total === null ? `Showing ${shown}` : `Showing ${shown} of ${total}`;
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSearchSubmit?.(search);
+  }
+
   return (
     <div className="mb-4">
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-default bg-bg-card px-3 py-2.5">
-        <Input
-          type="search"
-          aria-label="Search tasks"
-          placeholder="Search tasks…"
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          className="min-w-56 flex-1"
-        />
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-w-56 flex-1 items-center gap-2"
+        >
+          <Input
+            type="search"
+            aria-label="Search tasks"
+            placeholder="Search tasks…"
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            className="flex-1"
+          />
+          <Button
+            type="submit"
+            variant="gold-outline"
+            size="sm"
+            loading={parsing}
+          >
+            {interpreted ? "✨ Re-ask" : "✨ Ask Jarvis"}
+          </Button>
+        </form>
         <Button
           ref={priorityRef}
           variant="ghost"
@@ -161,6 +189,12 @@ export function TaskFilterBar({
           ))}
         </Popover>
       </div>
+      {parsing && (
+        <div className="mt-2 flex items-center gap-2">
+          <Spinner size="sm" />
+          <Text variant="label">Understanding…</Text>
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Text variant="label">{countLabel}</Text>
         {activeFilters.map((filter) => (
