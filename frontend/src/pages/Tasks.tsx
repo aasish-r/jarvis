@@ -55,16 +55,28 @@ function lifeAreaLabel(area: LifeArea): string {
   return area === "work" ? "Work" : "Personal";
 }
 
+/**
+ * How to read each parsed field as usable narrowing. Mapped over every
+ * `ParsedTaskFilter` key except `status`, which the page never applies, so a
+ * new field forces a decision here instead of being silently ignored.
+ */
+const INTERPRETATION_FIELDS: Record<
+  Exclude<keyof ParsedTaskFilter, "status">,
+  (filter: ParsedTaskFilter) => boolean
+> = {
+  priority: (filter) => filter.priority != null,
+  life_area: (filter) => Boolean(filter.life_area),
+  goal_id: (filter) => Boolean(filter.goal_id),
+  due_after: (filter) => Boolean(filter.due_after),
+  due_before: (filter) => Boolean(filter.due_before),
+  unscheduled: (filter) => Boolean(filter.unscheduled),
+  query: (filter) => Boolean(filter.query?.trim()),
+};
+
 /** Whether a parse produced any usable narrowing at all. */
 function hasInterpretation(filter: ParsedTaskFilter): boolean {
-  return Boolean(
-    filter.priority != null ||
-    filter.life_area ||
-    filter.goal_id ||
-    filter.unscheduled ||
-    filter.due_after ||
-    filter.due_before ||
-    filter.query?.trim(),
+  return Object.values(INTERPRETATION_FIELDS).some((present) =>
+    present(filter),
   );
 }
 
@@ -303,7 +315,10 @@ export function Tasks() {
     }
   }
 
+  // Editing any filter drops the held sentence: the parsed interpretation is
+  // no longer intact, so the bar returns to the "Ask" state without re-parsing.
   function setGoalFilter(goalId: string | null) {
+    setAskedSentence(null);
     const params = new URLSearchParams(searchParams);
     if (goalId) params.set("goal", goalId);
     else params.delete("goal");
@@ -311,6 +326,7 @@ export function Tasks() {
   }
 
   function setLifeAreaFilter(area: LifeArea | null) {
+    setAskedSentence(null);
     const params = new URLSearchParams(searchParams);
     if (area) params.set("area", area);
     else params.delete("area");
@@ -318,6 +334,7 @@ export function Tasks() {
   }
 
   function setPriorityFilter(priority: number | null) {
+    setAskedSentence(null);
     const params = new URLSearchParams(searchParams);
     if (priority) params.set("priority", String(priority));
     else params.delete("priority");
@@ -325,6 +342,7 @@ export function Tasks() {
   }
 
   function setDueFilter(due: DuePreset | null) {
+    setAskedSentence(null);
     const params = new URLSearchParams(searchParams);
     params.delete("due_before");
     params.delete("due_after");
@@ -335,6 +353,7 @@ export function Tasks() {
   }
 
   function clearDueWindow(key: "due_before" | "due_after" | "unscheduled") {
+    setAskedSentence(null);
     const params = new URLSearchParams(searchParams);
     params.delete(key);
     setSearchParams(params, { replace: true });
@@ -584,10 +603,10 @@ export function Tasks() {
               notice={bulkNotice}
               onComplete={() => void runBulkAction("bulk_complete")}
               onPriority={(priority) =>
-                void runBulkAction("bulk_update", { priority })
+                void runBulkAction("bulk_update", { set_priority: priority })
               }
               onLifeArea={(life_area) =>
-                void runBulkAction("bulk_update", { life_area })
+                void runBulkAction("bulk_update", { set_life_area: life_area })
               }
               onReschedule={(scheduled_date) =>
                 void runBulkAction("bulk_reschedule", { scheduled_date })

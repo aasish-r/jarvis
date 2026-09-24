@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import has_committed_block as _has_committed_block
 from app.core.effects import EffectResource, write_effect
+from app.core.purge import delete_with_dependents
 from app.core.time import day_bounds, user_tz
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
@@ -118,6 +119,18 @@ def _apply_task_filter(query, filters: TaskFilter | None):
         query = query.where(Task.due_date.is_not(None), Task.due_date >= filters.due_after)
     if filters.due_before is not None:
         query = query.where(Task.due_date.is_not(None), Task.due_date < filters.due_before)
+    if filters.created_after is not None:
+        query = query.where(Task.created_at >= filters.created_after)
+    if filters.created_before is not None:
+        query = query.where(Task.created_at < filters.created_before)
+    if filters.scheduled_after is not None:
+        query = query.where(
+            Task.scheduled_date.is_not(None), Task.scheduled_date >= filters.scheduled_after
+        )
+    if filters.scheduled_before is not None:
+        query = query.where(
+            Task.scheduled_date.is_not(None), Task.scheduled_date < filters.scheduled_before
+        )
     if filters.unscheduled:
         query = query.where(Task.scheduled_date.is_(None))
     if filters.query:
@@ -132,17 +145,9 @@ def _apply_task_filter(query, filters: TaskFilter | None):
 
 # The narrowing predicates a view count leaves out. `status` is not here: it
 # scopes the view itself (the list read is always ``status=open`` from the UI),
-# so X-Total-Count honours it and clears only the narrowing fields.
-_VIEW_COUNT_CLEARED_FIELDS = (
-    "priority",
-    "life_area",
-    "goal_id",
-    "due_after",
-    "due_before",
-    "unscheduled",
-    "query",
-    "ids",
-)
+# so X-Total-Count honours it and clears only the narrowing fields. Derived from
+# the model so a new TaskFilter field is cleared without touching this tuple.
+_VIEW_COUNT_CLEARED_FIELDS = tuple(field for field in TaskFilter.model_fields if field != "status")
 
 
 def _view_count_filter(filters: TaskFilter | None) -> TaskFilter | None:
@@ -362,7 +367,7 @@ async def complete_tasks(db: AsyncSession, tasks: list[Task]) -> list[Task]:
     return tasks
 
 
-async def update_tasks(db: AsyncSession, user_id: str, tasks: list[Task], data: dict) -> list[Task]:
+async def update_tasks(db: AsyncSession, tasks: list[Task], data: dict) -> list[Task]:
     for task in tasks:
         # ``update_task`` augments the dict (rank/life area), so each task gets
         # its own copy rather than the previous task's augmented payload.
@@ -401,14 +406,11 @@ PURGE_AFTER_DAYS = 30
 async def purge_deleted_tasks(db: AsyncSession, *, now: datetime | None = None) -> int:
     """Hard-delete tasks soft-deleted more than ``PURGE_AFTER_DAYS`` ago.
 
-    Dependent rows (comments, transition events, idea links, Telegram outbound
-    links, planner links) are removed first so the hard delete cannot violate a
-    foreign key. Returns the number of tasks purged.
+    The FK-ordered delete of dependent rows (comments, transition events, idea
+    links, Telegram outbound links, planner links) is delegated to the core-owned
+    retention seam, so this domain never introspects or writes another domain's
+    tables (ADR-0025). Returns the number of tasks purged.
     """
-    from sqlalchemy import delete as sa_delete
-
-    from app.core.models import Base
-
     cutoff = (now or datetime.now(UTC)) - timedelta(days=PURGE_AFTER_DAYS)
     result = await db.execute(
         select(Task.id).where(Task.deleted_at.is_not(None), Task.deleted_at < cutoff)
@@ -417,18 +419,7 @@ async def purge_deleted_tasks(db: AsyncSession, *, now: datetime | None = None) 
     if not task_ids:
         return 0
 
-    # Delete every row that foreign-keys the task before the task itself, so the
-    # hard delete cannot violate a constraint. The child tables are discovered
-    # from metadata rather than imported, which keeps the tasks domain free of
-    # edges back into the domains that link to it.
-    task_table = Task.__table__
-    for table in Base.metadata.tables.values():
-        if table is task_table:
-            continue
-        for fk in table.foreign_keys:
-            if fk.column.table is task_table and fk.column.name == "id":
-                await db.execute(sa_delete(table).where(fk.parent.in_(task_ids)))
-    await db.execute(sa_delete(Task).where(Task.id.in_(task_ids)))
+    await delete_with_dependents(db, table=Task.__table__, ids=task_ids)
     await db.flush()
     logger.info("Purged soft-deleted tasks count=%d", len(task_ids))
     write_effect(EffectResource.tasks)

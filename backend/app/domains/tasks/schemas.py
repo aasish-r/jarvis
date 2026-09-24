@@ -9,8 +9,8 @@ LifeArea = Literal["work", "personal"]
 class TaskFilter(BaseModel):
     """The one declarative task predicate every read consumes.
 
-    Later tickets widen this model; the read layer and the ``tasks.list``
-    capability share the same value so the UI and the Assistant narrow alike.
+    The read layer and the ``tasks.list`` capability share the same value so the
+    UI and the Assistant narrow alike.
     """
 
     status: str | None = None
@@ -19,6 +19,10 @@ class TaskFilter(BaseModel):
     goal_id: str | None = None
     due_after: date | None = None
     due_before: date | None = None
+    created_after: date | None = None
+    created_before: date | None = None
+    scheduled_after: date | None = None
+    scheduled_before: date | None = None
     unscheduled: bool | None = None
     query: str | None = None
     ids: list[str] | None = None

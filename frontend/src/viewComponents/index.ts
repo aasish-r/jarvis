@@ -21,7 +21,7 @@ import { TaskBoardView, type TaskBoardPayload } from "./TaskBoardView";
 import { TaskListView, type TaskListViewPayload } from "./TaskListView";
 import { TaskTodayView, type TaskTodayPayload } from "./TaskTodayView";
 import { WeightTrendView, type WeightTrendPayload } from "./WeightTrendView";
-import { registerViewComponent } from "./registry";
+import { registerViewComponent, type ViewComponentAction } from "./registry";
 
 export * from "./registry";
 export * from "./ViewComponentHost";
@@ -45,6 +45,22 @@ export * from "./SessionResolutionView";
 
 export const CONFIRMATION_COMPONENT_ID = "assistant.confirmation";
 
+/**
+ * The five bulk verbs every task View Component shares. Declared once so the
+ * action ids and capability names cannot drift between registrations; they must
+ * match the backend allowlist (`views.py`).
+ */
+const TASK_BULK_ACTIONS = {
+  bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
+  bulk_update: { capability: "tasks.bulk_update", label: "Update" },
+  bulk_reschedule: {
+    capability: "tasks.bulk_reschedule",
+    label: "Reschedule",
+  },
+  bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
+  bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
+} satisfies Record<string, ViewComponentAction>;
+
 let registered = false;
 
 function registerDefaultViewComponents(): void {
@@ -60,14 +76,7 @@ function registerDefaultViewComponents(): void {
       skip: { capability: "tasks.skip", label: "Skip" },
       defer: { capability: "tasks.defer", label: "Defer" },
       delete: { capability: "tasks.delete", label: "Delete" },
-      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
-      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
-      bulk_reschedule: {
-        capability: "tasks.bulk_reschedule",
-        label: "Reschedule",
-      },
-      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
-      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
+      ...TASK_BULK_ACTIONS,
     },
   });
   registerViewComponent<TaskBoardPayload>({
@@ -83,14 +92,7 @@ function registerDefaultViewComponents(): void {
       reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
       update: { capability: "tasks.update", label: "Update" },
       reorder: { capability: "tasks.reorder", label: "Reorder" },
-      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
-      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
-      bulk_reschedule: {
-        capability: "tasks.bulk_reschedule",
-        label: "Reschedule",
-      },
-      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
-      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
+      ...TASK_BULK_ACTIONS,
     },
   });
   registerViewComponent<TaskBacklogPayload>({
@@ -104,14 +106,7 @@ function registerDefaultViewComponents(): void {
       defer: { capability: "tasks.defer", label: "Defer" },
       reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
       reorder: { capability: "tasks.reorder", label: "Reorder" },
-      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
-      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
-      bulk_reschedule: {
-        capability: "tasks.bulk_reschedule",
-        label: "Reschedule",
-      },
-      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
-      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
+      ...TASK_BULK_ACTIONS,
     },
   });
   registerViewComponent<TaskTodayPayload>({
@@ -125,14 +120,7 @@ function registerDefaultViewComponents(): void {
       defer: { capability: "tasks.defer", label: "Defer" },
       reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
       reorder: { capability: "tasks.reorder", label: "Reorder" },
-      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
-      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
-      bulk_reschedule: {
-        capability: "tasks.bulk_reschedule",
-        label: "Reschedule",
-      },
-      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
-      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
+      ...TASK_BULK_ACTIONS,
     },
   });
   registerViewComponent<DayPlanViewPayload>({
