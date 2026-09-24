@@ -1,0 +1,3 @@
+# Task deletion is soft, through a Trash
+
+`tasks.delete` (single or bulk) stamps `deleted_at` instead of removing the row. Hard-deleting made the destructive path the only irreversible write in the product, and once deletion could target a predicate ("clear the backlog") an irreversible mistake was unbounded; approved destructive actions also had no undo, because the pending-action flow never records one. Soft-deleted tasks leave every read, are restorable immediately from the Conversation, and are purged after 30 days. Chosen over hard delete plus a captured re-insertion snapshot, which would preserve neither the task's comments nor its transition log, and over keeping delete permanent, which conflicts with the trust spine's promise that a write can be undone.

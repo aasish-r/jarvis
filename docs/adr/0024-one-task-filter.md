@@ -1,0 +1,3 @@
+# Task narrowing is one shared Task Filter
+
+Every task read — list, board, week, backlog — and every bulk write consumes one declarative `TaskFilter` (status, priority, life area, goal, due/created/scheduled windows, free text), and it is the shape the Assistant fills as tool arguments. The web filter bar and natural-language search produce the same value: a parse endpoint turns a typed sentence into a `TaskFilter`, but the Assistant is deliberately not forced through it, since it is already the interpreter and a second model hop would only add latency. Chosen over per-screen client-side filters, which cannot back a predicate-scoped bulk delete ("clear the backlog"), cannot be shared between the Week and Board tabs, and drift from what the Assistant can express.
