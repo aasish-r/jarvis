@@ -25,6 +25,7 @@ from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task
+from app.domains.tasks.schemas import TaskFilter
 
 TaskView = Literal["list", "board", "backlog", "today"]
 
@@ -104,8 +105,11 @@ class ListTasksOutput(BaseModel):
 
 @typed_runner(ListTasksInput)
 async def _run_list(context: CapabilityContext, params: ListTasksInput) -> CapabilityResult:
+    priority_filter = TaskFilter(priority=params.priority)
     if params.view == "board":
-        buckets = await tasks_service.list_board_tasks(context.db, context.user_id)
+        buckets = await tasks_service.list_board_tasks(
+            context.db, context.user_id, filters=priority_filter
+        )
         board = {
             name: [_summarize_task(task) for task in bucket] for name, bucket in buckets.items()
         }
@@ -122,7 +126,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             },
         )
     elif params.view == "backlog":
-        tasks = await tasks_service.list_backlog(context.db, context.user_id)
+        tasks = await tasks_service.list_backlog(
+            context.db, context.user_id, filters=priority_filter
+        )
         output = ListTasksOutput(view="backlog", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(
             component_id="tasks.backlog",
@@ -131,7 +137,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         )
     elif params.view == "today":
         today_d = await today_helper(context.db, context.user_id)
-        week = await tasks_service.list_tasks_for_week(context.db, context.user_id, today_d)
+        week = await tasks_service.list_tasks_for_week(
+            context.db, context.user_id, today_d, filters=priority_filter
+        )
         tasks = [task for task in week if task.scheduled_date == today_d]
         output = ListTasksOutput(view="today", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(
@@ -141,7 +149,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         )
     else:
         tasks = await tasks_service.list_tasks(
-            context.db, context.user_id, status=params.status, priority=params.priority
+            context.db,
+            context.user_id,
+            filters=TaskFilter(status=params.status, priority=params.priority),
         )
         output = ListTasksOutput(view="list", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(

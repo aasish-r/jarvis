@@ -6,6 +6,17 @@ from pydantic import BaseModel, Field
 LifeArea = Literal["work", "personal"]
 
 
+class TaskFilter(BaseModel):
+    """The one declarative task predicate every read consumes.
+
+    Later tickets widen this model; the read layer and the ``tasks.list``
+    capability share the same value so the UI and the Assistant narrow alike.
+    """
+
+    status: str | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
+
+
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str | None = None

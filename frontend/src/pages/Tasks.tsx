@@ -5,6 +5,10 @@ import { reorderTask } from "../api/tasks";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
+import {
+  TaskFilterBar,
+  type ActiveTaskFilter,
+} from "../components/TaskFilterBar";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { WeekStrip } from "../components/WeekStrip";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
@@ -14,7 +18,7 @@ import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
 import type { LifeArea } from "../types/api";
-import type { BoardTasks, TaskResponse } from "../types/tasks";
+import type { BoardTasks, TaskFilter, TaskResponse } from "../types/tasks";
 import { ViewComponentHost, WorkspaceView } from "../viewComponents";
 
 function getMonday(date: Date): Date {
@@ -58,14 +62,30 @@ export function Tasks() {
   const areaParam = searchParams.get("area");
   const lifeAreaFilter: LifeArea | null =
     areaParam === "work" || areaParam === "personal" ? areaParam : null;
+  const priorityParam = searchParams.get("priority");
+  const parsedPriority = priorityParam
+    ? Number.parseInt(priorityParam, 10)
+    : Number.NaN;
+  const priorityFilter =
+    parsedPriority >= 1 && parsedPriority <= 5 ? parsedPriority : null;
+  const taskFilter = useMemo<TaskFilter>(
+    () => (priorityFilter ? { priority: priorityFilter } : {}),
+    [priorityFilter],
+  );
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatLocalDate(monday);
-  const { tasks, loading, refresh: refreshWeek } = useWeekTasks(weekStart);
+  const {
+    tasks,
+    total: weekTotal,
+    loading,
+    refresh: refreshWeek,
+  } = useWeekTasks(weekStart, taskFilter);
   const {
     board,
+    total: boardTotal,
     loading: boardLoading,
     refresh: refreshBoard,
-  } = useBoardTasks();
+  } = useBoardTasks(taskFilter);
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
@@ -100,6 +120,23 @@ export function Tasks() {
     () => filterBoard(board, goalFilter, lifeAreaFilter),
     [board, goalFilter, lifeAreaFilter],
   );
+  const shownCount = useMemo(() => {
+    if (isBoard)
+      return Object.values(filteredBoard).reduce(
+        (sum, column) => sum + column.length,
+        0,
+      );
+    return Object.values(tasksByDay).reduce((sum, day) => sum + day.length, 0);
+  }, [isBoard, filteredBoard, tasksByDay]);
+  const activeFilters: ActiveTaskFilter[] = priorityFilter
+    ? [
+        {
+          key: "priority",
+          label: `Priority: P${priorityFilter}`,
+          onRemove: () => setPriorityFilter(null),
+        },
+      ]
+    : [];
 
   function setView(next: "week" | "board") {
     const params = new URLSearchParams(searchParams);
@@ -119,6 +156,13 @@ export function Tasks() {
     const params = new URLSearchParams(searchParams);
     if (area) params.set("area", area);
     else params.delete("area");
+    setSearchParams(params, { replace: true });
+  }
+
+  function setPriorityFilter(priority: number | null) {
+    const params = new URLSearchParams(searchParams);
+    if (priority) params.set("priority", String(priority));
+    else params.delete("priority");
     setSearchParams(params, { replace: true });
   }
 
@@ -197,7 +241,13 @@ export function Tasks() {
             + Add
           </button>
         </div>
-        <div className="mb-4 flex items-center gap-2">
+        <TaskFilterBar
+          priority={priorityFilter}
+          onPriorityChange={setPriorityFilter}
+          shown={shownCount}
+          total={isBoard ? boardTotal : weekTotal}
+          activeFilters={activeFilters}
+        >
           {([null, "work", "personal"] as const).map((area) => (
             <button
               key={area ?? "all"}
@@ -208,12 +258,12 @@ export function Tasks() {
               {area === null ? "All" : area === "work" ? "Work" : "Personal"}
             </button>
           ))}
-        </div>
-        <GoalFilterBar
-          value={goalFilter}
-          onChange={setGoalFilter}
-          lifeArea={lifeAreaFilter}
-        />
+          <GoalFilterBar
+            value={goalFilter}
+            onChange={setGoalFilter}
+            lifeArea={lifeAreaFilter}
+          />
+        </TaskFilterBar>
         {isBoard ? (
           <WorkspaceView onAction={() => void refreshBoard()}>
             {boardLoading ? (

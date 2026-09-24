@@ -1,4 +1,5 @@
 import type { QueryKey } from "@tanstack/react-query";
+import type { TaskFilter } from "../types/tasks";
 
 /**
  * Typed query-key factories: the single source of truth for the shape of every
@@ -25,15 +26,18 @@ export const queryKeys = {
     date ? (["momentum", date] as const) : (["momentum"] as const),
 
   tasks: {
-    weekTasks: (weekStart?: IsoDate): QueryKey =>
+    weekTasks: (weekStart?: IsoDate, filter?: TaskFilter): QueryKey =>
       weekStart
-        ? (["weekTasks", weekStart] as const)
+        ? filter
+          ? (["weekTasks", weekStart, filter] as const)
+          : (["weekTasks", weekStart] as const)
         : (["weekTasks"] as const),
     backlog: (): QueryKey => ["backlog"] as const,
     openTasks: (): QueryKey => ["openTasks"] as const,
     insights: (weekStart?: IsoDate): QueryKey =>
       weekStart ? (["insights", weekStart] as const) : (["insights"] as const),
-    board: (): QueryKey => ["board"] as const,
+    board: (filter?: TaskFilter): QueryKey =>
+      filter ? (["board", filter] as const) : (["board"] as const),
   },
 
   goals: (): QueryKey => ["goals"] as const,

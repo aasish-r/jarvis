@@ -14,6 +14,7 @@ from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
+from app.domains.tasks.schemas import TaskFilter
 
 logger = logging.getLogger(__name__)
 
@@ -92,21 +93,83 @@ def _hydrate_rows(rows) -> list[Task]:
     return out
 
 
-async def list_tasks(
-    db: AsyncSession, user_id: str, status: str | None = None, priority: int | None = None
-) -> list[Task]:
-    query = select(Task).where(Task.user_id == user_id)
-    if status == "open":
+def _apply_task_filter(query, filters: TaskFilter | None):
+    """Narrow a task query by the shared Task Filter.
+
+    This is the one place filter fields are turned into SQL, so a field added
+    to ``TaskFilter`` is honoured by every task read at once.
+    """
+    if filters is None:
+        return query
+    if filters.status == "open":
         query = query.where(Task.status != "done")
-    elif status is not None:
-        query = query.where(Task.status == status)
-    if priority is not None:
-        query = query.where(Task.priority == priority)
+    elif filters.status is not None:
+        query = query.where(Task.status == filters.status)
+    if filters.priority is not None:
+        query = query.where(Task.priority == filters.priority)
+    return query
+
+
+def _without_priority(filters: TaskFilter | None) -> TaskFilter | None:
+    """Drop the priority predicate so a view can be counted before it is applied."""
+    if filters is None or filters.priority is None:
+        return filters
+    return filters.model_copy(update={"priority": None})
+
+
+def _coerce_task_filter(
+    status: str | None, priority: int | None, filters: TaskFilter | None
+) -> TaskFilter | None:
+    if filters is not None:
+        return filters
+    if status is None and priority is None:
+        return None
+    return TaskFilter(status=status, priority=priority)
+
+
+def _tasks_query(user_id: str):
+    return select(Task).where(Task.user_id == user_id)
+
+
+def _week_query(user_id: str, week_start: date):
+    week_end = week_start + timedelta(days=7)
+    return _tasks_query(user_id).where(
+        Task.scheduled_date >= week_start, Task.scheduled_date < week_end
+    )
+
+
+def _backlog_query(user_id: str, today_d: date):
+    return _tasks_query(user_id).where(
+        (Task.status == "confirmed")
+        | ((Task.status == "scheduled") & (Task.scheduled_date < today_d))
+    )
+
+
+async def _count_tasks(db: AsyncSession, query) -> int:
+    result = await db.execute(select(sa_func.count()).select_from(query.subquery()))
+    return int(result.scalar_one())
+
+
+async def list_tasks(
+    db: AsyncSession,
+    user_id: str,
+    status: str | None = None,
+    priority: int | None = None,
+    filters: TaskFilter | None = None,
+) -> list[Task]:
+    filters = _coerce_task_filter(status, priority, filters)
+    query = _apply_task_filter(_tasks_query(user_id), filters)
     query = _with_comment_counts(query)
     result = await db.execute(query)
     tasks = _hydrate_rows(result.all())
     logger.debug("Listed tasks user=%s status=%s count=%d", user_id, status, len(tasks))
     return tasks
+
+
+async def count_tasks(db: AsyncSession, user_id: str, filters: TaskFilter | None = None) -> int:
+    """Count the list view with the priority predicate removed (the X of Y total)."""
+    query = _apply_task_filter(_tasks_query(user_id), _without_priority(filters))
+    return await _count_tasks(db, query)
 
 
 async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
@@ -447,16 +510,11 @@ async def reorder_task(
     return task
 
 
-async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) -> list[Task]:
-    week_end = week_start + timedelta(days=7)
-    query = (
-        select(Task)
-        .where(
-            Task.user_id == user_id,
-            Task.scheduled_date >= week_start,
-            Task.scheduled_date < week_end,
-        )
-        .order_by(Task.scheduled_date, Task.priority, Task.sort_rank)
+async def list_tasks_for_week(
+    db: AsyncSession, user_id: str, week_start: date, filters: TaskFilter | None = None
+) -> list[Task]:
+    query = _apply_task_filter(_week_query(user_id, week_start), filters).order_by(
+        Task.scheduled_date, Task.priority, Task.sort_rank
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -465,18 +523,19 @@ async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) 
     return tasks
 
 
-async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
+async def count_tasks_for_week(
+    db: AsyncSession, user_id: str, week_start: date, filters: TaskFilter | None = None
+) -> int:
+    query = _apply_task_filter(_week_query(user_id, week_start), _without_priority(filters))
+    return await _count_tasks(db, query)
+
+
+async def list_backlog(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> list[Task]:
     today_d = await today_helper(db, user_id)
-    query = (
-        select(Task)
-        .where(
-            Task.user_id == user_id,
-            (
-                (Task.status == "confirmed")
-                | ((Task.status == "scheduled") & (Task.scheduled_date < today_d))
-            ),
-        )
-        .order_by(Task.priority, Task.sort_rank)
+    query = _apply_task_filter(_backlog_query(user_id, today_d), filters).order_by(
+        Task.priority, Task.sort_rank
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -485,34 +544,58 @@ async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
     return tasks
 
 
+async def count_backlog(db: AsyncSession, user_id: str, filters: TaskFilter | None = None) -> int:
+    today_d = await today_helper(db, user_id)
+    query = _apply_task_filter(_backlog_query(user_id, today_d), _without_priority(filters))
+    return await _count_tasks(db, query)
+
+
 BOARD_WINDOW_DAYS = 30
 
 
-async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Task]]:
+async def _board_cutoff(db: AsyncSession, user_id: str):
     # User-facing 30-day cutoff — anchor in user's local date, then convert to
     # the UTC instant of midnight-local for comparison against UTC `completed_at`.
     today_d = await today_helper(db, user_id)
     cutoff_date = today_d - timedelta(days=BOARD_WINDOW_DAYS)
     cutoff, _ = await day_bounds(db, user_id, cutoff_date)
+    return cutoff
 
-    async def q(*conds):
-        query = (
-            select(Task)
-            .where(Task.user_id == user_id, *conds)
-            .order_by(Task.priority, Task.sort_rank)
-        )
+
+def _board_bucket_conditions(cutoff) -> dict[str, tuple]:
+    return {
+        "pending_review": (Task.status == "pending_review",),
+        "confirmed": (Task.status == "confirmed",),
+        "scheduled": (Task.status == "scheduled",),
+        "in_progress": (Task.status == "in_progress",),
+        "done": (Task.status == "done", Task.completed_at >= cutoff),
+        "skipped": (Task.status == "skipped", Task.updated_at >= cutoff),
+    }
+
+
+async def list_board_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> dict[str, list[Task]]:
+    cutoff = await _board_cutoff(db, user_id)
+    buckets: dict[str, list[Task]] = {}
+    for name, conds in _board_bucket_conditions(cutoff).items():
+        query = _apply_task_filter(_tasks_query(user_id).where(*conds), filters)
+        query = query.order_by(Task.priority, Task.sort_rank)
         query = _with_comment_counts(query)
         res = await db.execute(query)
-        return _hydrate_rows(res.all())
+        buckets[name] = _hydrate_rows(res.all())
+    return buckets
 
-    return {
-        "pending_review": await q(Task.status == "pending_review"),
-        "confirmed": await q(Task.status == "confirmed"),
-        "scheduled": await q(Task.status == "scheduled"),
-        "in_progress": await q(Task.status == "in_progress"),
-        "done": await q(Task.status == "done", Task.completed_at >= cutoff),
-        "skipped": await q(Task.status == "skipped", Task.updated_at >= cutoff),
-    }
+
+async def count_board_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> int:
+    cutoff = await _board_cutoff(db, user_id)
+    total = 0
+    for conds in _board_bucket_conditions(cutoff).values():
+        query = _apply_task_filter(_tasks_query(user_id).where(*conds), _without_priority(filters))
+        total += await _count_tasks(db, query)
+    return total
 
 
 async def has_committed_block(db: AsyncSession, user_id: str, task_id: str) -> bool:

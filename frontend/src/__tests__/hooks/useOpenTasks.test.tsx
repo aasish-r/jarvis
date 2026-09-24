@@ -5,31 +5,34 @@ import { describe, expect, it, vi } from "vitest";
 import { useOpenTasks } from "../../hooks/useOpenTasks";
 
 vi.mock("../../api/tasks", () => ({
-  listOpenTasks: vi.fn(async () => [
-    {
-      id: "task-1",
-      user_id: "u",
-      title: "Refactor planner",
-      description: null,
-      priority: 2,
-      status: "open",
-      due_date: null,
-      goal_id: null,
-      life_area: "work",
-      source_id: null,
-      ai_reasoning: null,
-      estimated_minutes: 45,
-      effort_level: null,
-      effort_category: "deep_work",
-      scheduled_date: null,
-      scheduled_time: null,
-      completed_at: null,
-      deferred_count: 0,
-      comment_count: 0,
-      created_at: "",
-      updated_at: "",
-    },
-  ]),
+  listOpenTasks: vi.fn(async () => ({
+    data: [
+      {
+        id: "task-1",
+        user_id: "u",
+        title: "Refactor planner",
+        description: null,
+        priority: 2,
+        status: "open",
+        due_date: null,
+        goal_id: null,
+        life_area: "work",
+        source_id: null,
+        ai_reasoning: null,
+        estimated_minutes: 45,
+        effort_level: null,
+        effort_category: "deep_work",
+        scheduled_date: null,
+        scheduled_time: null,
+        completed_at: null,
+        deferred_count: 0,
+        comment_count: 0,
+        created_at: "",
+        updated_at: "",
+      },
+    ],
+    total: null,
+  })),
 }));
 
 function wrapper({ children }: { children: ReactNode }) {

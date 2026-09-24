@@ -1,19 +1,40 @@
-import type { BoardTasks, ParsedTaskResponse, PlanWeekResponse, TaskCreate, TaskEvent, TaskInsight, TaskResponse, TaskUpdate } from "../types/tasks";
+import type { BoardTasks, ParsedTaskResponse, PlanWeekResponse, TaskCreate, TaskEvent, TaskFilter, TaskInsight, TaskListResult, TaskResponse, TaskUpdate } from "../types/tasks";
 import api from "./client";
 
-export async function listWeekTasks(date: string): Promise<TaskResponse[]> {
-  const res = await api.get<TaskResponse[]>("/tasks/week", { params: { date } });
-  return res.data;
+/** The `X-Total-Count` view count, or null when the header is absent/unparseable. */
+function readTotal(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
-export async function listBacklog(): Promise<TaskResponse[]> {
-  const res = await api.get<TaskResponse[]>("/tasks/backlog");
-  return res.data;
+export async function listWeekTasks(
+  date: string,
+  filter: TaskFilter = {},
+): Promise<TaskListResult<TaskResponse[]>> {
+  const res = await api.get<TaskResponse[]>("/tasks/week", {
+    params: { date, ...filter },
+  });
+  return { data: res.data, total: readTotal(res.headers["x-total-count"]) };
 }
 
-export async function listOpenTasks(): Promise<TaskResponse[]> {
-  const res = await api.get<TaskResponse[]>("/tasks", { params: { status: "open" } });
-  return res.data;
+export async function listBacklog(
+  filter: TaskFilter = {},
+): Promise<TaskListResult<TaskResponse[]>> {
+  const res = await api.get<TaskResponse[]>("/tasks/backlog", {
+    params: filter,
+  });
+  return { data: res.data, total: readTotal(res.headers["x-total-count"]) };
+}
+
+export async function listOpenTasks(
+  filter: TaskFilter = {},
+): Promise<TaskListResult<TaskResponse[]>> {
+  const res = await api.get<TaskResponse[]>("/tasks", {
+    params: { status: "open", ...filter },
+  });
+  return { data: res.data, total: readTotal(res.headers["x-total-count"]) };
 }
 
 export async function createTask(data: TaskCreate): Promise<TaskResponse> {
@@ -105,9 +126,11 @@ export async function updateGoalStatus(
   await api.patch(`/goals/${goalId}/status`, { status });
 }
 
-export async function listBoardTasks(): Promise<BoardTasks> {
-  const res = await api.get<BoardTasks>("/tasks/board");
-  return res.data;
+export async function listBoardTasks(
+  filter: TaskFilter = {},
+): Promise<TaskListResult<BoardTasks>> {
+  const res = await api.get<BoardTasks>("/tasks/board", { params: filter });
+  return { data: res.data, total: readTotal(res.headers["x-total-count"]) };
 }
 
 export async function deleteTask(id: string): Promise<void> {

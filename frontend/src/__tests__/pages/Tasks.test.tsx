@@ -1,6 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskResponse } from "../../types/tasks";
 
@@ -63,6 +68,10 @@ function task(overrides: Partial<TaskResponse> = {}): TaskResponse {
   };
 }
 
+function LocationProbe() {
+  return <div data-testid="location-search">{useLocation().search}</div>;
+}
+
 function renderPage(entry = "/tasks") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -71,7 +80,15 @@ function renderPage(entry = "/tasks") {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/tasks" element={<Tasks />} />
+          <Route
+            path="/tasks"
+            element={
+              <>
+                <Tasks />
+                <LocationProbe />
+              </>
+            }
+          />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -81,8 +98,11 @@ function renderPage(entry = "/tasks") {
 describe("Tasks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listBoardTasks).mockResolvedValue(board);
-    vi.mocked(listWeekTasks).mockResolvedValue([task()]);
+    vi.mocked(listBoardTasks).mockResolvedValue({ data: board, total: null });
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: [task()],
+      total: null,
+    });
   });
 
   it("defaults to the Week with its filters", async () => {
@@ -101,10 +121,13 @@ describe("Tasks", () => {
 
   it("keeps Board as an explicit workspace view", async () => {
     vi.mocked(listBoardTasks).mockResolvedValue({
-      ...board,
-      confirmed: [
-        task({ id: "board-1", title: "Board task", scheduled_date: null }),
-      ],
+      data: {
+        ...board,
+        confirmed: [
+          task({ id: "board-1", title: "Board task", scheduled_date: null }),
+        ],
+      },
+      total: null,
     });
     renderPage("/tasks?view=board");
 
@@ -122,5 +145,59 @@ describe("Tasks", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Board" }));
 
     expect(await screen.findByTestId("tasks-board-view")).toBeInTheDocument();
+  });
+
+  it("narrows with a priority and keeps it in the URL", async () => {
+    renderPage("/tasks?view=board");
+    await screen.findByTestId("tasks-board-view");
+
+    fireEvent.click(screen.getByRole("button", { name: "Priority" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "P2" }));
+
+    await waitFor(() =>
+      expect(listBoardTasks).toHaveBeenCalledWith({ priority: 2 }),
+    );
+    expect(screen.getByTestId("location-search").textContent).toContain(
+      "priority=2",
+    );
+  });
+
+  it("shows the active priority and clears it from the summary", async () => {
+    renderPage("/tasks?view=board&priority=2");
+    await screen.findByTestId("tasks-board-view");
+
+    await waitFor(() =>
+      expect(listBoardTasks).toHaveBeenCalledWith({ priority: 2 }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Priority: P2" }),
+    );
+
+    await waitFor(() =>
+      expect(listBoardTasks).toHaveBeenLastCalledWith(undefined),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Remove Priority: P2" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("location-search").textContent).not.toContain(
+      "priority=2",
+    );
+  });
+
+  it("renders the shown-of-total result count", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: [task()],
+      total: 5,
+    });
+    renderPage();
+
+    expect(await screen.findByText("Showing 1 of 5")).toBeVisible();
+  });
+
+  it("falls back to the shown count when the total is unknown", async () => {
+    renderPage();
+
+    expect(await screen.findByText("Showing 1")).toBeVisible();
   });
 });

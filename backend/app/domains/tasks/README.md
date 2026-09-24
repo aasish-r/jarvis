@@ -5,7 +5,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 ## Files
 
 - `models.py` — `Task`; reference-number assignment and the `(user_id, reference_number)` uniqueness.
-- `schemas.py` — `TaskCreate`, `TaskUpdate`, `TaskResponse`, and the board/parse/plan-week/insight payloads.
+- `schemas.py` — `TaskFilter` (the one declarative task predicate every read consumes), `TaskCreate`, `TaskUpdate`, `TaskResponse`, and the board/parse/plan-week/insight payloads.
 - `service.py` — lifecycle, ranking/reorder, backlog/board/week queries, reminder sync, Effects.
 - `events_models.py` / `events_service.py` — `TaskEvent` status-transition log and deferral stats.
 - `actions.py` — the single `apply_task_action` dispatcher every task write path (REST, Capability, Telegram) goes through; it owns date coercion and the create/update/start/complete/skip/defer/schedule/reorder/comment/delete handlers, and writes an `AiAuditLog` row for AI/Telegram callers.
@@ -24,8 +24,9 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Endpoints (`/api/tasks`)
 
-- `GET ""` — list, `status=open` (everything but `done`), `status=<value>`, or `priority=<n>`.
-- `GET /week`, `GET /backlog`, `GET /board` — weekly, backlog, and board-bucket reads (board window 30 days from the user's local today).
+- `GET ""` — list, `status=open` (everything but `done`), `status=<value>`, or `priority=1..5`.
+- `GET /week`, `GET /backlog`, `GET /board` — weekly, backlog, and board-bucket reads (board window 30 days from the user's local today), each accepting `priority=1..5`.
+- All four GET reads return an `X-Total-Count` header: the size of the view before the priority predicate is applied, so the UI can render "Showing X of Y".
 - `POST ""`, `PATCH/DELETE /{task_id}` — CRUD; `DELETE` also cancels pending reminders.
 - `PATCH /{task_id}/schedule`, `POST /{task_id}/start|complete|skip|defer` — lifecycle transitions; each logs a `TaskEvent`.
 - `POST /{task_id}/reorder` — move next to a neighbour (exactly one of `before_task_id`/`after_task_id`), auto-promoting to the neighbour's priority band.
@@ -34,6 +35,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Behavior and gotchas
 
+- `TaskFilter` is the single predicate: `service._apply_task_filter` is the one place its fields become SQL, so a new field is honoured by every read and by the `tasks.list` capability at once. `list_tasks` still accepts the legacy `status`/`priority` kwargs (back-compat) and coerces them into a `TaskFilter`.
 - Every mutation declares the `tasks` Effect through the typed seam (`write_effect(EffectResource.tasks)`). REST and Capability writes dispatch with `record_audit=False`; Telegram/AI dispatches write an `AiAuditLog`.
 - Reads that bucket by the user's day (backlog, board window) resolve it through `app.core.time`; AI parse/plan-week build their client with `get_llm_client()`.
 - `create_task`/`update_task` call `sync_task_notifications`: pending reminders are cancelled and rescheduled to exactly match current state.

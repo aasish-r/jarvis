@@ -2,7 +2,7 @@ import logging
 from datetime import date as DateType
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.insights import compute_insights
@@ -29,10 +29,15 @@ from app.domains.tasks.schemas import (
     SkipRequest,
     TaskCreate,
     TaskEventResponse,
+    TaskFilter,
     TaskResponse,
     TaskUpdate,
 )
 from app.domains.tasks.service import (
+    count_backlog,
+    count_board_tasks,
+    count_tasks,
+    count_tasks_for_week,
     get_task,
     list_backlog,
     list_board_tasks,
@@ -47,41 +52,62 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 @router.get("", response_model=list[TaskResponse])
 async def list_tasks_route(
+    response: Response,
     status: Annotated[str | None, Query()] = None,
-    priority: Annotated[int | None, Query()] = None,
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     logger.debug("List tasks status=%s priority=%s user=%s", status, priority, current_user.id)
-    tasks = await list_tasks(db, current_user.id, status=status, priority=priority)
+    filters = TaskFilter(status=status, priority=priority)
+    tasks = await list_tasks(db, current_user.id, filters=filters)
+    response.headers["X-Total-Count"] = str(await count_tasks(db, current_user.id, filters=filters))
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.get("/week", response_model=list[TaskResponse])
 async def list_week_route(
+    response: Response,
     date: DateType = Query(...),
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tasks = await list_tasks_for_week(db, current_user.id, date)
+    filters = TaskFilter(priority=priority)
+    tasks = await list_tasks_for_week(db, current_user.id, date, filters=filters)
+    response.headers["X-Total-Count"] = str(
+        await count_tasks_for_week(db, current_user.id, date, filters=filters)
+    )
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.get("/backlog", response_model=list[TaskResponse])
 async def list_backlog_route(
+    response: Response,
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tasks = await list_backlog(db, current_user.id)
+    filters = TaskFilter(priority=priority)
+    tasks = await list_backlog(db, current_user.id, filters=filters)
+    response.headers["X-Total-Count"] = str(
+        await count_backlog(db, current_user.id, filters=filters)
+    )
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.get("/board", response_model=BoardResponse)
 async def list_board_route(
+    response: Response,
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    buckets = await list_board_tasks(db, current_user.id)
+    filters = TaskFilter(priority=priority)
+    buckets = await list_board_tasks(db, current_user.id, filters=filters)
+    response.headers["X-Total-Count"] = str(
+        await count_board_tasks(db, current_user.id, filters=filters)
+    )
     return BoardResponse(
         pending_review=[TaskResponse.model_validate(t) for t in buckets["pending_review"]],
         confirmed=[TaskResponse.model_validate(t) for t in buckets["confirmed"]],
