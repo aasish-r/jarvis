@@ -268,19 +268,55 @@ async def _run_delete(context: CapabilityContext, params: DeleteTaskInput) -> Ca
         record_audit=False,
     )
     output = DeleteTaskOutput(task_id=detail["task_id"], title=detail["title"])
-    return CapabilityResult(output=output.model_dump())
+    return CapabilityResult(
+        output=output.model_dump(),
+        undo=UndoSpec("tasks.restore_deleted", {"task_ids": [params.task_id]}),
+    )
 
 
 delete_task_capability = Capability(
     name="tasks.delete",
     description=(
-        "Permanently delete a task. This is destructive and cannot be undone, "
-        "so it always requires the user's confirmation."
+        "Delete a task. This is destructive, so it always requires the user's "
+        "confirmation, but it can be undone."
     ),
     input_schema=DeleteTaskInput,
     output_schema=DeleteTaskOutput,
     permission_scope=PermissionScope.destructive,
     run=_run_delete,
+)
+
+
+class RestoreDeletedTasksInput(BaseModel):
+    task_ids: list[str] = Field(
+        default_factory=list, description="Ids of the soft-deleted tasks to restore."
+    )
+
+
+class RestoreDeletedTasksOutput(BaseModel):
+    task_ids: list[str]
+
+
+@typed_runner(RestoreDeletedTasksInput)
+async def _run_restore_deleted(
+    context: CapabilityContext, params: RestoreDeletedTasksInput
+) -> CapabilityResult:
+    tasks = await tasks_service.restore_deleted_tasks(context.db, context.user_id, params.task_ids)
+    output = RestoreDeletedTasksOutput(task_ids=[task.id for task in tasks])
+    return CapabilityResult(output=output.model_dump(mode="json"))
+
+
+restore_deleted_tasks_capability = Capability(
+    name="tasks.restore_deleted",
+    description=(
+        "Internal: restore soft-deleted tasks by id. Used only to undo a delete "
+        "and never called directly."
+    ),
+    input_schema=RestoreDeletedTasksInput,
+    output_schema=RestoreDeletedTasksOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_deleted,
+    hidden=True,
 )
 
 

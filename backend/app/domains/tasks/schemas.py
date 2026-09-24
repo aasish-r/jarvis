@@ -120,6 +120,10 @@ class ParseTaskRequest(BaseModel):
     text: str
 
 
+class ParseFilterRequest(BaseModel):
+    text: str
+
+
 class ParsedTaskResponse(BaseModel):
     title: str
     description: str | None = None

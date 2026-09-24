@@ -30,6 +30,7 @@ from app.domains.assistant_actions.models import AssistantAction, PendingAction
 from app.domains.audit.models import AiAuditLog
 from app.domains.settings.service import get_or_create
 from app.domains.tasks.models import Task
+from app.domains.tasks.service import get_task, list_tasks
 
 
 class ToolCallingLLM:
@@ -167,10 +168,63 @@ async def test_destructive_confirmation_approval_executes_and_discards(client, d
     )
 
     assert response.status_code == 200
-    assert await db.get(Task, task.id) is None
+    # Soft delete: the row survives but leaves every read.
+    deleted = await db.get(Task, task.id)
+    assert deleted is not None
+    assert deleted.deleted_at is not None
+    assert await get_task(db, sample_user.id, task.id) is None
     assert (
         await db.execute(select(PendingAction).where(PendingAction.id == pending.id))
     ).scalar_one_or_none() is None
+
+    # Approval records the undo exactly like an auto-applied write.
+    actions = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(actions) == 1
+    assert actions[0].capability_name == "tasks.delete"
+    assert actions[0].undo_capability_name == "tasks.restore_deleted"
+    assert actions[0].undo_params == {"task_ids": [task.id]}
+    assert actions[0].message_id == response.json()["message_id"]
+
+
+@pytest.mark.asyncio
+async def test_approved_delete_can_be_undone(client, db, sample_user):
+    settings = await get_or_create(db, sample_user.id)
+    settings.allow_destructive_actions = True
+    task = Task(user_id=sample_user.id, title="Bring me back", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    await _turn(db, sample_user.id, ToolCallingLLM("tasks__delete", {"task_id": task.id}))
+    pending = (
+        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+    await client.post(
+        f"/api/conversation/pending-actions/{pending.id}/approve",
+        headers=_headers(sample_user.id),
+    )
+    action = (
+        (await db.execute(select(AssistantAction).where(AssistantAction.user_id == sample_user.id)))
+        .scalars()
+        .one()
+    )
+
+    response = await client.post(
+        f"/api/conversation/actions/{action.id}/undo",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored is not None
+    assert restored.deleted_at is None
+    await db.refresh(action)
+    assert action.status == "undone"
 
 
 @pytest.mark.asyncio
@@ -215,8 +269,12 @@ async def test_undo_route_reverses_a_reversible_write(client, db, sample_user):
     )
 
     assert response.status_code == 200
-    tasks = (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
-    assert tasks == []
+    # The undo of a create is a soft delete: the row survives with deleted_at set
+    # but is gone from every read.
+    rows = (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].deleted_at is not None
+    assert await list_tasks(db, sample_user.id) == []
     await db.refresh(action)
     assert action.status == "undone"
 

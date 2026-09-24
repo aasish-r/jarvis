@@ -1,4 +1,4 @@
-import type { BoardTasks, ParsedTaskResponse, PlanWeekResponse, TaskCreate, TaskEvent, TaskFilter, TaskInsight, TaskListResult, TaskResponse, TaskUpdate } from "../types/tasks";
+import type { BoardTasks, ParsedTaskFilter, ParsedTaskResponse, PlanWeekResponse, TaskCreate, TaskEvent, TaskFilter, TaskInsight, TaskListResult, TaskResponse, TaskUpdate } from "../types/tasks";
 import api from "./client";
 
 /** The `X-Total-Count` view count, or null when the header is absent/unparseable. */
@@ -44,6 +44,13 @@ export async function createTask(data: TaskCreate): Promise<TaskResponse> {
 
 export async function parseTask(text: string): Promise<ParsedTaskResponse> {
   const res = await api.post<ParsedTaskResponse>("/tasks/parse", { text });
+  return res.data;
+}
+
+export async function parseTaskFilter(
+  text: string,
+): Promise<ParsedTaskFilter> {
+  const res = await api.post<ParsedTaskFilter>("/tasks/filter/parse", { text });
   return res.data;
 }
 

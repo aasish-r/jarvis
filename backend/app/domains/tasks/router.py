@@ -5,8 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.audit import log_llm_call
 from app.ai.insights import compute_insights
 from app.ai.llm import get_llm_client
+from app.ai.task_filter_parser import TaskFilterParser
 from app.ai.task_parser import TaskParser
 from app.ai.week_planner import WeekPlanner
 from app.config import settings
@@ -23,6 +25,7 @@ from app.domains.tasks.schemas import (
     InsightResponse,
     LifeArea,
     ParsedTaskResponse,
+    ParseFilterRequest,
     ParseTaskRequest,
     PlanWeekResponse,
     ReorderRequest,
@@ -232,6 +235,35 @@ async def parse_task_route(
     today_d = await today_helper(db, current_user.id)
     result = await parser.parse(req.text, goals=goals_context, today=str(today_d))
     return ParsedTaskResponse.model_validate(result.model_dump())
+
+
+@router.post("/filter/parse", response_model=TaskFilter)
+async def parse_filter_route(
+    req: ParseFilterRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Turn a typed sentence into the shared Task Filter (ADR-0024)."""
+    llm = get_llm_client(model=settings.extraction_model)
+    parser = TaskFilterParser(llm)
+    goals = await list_goals(db, current_user.id)
+    goals_context = [
+        {"id": g.id, "name": g.name, "life_area": g.life_area}
+        for g in goals
+        if g.status == "active"
+    ]
+    today_d = await today_helper(db, current_user.id)
+    result = await parser.parse(req.text, goals=goals_context, today=today_d)
+    await log_llm_call(
+        db,
+        current_user.id,
+        action_type="task_filter_parse",
+        input_summary=req.text,
+        output_data=result.model_dump(mode="json"),
+        model_used=settings.extraction_model,
+    )
+    await db.commit()
+    return result
 
 
 @router.post("/plan-week", response_model=PlanWeekResponse)

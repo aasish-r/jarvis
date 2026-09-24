@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app.domains.goals.models import Goal
 from app.domains.tasks.schemas import TaskFilter
@@ -10,10 +11,14 @@ from app.domains.tasks.service import (
     count_tasks,
     count_tasks_for_week,
     create_task,
+    delete_task,
+    get_task,
     list_backlog,
     list_board_tasks,
     list_tasks,
     list_tasks_for_week,
+    purge_deleted_tasks,
+    restore_deleted_tasks,
 )
 
 
@@ -94,6 +99,11 @@ async def test_delete_task(client, auth_headers):
     tid = created.json()["id"]
     res = await client.delete(f"/api/tasks/{tid}", headers=auth_headers)
     assert res.status_code == 200
+    assert "tasks" in res.headers.get("x-data-effects", "").split(",")
+
+    # Soft-deleted: gone from the read and the detail route alike.
+    assert (await client.get("/api/tasks", headers=auth_headers)).json() == []
+    assert (await client.get(f"/api/tasks/{tid}", headers=auth_headers)).status_code == 404
 
 
 async def test_filter_by_status(client, auth_headers):
@@ -887,3 +897,83 @@ async def test_backlog_response_unknown_goal_is_empty(client, auth_headers):
 
     assert res.status_code == 200
     assert res.json() == []
+
+
+# --- Soft delete, restore, and purge (ADR-0023) ------------------------------
+
+
+async def test_soft_delete_hides_from_every_read(db, sample_user):
+    week_start = date(2026, 5, 4)
+    scheduled = await create_task(
+        db,
+        sample_user.id,
+        {"title": "Scheduled", "status": "scheduled", "scheduled_date": date(2026, 5, 5)},
+    )
+    backlog = await create_task(db, sample_user.id, {"title": "Backlog", "status": "confirmed"})
+
+    await delete_task(db, scheduled)
+    await delete_task(db, backlog)
+
+    assert await list_tasks(db, sample_user.id) == []
+    assert await get_task(db, sample_user.id, scheduled.id) is None
+    assert await get_task(db, sample_user.id, backlog.id) is None
+    assert await list_tasks_for_week(db, sample_user.id, week_start) == []
+    assert await list_backlog(db, sample_user.id) == []
+    buckets = await list_board_tasks(db, sample_user.id)
+    assert all(bucket == [] for bucket in buckets.values())
+
+    assert await count_tasks(db, sample_user.id) == 0
+    assert await count_tasks_for_week(db, sample_user.id, week_start) == 0
+    assert await count_backlog(db, sample_user.id) == 0
+    assert await count_board_tasks(db, sample_user.id) == 0
+
+
+async def test_restore_deleted_brings_task_back_to_every_read(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Restore me", "status": "confirmed"})
+    await delete_task(db, task)
+
+    restored = await restore_deleted_tasks(db, sample_user.id, [task.id])
+
+    assert [t.id for t in restored] == [task.id]
+    recovered = await get_task(db, sample_user.id, task.id)
+    assert recovered is not None
+    assert recovered.deleted_at is None
+    assert [t.title for t in await list_tasks(db, sample_user.id)] == ["Restore me"]
+    assert [t.title for t in await list_backlog(db, sample_user.id)] == ["Restore me"]
+
+
+async def test_restore_deleted_ignores_live_and_foreign_tasks(db, sample_user):
+    live = await create_task(db, sample_user.id, {"title": "Live", "status": "confirmed"})
+
+    assert await restore_deleted_tasks(db, sample_user.id, [live.id]) == []
+    assert await restore_deleted_tasks(db, sample_user.id, []) == []
+
+
+async def test_purge_removes_only_rows_deleted_more_than_30_days_ago(db, sample_user):
+    from app.domains.tasks.models import Task
+
+    old = await create_task(db, sample_user.id, {"title": "Old", "status": "confirmed"})
+    boundary = await create_task(db, sample_user.id, {"title": "Boundary", "status": "confirmed"})
+    recent = await create_task(db, sample_user.id, {"title": "Recent", "status": "confirmed"})
+    for task in (old, boundary, recent):
+        await delete_task(db, task)
+
+    now = datetime.now(UTC)
+    old.deleted_at = now - timedelta(days=31)
+    boundary.deleted_at = now - timedelta(days=30, seconds=1)
+    recent.deleted_at = now - timedelta(days=29)
+    await db.flush()
+
+    old_id, boundary_id, recent_id = old.id, boundary.id, recent.id
+    purged = await purge_deleted_tasks(db, now=now)
+
+    assert purged == 2
+    db.expire_all()
+
+    async def _exists(task_id: str) -> bool:
+        row = (await db.execute(select(Task).where(Task.id == task_id))).scalar_one_or_none()
+        return row is not None
+
+    assert not await _exists(old_id)
+    assert not await _exists(boundary_id)
+    assert await _exists(recent_id)

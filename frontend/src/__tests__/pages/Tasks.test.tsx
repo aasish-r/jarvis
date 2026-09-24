@@ -9,6 +9,7 @@ import type { TaskResponse } from "../../types/tasks";
 vi.mock("../../api/tasks", () => ({
   listBoardTasks: vi.fn(),
   listWeekTasks: vi.fn(),
+  parseTaskFilter: vi.fn(),
   reorderTask: vi.fn(),
   scheduleTask: vi.fn(),
   unscheduleTask: vi.fn(),
@@ -29,8 +30,13 @@ vi.mock("../../components/QuickAddModal", () => ({
 }));
 
 import { listGoals } from "../../api/goals";
-import { listBoardTasks, listWeekTasks } from "../../api/tasks";
+import {
+  listBoardTasks,
+  listWeekTasks,
+  parseTaskFilter,
+} from "../../api/tasks";
 import { Tasks } from "../../pages/Tasks";
+import type { ParsedTaskFilter } from "../../types/tasks";
 
 const board = {
   pending_review: [],
@@ -134,6 +140,164 @@ describe("Tasks", () => {
       data: [task()],
       total: null,
     });
+    vi.mocked(parseTaskFilter).mockResolvedValue({});
+  });
+
+  it("asks Jarvis to turn a sentence into several filters", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({
+      priority: 1,
+      life_area: "work",
+      unscheduled: true,
+    });
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "high priority work tasks I haven't scheduled yet" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+
+    await waitFor(() =>
+      expect(parseTaskFilter).toHaveBeenCalledWith(
+        "high priority work tasks I haven't scheduled yet",
+      ),
+    );
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        priority: 1,
+        life_area: "work",
+        unscheduled: true,
+      }),
+    );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).toContain("priority=1");
+    expect(location).toContain("area=work");
+    expect(location).toContain("unscheduled=true");
+    expect(
+      screen.getByRole("button", { name: "Remove Priority: P1" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Remove Life area: Work" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Remove Unscheduled" }),
+    ).toBeVisible();
+    expect(screen.getByDisplayValue(/high priority work tasks/)).toBeVisible();
+  });
+
+  it("keeps a mixed sentence's text and due window as filters", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({
+      query: "party",
+      due_before: "2026-10-01",
+    });
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "tasks about the party due before October" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        q: "party",
+        due_before: "2026-10-01",
+      }),
+    );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).toContain("q=party");
+    expect(location).toContain("due_before=2026-10-01");
+    expect(
+      screen.getByRole("button", { name: "Remove Search: “party”" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Remove Due before Oct 1" }),
+    ).toBeVisible();
+  });
+
+  it("shows an Understanding… state while the sentence is parsed", async () => {
+    let resolveParse!: (value: ParsedTaskFilter) => void;
+    vi.mocked(parseTaskFilter).mockReturnValue(
+      new Promise((resolve) => {
+        resolveParse = resolve;
+      }),
+    );
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "work tasks soon" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+
+    expect(await screen.findByText("Understanding…")).toBeVisible();
+
+    resolveParse({ life_area: "work" });
+    await waitFor(() =>
+      expect(screen.queryByText("Understanding…")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("falls back to a plain text search when nothing is interpreted", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({});
+    renderPage("/tasks?view=board");
+    await screen.findByTestId("tasks-board-view");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "something vague" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+
+    await waitFor(() =>
+      expect(parseTaskFilter).toHaveBeenCalledWith("something vague"),
+    );
+    await waitFor(() =>
+      expect(listBoardTasks).toHaveBeenLastCalledWith({ q: "something vague" }),
+    );
+    expect(screen.getByTestId("location-search").textContent).toContain("q=");
+    expect(
+      screen.getByRole("button", { name: "Remove Search: “something vague”" }),
+    ).toBeVisible();
+  });
+
+  it("treats a removed parsed chip as manual without re-parsing", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({
+      priority: 2,
+      life_area: "work",
+      query: "retro",
+    });
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "work retro tasks" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        priority: 2,
+        life_area: "work",
+        q: "retro",
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Life area: Work" }),
+    );
+
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        priority: 2,
+        q: "retro",
+      }),
+    );
+    expect(parseTaskFilter).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", { name: "Remove Life area: Work" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove Priority: P2" }),
+    ).toBeVisible();
   });
 
   it("defaults to the Week with its filters", async () => {
