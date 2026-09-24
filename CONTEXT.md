@@ -59,3 +59,23 @@ _Avoid_: View Component (that is the general concept; a Widget is one existing k
 **Companion Rail**:
 The former right-hand stack of read-only Widgets, deleted in the refactor (ADR-0017) and replaced by the Conversation as the product's primary surface. Read-only aggregations now arrive as View Components.
 _Avoid_: Rail (when it could be confused with the Conversation).
+
+**Task Filter**:
+The one declarative task predicate — status, priority, life area, goal, due/created/scheduled windows, and free text — consumed by every task read and by bulk writes. The same value the Assistant fills as tool arguments and that natural-language search parses a sentence into.
+_Avoid_: Query, criteria, view (a Filter is one value; a view is a rendering of it).
+
+**Soft delete**:
+Removing a task by stamping `deleted_at` rather than deleting the row, so it leaves every read but stays restorable until purge. The Conversation's undo and the Trash are the recovery paths.
+_Avoid_: Archive (that is a status the user chooses, as with guidelines), hard delete.
+
+**Trash**:
+The set of soft-deleted tasks. Not a page: it is reached by undoing the action that deleted them.
+_Avoid_: Bin, recycle.
+
+**Bulk action**:
+A Capability that applies one operation — delete, complete, update, reschedule — to every task matching a Task Filter, staged as a single confirmation carrying the match count.
+_Avoid_: Batch, mass update, bulk job.
+
+**Natural-language search**:
+The filter-bar mode that turns a typed sentence into a Task Filter, so ordinary language and the Assistant's tool arguments produce the same narrowing.
+_Avoid_: AI search, semantic search (it is not embedding retrieval).
