@@ -60,6 +60,14 @@ function registerDefaultViewComponents(): void {
       skip: { capability: "tasks.skip", label: "Skip" },
       defer: { capability: "tasks.defer", label: "Defer" },
       delete: { capability: "tasks.delete", label: "Delete" },
+      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
+      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
+      bulk_reschedule: {
+        capability: "tasks.bulk_reschedule",
+        label: "Reschedule",
+      },
+      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
+      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
     },
   });
   registerViewComponent<TaskBoardPayload>({
@@ -75,6 +83,14 @@ function registerDefaultViewComponents(): void {
       reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
       update: { capability: "tasks.update", label: "Update" },
       reorder: { capability: "tasks.reorder", label: "Reorder" },
+      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
+      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
+      bulk_reschedule: {
+        capability: "tasks.bulk_reschedule",
+        label: "Reschedule",
+      },
+      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
+      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
     },
   });
   registerViewComponent<TaskBacklogPayload>({
@@ -88,6 +104,14 @@ function registerDefaultViewComponents(): void {
       defer: { capability: "tasks.defer", label: "Defer" },
       reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
       reorder: { capability: "tasks.reorder", label: "Reorder" },
+      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
+      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
+      bulk_reschedule: {
+        capability: "tasks.bulk_reschedule",
+        label: "Reschedule",
+      },
+      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
+      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
     },
   });
   registerViewComponent<TaskTodayPayload>({
@@ -101,6 +125,14 @@ function registerDefaultViewComponents(): void {
       defer: { capability: "tasks.defer", label: "Defer" },
       reschedule: { capability: "tasks.reschedule", label: "Reschedule" },
       reorder: { capability: "tasks.reorder", label: "Reorder" },
+      bulk_complete: { capability: "tasks.bulk_complete", label: "Complete" },
+      bulk_update: { capability: "tasks.bulk_update", label: "Update" },
+      bulk_reschedule: {
+        capability: "tasks.bulk_reschedule",
+        label: "Reschedule",
+      },
+      bulk_defer: { capability: "tasks.bulk_defer", label: "Defer" },
+      bulk_delete: { capability: "tasks.bulk_delete", label: "Delete" },
     },
   });
   registerViewComponent<DayPlanViewPayload>({
@@ -121,7 +153,10 @@ function registerDefaultViewComponents(): void {
     component: DayCalendarPane,
     actions: {
       complete: { capability: "planner.complete_slot", label: "Complete" },
-      uncomplete: { capability: "planner.uncomplete_slot", label: "Mark as not done" },
+      uncomplete: {
+        capability: "planner.uncomplete_slot",
+        label: "Mark as not done",
+      },
       update_slot: { capability: "planner.update_slot", label: "Update slot" },
       delete_slot: { capability: "planner.delete_slot", label: "Delete slot" },
       create_slot: { capability: "planner.create_slot", label: "Create slot" },

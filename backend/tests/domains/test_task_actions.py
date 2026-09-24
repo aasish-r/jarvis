@@ -163,3 +163,56 @@ async def test_schedule_without_date_raises(db, sample_user, sample_task):
             auto_applied=True,
             payload={},
         )
+
+
+# --- The shared Task Filter and bulk domain functions (#109 / #110) ----------
+
+
+async def test_task_filter_ids_match_only_the_named_tasks(db, sample_user):
+    from app.domains.tasks.models import Task
+    from app.domains.tasks.schemas import TaskFilter
+    from app.domains.tasks.service import list_matching_tasks
+
+    a = Task(user_id=sample_user.id, title="A", status="confirmed", priority=1)
+    b = Task(user_id=sample_user.id, title="B", status="confirmed", priority=1)
+    c = Task(user_id=sample_user.id, title="C", status="confirmed", priority=5)
+    db.add_all([a, b, c])
+    await db.flush()
+
+    matched = await list_matching_tasks(db, sample_user.id, TaskFilter(ids=[a.id, c.id]))
+
+    assert {task.id for task in matched} == {a.id, c.id}
+
+
+async def test_task_filter_ids_compose_with_other_predicates(db, sample_user):
+    from app.domains.tasks.models import Task
+    from app.domains.tasks.schemas import TaskFilter
+    from app.domains.tasks.service import count_matching_tasks
+
+    a = Task(user_id=sample_user.id, title="A", status="confirmed", priority=1)
+    b = Task(user_id=sample_user.id, title="B", status="confirmed", priority=5)
+    db.add_all([a, b])
+    await db.flush()
+
+    assert (
+        await count_matching_tasks(db, sample_user.id, TaskFilter(ids=[a.id, b.id], priority=1))
+        == 1
+    )
+    # An explicit empty selection is a real predicate, not an absent one.
+    assert await count_matching_tasks(db, sample_user.id, TaskFilter(ids=[])) == 0
+
+
+async def test_bulk_complete_domain_function_completes_every_task(db, sample_user):
+    from app.domains.tasks.models import Task
+    from app.domains.tasks.service import complete_tasks, list_matching_tasks
+
+    a = Task(user_id=sample_user.id, title="A", status="confirmed")
+    b = Task(user_id=sample_user.id, title="B", status="confirmed")
+    db.add_all([a, b])
+    await db.flush()
+
+    tasks = await list_matching_tasks(db, sample_user.id)
+    await complete_tasks(db, tasks)
+
+    assert a.status == "done"
+    assert b.status == "done"

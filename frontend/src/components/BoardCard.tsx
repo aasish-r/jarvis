@@ -1,5 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useTaskSelection } from "../contexts/TaskSelectionContext";
 import {
   isOverdue,
   taskBadges,
@@ -27,6 +28,9 @@ function formatDate(iso: string): string {
 }
 
 export function BoardCard({ task, column, onOpen, completing = false }: Props) {
+  const { selectable, selectedIds, toggle } = useTaskSelection();
+  const selected = selectable && selectedIds.has(task.id);
+
   const {
     attributes,
     listeners,
@@ -37,6 +41,9 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
   } = useSortable({
     id: task.id,
     data: { task, fromColumn: column },
+    // In select mode the card becomes the checkbox; drag stays untouched when
+    // select mode is off.
+    disabled: selectable,
   });
 
   const overdue = isOverdue(task, { column });
@@ -56,30 +63,52 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
-      {...listeners}
+      {...(selectable ? {} : attributes)}
+      {...(selectable ? {} : listeners)}
       data-task-id={task.id}
-      className={`bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 hover:border-border-focus transition-colors cursor-grab active:cursor-grabbing ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
+      className={`bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 transition-colors ${selectable ? "relative cursor-pointer" : "hover:border-border-focus cursor-grab active:cursor-grabbing"} ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
         if (isDragging) return;
+        if (selectable) {
+          toggle(task.id);
+          return;
+        }
         // `e.detail` === 0 for synthetic keyboard activations; ignore those.
         if (e.detail === 0) return;
         onOpen(task);
       }}
-      role="button"
+      role={selectable ? "checkbox" : "button"}
+      aria-checked={selectable ? selected : undefined}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onOpen(task);
+          if (selectable) toggle(task.id);
+          else onOpen(task);
         }
       }}
     >
+      {selectable && (
+        <span
+          aria-hidden
+          className={`absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full border-[1.5px] transition-colors ${
+            selected
+              ? "bg-accent-gold border-accent-gold"
+              : "border-border-default bg-bg-card"
+          }`}
+        >
+          {selected && <span className="text-white text-micro">&#10003;</span>}
+        </span>
+      )}
       <div>
-        <p className="text-tiny tracking-wide text-text-dim">#{task.reference_number}</p>
-        <p className="text-body-sm leading-snug text-text-primary">{task.title}</p>
+        <p className="text-tiny tracking-wide text-text-dim">
+          #{task.reference_number}
+        </p>
+        <p className="text-body-sm leading-snug text-text-primary">
+          {task.title}
+        </p>
       </div>
 
       <div className="flex flex-wrap gap-1.5 mt-1.5">

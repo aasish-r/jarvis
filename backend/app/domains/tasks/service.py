@@ -1,6 +1,7 @@
 import logging
 from datetime import UTC, date, datetime, time, timedelta
 
+from sqlalchemy import false as sa_false
 from sqlalchemy import func as sa_func
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -122,6 +123,10 @@ def _apply_task_filter(query, filters: TaskFilter | None):
     if filters.query:
         pattern = f"%{filters.query}%"
         query = query.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
+    if filters.ids is not None:
+        # An explicit selection: an empty list is a real "match nothing" value,
+        # not an absent predicate, so composed filters cannot widen it.
+        query = query.where(Task.id.in_(filters.ids)) if filters.ids else query.where(sa_false())
     return query
 
 
@@ -136,6 +141,7 @@ _VIEW_COUNT_CLEARED_FIELDS = (
     "due_before",
     "unscheduled",
     "query",
+    "ids",
 )
 
 
@@ -207,6 +213,32 @@ async def list_tasks(
 async def count_tasks(db: AsyncSession, user_id: str, filters: TaskFilter | None = None) -> int:
     """Count the list view before its narrowing predicates (the X of Y total)."""
     query = _apply_task_filter(_tasks_query(user_id), _view_count_filter(filters))
+    return await _count_tasks(db, query)
+
+
+async def list_matching_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> list[Task]:
+    """Every non-deleted task matching the shared Task Filter.
+
+    The bulk Capabilities' server-side resolver: one predicate in, the exact
+    rows to act on out. Soft-deleted rows leave through ``_tasks_query`` just as
+    they do for every read.
+    """
+    query = _apply_task_filter(_tasks_query(user_id), filters)
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
+async def count_matching_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> int:
+    """How many non-deleted tasks match the filter, without loading them.
+
+    Used to build a destructive action's confirmation summary before the user
+    commits, so the count is never a surprise.
+    """
+    query = _apply_task_filter(_tasks_query(user_id), filters)
     return await _count_tasks(db, query)
 
 
@@ -311,6 +343,55 @@ async def restore_deleted_tasks(db: AsyncSession, user_id: str, task_ids: list[s
     logger.info("Tasks restored user=%s count=%d", user_id, len(tasks))
     if tasks:
         write_effect(EffectResource.tasks)
+    return tasks
+
+
+# --- Bulk operations over an already-resolved task set -----------------------
+#
+# The bulk Capabilities resolve their Task Filter through ``list_matching_tasks``
+# and then call one of these, so the domain owns the per-task lifecycle rules and
+# the Capability layer owns only the filter and the undo snapshot. Each helper
+# reuses its single-task sibling, so a bulk write behaves exactly like N singles
+# in one transaction; the ``tasks`` Effect is declared once by the first sibling
+# (``emit_effect`` dedupes the token).
+
+
+async def complete_tasks(db: AsyncSession, tasks: list[Task]) -> list[Task]:
+    for task in tasks:
+        await complete_task(db, task)
+    return tasks
+
+
+async def update_tasks(db: AsyncSession, user_id: str, tasks: list[Task], data: dict) -> list[Task]:
+    for task in tasks:
+        # ``update_task`` augments the dict (rank/life area), so each task gets
+        # its own copy rather than the previous task's augmented payload.
+        await update_task(db, task, dict(data))
+    return tasks
+
+
+async def reschedule_tasks(
+    db: AsyncSession, tasks: list[Task], scheduled_date: date, scheduled_time: time | None = None
+) -> list[Task]:
+    for task in tasks:
+        await schedule_task(db, task, scheduled_date, scheduled_time)
+    return tasks
+
+
+async def defer_tasks(
+    db: AsyncSession,
+    tasks: list[Task],
+    new_date: date | None = None,
+    reason: str | None = None,
+) -> list[Task]:
+    for task in tasks:
+        await defer_task(db, task, new_date=new_date, reason=reason)
+    return tasks
+
+
+async def delete_tasks(db: AsyncSession, tasks: list[Task]) -> list[Task]:
+    for task in tasks:
+        await delete_task(db, task)
     return tasks
 
 

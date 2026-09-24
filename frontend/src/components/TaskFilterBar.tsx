@@ -49,6 +49,8 @@ interface Props {
   activeFilters?: ActiveTaskFilter[];
   /** Reused controls (goal select, life-area chips) rendered beside priority. */
   children?: ReactNode;
+  /** A control pinned to the end of the bar, e.g. the Select toggle. */
+  trailing?: ReactNode;
 }
 
 /**
@@ -71,6 +73,7 @@ export function TaskFilterBar({
   total,
   activeFilters = [],
   children,
+  trailing,
 }: Props) {
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
@@ -188,6 +191,7 @@ export function TaskFilterBar({
             </MenuItem>
           ))}
         </Popover>
+        {trailing}
       </div>
       {parsing && (
         <div className="mt-2 flex items-center gap-2">

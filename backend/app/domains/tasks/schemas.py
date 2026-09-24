@@ -21,6 +21,12 @@ class TaskFilter(BaseModel):
     due_before: date | None = None
     unscheduled: bool | None = None
     query: str | None = None
+    ids: list[str] | None = None
+    """When set, match only these task ids (composed with the other predicates).
+
+    The View Components' bulk actions pass a selection here; an empty list is a
+    real predicate that matches nothing.
+    """
 
 
 class TaskCreate(BaseModel):
