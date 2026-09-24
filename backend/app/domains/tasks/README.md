@@ -24,9 +24,10 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Endpoints (`/api/tasks`)
 
-- `GET ""` — list, `status=open` (everything but `done`), `status=<value>`, or `priority=1..5`.
-- `GET /week`, `GET /backlog`, `GET /board` — weekly, backlog, and board-bucket reads (board window 30 days from the user's local today), each accepting `priority=1..5`.
-- All four GET reads return an `X-Total-Count` header: the size of the view before the priority predicate is applied, so the UI can render "Showing X of Y".
+- `GET ""` — list, `status=open` (everything but `done`) or `status=<value>`.
+- `GET /week`, `GET /backlog`, `GET /board` — weekly, backlog, and board-bucket reads (board window 30 days from the user's local today).
+- All four GET reads accept the same narrowing query params: `priority=1..5`, `life_area=work|personal`, `goal_id=<id>`, `due_after=<date>` (inclusive), `due_before=<date>` (exclusive), `unscheduled=true`, and `q=<free text>` (case-insensitive title/description match; `unscheduled` means `scheduled_date IS NULL`). Only the list route takes `status`.
+- All four GET reads return an `X-Total-Count` header: the size of the view before the narrowing predicates are applied. `status` scopes the view (the UI always lists with `status=open`), so it is honoured; every other `TaskFilter` field is cleared for the count, so the UI can render "Showing X of Y" and clearing a filter reveals the rest.
 - `POST ""`, `PATCH/DELETE /{task_id}` — CRUD; `DELETE` also cancels pending reminders.
 - `PATCH /{task_id}/schedule`, `POST /{task_id}/start|complete|skip|defer` — lifecycle transitions; each logs a `TaskEvent`.
 - `POST /{task_id}/reorder` — move next to a neighbour (exactly one of `before_task_id`/`after_task_id`), auto-promoting to the neighbour's priority band.
@@ -35,7 +36,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Behavior and gotchas
 
-- `TaskFilter` is the single predicate: `service._apply_task_filter` is the one place its fields become SQL, so a new field is honoured by every read and by the `tasks.list` capability at once. `list_tasks` still accepts the legacy `status`/`priority` kwargs (back-compat) and coerces them into a `TaskFilter`.
+- `TaskFilter` is the single predicate: `service._apply_task_filter` is the one place its fields become SQL, so a new field is honoured by every read and by the `tasks.list` capability at once. `list_tasks` still accepts the legacy `status`/`priority` kwargs (back-compat) and coerces them into a `TaskFilter`. Goal filtering is plain equality within the user-scoped query, so an unknown `goal_id` matches nothing rather than raising; the due window is half-open (`due_after <= due_date < due_before`).
 - Every mutation declares the `tasks` Effect through the typed seam (`write_effect(EffectResource.tasks)`). REST and Capability writes dispatch with `record_audit=False`; Telegram/AI dispatches write an `AiAuditLog`.
 - Reads that bucket by the user's day (backlog, board window) resolve it through `app.core.time`; AI parse/plan-week build their client with `get_llm_client()`.
 - `create_task`/`update_task` call `sync_task_notifications`: pending reminders are cancelled and rescheduled to exactly match current state.

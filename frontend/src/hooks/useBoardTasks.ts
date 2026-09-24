@@ -17,7 +17,7 @@ const EMPTY_BOARD: BoardTasks = {
  * invalidate `queryKeys.tasks.board()`, so callers never refresh it by hand.
  */
 export function useBoardTasks(filter: TaskFilter = {}) {
-  const active = filter.priority != null ? filter : undefined;
+  const active = Object.keys(filter).length > 0 ? filter : undefined;
   const { data, isLoading, refetch } = useQuery({
     queryKey: queryKeys.tasks.board(active),
     queryFn: () => listBoardTasks(active),

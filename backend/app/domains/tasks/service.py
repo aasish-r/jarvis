@@ -2,7 +2,7 @@ import logging
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import func as sa_func
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import has_committed_block as _has_committed_block
@@ -107,14 +107,50 @@ def _apply_task_filter(query, filters: TaskFilter | None):
         query = query.where(Task.status == filters.status)
     if filters.priority is not None:
         query = query.where(Task.priority == filters.priority)
+    if filters.life_area is not None:
+        query = query.where(Task.life_area == filters.life_area)
+    if filters.goal_id is not None:
+        # Equality is enough: tasks are already user-scoped, so an id the user
+        # does not own simply matches nothing rather than raising.
+        query = query.where(Task.goal_id == filters.goal_id)
+    if filters.due_after is not None:
+        query = query.where(Task.due_date.is_not(None), Task.due_date >= filters.due_after)
+    if filters.due_before is not None:
+        query = query.where(Task.due_date.is_not(None), Task.due_date < filters.due_before)
+    if filters.unscheduled:
+        query = query.where(Task.scheduled_date.is_(None))
+    if filters.query:
+        pattern = f"%{filters.query}%"
+        query = query.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
     return query
 
 
-def _without_priority(filters: TaskFilter | None) -> TaskFilter | None:
-    """Drop the priority predicate so a view can be counted before it is applied."""
-    if filters is None or filters.priority is None:
-        return filters
-    return filters.model_copy(update={"priority": None})
+# The narrowing predicates a view count leaves out. `status` is not here: it
+# scopes the view itself (the list read is always ``status=open`` from the UI),
+# so X-Total-Count honours it and clears only the narrowing fields.
+_VIEW_COUNT_CLEARED_FIELDS = (
+    "priority",
+    "life_area",
+    "goal_id",
+    "due_after",
+    "due_before",
+    "unscheduled",
+    "query",
+)
+
+
+def _view_count_filter(filters: TaskFilter | None) -> TaskFilter | None:
+    """Return the filter used for ``X-Total-Count``.
+
+    The count is the size of the view *before* the narrowing predicates are
+    applied, so the UI can render "Showing X of Y" against the same view. The
+    view scope (``status``) stays; every narrowing field is cleared. This
+    generalises the #104 rule (which cleared only ``priority``) to the fields
+    #105 and #106 add.
+    """
+    if filters is None:
+        return None
+    return filters.model_copy(update={field: None for field in _VIEW_COUNT_CLEARED_FIELDS})
 
 
 def _coerce_task_filter(
@@ -167,8 +203,8 @@ async def list_tasks(
 
 
 async def count_tasks(db: AsyncSession, user_id: str, filters: TaskFilter | None = None) -> int:
-    """Count the list view with the priority predicate removed (the X of Y total)."""
-    query = _apply_task_filter(_tasks_query(user_id), _without_priority(filters))
+    """Count the list view before its narrowing predicates (the X of Y total)."""
+    query = _apply_task_filter(_tasks_query(user_id), _view_count_filter(filters))
     return await _count_tasks(db, query)
 
 
@@ -526,7 +562,7 @@ async def list_tasks_for_week(
 async def count_tasks_for_week(
     db: AsyncSession, user_id: str, week_start: date, filters: TaskFilter | None = None
 ) -> int:
-    query = _apply_task_filter(_week_query(user_id, week_start), _without_priority(filters))
+    query = _apply_task_filter(_week_query(user_id, week_start), _view_count_filter(filters))
     return await _count_tasks(db, query)
 
 
@@ -546,7 +582,7 @@ async def list_backlog(
 
 async def count_backlog(db: AsyncSession, user_id: str, filters: TaskFilter | None = None) -> int:
     today_d = await today_helper(db, user_id)
-    query = _apply_task_filter(_backlog_query(user_id, today_d), _without_priority(filters))
+    query = _apply_task_filter(_backlog_query(user_id, today_d), _view_count_filter(filters))
     return await _count_tasks(db, query)
 
 
@@ -593,7 +629,7 @@ async def count_board_tasks(
     cutoff = await _board_cutoff(db, user_id)
     total = 0
     for conds in _board_bucket_conditions(cutoff).values():
-        query = _apply_task_filter(_tasks_query(user_id).where(*conds), _without_priority(filters))
+        query = _apply_task_filter(_tasks_query(user_id).where(*conds), _view_count_filter(filters))
         total += await _count_tasks(db, query)
     return total
 

@@ -134,6 +134,73 @@ async def test_list_tasks_capability_filters_backlog_by_priority(db, sample_user
 
 
 @pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_life_area(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Work", status="confirmed", life_area="work"))
+    db.add(Task(user_id=sample_user.id, title="Personal", status="confirmed", life_area="personal"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(life_area="work"))
+
+    assert [task["title"] for task in result.output["tasks"]] == ["Work"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_text_query(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Retro prep", status="confirmed"))
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Plan offsite",
+            description="Discuss retro format",
+            status="confirmed",
+        )
+    )
+    db.add(Task(user_id=sample_user.id, title="Buy milk", status="confirmed"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(query="RETRO"))
+
+    assert {task["title"] for task in result.output["tasks"]} == {"Retro prep", "Plan offsite"}
+
+    empty = await capability.run(_context(db, sample_user), ListTasksInput(query="no-such-text"))
+    assert empty.output["tasks"] == []
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_unscheduled(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Loose", status="confirmed"))
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Pinned",
+            status="scheduled",
+            scheduled_date=date(2026, 5, 5),
+        )
+    )
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(unscheduled=True))
+
+    assert [task["title"] for task in result.output["tasks"]] == ["Loose"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_unknown_goal_is_empty_not_error(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Any", status="confirmed"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(
+        _context(db, sample_user), ListTasksInput(goal_id="does-not-exist")
+    )
+
+    assert result.output["tasks"] == []
+
+
+@pytest.mark.asyncio
 async def test_list_tasks_capability_is_user_scoped(db, sample_user):
     from app.core.models import User
 

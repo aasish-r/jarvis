@@ -1,0 +1,43 @@
+import type { TaskFilter } from "../types/tasks";
+import { addDays } from "./dates";
+
+/** A due-window shortcut, expanded to `due_before`/`due_after`/`unscheduled`. */
+export type DuePreset = "overdue" | "today" | "this-week" | "unscheduled";
+
+export const DUE_PRESET_LABELS: Record<DuePreset, string> = {
+  overdue: "Due: Overdue",
+  today: "Due: Today",
+  "this-week": "Due: This week",
+  unscheduled: "No date",
+};
+
+export const DUE_PRESETS = Object.keys(DUE_PRESET_LABELS) as DuePreset[];
+
+/** Parse a URL `due` value, ignoring anything that is not a known preset. */
+export function parseDuePreset(value: string | null): DuePreset | null {
+  return value !== null && value in DUE_PRESET_LABELS
+    ? (value as DuePreset)
+    : null;
+}
+
+/**
+ * Expand a due-window shortcut into the server's half-open window:
+ * `[due_after, due_before)` over the user's local dates. `unscheduled` opts out
+ * of the window entirely. `weekStart` is the local Monday of the current week.
+ */
+export function duePresetFilter(
+  preset: DuePreset,
+  today: string,
+  weekStart: string,
+): TaskFilter {
+  switch (preset) {
+    case "overdue":
+      return { due_before: today };
+    case "today":
+      return { due_after: today, due_before: addDays(today, 1) };
+    case "this-week":
+      return { due_after: today, due_before: addDays(weekStart, 7) };
+    case "unscheduled":
+      return { unscheduled: true };
+  }
+}

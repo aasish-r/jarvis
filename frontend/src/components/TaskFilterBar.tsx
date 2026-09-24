@@ -1,5 +1,18 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Button, Chip, IconButton, MenuItem, Popover, Text } from "../ui";
+import {
+  DUE_PRESET_LABELS,
+  DUE_PRESETS,
+  type DuePreset,
+} from "../lib/taskFilters";
+import {
+  Button,
+  Chip,
+  IconButton,
+  Input,
+  MenuItem,
+  Popover,
+  Text,
+} from "../ui";
 
 export interface ActiveTaskFilter {
   /** Stable identity for React keys. */
@@ -15,9 +28,15 @@ interface Props {
   /** Selected priority (1 highest – 5 lowest), or null for any. */
   priority: number | null;
   onPriorityChange: (priority: number | null) => void;
+  /** Selected due-window shortcut, or null for any. */
+  due: DuePreset | null;
+  onDueChange: (due: DuePreset | null) => void;
+  /** The raw search term; the page owns debouncing the request. */
+  search: string;
+  onSearchChange: (search: string) => void;
   /** How many tasks the current view is showing. */
   shown: number;
-  /** Count for the view before the priority filter, or null when absent. */
+  /** Count for the view before the filters, or null when absent. */
   total: number | null;
   /** Every active filter, each rendered as a removable summary chip. */
   activeFilters?: ActiveTaskFilter[];
@@ -26,50 +45,65 @@ interface Props {
 }
 
 /**
- * The one filter bar shared by the Week and Board task views. Owns the priority
- * control, the removable active-filter summary, and the result count; the
- * goal and life-area controls are passed in as children so there is only ever
- * one of each on the page.
+ * The one filter bar shared by the Week and Board task views. Owns the search,
+ * priority, and due controls plus the removable active-filter summary and the
+ * result count; the goal and life-area controls are passed in as children so
+ * there is only ever one of each on the page.
  */
 export function TaskFilterBar({
   priority,
   onPriorityChange,
+  due,
+  onDueChange,
+  search,
+  onSearchChange,
   shown,
   total,
   activeFilters = [],
   children,
 }: Props) {
-  const [open, setOpen] = useState(false);
-  const anchorRef = useRef<HTMLButtonElement>(null);
+  const [priorityOpen, setPriorityOpen] = useState(false);
+  const [dueOpen, setDueOpen] = useState(false);
+  const priorityRef = useRef<HTMLButtonElement>(null);
+  const dueRef = useRef<HTMLButtonElement>(null);
 
   const priorityLabel = priority ? `Priority: P${priority}` : "Priority";
+  const dueLabel = due ? DUE_PRESET_LABELS[due] : "Due";
   const countLabel =
     total === null ? `Showing ${shown}` : `Showing ${shown} of ${total}`;
 
   return (
     <div className="mb-4">
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-default bg-bg-card px-3 py-2.5">
+        <Input
+          type="search"
+          aria-label="Search tasks"
+          placeholder="Search tasks…"
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+          className="min-w-56 flex-1"
+        />
         <Button
-          ref={anchorRef}
+          ref={priorityRef}
           variant="ghost"
           size="sm"
           aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+          aria-expanded={priorityOpen}
+          onClick={() => setPriorityOpen((value) => !value)}
         >
           {priorityLabel}
         </Button>
         <Popover
-          open={open}
-          onClose={() => setOpen(false)}
-          anchorRef={anchorRef}
+          open={priorityOpen}
+          onClose={() => setPriorityOpen(false)}
+          anchorRef={priorityRef}
           width={160}
         >
           <MenuItem
             active={priority === null}
             onClick={() => {
               onPriorityChange(null);
-              setOpen(false);
+              setPriorityOpen(false);
             }}
           >
             Any priority
@@ -80,7 +114,7 @@ export function TaskFilterBar({
               active={priority === value}
               onClick={() => {
                 onPriorityChange(value);
-                setOpen(false);
+                setPriorityOpen(false);
               }}
             >
               P{value}
@@ -88,6 +122,44 @@ export function TaskFilterBar({
           ))}
         </Popover>
         {children}
+        <Button
+          ref={dueRef}
+          variant="ghost"
+          size="sm"
+          aria-haspopup="menu"
+          aria-expanded={dueOpen}
+          onClick={() => setDueOpen((value) => !value)}
+        >
+          {dueLabel}
+        </Button>
+        <Popover
+          open={dueOpen}
+          onClose={() => setDueOpen(false)}
+          anchorRef={dueRef}
+          width={160}
+        >
+          <MenuItem
+            active={due === null}
+            onClick={() => {
+              onDueChange(null);
+              setDueOpen(false);
+            }}
+          >
+            Any due date
+          </MenuItem>
+          {DUE_PRESETS.map((value) => (
+            <MenuItem
+              key={value}
+              active={due === value}
+              onClick={() => {
+                onDueChange(value);
+                setDueOpen(false);
+              }}
+            >
+              {DUE_PRESET_LABELS[value]}
+            </MenuItem>
+          ))}
+        </Popover>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Text variant="label">{countLabel}</Text>
