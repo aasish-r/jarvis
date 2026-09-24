@@ -2,37 +2,59 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TaskFilterBar } from "../../components/TaskFilterBar";
 
+function renderBar(overrides: Record<string, unknown> = {}) {
+  const props = {
+    priority: null,
+    onPriorityChange: vi.fn(),
+    due: null,
+    onDueChange: vi.fn(),
+    search: "",
+    onSearchChange: vi.fn(),
+    shown: 0,
+    total: null,
+    ...overrides,
+  };
+  render(<TaskFilterBar {...(props as Parameters<typeof TaskFilterBar>[0])} />);
+  return props;
+}
+
 describe("TaskFilterBar", () => {
   it("reports a chosen priority from the menu", () => {
-    const onPriorityChange = vi.fn();
-    render(
-      <TaskFilterBar
-        priority={null}
-        onPriorityChange={onPriorityChange}
-        shown={0}
-        total={null}
-      />,
-    );
+    const props = renderBar();
 
     fireEvent.click(screen.getByRole("button", { name: "Priority" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "P3" }));
 
-    expect(onPriorityChange).toHaveBeenCalledWith(3);
+    expect(props.onPriorityChange).toHaveBeenCalledWith(3);
+  });
+
+  it("reports a chosen due preset from the menu", () => {
+    const props = renderBar();
+
+    fireEvent.click(screen.getByRole("button", { name: "Due" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Due: Overdue" }));
+
+    expect(props.onDueChange).toHaveBeenCalledWith("overdue");
+  });
+
+  it("reports a typed search term", () => {
+    const props = renderBar();
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "retro" },
+    });
+
+    expect(props.onSearchChange).toHaveBeenCalledWith("retro");
   });
 
   it("renders the count and clears an active filter chip", () => {
     const onRemove = vi.fn();
-    render(
-      <TaskFilterBar
-        priority={2}
-        onPriorityChange={vi.fn()}
-        shown={3}
-        total={10}
-        activeFilters={[
-          { key: "priority", label: "Priority: P2", onRemove },
-        ]}
-      />,
-    );
+    renderBar({
+      priority: 2,
+      shown: 3,
+      total: 10,
+      activeFilters: [{ key: "priority", label: "Priority: P2", onRemove }],
+    });
 
     expect(screen.getByText("Showing 3 of 10")).toBeVisible();
     fireEvent.click(
@@ -42,14 +64,7 @@ describe("TaskFilterBar", () => {
   });
 
   it("falls back to the shown count when total is unknown", () => {
-    render(
-      <TaskFilterBar
-        priority={null}
-        onPriorityChange={vi.fn()}
-        shown={4}
-        total={null}
-      />,
-    );
+    renderBar({ shown: 4 });
 
     expect(screen.getByText("Showing 4")).toBeVisible();
   });

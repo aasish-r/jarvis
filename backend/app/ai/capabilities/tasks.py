@@ -25,7 +25,7 @@ from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task
-from app.domains.tasks.schemas import TaskFilter
+from app.domains.tasks.schemas import LifeArea, TaskFilter
 
 TaskView = Literal["list", "board", "backlog", "today"]
 
@@ -88,6 +88,21 @@ class ListTasksInput(BaseModel):
         ),
     )
     priority: int | None = Field(default=None, ge=1, le=5, description="Optional priority 1-5.")
+    life_area: LifeArea | None = Field(
+        default=None, description="Only tasks in 'work' or 'personal'."
+    )
+    goal_id: str | None = Field(default=None, description="Only tasks linked to this goal id.")
+    due_after: date | None = Field(
+        default=None, description="Only tasks due on or after this date (inclusive)."
+    )
+    due_before: date | None = Field(
+        default=None, description="Only tasks due before this date (exclusive)."
+    )
+    unscheduled: bool | None = Field(default=None, description="Only tasks with no scheduled date.")
+    query: str | None = Field(
+        default=None,
+        description="Free text matched case-insensitively against task title and description.",
+    )
     view: TaskView = Field(
         default="list",
         description=(
@@ -105,10 +120,18 @@ class ListTasksOutput(BaseModel):
 
 @typed_runner(ListTasksInput)
 async def _run_list(context: CapabilityContext, params: ListTasksInput) -> CapabilityResult:
-    priority_filter = TaskFilter(priority=params.priority)
+    narrowing = TaskFilter(
+        priority=params.priority,
+        life_area=params.life_area,
+        goal_id=params.goal_id,
+        due_after=params.due_after,
+        due_before=params.due_before,
+        unscheduled=params.unscheduled,
+        query=params.query,
+    )
     if params.view == "board":
         buckets = await tasks_service.list_board_tasks(
-            context.db, context.user_id, filters=priority_filter
+            context.db, context.user_id, filters=narrowing
         )
         board = {
             name: [_summarize_task(task) for task in bucket] for name, bucket in buckets.items()
@@ -126,9 +149,7 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             },
         )
     elif params.view == "backlog":
-        tasks = await tasks_service.list_backlog(
-            context.db, context.user_id, filters=priority_filter
-        )
+        tasks = await tasks_service.list_backlog(context.db, context.user_id, filters=narrowing)
         output = ListTasksOutput(view="backlog", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(
             component_id="tasks.backlog",
@@ -138,7 +159,7 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
     elif params.view == "today":
         today_d = await today_helper(context.db, context.user_id)
         week = await tasks_service.list_tasks_for_week(
-            context.db, context.user_id, today_d, filters=priority_filter
+            context.db, context.user_id, today_d, filters=narrowing
         )
         tasks = [task for task in week if task.scheduled_date == today_d]
         output = ListTasksOutput(view="today", tasks=[_summarize_task(t) for t in tasks])
@@ -151,7 +172,7 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         tasks = await tasks_service.list_tasks(
             context.db,
             context.user_id,
-            filters=TaskFilter(status=params.status, priority=params.priority),
+            filters=narrowing.model_copy(update={"status": params.status}),
         )
         output = ListTasksOutput(view="list", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(
@@ -165,10 +186,11 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
 list_tasks_capability = Capability(
     name="tasks.list",
     description=(
-        "List the user's tasks, optionally filtered by status or priority, and "
-        "render them as a list, board, backlog, or today view. Use this whenever "
-        "the user asks to see, find, or review their tasks, and before acting on "
-        "a task the user referred to by description rather than id."
+        "List the user's tasks, optionally narrowed by status, priority, life "
+        "area, goal, due window, scheduled state, or free text, and render them "
+        "as a list, board, backlog, or today view. Use this whenever the user "
+        "asks to see, find, or review their tasks, and before acting on a task "
+        "the user referred to by description rather than id."
     ),
     input_schema=ListTasksInput,
     output_schema=ListTasksOutput,

@@ -15,6 +15,12 @@ class TaskFilter(BaseModel):
 
     status: str | None = None
     priority: int | None = Field(default=None, ge=1, le=5)
+    life_area: LifeArea | None = None
+    goal_id: str | None = None
+    due_after: date | None = None
+    due_before: date | None = None
+    unscheduled: bool | None = None
+    query: str | None = None
 
 
 class TaskCreate(BaseModel):

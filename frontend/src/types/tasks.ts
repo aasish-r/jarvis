@@ -27,12 +27,25 @@ export interface TaskResponse {
 }
 
 /**
- * The narrowing predicate shared by every task read. v1 carries priority only;
- * ticket #105 extends the same value with life area, goal, and due windows.
+ * The narrowing predicate shared by every task read and by the Assistant's
+ * `tasks.list` capability. Every field is optional and intersects with the
+ * others, so one value can express "high-priority work due this week".
  */
 export interface TaskFilter {
   /** Exact priority: 1 (highest) through 5 (lowest). */
   priority?: number;
+  /** The task's life area. */
+  life_area?: LifeArea;
+  /** The owning goal's id; unknown ids match nothing rather than erroring. */
+  goal_id?: string;
+  /** Exclusive upper bound on the due date, as a local `YYYY-MM-DD`. */
+  due_before?: string;
+  /** Inclusive lower bound on the due date, as a local `YYYY-MM-DD`. */
+  due_after?: string;
+  /** Only tasks with no scheduled date. */
+  unscheduled?: boolean;
+  /** Free text matched against the title and description. */
+  q?: string;
 }
 
 /**

@@ -14,11 +14,19 @@ import { WeekStrip } from "../components/WeekStrip";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
 import { TasksWorkspaceProvider } from "../contexts/TasksWorkspaceContext";
 import { useBoardTasks } from "../hooks/useBoardTasks";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
+import { useGoals } from "../hooks/useGoals";
 import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
+import {
+  DUE_PRESET_LABELS,
+  duePresetFilter,
+  parseDuePreset,
+  type DuePreset,
+} from "../lib/taskFilters";
 import type { LifeArea } from "../types/api";
-import type { BoardTasks, TaskFilter, TaskResponse } from "../types/tasks";
+import type { TaskFilter, TaskResponse } from "../types/tasks";
 import { ViewComponentHost, WorkspaceView } from "../viewComponents";
 
 function getMonday(date: Date): Date {
@@ -30,28 +38,8 @@ function getMonday(date: Date): Date {
   );
 }
 
-function matchesLifeArea(
-  task: { life_area?: LifeArea },
-  area: LifeArea | null,
-) {
-  return area === null || (task.life_area ?? "personal") === area;
-}
-
-function filterBoard(
-  board: BoardTasks,
-  goalId: string | null,
-  area: LifeArea | null,
-): BoardTasks {
-  const matches = (task: TaskResponse) =>
-    (!goalId || task.goal_id === goalId) && matchesLifeArea(task, area);
-  return {
-    pending_review: board.pending_review.filter(matches),
-    confirmed: board.confirmed.filter(matches),
-    scheduled: board.scheduled.filter(matches),
-    in_progress: board.in_progress.filter(matches),
-    done: board.done.filter(matches),
-    skipped: board.skipped.filter(matches),
-  };
+function lifeAreaLabel(area: LifeArea): string {
+  return area === "work" ? "Work" : "Personal";
 }
 
 export function Tasks() {
@@ -68,12 +56,34 @@ export function Tasks() {
     : Number.NaN;
   const priorityFilter =
     parsedPriority >= 1 && parsedPriority <= 5 ? parsedPriority : null;
-  const taskFilter = useMemo<TaskFilter>(
-    () => (priorityFilter ? { priority: priorityFilter } : {}),
-    [priorityFilter],
-  );
+  const dueFilter = parseDuePreset(searchParams.get("due"));
+  const searchFilter = searchParams.get("q") ?? "";
+  const debouncedSearch = useDebouncedValue(searchFilter, 250);
+  const { data: goals } = useGoals();
+
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatLocalDate(monday);
+  const today = formatLocalDate(new Date());
+  const taskFilter = useMemo<TaskFilter>(() => {
+    const filter: TaskFilter = {};
+    if (priorityFilter) filter.priority = priorityFilter;
+    if (lifeAreaFilter) filter.life_area = lifeAreaFilter;
+    if (goalFilter) filter.goal_id = goalFilter;
+    if (dueFilter)
+      Object.assign(filter, duePresetFilter(dueFilter, today, weekStart));
+    const q = debouncedSearch.trim();
+    if (q) filter.q = q;
+    return filter;
+  }, [
+    priorityFilter,
+    lifeAreaFilter,
+    goalFilter,
+    dueFilter,
+    debouncedSearch,
+    today,
+    weekStart,
+  ]);
+
   const {
     tasks,
     total: weekTotal,
@@ -89,7 +99,6 @@ export function Tasks() {
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
-  const today = formatLocalDate(new Date());
 
   const days = useMemo(
     () =>
@@ -107,36 +116,55 @@ export function Tasks() {
     for (const task of tasks) {
       if (
         task.status !== "skipped" &&
-        (!goalFilter || task.goal_id === goalFilter) &&
-        matchesLifeArea(task, lifeAreaFilter) &&
         task.scheduled_date &&
         result[task.scheduled_date]
       )
         result[task.scheduled_date].push(task);
     }
     return result;
-  }, [days, goalFilter, lifeAreaFilter, tasks]);
-  const filteredBoard = useMemo(
-    () => filterBoard(board, goalFilter, lifeAreaFilter),
-    [board, goalFilter, lifeAreaFilter],
-  );
+  }, [days, tasks]);
   const shownCount = useMemo(() => {
     if (isBoard)
-      return Object.values(filteredBoard).reduce(
+      return Object.values(board).reduce(
         (sum, column) => sum + column.length,
         0,
       );
     return Object.values(tasksByDay).reduce((sum, day) => sum + day.length, 0);
-  }, [isBoard, filteredBoard, tasksByDay]);
-  const activeFilters: ActiveTaskFilter[] = priorityFilter
-    ? [
-        {
-          key: "priority",
-          label: `Priority: P${priorityFilter}`,
-          onRemove: () => setPriorityFilter(null),
-        },
-      ]
-    : [];
+  }, [isBoard, board, tasksByDay]);
+
+  const activeFilters: ActiveTaskFilter[] = [];
+  if (priorityFilter)
+    activeFilters.push({
+      key: "priority",
+      label: `Priority: P${priorityFilter}`,
+      onRemove: () => setPriorityFilter(null),
+    });
+  if (lifeAreaFilter)
+    activeFilters.push({
+      key: "area",
+      label: `Life area: ${lifeAreaLabel(lifeAreaFilter)}`,
+      onRemove: () => setLifeAreaFilter(null),
+    });
+  if (goalFilter) {
+    const goalName = goals?.find((goal) => goal.id === goalFilter)?.name;
+    activeFilters.push({
+      key: "goal",
+      label: goalName ? `Goal: ${goalName}` : "Goal",
+      onRemove: () => setGoalFilter(null),
+    });
+  }
+  if (dueFilter)
+    activeFilters.push({
+      key: "due",
+      label: DUE_PRESET_LABELS[dueFilter],
+      onRemove: () => setDueFilter(null),
+    });
+  if (searchFilter.trim())
+    activeFilters.push({
+      key: "q",
+      label: `Search: “${searchFilter}”`,
+      onRemove: () => setSearchFilter(""),
+    });
 
   function setView(next: "week" | "board") {
     const params = new URLSearchParams(searchParams);
@@ -163,6 +191,20 @@ export function Tasks() {
     const params = new URLSearchParams(searchParams);
     if (priority) params.set("priority", String(priority));
     else params.delete("priority");
+    setSearchParams(params, { replace: true });
+  }
+
+  function setDueFilter(due: DuePreset | null) {
+    const params = new URLSearchParams(searchParams);
+    if (due) params.set("due", due);
+    else params.delete("due");
+    setSearchParams(params, { replace: true });
+  }
+
+  function setSearchFilter(value: string) {
+    const params = new URLSearchParams(searchParams);
+    if (value) params.set("q", value);
+    else params.delete("q");
     setSearchParams(params, { replace: true });
   }
 
@@ -244,6 +286,10 @@ export function Tasks() {
         <TaskFilterBar
           priority={priorityFilter}
           onPriorityChange={setPriorityFilter}
+          due={dueFilter}
+          onDueChange={setDueFilter}
+          search={searchFilter}
+          onSearchChange={setSearchFilter}
           shown={shownCount}
           total={isBoard ? boardTotal : weekTotal}
           activeFilters={activeFilters}
@@ -272,7 +318,7 @@ export function Tasks() {
               <ViewComponentHost
                 form="workspace"
                 componentId="tasks.board"
-                payload={{ board: filteredBoard }}
+                payload={{ board }}
                 onOpenDetail={(task: TaskResponse) => setDetailTask(task)}
                 onActionComplete={() => void refreshBoard()}
               />

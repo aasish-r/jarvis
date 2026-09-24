@@ -21,6 +21,7 @@ from app.domains.tasks.schemas import (
     BoardResponse,
     DeferRequest,
     InsightResponse,
+    LifeArea,
     ParsedTaskResponse,
     ParseTaskRequest,
     PlanWeekResponse,
@@ -50,16 +51,55 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 
+def _task_filter(
+    *,
+    status: str | None = None,
+    priority: int | None = None,
+    life_area: LifeArea | None = None,
+    goal_id: str | None = None,
+    due_after: DateType | None = None,
+    due_before: DateType | None = None,
+    unscheduled: bool | None = None,
+    q: str | None = None,
+) -> TaskFilter:
+    """Assemble the shared predicate from the GET query params."""
+    return TaskFilter(
+        status=status,
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        unscheduled=unscheduled,
+        query=q,
+    )
+
+
 @router.get("", response_model=list[TaskResponse])
 async def list_tasks_route(
     response: Response,
     status: Annotated[str | None, Query()] = None,
     priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     logger.debug("List tasks status=%s priority=%s user=%s", status, priority, current_user.id)
-    filters = TaskFilter(status=status, priority=priority)
+    filters = _task_filter(
+        status=status,
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
     tasks = await list_tasks(db, current_user.id, filters=filters)
     response.headers["X-Total-Count"] = str(await count_tasks(db, current_user.id, filters=filters))
     return [TaskResponse.model_validate(t) for t in tasks]
@@ -70,10 +110,24 @@ async def list_week_route(
     response: Response,
     date: DateType = Query(...),
     priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    filters = TaskFilter(priority=priority)
+    filters = _task_filter(
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
     tasks = await list_tasks_for_week(db, current_user.id, date, filters=filters)
     response.headers["X-Total-Count"] = str(
         await count_tasks_for_week(db, current_user.id, date, filters=filters)
@@ -85,10 +139,24 @@ async def list_week_route(
 async def list_backlog_route(
     response: Response,
     priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    filters = TaskFilter(priority=priority)
+    filters = _task_filter(
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
     tasks = await list_backlog(db, current_user.id, filters=filters)
     response.headers["X-Total-Count"] = str(
         await count_backlog(db, current_user.id, filters=filters)
@@ -100,10 +168,24 @@ async def list_backlog_route(
 async def list_board_route(
     response: Response,
     priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    filters = TaskFilter(priority=priority)
+    filters = _task_filter(
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
     buckets = await list_board_tasks(db, current_user.id, filters=filters)
     response.headers["X-Total-Count"] = str(
         await count_board_tasks(db, current_user.id, filters=filters)
