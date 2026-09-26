@@ -10,7 +10,7 @@ import {
   GuidelineListView,
   type GuidelineListViewPayload,
 } from "./GuidelineListView";
-import { IdeaListView, type IdeaListViewPayload } from "./IdeaListView";
+import { NoteListView, type NoteListViewPayload } from "./NoteListView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
 import {
   SessionResolutionView,
@@ -32,7 +32,7 @@ export * from "./TaskBacklogView";
 export * from "./TaskTodayView";
 export * from "./GoalListView";
 export * from "./GuidelineListView";
-export * from "./IdeaListView";
+export * from "./NoteListView";
 export * from "./ConfirmationCard";
 export * from "./DayCalendarPane";
 export * from "./DayPlanView";
@@ -171,11 +171,11 @@ function registerDefaultViewComponents(): void {
       archive: { capability: "guidelines.archive", label: "Archive" },
     },
   });
-  registerViewComponent<IdeaListViewPayload>({
-    id: "ideas.list",
-    title: "Idea list",
+  registerViewComponent<NoteListViewPayload>({
+    id: "notes.list",
+    title: "Note list",
     form: "both",
-    component: IdeaListView,
+    component: NoteListView,
   });
   registerViewComponent<ConfirmationPayload>({
     id: CONFIRMATION_COMPONENT_ID,

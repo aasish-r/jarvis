@@ -21,7 +21,7 @@ const EXPECTED: Record<string, QueryKey[]> = {
   momentum: [["momentum"]],
   tasks: [["weekTasks"], ["backlog"], ["openTasks"], ["insights"], ["board"]],
   goals: [["goals"]],
-  ideas: [["ideas"], ["ideaLists"]],
+  notes: [["notes"], ["noteLists"], ["noteTags"]],
   progress: [["progress", "transformation-calendar"]],
   fitness: [["fitness"]],
   suggestions: [["suggestions"], ["suggestionsCount"], ["planningSuggestions"]],

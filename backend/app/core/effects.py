@@ -35,7 +35,7 @@ class EffectResource(enum.StrEnum):
     goals = "goals"
     guidelines = "guidelines"
     health = "health"
-    ideas = "ideas"
+    notes = "notes"
     journal = "journal"
     learnings = "learnings"
     limitations = "limitations"
