@@ -30,6 +30,12 @@ export { Modal, type ModalSize } from "./Modal";
 export { ConfirmProvider } from "./ConfirmDialog";
 export { useConfirm, type ConfirmFn, type ConfirmOptions } from "./useConfirm";
 export { Drawer } from "./Drawer";
+export {
+  DateRangePicker,
+  type DateRange,
+  type DateRangePreset,
+  type DateRangePickerProps,
+} from "./DateRangePicker";
 export { Popover, MenuItem, MenuSeparator, MenuLabel } from "./Popover";
 export { ToastProvider } from "./Toast";
 export { useToast, type ToastTone, type ToastOptions } from "./useToast";

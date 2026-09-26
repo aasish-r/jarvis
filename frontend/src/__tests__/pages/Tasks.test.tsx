@@ -366,7 +366,7 @@ describe("Tasks", () => {
     expect(parseTaskFilter).toHaveBeenCalledTimes(1);
   });
 
-  it("defaults to the Week with its filters", async () => {
+  it("defaults to the Week with its two-row filters", async () => {
     renderPage();
 
     expect(screen.getByRole("tab", { name: "Week" })).toHaveAttribute(
@@ -379,6 +379,9 @@ describe("Tasks", () => {
       screen.getByRole("button", { name: "Filter tasks by goal" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Search tasks")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Due" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Scheduled" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Clear all" })).toBeVisible();
   });
 
   it("keeps Board as an explicit workspace view", async () => {
@@ -522,25 +525,31 @@ describe("Tasks", () => {
     );
   });
 
-  it("sends a due preset to the server and into the URL", async () => {
+  it("writes a due range preset into the URL params and the read", async () => {
     renderPage();
     await screen.findByText("Weekly task");
 
     fireEvent.click(screen.getByRole("button", { name: "Due" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Due: Overdue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Overdue" }));
 
     await waitFor(() =>
       expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
         due_before: TODAY,
       }),
     );
-    expect(screen.getByTestId("location-search").textContent).toContain(
-      "due=overdue",
-    );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).toContain(`due_before=${TODAY}`);
+    expect(
+      screen.getByRole("button", { name: /Remove Due before/ }),
+    ).toBeVisible();
   });
 
   it("maps the due-today preset to a one-day window", async () => {
-    renderPage("/tasks?due=today");
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.click(screen.getByRole("button", { name: "Due" }));
+    fireEvent.click(screen.getByRole("button", { name: "Due today" }));
 
     await waitFor(() =>
       expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
@@ -550,38 +559,47 @@ describe("Tasks", () => {
     );
   });
 
-  it("maps the unscheduled preset to the unscheduled flag", async () => {
-    renderPage("/tasks?due=unscheduled");
+  it("keeps Unscheduled under Scheduled, not Due", async () => {
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unscheduled" }));
 
     await waitFor(() =>
       expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
         unscheduled: true,
       }),
     );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).toContain("unscheduled=true");
+    expect(
+      screen.getByRole("button", { name: "Remove Unscheduled" }),
+    ).toBeVisible();
   });
 
-  it("clears the due preset from the summary", async () => {
-    renderPage("/tasks?due=overdue");
+  it("clears a due window from the summary", async () => {
+    renderPage("/tasks?due_before=2026-10-01");
 
     await waitFor(() =>
       expect(listWeekTasks).toHaveBeenCalledWith(WEEK_START, {
-        due_before: TODAY,
+        due_before: "2026-10-01",
       }),
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove Due: Overdue" }),
+      screen.getByRole("button", { name: "Remove Due before Oct 1" }),
     );
 
     await waitFor(() =>
       expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, undefined),
     );
     expect(screen.getByTestId("location-search").textContent).not.toContain(
-      "due=",
+      "due_before",
     );
   });
 
-  it("keeps a parsed scheduled window as filters", async () => {
+  it("keeps a parsed scheduled window as one range filter", async () => {
     vi.mocked(parseTaskFilter).mockResolvedValue({
       scheduled_after: "2026-09-16",
       scheduled_before: "2026-09-17",
@@ -604,10 +622,7 @@ describe("Tasks", () => {
     expect(location).toContain("scheduled_after=2026-09-16");
     expect(location).toContain("scheduled_before=2026-09-17");
     expect(
-      screen.getByRole("button", { name: "Remove Scheduled: Sep 16" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Remove Scheduled before Sep 17" }),
+      screen.getByRole("button", { name: "Remove Scheduled Sep 16" }),
     ).toBeVisible();
   });
 
@@ -653,20 +668,18 @@ describe("Tasks", () => {
       target: { value: "tasks scheduled for today" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
-    await screen.findByRole("button", { name: "Remove Scheduled: Sep 16" });
+    await screen.findByRole("button", { name: "Remove Scheduled Sep 16" });
     expect(screen.getByRole("button", { name: /Re-ask/ })).toBeVisible();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove Scheduled: Sep 16" }),
+      screen.getByRole("button", { name: "Remove Scheduled Sep 16" }),
     );
 
     await waitFor(() =>
-      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
-        scheduled_before: "2026-09-17",
-      }),
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, undefined),
     );
     expect(
-      screen.queryByRole("button", { name: "Remove Scheduled: Sep 16" }),
+      screen.queryByRole("button", { name: "Remove Scheduled Sep 16" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ask Jarvis/ })).toBeVisible();
     expect(
@@ -675,12 +688,12 @@ describe("Tasks", () => {
     expect(parseTaskFilter).toHaveBeenCalledTimes(1);
   });
 
-  it("sends a scheduled preset to the server and into the URL", async () => {
+  it("writes a scheduled range preset into the URL params and the read", async () => {
     renderPage();
     await screen.findByText("Weekly task");
 
     fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Scheduled: Today" }));
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
 
     await waitFor(() =>
       expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
@@ -688,11 +701,11 @@ describe("Tasks", () => {
         scheduled_before: isoAddDays(TODAY, 1),
       }),
     );
-    expect(screen.getByTestId("location-search").textContent).toContain(
-      "scheduled=today",
-    );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).toContain(`scheduled_after=${TODAY}`);
+    expect(location).toContain(`scheduled_before=${isoAddDays(TODAY, 1)}`);
     expect(
-      screen.getByRole("button", { name: "Remove Scheduled: Today" }),
+      screen.getByRole("button", { name: /Remove Scheduled/ }),
     ).toBeVisible();
   });
 
@@ -732,7 +745,9 @@ describe("Tasks", () => {
   });
 
   it("sends every active filter as one predicate", async () => {
-    renderPage("/tasks?priority=2&area=work&goal=goal-1&due=overdue&q=retro");
+    renderPage(
+      `/tasks?priority=2&area=work&goal=goal-1&due_before=${TODAY}&q=retro`,
+    );
 
     await waitFor(() =>
       expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
@@ -755,14 +770,67 @@ describe("Tasks", () => {
     expect(await screen.findByText("Showing 1 of 5")).toBeVisible();
   });
 
+  it("uses the Week's own pool for the total, not the Board's", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: [task()],
+      total: 20,
+    });
+    vi.mocked(listBoardTasks).mockResolvedValue({
+      data: board,
+      total: 43,
+    });
+    renderPage();
+
+    expect(await screen.findByText("Showing 1 of 20")).toBeVisible();
+    expect(screen.queryByText("Showing 1 of 43")).not.toBeInTheDocument();
+  });
+
   it("falls back to the shown count when the total is unknown", async () => {
     renderPage();
 
     expect(await screen.findByText("Showing 1")).toBeVisible();
   });
+
+  it("clears every filter, chip, and the held sentence from Clear all", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({ priority: 1 });
+    renderPage(
+      `/tasks?priority=2&area=work&goal=goal-1&due_before=${TODAY}&q=retro`,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Remove Priority: P2" })).toBeVisible(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, undefined),
+    );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).not.toContain("priority=");
+    expect(location).not.toContain("area=");
+    expect(location).not.toContain("goal=");
+    expect(location).not.toContain("due_before=");
+    expect(location).not.toContain("q=");
+    expect(
+      screen.queryByRole("button", { name: /Remove Priority/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Remove Life area/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Remove Goal/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Remove Due/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Remove Search/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Search tasks")).toHaveValue("");
+  });
 });
 
-describe("Tasks select mode and bulk bar", () => {
+describe("Tasks first-class selection and bulk bar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listGoals).mockResolvedValue([goal()]);
@@ -777,15 +845,7 @@ describe("Tasks select mode and bulk bar", () => {
     ];
   }
 
-  async function selectTwo() {
-    fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    const boxes = screen.getAllByRole("checkbox");
-    expect(boxes).toHaveLength(2);
-    fireEvent.click(boxes[0]);
-    fireEvent.click(boxes[1]);
-  }
-
-  it("reveals a checkbox per card in select mode and counts the selection", async () => {
+  it("shows filter scope, then switches to selection scope on a tick", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -793,18 +853,67 @@ describe("Tasks select mode and bulk bar", () => {
     renderPageWithSpine(vi.fn(async () => ({ status: "executed" })));
     await screen.findByText("First task");
 
-    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.getByText("All 2 matching")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /act on all/i }),
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Select" }));
-
-    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select First task" }),
+    );
     expect(screen.getByText("1 selected")).toBeVisible();
-    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    expect(
+      screen.getByRole("button", { name: "Act on all 2 matching" }),
+    ).toBeVisible();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select Second task" }),
+    );
     expect(screen.getByText("2 selected")).toBeVisible();
   });
 
-  it("bulk-completes the selected tasks through the list capability", async () => {
+  it("switches back to filter scope without invoking from the scope button", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderPageWithSpine(invokeAction, "/tasks?priority=2&q=retro");
+    await screen.findByText("First task");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select First task" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Act on all 2 matching" }),
+    );
+
+    expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
+    expect(screen.getByText("All 2 matching")).toBeVisible();
+    expect(invokeAction).not.toHaveBeenCalled();
+  });
+
+  it("invokes the capability over the current filter when nothing is ticked", async () => {
+    vi.mocked(listWeekTasks).mockResolvedValue({
+      data: twoTasks(),
+      total: null,
+    });
+    const invokeAction = vi.fn(async () => ({ status: "executed" }));
+    renderPageWithSpine(invokeAction, "/tasks?priority=2&q=retro");
+    await screen.findByText("First task");
+
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "tasks.list",
+        "bulk_complete",
+        { priority: 2, query: "retro" },
+      ),
+    );
+  });
+
+  it("bulk-completes the ticked tasks through the list capability", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -813,7 +922,12 @@ describe("Tasks select mode and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    await selectTwo();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select First task" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select Second task" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Complete" }));
 
     await waitFor(() =>
@@ -823,7 +937,7 @@ describe("Tasks select mode and bulk bar", () => {
     );
   });
 
-  it("bulk-sets the priority with set_priority", async () => {
+  it("bulk-sets the priority with set_priority on the ticked tasks", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -832,7 +946,12 @@ describe("Tasks select mode and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    await selectTwo();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select First task" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select Second task" }),
+    );
     const bulkBar = within(
       screen.getByRole("toolbar", { name: "Bulk actions" }),
     );
@@ -847,7 +966,7 @@ describe("Tasks select mode and bulk bar", () => {
     );
   });
 
-  it("bulk-sets the life area with set_life_area", async () => {
+  it("bulk-sets the life area with set_life_area on the ticked tasks", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -856,7 +975,9 @@ describe("Tasks select mode and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    await selectTwo();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select First task" }),
+    );
     const bulkBar = within(
       screen.getByRole("toolbar", { name: "Bulk actions" }),
     );
@@ -865,13 +986,13 @@ describe("Tasks select mode and bulk bar", () => {
 
     await waitFor(() =>
       expect(invokeAction).toHaveBeenCalledWith("tasks.list", "bulk_update", {
-        ids: ["task-1", "task-2"],
+        ids: ["task-1"],
         set_life_area: "personal",
       }),
     );
   });
 
-  it("surfaces the pending confirmation for a destructive bulk delete", async () => {
+  it("keeps the selection and surfaces the pending delete confirmation", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -883,20 +1004,23 @@ describe("Tasks select mode and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    await selectTwo();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select First task" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
       expect(invokeAction).toHaveBeenCalledWith("tasks.list", "bulk_delete", {
-        ids: ["task-1", "task-2"],
+        ids: ["task-1"],
       }),
     );
     expect(
       await screen.findByText(/confirm the delete in the panel/i),
     ).toBeVisible();
+    expect(screen.getByText("1 selected")).toBeVisible();
   });
 
-  it("clearing the selection dismisses the bar and leaves the tasks", async () => {
+  it("clearing the selection returns the bar to filter scope and leaves the tasks", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -905,12 +1029,18 @@ describe("Tasks select mode and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    await selectTwo();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select First task" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select Second task" }),
+    );
     expect(screen.getByText("2 selected")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
 
     expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
+    expect(screen.getByText("All 2 matching")).toBeVisible();
     expect(screen.getByText("First task")).toBeVisible();
     expect(screen.getByText("Second task")).toBeVisible();
     expect(invokeAction).not.toHaveBeenCalled();
@@ -931,11 +1061,8 @@ describe("Tasks select mode and bulk bar", () => {
     renderPageWithSpine(invokeAction, "/tasks?view=board");
     await screen.findByText("Board one");
 
-    fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    const boxes = screen.getAllByRole("checkbox");
-    expect(boxes).toHaveLength(2);
-    fireEvent.click(boxes[0]);
-    fireEvent.click(boxes[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Select Board one" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select Board two" }));
     fireEvent.click(screen.getByRole("button", { name: "Complete" }));
 
     await waitFor(() =>
