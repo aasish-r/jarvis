@@ -50,12 +50,8 @@ function deferPresets(): Preset[] {
 }
 
 interface Props {
-  /** How many tasks are ticked; the bar shows this live. */
+  /** How many tasks are ticked; the bar shows this live and acts on exactly them. */
   selectedCount: number;
-  /** How many tasks the current Task Filter matches; null when unknown. */
-  matchCount: number | null;
-  /** Switch scope to the current filter by clearing the ticked tasks. */
-  onActOnAll: () => void;
   /** Invoke one verb, optionally carrying its value. */
   onAction: (verb: BulkVerb, value?: string | number | null) => void;
   /** Drop the ticked selection. */
@@ -64,22 +60,14 @@ interface Props {
 
 /**
  * The floating bulk action bar for the Tasks screen. Dark, anchored
- * bottom-center on wide screens and full-width on mobile (where the Board is
- * hidden and Week is the selection surface). The verbs follow the scope: the
- * ticked tasks when any are selected, otherwise the current Task Filter (all
- * matching). The leading control names that scope — a scope switch back to the
- * filter while tasks are ticked, and a plain label once already there. Purely
- * presentational: the page owns the selection and routes each verb to the shared
- * bulk Capabilities. Value verbs open a small menu so the value is chosen before
- * invoking.
+ * bottom-center on wide screens and full-width on mobile. It appears only while
+ * tasks are ticked and every verb acts on exactly that selection, so the target
+ * set is never ambiguous; "Select all" lives in the filter bar where the result
+ * count is. Purely presentational: the page owns the selection and routes each
+ * verb to the shared bulk Capabilities. Value verbs open a small menu so the
+ * value is chosen before invoking.
  */
-export function BulkActionBar({
-  selectedCount,
-  matchCount,
-  onActOnAll,
-  onAction,
-  onClear,
-}: Props) {
+export function BulkActionBar({ selectedCount, onAction, onClear }: Props) {
   const [menu, setMenu] = useState<MenuId | null>(null);
   const rescheduleRef = useRef<HTMLButtonElement>(null);
   const deferRef = useRef<HTMLButtonElement>(null);
@@ -100,28 +88,12 @@ export function BulkActionBar({
         aria-label="Bulk actions"
         className="flex w-full flex-wrap items-center justify-center gap-1 rounded-lg bg-bg-button-primary px-2 py-2 text-text-oncard-dark shadow-floating sm:w-auto sm:flex-nowrap sm:px-3"
       >
-        {selectedCount > 0 ? (
-          <>
-            <Button
-              variant="gold-outline"
-              size="sm"
-              disabled={matchCount === null || matchCount === 0}
-              onClick={onActOnAll}
-            >
-              Act on all {matchCount ?? 0} matching
-            </Button>
-            <span
-              aria-live="polite"
-              className="mx-1 whitespace-nowrap px-1 text-label text-text-oncard-dark"
-            >
-              {selectedCount} selected
-            </span>
-          </>
-        ) : (
-          <span className="mx-1 whitespace-nowrap px-1 text-label text-text-oncard-dark">
-            All {matchCount ?? 0} matching
-          </span>
-        )}
+        <span
+          aria-live="polite"
+          className="mx-1 whitespace-nowrap px-1 text-label text-text-oncard-dark"
+        >
+          {selectedCount} selected
+        </span>
         <Button
           variant="on-dark"
           size="sm"

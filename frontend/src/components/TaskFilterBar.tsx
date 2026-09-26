@@ -54,6 +54,10 @@ interface Props {
   activeFilters?: ActiveTaskFilter[];
   /** Clear every filter and the held sentence, without re-parsing. */
   onClearAll?: () => void;
+  /** Select every shown task, or drop them all once all are selected. */
+  onSelectAll?: () => void;
+  /** True when every shown task is already selected. */
+  allSelected?: boolean;
   /** Reused controls (goal select, life-area chips) rendered beside priority. */
   children?: ReactNode;
 }
@@ -82,6 +86,8 @@ export function TaskFilterBar({
   total,
   activeFilters = [],
   onClearAll,
+  onSelectAll,
+  allSelected = false,
   children,
 }: Props) {
   const [priorityOpen, setPriorityOpen] = useState(false);
@@ -177,6 +183,11 @@ export function TaskFilterBar({
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
           <Text variant="label">{countLabel}</Text>
+          {onSelectAll && (
+            <Button variant="text" size="sm" onClick={onSelectAll}>
+              {allSelected ? "Deselect all" : "Select all"}
+            </Button>
+          )}
           {onClearAll && (
             <Button variant="text" size="sm" onClick={onClearAll}>
               Clear all

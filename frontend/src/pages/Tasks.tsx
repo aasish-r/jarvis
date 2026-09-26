@@ -205,13 +205,6 @@ export function Tasks() {
     debouncedSearch,
   ]);
 
-  // A Capability's `TaskFilter` names text `query` (the HTTP read calls it `q`);
-  // everything else already matches the URL params.
-  const capabilityFilter = useMemo(() => {
-    const { q, ...rest } = taskFilter;
-    return { ...rest, ...(q ? { query: q } : {}) };
-  }, [taskFilter]);
-
   const {
     tasks,
     total: weekTotal,
@@ -284,6 +277,17 @@ export function Tasks() {
       );
     return Object.values(tasksByDay).reduce((sum, day) => sum + day.length, 0);
   }, [isBoard, board, tasksByDay]);
+
+  // The ids this view renders, so "Select all" targets exactly what the user
+  // can see rather than the whole filter server-side.
+  const shownTaskIds = useMemo(() => {
+    if (isBoard) return Object.values(board).flat().map((task) => task.id);
+    return Object.values(tasksByDay).flat().map((task) => task.id);
+  }, [isBoard, board, tasksByDay]);
+
+  const allShownSelected =
+    shownTaskIds.length > 0 &&
+    shownTaskIds.every((id) => selectedIds.has(id));
 
   const dueRange: DateRange = { after: dueAfter, before: dueBefore };
   const scheduledRange: DateRange = {
@@ -371,20 +375,20 @@ export function Tasks() {
     setSelectedIds(new Set());
   }
 
+  /** Select every task this view shows, or drop them all once all are ticked. */
+  function toggleSelectAll() {
+    if (allShownSelected) clearSelection();
+    else setSelectedIds(new Set(shownTaskIds));
+  }
+
   /**
-   * Route a bulk verb through the current view's allowlisted Capability. The
-   * scope follows the selection: the ticked ids when any are ticked, otherwise
-   * the current Task Filter so the server resolves every match. Non-destructive
-   * verbs auto-apply and clear the selection; a destructive delete returns
-   * `pending`, so the bar keeps the selection and the notice shows the
-   * confirmation prompt.
+   * Route a bulk verb through the current view's allowlisted Capability, acting
+   * on exactly the ticked tasks. Non-destructive verbs auto-apply and clear the
+   * selection; a destructive delete returns `pending`, so the bar keeps the
+   * selection and the notice shows the confirmation prompt.
    */
   async function runBulkAction(verb: BulkVerb, value?: string | number | null) {
-    const ids = [...selectedIds];
-    const params =
-      ids.length > 0
-        ? { ids, ...verbParams(verb, value) }
-        : { ...capabilityFilter, ...verbParams(verb, value) };
+    const params = { ids: [...selectedIds], ...verbParams(verb, value) };
     const actionId = BULK_ACTIONS[verb];
     try {
       const result = await invoke(actionId, actionId, params);
@@ -560,9 +564,8 @@ export function Tasks() {
     [reschedule, schedule, tasksByDay, unschedule],
   );
 
-  // The bar is present whenever a verb has something to act on: a ticked
-  // selection, or a Task Filter that matches at least one task.
-  const showBulkBar = selectedIds.size > 0 || shownCount > 0;
+  // The bar is present only while tasks are ticked, and acts on exactly them.
+  const showBulkBar = selectedIds.size > 0;
 
   return (
     <TasksWorkspaceProvider openTaskDetail={setDetailTask}>
@@ -620,6 +623,8 @@ export function Tasks() {
             total={isBoard ? boardTotal : weekTotal}
             activeFilters={activeFilters}
             onClearAll={clearAll}
+            onSelectAll={shownTaskIds.length > 0 ? toggleSelectAll : undefined}
+            allSelected={allShownSelected}
           >
             {([null, "work", "personal"] as const).map((area) => (
               <button
@@ -704,8 +709,6 @@ export function Tasks() {
           {showBulkBar && (
             <BulkActionBar
               selectedCount={selectedIds.size}
-              matchCount={shownCount}
-              onActOnAll={clearSelection}
               onAction={(verb, value) => void runBulkAction(verb, value)}
               onClear={clearSelection}
             />

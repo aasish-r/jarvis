@@ -6,70 +6,31 @@ import { addDays, todayLocalIso } from "../../lib/dates";
 function renderBar(
   overrides: Partial<Parameters<typeof BulkActionBar>[0]> = {},
 ) {
-  const onActOnAll = vi.fn();
   const onAction = vi.fn();
   const onClear = vi.fn();
   render(
     <BulkActionBar
       selectedCount={2}
-      matchCount={16}
-      onActOnAll={onActOnAll}
       onAction={onAction}
       onClear={onClear}
       {...overrides}
     />,
   );
-  return { onActOnAll, onAction, onClear };
+  return { onAction, onClear };
 }
 
-describe("BulkActionBar scope lead", () => {
-  it("shows the scope switch only while tasks are ticked", () => {
-    renderBar({ selectedCount: 2, matchCount: 16 });
-
-    expect(
-      screen.getByRole("button", { name: "Act on all 16 matching" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("All 16 matching")).not.toBeInTheDocument();
-  });
-
-  it("switches scope by clearing the selection without invoking a verb", () => {
-    const { onActOnAll, onAction } = renderBar({
-      selectedCount: 2,
-      matchCount: 16,
-    });
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Act on all 16 matching" }),
-    );
-
-    expect(onActOnAll).toHaveBeenCalledTimes(1);
-    expect(onAction).not.toHaveBeenCalled();
-  });
-
-  it("shows All N matching, with no scope button, when nothing is ticked", () => {
-    renderBar({ selectedCount: 0, matchCount: 16 });
-
-    expect(screen.queryByRole("button", { name: /act on all/i })).toBeNull();
-    expect(screen.getByText("All 16 matching")).toBeInTheDocument();
-    expect(screen.queryByText("0 selected")).not.toBeInTheDocument();
-  });
-
-  it("disables the lead when matchCount is unknown", () => {
-    renderBar({ matchCount: null });
-
-    expect(screen.getByRole("button", { name: /act on all/i })).toBeDisabled();
-  });
-
-  it("disables the lead when no tasks match", () => {
-    renderBar({ matchCount: 0 });
-
-    expect(screen.getByRole("button", { name: /act on all/i })).toBeDisabled();
-  });
-
+describe("BulkActionBar selection lead", () => {
   it("shows the live selected count", () => {
     renderBar({ selectedCount: 3 });
 
     expect(screen.getByText("3 selected")).toBeInTheDocument();
+  });
+
+  it("offers no act-on-all scope control", () => {
+    renderBar({ selectedCount: 2 });
+
+    expect(screen.queryByRole("button", { name: /act on all/i })).toBeNull();
+    expect(screen.queryByText(/matching/i)).toBeNull();
   });
 });
 
