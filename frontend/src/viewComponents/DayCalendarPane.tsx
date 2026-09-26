@@ -113,14 +113,6 @@ export function DayCalendarPane({
         await invalidate();
         return;
       }
-      if (result.status === "blocked") {
-        showToast({
-          message: result.message ?? "That slot can't be completed.",
-          tone: "danger",
-        });
-        await invalidate();
-        return;
-      }
       const output = (result.output ?? {}) as {
         summary?: unknown;
         milestone?: unknown;
@@ -155,17 +147,9 @@ export function DayCalendarPane({
         : prev,
     );
     try {
-      const result = await viewActions.invokeAction(componentId, "uncomplete", {
+      await viewActions.invokeAction(componentId, "uncomplete", {
         block_id: blockId,
       });
-      if (result.status === "blocked") {
-        showToast({
-          message: result.message ?? "That slot can't be reopened.",
-          tone: "danger",
-        });
-        await invalidate();
-        return;
-      }
       await invalidate();
       showToast({ message: "Reopened — back to planned." });
     } catch {
@@ -193,16 +177,10 @@ export function DayCalendarPane({
         : prev,
     );
     try {
-      const result = await viewActions.invokeAction(componentId, "update_slot", {
+      await viewActions.invokeAction(componentId, "update_slot", {
         block_id: blockId,
         ...next,
       });
-      if (result.status === "blocked") {
-        showToast({
-          message: result.message ?? "That change isn't allowed.",
-          tone: "danger",
-        });
-      }
     } catch {
       showToast({
         message: "Couldn't move that slot. Try again.",
@@ -224,13 +202,6 @@ export function DayCalendarPane({
         showToast({ message: "Confirm in the panel to remove it." });
         return;
       }
-      if (result.status === "blocked") {
-        showToast({
-          message: result.message ?? "That slot can't be removed.",
-          tone: "danger",
-        });
-        return;
-      }
       await invalidate();
     } catch {
       showToast({
@@ -243,16 +214,9 @@ export function DayCalendarPane({
   async function handleFinishFocus(blockId: string) {
     if (!viewActions || !componentId || !actions?.finish_focus) return;
     try {
-      const result = await viewActions.invokeAction(componentId, "finish_focus", {
+      await viewActions.invokeAction(componentId, "finish_focus", {
         block_id: blockId,
       });
-      if (result.status === "blocked") {
-        showToast({
-          message: result.message ?? "No focus session is running.",
-          tone: "danger",
-        });
-        return;
-      }
       await invalidate();
     } catch {
       showToast({

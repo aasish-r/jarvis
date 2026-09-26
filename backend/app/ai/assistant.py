@@ -31,7 +31,6 @@ from app.domains.conversation.service import (
     list_messages,
 )
 from app.domains.limitations.service import record_limitation
-from app.domains.settings.service import get_or_create as get_or_create_settings
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +59,9 @@ ASSISTANT_SYSTEM_PROMPT = (
     "do that yet. Never invent a tool or pretend you did something you could not. "
     "Some tools change the user's data: a tool result with status 'pending_confirmation' "
     "means the action is waiting for the user to approve it in the confirmation card, so "
-    "ask them to confirm rather than saying it is done; a 'blocked' result means the user "
-    "has destructive actions turned off. When a tool reports a change it made, tell the "
-    "user concretely what changed. When a request is ambiguous or a required detail is "
+    "ask them to confirm rather than saying it is done. When a tool reports a change it "
+    "made, tell the user concretely what changed. When a request is ambiguous or a "
+    "required detail is "
     "missing, ask exactly one short follow-up question and then stop; never invent values, "
     "especially nutrition numbers. If a tool result has needs_clarification true, nothing "
     "was saved: ask the user the question it returned and do not say the item was logged, "
@@ -190,7 +189,6 @@ async def _execute_capability(
     db: AsyncSession,
     user_id: str,
     conversation_id: str,
-    allow_destructive: bool,
     call: ToolCall,
 ):
     """Route one tool call through the trust spine.
@@ -210,7 +208,6 @@ async def _execute_capability(
             conversation_id=conversation_id,
             capability=capability,
             params=params,
-            allow_destructive=allow_destructive,
         )
         return outcome, None
     except Exception as exc:
@@ -321,9 +318,6 @@ async def stream_turn(
     await append_message(db, conversation.id, "user", message)
     yield AssistantEvent("thinking")
 
-    user_settings = await get_or_create_settings(db, user_id)
-    allow_destructive = user_settings.allow_destructive_actions
-
     history = await list_messages(db, conversation.id)
     chat_messages = _to_chat_messages(history)
     system_prompt = _system_prompt_for(await local_now(db, user_id))
@@ -382,7 +376,6 @@ async def stream_turn(
                     db,
                     user_id,
                     conversation.id,
-                    allow_destructive,
                     call,
                 )
                 if error is not None:
@@ -401,9 +394,7 @@ async def stream_turn(
                     )
                     continue
 
-                if outcome.outcome is trust.TrustOutcome.blocked:
-                    tool_content = {"status": "blocked", "error": outcome.message}
-                elif outcome.outcome is trust.TrustOutcome.noop:
+                if outcome.outcome is trust.TrustOutcome.noop:
                     # Nothing matched, so there is no confirmation to show; the
                     # model is told so it can report the count instead of
                     # claiming a change.

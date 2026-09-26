@@ -89,9 +89,8 @@ def test_low_risk_input_excludes_impactful_settings():
     low_risk_fields = set(UpdateSettingsInput.model_fields)
     impactful_fields = set(UpdateImpactfulSettingsInput.model_fields)
 
-    assert "allow_destructive_actions" not in low_risk_fields
     assert "telegram_chat_id" not in low_risk_fields
-    assert {"allow_destructive_actions", "telegram_chat_id"} <= impactful_fields
+    assert "telegram_chat_id" in impactful_fields
 
 
 async def test_read_settings_capability_returns_settings_preferences_and_profile(db, sample_user):
@@ -152,17 +151,17 @@ async def test_update_settings_capability_offers_undo_that_restores_preferences(
     assert sample_user.preferences == {"theme": "light", "density": "cozy"}
 
 
-async def test_update_impactful_settings_capability_applies_destructive_settings(db, sample_user):
+async def test_update_impactful_settings_capability_applies_integration_settings(db, sample_user):
     capability = build_default_registry().get("settings.update_impactful")
 
     result = await capability.run(
         CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
-        UpdateImpactfulSettingsInput(allow_destructive_actions=True),
+        UpdateImpactfulSettingsInput(telegram_chat_id="12345"),
     )
 
     settings = await get_or_create(db, sample_user.id)
-    assert settings.allow_destructive_actions is True
-    assert "destructive" in result.output["summary"].lower()
+    assert settings.telegram_chat_id == "12345"
+    assert "telegram" in result.output["summary"].lower()
     assert result.undo is None
 
 
@@ -193,20 +192,16 @@ async def test_turn_auto_applies_low_risk_setting_and_reports_the_change(db, sam
 
 
 async def test_turn_stages_an_impactful_setting_change_for_confirmation(db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
-    await db.flush()
-
-    llm = ToolCallThenEchoLLM("settings__update_impactful", {"allow_destructive_actions": False})
+    llm = ToolCallThenEchoLLM("settings__update_impactful", {"telegram_chat_id": "999"})
     events = await _turn(db, sample_user.id, llm)
 
-    still_on = await get_or_create(db, sample_user.id)
-    assert still_on.allow_destructive_actions is True
+    still_unlinked = await get_or_create(db, sample_user.id)
+    assert still_unlinked.telegram_chat_id is None
 
     confirmations = [event for event in events if event.type == "confirmation"]
     assert len(confirmations) == 1
     assert confirmations[0].view.component_id == "assistant.confirmation"
-    assert "destructive" in confirmations[0].view.params["summary"].lower()
+    assert "telegram" in confirmations[0].view.params["summary"].lower()
 
     pending = (
         (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
@@ -218,11 +213,7 @@ async def test_turn_stages_an_impactful_setting_change_for_confirmation(db, samp
 
 
 async def test_approved_impactful_setting_change_is_applied(client, db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
-    await db.flush()
-
-    llm = ToolCallThenEchoLLM("settings__update_impactful", {"allow_destructive_actions": False})
+    llm = ToolCallThenEchoLLM("settings__update_impactful", {"telegram_chat_id": "999"})
     await _turn(db, sample_user.id, llm)
     pending = (
         (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
@@ -236,8 +227,9 @@ async def test_approved_impactful_setting_change_is_applied(client, db, sample_u
     )
 
     assert response.status_code == 200
+    settings = await get_or_create(db, sample_user.id)
     await db.refresh(settings)
-    assert settings.allow_destructive_actions is False
+    assert settings.telegram_chat_id == "999"
 
 
 async def test_undo_route_restores_a_low_risk_setting_change(client, db, sample_user):
@@ -258,22 +250,6 @@ async def test_undo_route_restores_a_low_risk_setting_change(client, db, sample_
     settings = await get_or_create(db, sample_user.id)
     await db.refresh(settings)
     assert settings.push_level == 3
-
-
-async def test_turn_blocks_impactful_change_when_destructive_actions_disabled(db, sample_user):
-    # default: allow_destructive_actions is False
-    llm = ToolCallThenEchoLLM("settings__update_impactful", {"allow_destructive_actions": True})
-    events = await _turn(db, sample_user.id, llm)
-
-    settings = await get_or_create(db, sample_user.id)
-    assert settings.allow_destructive_actions is False
-    assert [event for event in events if event.type == "confirmation"] == []
-    pending = (
-        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
-        .scalars()
-        .all()
-    )
-    assert pending == []
 
 
 async def test_read_settings_is_user_scoped(db, sample_user):

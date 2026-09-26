@@ -22,7 +22,7 @@ export interface ViewReference {
 }
 
 export interface InvokeActionResult {
-  status: "executed" | "pending" | "blocked" | string;
+  status: "executed" | "pending" | string;
   pending_action_id?: string | null;
   message_id?: string | null;
   views?: ViewReference[];

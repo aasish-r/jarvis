@@ -6,9 +6,10 @@ its invocation routes:
 - ``read`` runs freely.
 - ``write`` auto-applies and, when it declares an ``UndoSpec``, is recorded so
   the user can undo it from the Conversation.
-- ``destructive`` is refused unless the user has enabled destructive actions,
-  in which case it is staged as a persisted ``PendingAction`` and only runs on
-  approval.
+- ``destructive`` is always staged as a persisted ``PendingAction`` and only
+  runs on the user's explicit approval. There is no global permission switch:
+  the confirmation card is the guardrail, and an approved action records an
+  undo when it declares one.
 
 Every write/destructive execution is recorded in the AI audit log. The atomic
 pending-action consume pattern is inherited from the Telegram flow.
@@ -39,7 +40,6 @@ logger = logging.getLogger(__name__)
 class TrustOutcome(enum.StrEnum):
     executed = "executed"
     staged = "staged"
-    blocked = "blocked"
     noop = "noop"
     """A staged action's predicate matched nothing, so nothing was staged."""
 
@@ -126,17 +126,9 @@ async def execute(
     conversation_id: str | None,
     capability: Capability,
     params,
-    allow_destructive: bool,
 ) -> TrustResult:
     """Route one Capability invocation through its permission scope."""
     if capability.permission_scope is PermissionScope.destructive:
-        if not allow_destructive:
-            message = (
-                f"'{capability.name}' is a destructive action and destructive "
-                "actions are turned off in settings, so it was not performed."
-            )
-            logger.info("Destructive capability blocked user=%s cap=%s", user_id, capability.name)
-            return TrustResult(TrustOutcome.blocked, message=message)
         summary: str
         if capability.preview is not None:
             context = CapabilityContext(db=db, user_id=user_id, today=await today(db, user_id))

@@ -2,10 +2,9 @@
 
 Drives `stream_turn` with a scripted model and the real Capability registry
 against the real test database, asserting the observable effects: a reversible
-write applies (and is undoable), a destructive write stages a pending action
-instead of executing, and a destructive write is refused when the user has not
-opted in. The approval/rejection/undo routes are exercised through the HTTP
-client.
+write applies (and is undoable), and a destructive write stages a pending action
+instead of executing. The approval/rejection/undo routes are exercised through
+the HTTP client.
 """
 
 from datetime import date
@@ -28,7 +27,6 @@ from app.ai.llm import ChatChunk, ToolCall
 from app.core.auth.service import create_token
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
 from app.domains.audit.models import AiAuditLog
-from app.domains.settings.service import get_or_create
 from app.domains.tasks.models import Task
 from app.domains.tasks.service import get_task, list_tasks
 
@@ -98,8 +96,6 @@ async def test_turn_applies_a_reversible_write_and_records_it(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_turn_stages_a_destructive_write_instead_of_executing(db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     task = Task(user_id=sample_user.id, title="Delete me", status="confirmed")
     db.add(task)
     await db.flush()
@@ -126,31 +122,7 @@ async def test_turn_stages_a_destructive_write_instead_of_executing(db, sample_u
 
 
 @pytest.mark.asyncio
-async def test_turn_refuses_a_destructive_write_when_not_allowed(db, sample_user):
-    task = Task(user_id=sample_user.id, title="Keep me", status="confirmed")
-    db.add(task)
-    await db.flush()
-
-    llm = ToolCallingLLM("tasks__delete", {"task_id": task.id})
-    events = await _turn(db, sample_user.id, llm)
-
-    assert await db.get(Task, task.id) is not None
-    pending = (
-        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
-        .scalars()
-        .all()
-    )
-    assert pending == []
-    assert [e for e in events if e.type == "confirmation"] == []
-    # The model is told the action was refused rather than executed.
-    tool_messages = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
-    assert tool_messages and "destructive" in tool_messages[-1]["content"].lower()
-
-
-@pytest.mark.asyncio
 async def test_destructive_confirmation_approval_executes_and_discards(client, db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     task = Task(user_id=sample_user.id, title="Delete through approval", status="confirmed")
     db.add(task)
     await db.flush()
@@ -192,8 +164,6 @@ async def test_destructive_confirmation_approval_executes_and_discards(client, d
 
 @pytest.mark.asyncio
 async def test_approved_delete_can_be_undone(client, db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     task = Task(user_id=sample_user.id, title="Bring me back", status="confirmed")
     db.add(task)
     await db.flush()
@@ -229,8 +199,6 @@ async def test_approved_delete_can_be_undone(client, db, sample_user):
 
 @pytest.mark.asyncio
 async def test_destructive_confirmation_rejection_discards(client, db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     task = Task(user_id=sample_user.id, title="Keep through rejection", status="confirmed")
     db.add(task)
     await db.flush()
@@ -480,8 +448,6 @@ async def _assistant_actions(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_turn_stages_one_bulk_delete_pending_with_count_and_criteria(db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     db.add_all(
         [
             Task(user_id=sample_user.id, title="A", status="confirmed", life_area="work"),
@@ -510,8 +476,6 @@ async def test_turn_stages_one_bulk_delete_pending_with_count_and_criteria(db, s
 async def test_approved_bulk_delete_soft_deletes_exactly_the_matches_and_offers_batch_undo(
     client, db, sample_user
 ):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     a = Task(user_id=sample_user.id, title="A", status="confirmed", life_area="work")
     b = Task(user_id=sample_user.id, title="B", status="confirmed", life_area="work")
     c = Task(user_id=sample_user.id, title="C", status="confirmed", life_area="personal")
@@ -547,8 +511,6 @@ async def test_approved_bulk_delete_soft_deletes_exactly_the_matches_and_offers_
 
 @pytest.mark.asyncio
 async def test_rejected_bulk_delete_leaves_every_task_untouched(client, db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     a = Task(user_id=sample_user.id, title="A", status="confirmed", life_area="work")
     db.add(a)
     await db.flush()
@@ -568,8 +530,6 @@ async def test_rejected_bulk_delete_leaves_every_task_untouched(client, db, samp
 
 @pytest.mark.asyncio
 async def test_bulk_delete_with_no_matches_is_reported_not_staged(db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     db.add(Task(user_id=sample_user.id, title="Only", status="confirmed", life_area="personal"))
     await db.flush()
 
@@ -583,7 +543,7 @@ async def test_bulk_delete_with_no_matches_is_reported_not_staged(db, sample_use
 
 
 @pytest.mark.asyncio
-async def test_bulk_delete_is_blocked_when_destructive_actions_are_off(db, sample_user):
+async def test_bulk_delete_stages_a_confirmation_without_any_settings(db, sample_user):
     a = Task(user_id=sample_user.id, title="Keep", status="confirmed", life_area="work")
     db.add(a)
     await db.flush()
@@ -591,11 +551,12 @@ async def test_bulk_delete_is_blocked_when_destructive_actions_are_off(db, sampl
     llm = ToolCallingLLM("tasks__bulk_delete", {"life_area": "work"})
     events = await _turn(db, sample_user.id, llm)
 
+    # Nothing is deleted and the action is staged for the user to approve.
     assert await get_task(db, sample_user.id, a.id) is not None
-    assert await _pending_rows(db, sample_user) == []
-    assert [e for e in events if e.type == "confirmation"] == []
-    tool_messages = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
-    assert "destructive" in tool_messages[-1]["content"].lower()
+    pending = await _pending_rows(db, sample_user)
+    assert len(pending) == 1
+    assert pending[0].capability_name == "tasks.bulk_delete"
+    assert len([e for e in events if e.type == "confirmation"]) == 1
 
 
 @pytest.mark.asyncio
@@ -630,8 +591,6 @@ async def test_view_component_bulk_complete_invokes_through_the_action_path(
 async def test_view_component_bulk_delete_stages_and_approves_through_the_action_path(
     client, db, sample_user
 ):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     a = Task(user_id=sample_user.id, title="A", status="confirmed")
     b = Task(user_id=sample_user.id, title="B", status="confirmed")
     db.add_all([a, b])

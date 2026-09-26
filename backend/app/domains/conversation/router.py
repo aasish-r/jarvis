@@ -40,7 +40,6 @@ from app.domains.conversation.service import (
     list_messages,
 )
 from app.domains.planner.service import get_session_feedback, get_slot
-from app.domains.settings.service import get_or_create as get_or_create_settings
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +241,6 @@ async def invoke_action_route(
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail="Invalid action parameters") from exc
 
-    user_settings = await get_or_create_settings(db, current_user.id)
     conversation = await get_or_create_active(db, current_user.id)
     outcome = await trust.execute(
         db,
@@ -250,11 +248,7 @@ async def invoke_action_route(
         conversation_id=conversation.id,
         capability=capability,
         params=params,
-        allow_destructive=user_settings.allow_destructive_actions,
     )
-
-    if outcome.outcome is trust.TrustOutcome.blocked:
-        return InvokeActionResponse(status="blocked", message=outcome.message)
 
     if outcome.outcome is trust.TrustOutcome.noop:
         # A destructive predicate matched nothing; report it rather than opening
