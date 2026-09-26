@@ -109,10 +109,6 @@ export function SessionResolutionView({
       missed_reason: submission.missed_reason,
       note: submission.note,
     });
-    if (result.status === "blocked") {
-      setError(result.message || "That action is unavailable right now.");
-      return;
-    }
     if (result.status === "pending") {
       setError("Confirm this in the panel to finish.");
       return;

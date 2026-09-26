@@ -24,10 +24,10 @@ interface UseSlotCompletionArgs {
 
 /**
  * Owns the "a slot is done" behaviour. Marking a block complete routes through
- * the View Component action when a trust spine is present (confirmation or
- * blocked outcomes included) and falls back to the direct slot mutation
- * otherwise. Finishing a focus session opens the same finished-slot editor and
- * optional check-in, so both paths live here.
+ * the View Component action when a trust spine is present (a confirmation
+ * outcome included) and falls back to the direct slot mutation otherwise.
+ * Finishing a focus session opens the same finished-slot editor and optional
+ * check-in, so both paths live here.
  */
 export function useSlotCompletion({
   selectedDate,
@@ -55,13 +55,6 @@ export function useSlotCompletion({
           );
           if (result.status === "pending") {
             showToast?.({ message: "Confirm this in the panel to finish." });
-            return;
-          }
-          if (result.status === "blocked") {
-            showToast?.({
-              message: result.message || "That slot can't be completed.",
-              tone: "danger",
-            });
             return;
           }
           const output = (result.output ?? {}) as Partial<CompletionOut>;

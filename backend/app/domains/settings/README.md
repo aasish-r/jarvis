@@ -1,6 +1,6 @@
 # Settings domain
 
-Owns per-user preferences — push level, enabled Widgets, planner setup, destructive-action permission — and the Telegram link state. This README is the living record of what the domain does; update it when behavior changes.
+Owns per-user preferences — push level, enabled Widgets, planner setup — and the Telegram link state. This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
@@ -14,7 +14,7 @@ Owns per-user preferences — push level, enabled Widgets, planner setup, destru
 - Exactly one `UserSettings` row per user (`user_id` unique); `get_or_create` lazily creates it with defaults.
 - `push_level` defaults to `3` and the update schema constrains it to `1..5`.
 - `enabled_widgets` defaults to `["yesterday", "open_loops", "body_today", "week_question"]`.
-- `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`; `allow_destructive_actions` defaults to `False`.
+- `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`.
 - `telegram_chat_id` is nullable but unique (`uq_user_settings_telegram_chat_id`).
 
 ## Endpoints (`/api/settings`)
@@ -28,12 +28,10 @@ Owns per-user preferences — push level, enabled Widgets, planner setup, destru
 
 - Every `update_settings` write declares the `settings` Effect through `write_effect` (ADR-0007); the unlink route goes through it, and the link route declares it inside `begin_telegram_link`.
 - `telegram_linked` is derived in the response (`bool(telegram_chat_id)`), not a stored column.
-- `allow_destructive_actions` is read by the Conversation invoke path (`trust.execute(..., allow_destructive=...)`) to decide auto-apply vs staging.
 
 ## Frontend
 
 - `frontend/src/pages/Settings.tsx`, `frontend/src/hooks/useSettings.ts`, `frontend/src/api/settings.ts`, `frontend/src/types/settings.ts`.
-- `frontend/src/components/AssistantPermissionsPanel.tsx` toggles `allow_destructive_actions` via `useSettings`.
 
 ## Tests
 

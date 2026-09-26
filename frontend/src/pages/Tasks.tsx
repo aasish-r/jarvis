@@ -249,9 +249,7 @@ export function Tasks() {
   const bulkNotice =
     pendingById.bulk_delete || deleteResult?.status === "pending"
       ? "Confirm the delete in the panel."
-      : deleteResult?.status === "blocked"
-        ? (deleteResult.message ?? "Bulk actions are turned off in settings.")
-        : null;
+      : null;
 
   const days = useMemo(
     () =>

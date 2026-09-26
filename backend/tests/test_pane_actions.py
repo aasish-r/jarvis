@@ -19,7 +19,6 @@ from app.domains.fitness.weight_models import WeightLog
 from app.domains.goals import service as goals_service
 from app.domains.guidelines import service as guidelines_service
 from app.domains.mental.models import MentalFitnessLog
-from app.domains.settings.service import get_or_create
 from app.domains.sleep.models import SleepLog
 from app.domains.tasks.models import Task
 
@@ -106,8 +105,6 @@ async def test_allowlisted_write_can_be_undone(client, db, sample_user):
 
 @pytest.mark.asyncio
 async def test_destructive_action_stages_a_pending_action(client, db, sample_user):
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     task = Task(user_id=sample_user.id, title="Delete me", status="confirmed")
     db.add(task)
     await db.flush()
@@ -134,27 +131,6 @@ async def test_destructive_action_stages_a_pending_action(client, db, sample_use
         .one()
     )
     assert pending.capability_name == "tasks.delete"
-
-
-@pytest.mark.asyncio
-async def test_destructive_action_is_blocked_when_not_allowed(client, db, sample_user):
-    task = Task(user_id=sample_user.id, title="Keep me", status="confirmed")
-    db.add(task)
-    await db.flush()
-
-    response = await _invoke(
-        client, sample_user.id, action_id="delete", params={"task_id": task.id}
-    )
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "blocked"
-    assert await db.get(Task, task.id) is not None
-    pending = (
-        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
-        .scalars()
-        .all()
-    )
-    assert pending == []
 
 
 @pytest.mark.asyncio
@@ -662,8 +638,6 @@ def test_planner_views_declare_their_allowlists():
 async def test_planner_delete_slot_action_is_destructive_and_stages(client, db, sample_user):
     from app.domains.planner.models import TimeBlock
 
-    settings = await get_or_create(db, sample_user.id)
-    settings.allow_destructive_actions = True
     block = TimeBlock(
         id="slot-1",
         user_id=sample_user.id,
