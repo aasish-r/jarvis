@@ -51,13 +51,14 @@ describe("queryKeys", () => {
     expect(queryKeys.tasks.board()).toEqual(["board"]);
   });
 
-  it("keeps idea list filters in the key", () => {
-    expect(queryKeys.ideas.list()).toEqual(["ideas"]);
-    expect(queryKeys.ideas.list({ archived: false })).toEqual([
-      "ideas",
+  it("keeps note list filters in the key", () => {
+    expect(queryKeys.notes.list()).toEqual(["notes"]);
+    expect(queryKeys.notes.list({ archived: false })).toEqual([
+      "notes",
       { archived: false },
     ]);
-    expect(queryKeys.ideas.lists()).toEqual(["ideaLists"]);
+    expect(queryKeys.notes.lists()).toEqual(["noteLists"]);
+    expect(queryKeys.notes.tags()).toEqual(["noteTags"]);
   });
 
   it("scopes the transformation calendar by goal and month", () => {

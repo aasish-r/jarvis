@@ -26,7 +26,11 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
     queryKeys.tasks.board(),
   ],
   goals: () => [queryKeys.goals()],
-  ideas: () => [queryKeys.ideas.list(), queryKeys.ideas.lists()],
+  notes: () => [
+    queryKeys.notes.list(),
+    queryKeys.notes.lists(),
+    queryKeys.notes.tags(),
+  ],
   progress: () => [queryKeys.progress.transformationCalendar()],
   fitness: () => [queryKeys.fitness.all()],
   suggestions: () => [

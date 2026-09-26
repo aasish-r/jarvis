@@ -16,7 +16,7 @@ export type PageId =
   | "journal"
   | "learnings"
   | "goals"
-  | "ideas"
+  | "notes"
   | "progress"
   | "tasks"
   | "settings"

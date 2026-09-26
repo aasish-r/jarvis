@@ -25,12 +25,12 @@ from app.domains.goals.router import router as goals_router
 from app.domains.guidelines.router import router as guidelines_router
 from app.domains.health.router import router as health_router
 from app.domains.health_connect.router import router as health_connect_router
-from app.domains.ideas.router import router as ideas_router
 from app.domains.journal.router import router as journal_router
 from app.domains.learnings.router import router as learnings_router
 from app.domains.limitations.router import router as limitations_router
 from app.domains.mental.router import router as mental_router
 from app.domains.monthly_reflections.router import router as monthly_reflections_router
+from app.domains.notes.router import router as notes_router
 from app.domains.notifications.router import router as notifications_router
 from app.domains.nutrition.router import router as nutrition_router
 from app.domains.planner.router import router as planner_router
@@ -66,7 +66,7 @@ app.add_middleware(RequestIDMiddleware)
 app.include_router(auth_router)
 app.include_router(goals_router)
 app.include_router(guidelines_router)
-app.include_router(ideas_router)
+app.include_router(notes_router)
 app.include_router(health_router)
 app.include_router(health_connect_router)
 app.include_router(tasks_router)
