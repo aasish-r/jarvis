@@ -1,7 +1,8 @@
 import { DndContext } from "@dnd-kit/core";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BoardCard } from "../components/BoardCard";
+import { TaskSelectionProvider } from "../contexts/TaskSelectionContext";
 import { taskBorder } from "../lib/taskPresentation";
 import type { TaskResponse } from "../types/tasks";
 
@@ -62,6 +63,26 @@ function findCardWrapper(container: HTMLElement): HTMLElement {
   const node = container.querySelector("[data-task-id]");
   if (!node) throw new Error("could not find BoardCard wrapper");
   return node as HTMLElement;
+}
+
+function renderCardWithSelection(
+  task: TaskResponse,
+  selectedIds: Set<string> = new Set(),
+) {
+  const onToggle = vi.fn();
+  const onOpen = vi.fn();
+  const { container } = render(
+    <DndContext>
+      <TaskSelectionProvider
+        selectedIds={selectedIds}
+        onToggle={onToggle}
+        onClear={vi.fn()}
+      >
+        <BoardCard task={task} column="in_progress" onOpen={onOpen} />
+      </TaskSelectionProvider>
+    </DndContext>,
+  );
+  return { container, onToggle, onOpen };
 }
 
 describe("BoardCard completion fade animation (Phase 6 Plan 03)", () => {
@@ -141,5 +162,57 @@ describe("BoardCard left-edge decoration (shared taskBorder)", () => {
 
     expect(taskBorder(task, { weight: "thin" })).toBe("");
     expect(findCardWrapper(container).className).not.toContain("border-l-");
+  });
+});
+
+describe("BoardCard selection", () => {
+  it("always renders a selection check, with no select mode to enter", () => {
+    renderCardWithSelection(makeTask({ title: "Pick me" }));
+
+    expect(
+      screen.getByRole("button", { name: "Select Pick me" }),
+    ).toBeInTheDocument();
+  });
+
+  it("toggles selection from the check without opening the detail", () => {
+    const task = makeTask({ id: "t-9", title: "Pick me" });
+    const { onToggle, onOpen } = renderCardWithSelection(task);
+
+    fireEvent.click(screen.getByRole("button", { name: "Select Pick me" }));
+
+    expect(onToggle).toHaveBeenCalledWith("t-9");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("marks a selected card's check as pressed", () => {
+    renderCardWithSelection(
+      makeTask({ id: "t-9", title: "Pick me" }),
+      new Set(["t-9"]),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Deselect Pick me" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps drag enabled even with items selected", () => {
+    const { container } = renderCardWithSelection(
+      makeTask({ title: "Drag me" }),
+      new Set(["t-9"]),
+    );
+
+    expect(findCardWrapper(container)).toHaveAttribute(
+      "aria-disabled",
+      "false",
+    );
+  });
+
+  it("still opens the detail on a plain card click", () => {
+    const task = makeTask({ title: "Open me" });
+    const { onOpen } = renderCardWithSelection(task);
+
+    fireEvent.click(screen.getByText("Open me"), { detail: 1 });
+
+    expect(onOpen).toHaveBeenCalledWith(task);
   });
 });

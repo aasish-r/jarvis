@@ -23,8 +23,8 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const badges = taskBadges(task);
   const badgeFor = (id: TaskBadgeId) => badges.find((badge) => badge.id === id);
 
-  const { selectable, selectedIds, toggle } = useTaskSelection();
-  const selected = selectable && selectedIds.has(task.id);
+  const { isSelected, toggle } = useTaskSelection();
+  const selected = isSelected(task.id);
 
   const {
     attributes,
@@ -36,9 +36,6 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   } = useSortable({
     id: `task-${task.id}`,
     data: { type: "scheduled", task },
-    // Selecting replaces dragging on the card: in select mode the whole row is
-    // the checkbox, so drag-to-schedule stays untouched when not selecting.
-    disabled: selectable,
   });
 
   const style: React.CSSProperties = {
@@ -70,44 +67,26 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
     <div
       ref={setNodeRef}
       style={style}
-      {...(selectable ? {} : listeners)}
-      {...(selectable ? {} : attributes)}
-      className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors ${selectable ? "cursor-pointer" : "cursor-grab active:cursor-grabbing hover:border-border-focus"} ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isDragging ? "opacity-50" : ""}`}
+      {...listeners}
+      {...attributes}
+      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isDragging ? "opacity-50" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
         if (isDragging) return;
-        if (selectable) {
-          toggle(task.id);
-          return;
-        }
         // `e.detail` === 0 for synthetic keyboard activations; ignore those.
         if (e.detail === 0) return;
         onOpenDetail(task);
       }}
-      role={selectable ? "checkbox" : "button"}
-      aria-checked={selectable ? selected : undefined}
+      role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          if (selectable) toggle(task.id);
-          else onOpenDetail(task);
+          onOpenDetail(task);
         }
       }}
     >
-      {selectable && (
-        <span
-          aria-hidden
-          className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
-            selected
-              ? "bg-accent-gold border-accent-gold"
-              : "border-border-default"
-          }`}
-        >
-          {selected && <span className="text-white text-tiny">&#10003;</span>}
-        </span>
-      )}
       <button
         onClick={(e) => {
           e.stopPropagation();
@@ -171,6 +150,27 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
           {badgeFor("estimate")?.label}
         </span>
       )}
+
+      <button
+        type="button"
+        aria-label={
+          selected ? `Deselect ${task.title}` : `Select ${task.title}`
+        }
+        aria-pressed={selected}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle(task.id);
+        }}
+        className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
+          selected
+            ? "bg-accent-gold border-accent-gold opacity-100"
+            : "border-border-default opacity-50 group-hover:opacity-100 hover:border-accent-gold"
+        }`}
+      >
+        {selected && <span className="text-white text-tiny">&#10003;</span>}
+      </button>
     </div>
   );
 }
