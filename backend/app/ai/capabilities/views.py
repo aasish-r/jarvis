@@ -47,6 +47,17 @@ class ViewComponentSpec:
     actions: Mapping[str, ViewComponentAction] = field(default_factory=dict)
 
 
+# The bulk actions every task View Component offers, declared once. A task view
+# adds its single-task actions and spreads this in, so the five bulk ids and
+# their Capability names cannot drift across the four components.
+_BULK_TASK_ACTIONS: Mapping[str, ViewComponentAction] = {
+    "bulk_complete": ViewComponentAction("tasks.bulk_complete", "Complete"),
+    "bulk_update": ViewComponentAction("tasks.bulk_update", "Update"),
+    "bulk_reschedule": ViewComponentAction("tasks.bulk_reschedule", "Reschedule"),
+    "bulk_defer": ViewComponentAction("tasks.bulk_defer", "Defer"),
+    "bulk_delete": ViewComponentAction("tasks.bulk_delete", "Delete"),
+}
+
 VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
     ViewComponentSpec(
         id="tasks.list",
@@ -58,6 +69,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
             "skip": ViewComponentAction("tasks.skip", "Skip"),
             "defer": ViewComponentAction("tasks.defer", "Defer"),
             "delete": ViewComponentAction("tasks.delete", "Delete"),
+            **_BULK_TASK_ACTIONS,
         },
     ),
     ViewComponentSpec(
@@ -73,6 +85,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
             "reschedule": ViewComponentAction("tasks.reschedule", "Reschedule"),
             "update": ViewComponentAction("tasks.update", "Update"),
             "reorder": ViewComponentAction("tasks.reorder", "Reorder"),
+            **_BULK_TASK_ACTIONS,
         },
     ),
     ViewComponentSpec(
@@ -86,6 +99,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
             "defer": ViewComponentAction("tasks.defer", "Defer"),
             "reschedule": ViewComponentAction("tasks.reschedule", "Reschedule"),
             "reorder": ViewComponentAction("tasks.reorder", "Reorder"),
+            **_BULK_TASK_ACTIONS,
         },
     ),
     ViewComponentSpec(
@@ -99,6 +113,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
             "defer": ViewComponentAction("tasks.defer", "Defer"),
             "reschedule": ViewComponentAction("tasks.reschedule", "Reschedule"),
             "reorder": ViewComponentAction("tasks.reorder", "Reorder"),
+            **_BULK_TASK_ACTIONS,
         },
     ),
     ViewComponentSpec(

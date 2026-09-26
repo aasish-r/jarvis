@@ -403,6 +403,11 @@ async def stream_turn(
 
                 if outcome.outcome is trust.TrustOutcome.blocked:
                     tool_content = {"status": "blocked", "error": outcome.message}
+                elif outcome.outcome is trust.TrustOutcome.noop:
+                    # Nothing matched, so there is no confirmation to show; the
+                    # model is told so it can report the count instead of
+                    # claiming a change.
+                    tool_content = {"status": "nothing_matched", "message": outcome.message}
                 elif outcome.outcome is trust.TrustOutcome.staged:
                     # A staged write is a real change awaiting the user's click,
                     # so a "save this?" reply is grounded.

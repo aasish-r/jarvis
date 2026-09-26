@@ -5,12 +5,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../api/tasks", () => ({
   listBoardTasks: vi.fn(async () => ({
-    pending_review: [],
-    confirmed: [{ id: "task-1", title: "Refactor board" }],
-    scheduled: [],
-    in_progress: [],
-    done: [],
-    skipped: [],
+    data: {
+      pending_review: [],
+      confirmed: [{ id: "task-1", title: "Refactor board" }],
+      scheduled: [],
+      in_progress: [],
+      done: [],
+      skipped: [],
+    },
+    total: null,
   })),
 }));
 

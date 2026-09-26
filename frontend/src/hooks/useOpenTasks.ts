@@ -22,15 +22,15 @@ export function useOpenTasks(): {
   loading: boolean;
   error: Error | null;
 } {
-  const { data, isLoading, error } = useQuery<TaskResponse[]>({
+  const { data, isLoading, error } = useQuery({
     queryKey: ["openTasks"],
-    queryFn: listOpenTasks,
+    queryFn: () => listOpenTasks(),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
 
   return {
-    tasks: data ? data.map(toSummary) : [],
+    tasks: data ? data.data.map(toSummary) : [],
     loading: isLoading,
     error: (error as Error | null) ?? null,
   };

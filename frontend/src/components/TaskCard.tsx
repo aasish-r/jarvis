@@ -1,6 +1,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { completeTask } from "../api/tasks";
+import { useTaskSelection } from "../contexts/TaskSelectionContext";
 import {
   taskBadges,
   taskBorder,
@@ -21,6 +22,9 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const lifeArea = task.life_area ?? "personal";
   const badges = taskBadges(task);
   const badgeFor = (id: TaskBadgeId) => badges.find((badge) => badge.id === id);
+
+  const { isSelected, toggle } = useTaskSelection();
+  const selected = isSelected(task.id);
 
   const {
     attributes,
@@ -65,7 +69,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       style={style}
       {...listeners}
       {...attributes}
-      className={`bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 cursor-grab active:cursor-grabbing hover:border-border-focus transition-colors ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isDragging ? "opacity-50" : ""}`}
+      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isDragging ? "opacity-50" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
@@ -98,7 +102,9 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       </button>
 
       <div className="flex-1 min-w-0">
-        <p className="text-tiny tracking-wide text-text-dim">#{task.reference_number}</p>
+        <p className="text-tiny tracking-wide text-text-dim">
+          #{task.reference_number}
+        </p>
         <p
           className={`text-body-sm leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
         >
@@ -144,6 +150,27 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
           {badgeFor("estimate")?.label}
         </span>
       )}
+
+      <button
+        type="button"
+        aria-label={
+          selected ? `Deselect ${task.title}` : `Select ${task.title}`
+        }
+        aria-pressed={selected}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle(task.id);
+        }}
+        className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
+          selected
+            ? "bg-accent-gold border-accent-gold opacity-100"
+            : "border-border-default opacity-50 group-hover:opacity-100 hover:border-accent-gold"
+        }`}
+      >
+        {selected && <span className="text-white text-tiny">&#10003;</span>}
+      </button>
     </div>
   );
 }

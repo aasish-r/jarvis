@@ -1,12 +1,14 @@
 import logging
 from datetime import UTC, date, datetime, time, timedelta
 
+from sqlalchemy import false as sa_false
 from sqlalchemy import func as sa_func
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import has_committed_block as _has_committed_block
 from app.core.effects import EffectResource, write_effect
+from app.core.purge import delete_with_dependents
 from app.core.time import day_bounds, user_tz
 from app.core.time import today as today_helper
 from app.domains.comments.models import TaskComment
@@ -14,6 +16,7 @@ from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
+from app.domains.tasks.schemas import TaskFilter
 
 logger = logging.getLogger(__name__)
 
@@ -92,16 +95,119 @@ def _hydrate_rows(rows) -> list[Task]:
     return out
 
 
-async def list_tasks(
-    db: AsyncSession, user_id: str, status: str | None = None, priority: int | None = None
-) -> list[Task]:
-    query = select(Task).where(Task.user_id == user_id)
-    if status == "open":
+def _apply_task_filter(query, filters: TaskFilter | None):
+    """Narrow a task query by the shared Task Filter.
+
+    This is the one place filter fields are turned into SQL, so a field added
+    to ``TaskFilter`` is honoured by every task read at once.
+    """
+    if filters is None:
+        return query
+    if filters.status == "open":
         query = query.where(Task.status != "done")
-    elif status is not None:
-        query = query.where(Task.status == status)
-    if priority is not None:
-        query = query.where(Task.priority == priority)
+    elif filters.status is not None:
+        query = query.where(Task.status == filters.status)
+    if filters.priority is not None:
+        query = query.where(Task.priority == filters.priority)
+    if filters.life_area is not None:
+        query = query.where(Task.life_area == filters.life_area)
+    if filters.goal_id is not None:
+        # Equality is enough: tasks are already user-scoped, so an id the user
+        # does not own simply matches nothing rather than raising.
+        query = query.where(Task.goal_id == filters.goal_id)
+    if filters.due_after is not None:
+        query = query.where(Task.due_date.is_not(None), Task.due_date >= filters.due_after)
+    if filters.due_before is not None:
+        query = query.where(Task.due_date.is_not(None), Task.due_date < filters.due_before)
+    if filters.created_after is not None:
+        query = query.where(Task.created_at >= filters.created_after)
+    if filters.created_before is not None:
+        query = query.where(Task.created_at < filters.created_before)
+    if filters.scheduled_after is not None:
+        query = query.where(
+            Task.scheduled_date.is_not(None), Task.scheduled_date >= filters.scheduled_after
+        )
+    if filters.scheduled_before is not None:
+        query = query.where(
+            Task.scheduled_date.is_not(None), Task.scheduled_date < filters.scheduled_before
+        )
+    if filters.unscheduled:
+        query = query.where(Task.scheduled_date.is_(None))
+    if filters.query:
+        pattern = f"%{filters.query}%"
+        query = query.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
+    if filters.ids is not None:
+        # An explicit selection: an empty list is a real "match nothing" value,
+        # not an absent predicate, so composed filters cannot widen it.
+        query = query.where(Task.id.in_(filters.ids)) if filters.ids else query.where(sa_false())
+    return query
+
+
+# The narrowing predicates a view count leaves out. `status` is not here: it
+# scopes the view itself (the list read is always ``status=open`` from the UI),
+# so X-Total-Count honours it and clears only the narrowing fields. Derived from
+# the model so a new TaskFilter field is cleared without touching this tuple.
+_VIEW_COUNT_CLEARED_FIELDS = tuple(field for field in TaskFilter.model_fields if field != "status")
+
+
+def _view_count_filter(filters: TaskFilter | None) -> TaskFilter | None:
+    """Return the filter used for ``X-Total-Count``.
+
+    The count is the size of the view *before* the narrowing predicates are
+    applied, so the UI can render "Showing X of Y" against the same view. The
+    view scope (``status``) stays; every narrowing field is cleared. This
+    generalises the #104 rule (which cleared only ``priority``) to the fields
+    #105 and #106 add.
+    """
+    if filters is None:
+        return None
+    return filters.model_copy(update={field: None for field in _VIEW_COUNT_CLEARED_FIELDS})
+
+
+def _coerce_task_filter(
+    status: str | None, priority: int | None, filters: TaskFilter | None
+) -> TaskFilter | None:
+    if filters is not None:
+        return filters
+    if status is None and priority is None:
+        return None
+    return TaskFilter(status=status, priority=priority)
+
+
+def _tasks_query(user_id: str):
+    # Soft-deleted tasks leave every read. The exclusion lives in the base query
+    # (not in ``_apply_task_filter``) so it is never cleared by a filter value.
+    return select(Task).where(Task.user_id == user_id, Task.deleted_at.is_(None))
+
+
+def _week_query(user_id: str, week_start: date):
+    week_end = week_start + timedelta(days=7)
+    return _tasks_query(user_id).where(
+        Task.scheduled_date >= week_start, Task.scheduled_date < week_end
+    )
+
+
+def _backlog_query(user_id: str, today_d: date):
+    return _tasks_query(user_id).where(
+        (Task.status == "confirmed")
+        | ((Task.status == "scheduled") & (Task.scheduled_date < today_d))
+    )
+
+
+async def _count_tasks(db: AsyncSession, query) -> int:
+    result = await db.execute(select(sa_func.count()).select_from(query.subquery()))
+    return int(result.scalar_one())
+
+
+async def list_tasks(
+    db: AsyncSession,
+    user_id: str,
+    status: str | None = None,
+    priority: int | None = None,
+    filters: TaskFilter | None = None,
+) -> list[Task]:
+    filters = _coerce_task_filter(status, priority, filters)
+    query = _apply_task_filter(_tasks_query(user_id), filters)
     query = _with_comment_counts(query)
     result = await db.execute(query)
     tasks = _hydrate_rows(result.all())
@@ -109,8 +215,42 @@ async def list_tasks(
     return tasks
 
 
+async def count_tasks(db: AsyncSession, user_id: str, filters: TaskFilter | None = None) -> int:
+    """Count the list view before its narrowing predicates (the X of Y total)."""
+    query = _apply_task_filter(_tasks_query(user_id), _view_count_filter(filters))
+    return await _count_tasks(db, query)
+
+
+async def list_matching_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> list[Task]:
+    """Every non-deleted task matching the shared Task Filter.
+
+    The bulk Capabilities' server-side resolver: one predicate in, the exact
+    rows to act on out. Soft-deleted rows leave through ``_tasks_query`` just as
+    they do for every read.
+    """
+    query = _apply_task_filter(_tasks_query(user_id), filters)
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
+async def count_matching_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> int:
+    """How many non-deleted tasks match the filter, without loading them.
+
+    Used to build a destructive action's confirmation summary before the user
+    commits, so the count is never a surprise.
+    """
+    query = _apply_task_filter(_tasks_query(user_id), filters)
+    return await _count_tasks(db, query)
+
+
 async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
-    result = await db.execute(select(Task).where(Task.id == task_id, Task.user_id == user_id))
+    result = await db.execute(
+        select(Task).where(Task.id == task_id, Task.user_id == user_id, Task.deleted_at.is_(None))
+    )
     task = result.scalar_one_or_none()
     if task is None:
         return None
@@ -168,12 +308,122 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
 
 
 async def delete_task(db: AsyncSession, task: Task) -> None:
-    logger.info("Task deleted id=%s user=%s", task.id, task.user_id)
+    """Soft-delete a task: stamp ``deleted_at`` and cancel its reminders.
+
+    The row is kept so the task can be restored and so its comments and
+    transition log survive (ADR-0023). It leaves every read because the base
+    task query excludes ``deleted_at IS NOT NULL``.
+    """
+    task.deleted_at = datetime.now(UTC)
     for kind in TASK_REMINDER_KINDS:
         await cancel_by_ref(db, task.user_id, kind, task.id)
-    await db.delete(task)
     await db.flush()
+    logger.info("Task soft-deleted id=%s user=%s", task.id, task.user_id)
     write_effect(EffectResource.tasks)
+
+
+async def restore_deleted_tasks(db: AsyncSession, user_id: str, task_ids: list[str]) -> list[Task]:
+    """Clear ``deleted_at`` on the named soft-deleted tasks the user owns.
+
+    Re-fetches including soft-deleted rows, so a restore that arrives after a
+    purge simply restores nothing. Restored tasks reappear in every read and
+    have their reminders rescheduled.
+    """
+    if not task_ids:
+        return []
+    result = await db.execute(
+        select(Task).where(
+            Task.id.in_(task_ids),
+            Task.user_id == user_id,
+            Task.deleted_at.is_not(None),
+        )
+    )
+    tasks = list(result.scalars().all())
+    for task in tasks:
+        task.deleted_at = None
+    await db.flush()
+    for task in tasks:
+        await db.refresh(task)
+        await sync_task_notifications(db, task)
+    logger.info("Tasks restored user=%s count=%d", user_id, len(tasks))
+    if tasks:
+        write_effect(EffectResource.tasks)
+    return tasks
+
+
+# --- Bulk operations over an already-resolved task set -----------------------
+#
+# The bulk Capabilities resolve their Task Filter through ``list_matching_tasks``
+# and then call one of these, so the domain owns the per-task lifecycle rules and
+# the Capability layer owns only the filter and the undo snapshot. Each helper
+# reuses its single-task sibling, so a bulk write behaves exactly like N singles
+# in one transaction; the ``tasks`` Effect is declared once by the first sibling
+# (``emit_effect`` dedupes the token).
+
+
+async def complete_tasks(db: AsyncSession, tasks: list[Task]) -> list[Task]:
+    for task in tasks:
+        await complete_task(db, task)
+    return tasks
+
+
+async def update_tasks(db: AsyncSession, tasks: list[Task], data: dict) -> list[Task]:
+    for task in tasks:
+        # ``update_task`` augments the dict (rank/life area), so each task gets
+        # its own copy rather than the previous task's augmented payload.
+        await update_task(db, task, dict(data))
+    return tasks
+
+
+async def reschedule_tasks(
+    db: AsyncSession, tasks: list[Task], scheduled_date: date, scheduled_time: time | None = None
+) -> list[Task]:
+    for task in tasks:
+        await schedule_task(db, task, scheduled_date, scheduled_time)
+    return tasks
+
+
+async def defer_tasks(
+    db: AsyncSession,
+    tasks: list[Task],
+    new_date: date | None = None,
+    reason: str | None = None,
+) -> list[Task]:
+    for task in tasks:
+        await defer_task(db, task, new_date=new_date, reason=reason)
+    return tasks
+
+
+async def delete_tasks(db: AsyncSession, tasks: list[Task]) -> list[Task]:
+    for task in tasks:
+        await delete_task(db, task)
+    return tasks
+
+
+PURGE_AFTER_DAYS = 30
+
+
+async def purge_deleted_tasks(db: AsyncSession, *, now: datetime | None = None) -> int:
+    """Hard-delete tasks soft-deleted more than ``PURGE_AFTER_DAYS`` ago.
+
+    The FK-ordered delete of dependent rows (comments, transition events, idea
+    links, Telegram outbound links, planner links) is delegated to the core-owned
+    retention seam, so this domain never introspects or writes another domain's
+    tables (ADR-0025). Returns the number of tasks purged.
+    """
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=PURGE_AFTER_DAYS)
+    result = await db.execute(
+        select(Task.id).where(Task.deleted_at.is_not(None), Task.deleted_at < cutoff)
+    )
+    task_ids = list(result.scalars().all())
+    if not task_ids:
+        return 0
+
+    await delete_with_dependents(db, table=Task.__table__, ids=task_ids)
+    await db.flush()
+    logger.info("Purged soft-deleted tasks count=%d", len(task_ids))
+    write_effect(EffectResource.tasks)
+    return len(task_ids)
 
 
 async def _task_reminder_targets(db: AsyncSession, task: Task) -> dict[str, datetime]:
@@ -447,16 +697,11 @@ async def reorder_task(
     return task
 
 
-async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) -> list[Task]:
-    week_end = week_start + timedelta(days=7)
-    query = (
-        select(Task)
-        .where(
-            Task.user_id == user_id,
-            Task.scheduled_date >= week_start,
-            Task.scheduled_date < week_end,
-        )
-        .order_by(Task.scheduled_date, Task.priority, Task.sort_rank)
+async def list_tasks_for_week(
+    db: AsyncSession, user_id: str, week_start: date, filters: TaskFilter | None = None
+) -> list[Task]:
+    query = _apply_task_filter(_week_query(user_id, week_start), filters).order_by(
+        Task.scheduled_date, Task.priority, Task.sort_rank
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -465,18 +710,19 @@ async def list_tasks_for_week(db: AsyncSession, user_id: str, week_start: date) 
     return tasks
 
 
-async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
+async def count_tasks_for_week(
+    db: AsyncSession, user_id: str, week_start: date, filters: TaskFilter | None = None
+) -> int:
+    query = _apply_task_filter(_week_query(user_id, week_start), _view_count_filter(filters))
+    return await _count_tasks(db, query)
+
+
+async def list_backlog(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> list[Task]:
     today_d = await today_helper(db, user_id)
-    query = (
-        select(Task)
-        .where(
-            Task.user_id == user_id,
-            (
-                (Task.status == "confirmed")
-                | ((Task.status == "scheduled") & (Task.scheduled_date < today_d))
-            ),
-        )
-        .order_by(Task.priority, Task.sort_rank)
+    query = _apply_task_filter(_backlog_query(user_id, today_d), filters).order_by(
+        Task.priority, Task.sort_rank
     )
     query = _with_comment_counts(query)
     result = await db.execute(query)
@@ -485,34 +731,58 @@ async def list_backlog(db: AsyncSession, user_id: str) -> list[Task]:
     return tasks
 
 
+async def count_backlog(db: AsyncSession, user_id: str, filters: TaskFilter | None = None) -> int:
+    today_d = await today_helper(db, user_id)
+    query = _apply_task_filter(_backlog_query(user_id, today_d), _view_count_filter(filters))
+    return await _count_tasks(db, query)
+
+
 BOARD_WINDOW_DAYS = 30
 
 
-async def list_board_tasks(db: AsyncSession, user_id: str) -> dict[str, list[Task]]:
+async def _board_cutoff(db: AsyncSession, user_id: str):
     # User-facing 30-day cutoff — anchor in user's local date, then convert to
     # the UTC instant of midnight-local for comparison against UTC `completed_at`.
     today_d = await today_helper(db, user_id)
     cutoff_date = today_d - timedelta(days=BOARD_WINDOW_DAYS)
     cutoff, _ = await day_bounds(db, user_id, cutoff_date)
+    return cutoff
 
-    async def q(*conds):
-        query = (
-            select(Task)
-            .where(Task.user_id == user_id, *conds)
-            .order_by(Task.priority, Task.sort_rank)
-        )
+
+def _board_bucket_conditions(cutoff) -> dict[str, tuple]:
+    return {
+        "pending_review": (Task.status == "pending_review",),
+        "confirmed": (Task.status == "confirmed",),
+        "scheduled": (Task.status == "scheduled",),
+        "in_progress": (Task.status == "in_progress",),
+        "done": (Task.status == "done", Task.completed_at >= cutoff),
+        "skipped": (Task.status == "skipped", Task.updated_at >= cutoff),
+    }
+
+
+async def list_board_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> dict[str, list[Task]]:
+    cutoff = await _board_cutoff(db, user_id)
+    buckets: dict[str, list[Task]] = {}
+    for name, conds in _board_bucket_conditions(cutoff).items():
+        query = _apply_task_filter(_tasks_query(user_id).where(*conds), filters)
+        query = query.order_by(Task.priority, Task.sort_rank)
         query = _with_comment_counts(query)
         res = await db.execute(query)
-        return _hydrate_rows(res.all())
+        buckets[name] = _hydrate_rows(res.all())
+    return buckets
 
-    return {
-        "pending_review": await q(Task.status == "pending_review"),
-        "confirmed": await q(Task.status == "confirmed"),
-        "scheduled": await q(Task.status == "scheduled"),
-        "in_progress": await q(Task.status == "in_progress"),
-        "done": await q(Task.status == "done", Task.completed_at >= cutoff),
-        "skipped": await q(Task.status == "skipped", Task.updated_at >= cutoff),
-    }
+
+async def count_board_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> int:
+    cutoff = await _board_cutoff(db, user_id)
+    total = 0
+    for conds in _board_bucket_conditions(cutoff).values():
+        query = _apply_task_filter(_tasks_query(user_id).where(*conds), _view_count_filter(filters))
+        total += await _count_tasks(db, query)
+    return total
 
 
 async def has_committed_block(db: AsyncSession, user_id: str, task_id: str) -> bool:

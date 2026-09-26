@@ -88,8 +88,49 @@ class CapabilityResult:
     undo: UndoSpec | None = None
 
 
+@dataclass(frozen=True)
+class CapabilityPreview:
+    """A destructive Capability's context-aware preview for its confirmation.
+
+    ``summary`` is the one-line card copy (the match count plus the readable
+    criteria); ``stage`` is False when the predicate matched nothing, so the
+    trust spine reports the no-op instead of staging an empty confirmation.
+    """
+
+    summary: str
+    stage: bool = True
+
+
 CapabilityRunner = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityResult]]
 CapabilitySummarizer = Callable[[BaseModel], str]
+CapabilityPreviewer = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityPreview]]
+
+
+def typed_previewer(
+    input_model: type[BaseModel],
+) -> Callable[
+    [Callable[[CapabilityContext, Any], Awaitable[CapabilityPreview]]], CapabilityPreviewer
+]:
+    """Turn a typed ``preview(context, params: InputModel)`` body into a previewer.
+
+    Mirrors ``typed_runner``: params are validated by the caller, so this is a
+    defensive single seam rather than a per-previewer ``assert``.
+    """
+
+    def decorate(
+        preview: Callable[[CapabilityContext, Any], Awaitable[CapabilityPreview]],
+    ) -> CapabilityPreviewer:
+        async def previewer(context: CapabilityContext, params: BaseModel) -> CapabilityPreview:
+            if not isinstance(params, input_model):
+                raise TypeError(
+                    f"{getattr(preview, '__name__', 'capability previewer')} expected "
+                    f"{input_model.__name__}, got {type(params).__name__}"
+                )
+            return await preview(context, params)
+
+        return previewer
+
+    return decorate
 
 
 def typed_runner(
@@ -130,6 +171,13 @@ class Capability:
     output_schema: type[BaseModel] | None = None
     hidden: bool = False
     summarize: CapabilitySummarizer | None = None
+    preview: CapabilityPreviewer | None = None
+    """Optional async, context-aware summary for a destructive Capability.
+
+    The trust spine awaits it while staging so the confirmation can carry a
+    live match count and the readable criteria; it falls back to ``summarize``
+    when absent, so every existing Capability is unchanged.
+    """
     always_available: bool = False
     """Cross-cutting capabilities (e.g. limitation capture, generic views) that
     survive per-turn namespace subsetting. Routing ignores their descriptions so

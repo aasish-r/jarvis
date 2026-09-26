@@ -1,6 +1,25 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
+
+from app.domains.goals.models import Goal
+from app.domains.tasks.schemas import TaskFilter
+from app.domains.tasks.service import (
+    count_backlog,
+    count_board_tasks,
+    count_tasks,
+    count_tasks_for_week,
+    create_task,
+    delete_task,
+    get_task,
+    list_backlog,
+    list_board_tasks,
+    list_tasks,
+    list_tasks_for_week,
+    purge_deleted_tasks,
+    restore_deleted_tasks,
+)
 
 
 @pytest.fixture
@@ -80,6 +99,11 @@ async def test_delete_task(client, auth_headers):
     tid = created.json()["id"]
     res = await client.delete(f"/api/tasks/{tid}", headers=auth_headers)
     assert res.status_code == 200
+    assert "tasks" in res.headers.get("x-data-effects", "").split(",")
+
+    # Soft-deleted: gone from the read and the detail route alike.
+    assert (await client.get("/api/tasks", headers=auth_headers)).json() == []
+    assert (await client.get(f"/api/tasks/{tid}", headers=auth_headers)).status_code == 404
 
 
 async def test_filter_by_status(client, auth_headers):
@@ -469,3 +493,572 @@ async def test_create_task_declares_tasks_effect(client, auth_headers):
     res = await client.post("/api/tasks", headers=auth_headers, json={"title": "Declare me"})
     assert res.status_code == 200, res.text
     assert "tasks" in res.headers.get("x-data-effects", "").split(",")
+
+
+# --- TaskFilter: the shared narrowing spine (service seam) -------------------
+
+
+async def test_list_tasks_filters_by_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "High", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "Low", "priority": 5, "status": "confirmed"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert [t.title for t in tasks] == ["High"]
+
+
+async def test_list_tasks_filter_keeps_status_narrowing(db, sample_user):
+    await create_task(
+        db, sample_user.id, {"title": "Open high", "priority": 1, "status": "confirmed"}
+    )
+    await create_task(db, sample_user.id, {"title": "Done high", "priority": 1, "status": "done"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(status="open", priority=1))
+
+    assert [t.title for t in tasks] == ["Open high"]
+
+
+async def test_list_tasks_unfiltered_read_is_unchanged(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "A", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "B", "priority": 5, "status": "confirmed"})
+
+    no_filters = await list_tasks(db, sample_user.id)
+    empty_filters = await list_tasks(db, sample_user.id, filters=TaskFilter())
+
+    assert {t.title for t in no_filters} == {"A", "B"}
+    assert {t.title for t in empty_filters} == {"A", "B"}
+
+
+async def test_list_board_tasks_filters_by_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "High", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "Low", "priority": 5, "status": "confirmed"})
+
+    buckets = await list_board_tasks(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert [t.title for t in buckets["confirmed"]] == ["High"]
+
+
+async def test_list_tasks_for_week_filters_by_priority(db, sample_user):
+    week_start = date(2026, 5, 4)
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "High", "priority": 1, "status": "scheduled", "scheduled_date": date(2026, 5, 5)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Low", "priority": 5, "status": "scheduled", "scheduled_date": date(2026, 5, 6)},
+    )
+
+    tasks = await list_tasks_for_week(
+        db, sample_user.id, week_start, filters=TaskFilter(priority=1)
+    )
+
+    assert [t.title for t in tasks] == ["High"]
+
+
+async def test_list_backlog_filters_by_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "High", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "Low", "priority": 5, "status": "confirmed"})
+
+    tasks = await list_backlog(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert [t.title for t in tasks] == ["High"]
+
+
+async def test_counts_report_the_view_before_priority(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "C1", "priority": 1, "status": "confirmed"})
+    await create_task(db, sample_user.id, {"title": "C5", "priority": 5, "status": "confirmed"})
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "W1", "priority": 1, "status": "scheduled", "scheduled_date": date(2099, 5, 5)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "W5", "priority": 5, "status": "scheduled", "scheduled_date": date(2099, 5, 6)},
+    )
+
+    list_total = await count_tasks(
+        db, sample_user.id, filters=TaskFilter(status="confirmed", priority=1)
+    )
+    week_total = await count_tasks_for_week(
+        db, sample_user.id, date(2099, 5, 4), filters=TaskFilter(priority=1)
+    )
+    backlog_total = await count_backlog(db, sample_user.id, filters=TaskFilter(priority=1))
+    board_total = await count_board_tasks(db, sample_user.id, filters=TaskFilter(priority=1))
+
+    assert list_total == 2
+    assert week_total == 2
+    assert backlog_total == 2
+    assert board_total == 4
+
+
+async def test_list_tasks_filters_by_life_area(db, sample_user):
+    await create_task(
+        db, sample_user.id, {"title": "Work", "status": "confirmed", "life_area": "work"}
+    )
+    await create_task(
+        db, sample_user.id, {"title": "Personal", "status": "confirmed", "life_area": "personal"}
+    )
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(life_area="work"))
+
+    assert [t.title for t in tasks] == ["Work"]
+
+
+async def test_list_tasks_filters_by_goal_id(db, sample_user):
+    goal = Goal(user_id=sample_user.id, name="Ship", category="career", life_area="work")
+    db.add(goal)
+    await db.flush()
+    await create_task(
+        db, sample_user.id, {"title": "Linked", "status": "confirmed", "goal_id": goal.id}
+    )
+    await create_task(db, sample_user.id, {"title": "Unlinked", "status": "confirmed"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(goal_id=goal.id))
+
+    assert [t.title for t in tasks] == ["Linked"]
+
+
+async def test_list_tasks_unknown_goal_id_yields_no_matches(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "Any", "status": "confirmed"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(goal_id="does-not-exist"))
+
+    assert tasks == []
+
+
+async def test_list_tasks_filters_by_due_window(db, sample_user):
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Before", "status": "confirmed", "due_date": date(2026, 5, 1)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "OnLowerBound", "status": "confirmed", "due_date": date(2026, 5, 2)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Inside", "status": "confirmed", "due_date": date(2026, 5, 5)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "OnUpperBound", "status": "confirmed", "due_date": date(2026, 5, 10)},
+    )
+
+    tasks = await list_tasks(
+        db,
+        sample_user.id,
+        filters=TaskFilter(due_after=date(2026, 5, 2), due_before=date(2026, 5, 10)),
+    )
+
+    assert {t.title for t in tasks} == {"OnLowerBound", "Inside"}
+
+
+async def test_list_tasks_filters_by_unscheduled(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "Loose", "status": "confirmed"})
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Pinned", "status": "scheduled", "scheduled_date": date(2026, 5, 5)},
+    )
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(unscheduled=True))
+
+    assert [t.title for t in tasks] == ["Loose"]
+
+
+async def test_list_tasks_combines_narrowing_filters(db, sample_user):
+    await create_task(
+        db,
+        sample_user.id,
+        {
+            "title": "Match",
+            "status": "confirmed",
+            "priority": 1,
+            "life_area": "work",
+            "due_date": date(2026, 5, 5),
+        },
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {
+            "title": "Wrong due",
+            "status": "confirmed",
+            "priority": 1,
+            "life_area": "work",
+            "due_date": date(2026, 5, 20),
+        },
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Wrong priority", "status": "confirmed", "priority": 5, "life_area": "work"},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Wrong area", "status": "confirmed", "priority": 1, "life_area": "personal"},
+    )
+
+    tasks = await list_tasks(
+        db,
+        sample_user.id,
+        filters=TaskFilter(
+            priority=1,
+            life_area="work",
+            due_after=date(2026, 5, 1),
+            due_before=date(2026, 5, 10),
+        ),
+    )
+
+    assert [t.title for t in tasks] == ["Match"]
+
+
+async def test_list_tasks_searches_title_and_description(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "Write retro notes", "status": "confirmed"})
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Plan offsite", "description": "Discuss retro format", "status": "confirmed"},
+    )
+    await create_task(db, sample_user.id, {"title": "Buy milk", "status": "confirmed"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(query="RETRO"))
+
+    assert {t.title for t in tasks} == {"Write retro notes", "Plan offsite"}
+
+
+async def test_list_tasks_search_with_no_match_is_empty(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "Write retro notes", "status": "confirmed"})
+
+    tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(query="no-such-text"))
+
+    assert tasks == []
+
+
+# --- X-Total-Count: the request-scoped view size (router seam) ---------------
+
+
+async def test_list_tasks_response_reports_total_before_priority(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P1", "priority": 1})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "P5", "priority": 5})
+
+    res = await client.get("/api/tasks?priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["P1"]
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_week_response_filters_and_reports_total(client, auth_headers):
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "High", "priority": 1, "scheduled_date": "2026-05-05"},
+    )
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Low", "priority": 5, "scheduled_date": "2026-05-06"},
+    )
+
+    res = await client.get("/api/tasks/week?date=2026-05-04&priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["High"]
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_backlog_response_filters_and_reports_total(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "High", "priority": 1})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Low", "priority": 5})
+
+    res = await client.get("/api/tasks/backlog?priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["High"]
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_board_response_filters_and_reports_total(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "High", "priority": 1})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Low", "priority": 5})
+
+    res = await client.get("/api/tasks/board?priority=1", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()["confirmed"]] == ["High"]
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_list_response_total_is_view_size_before_narrowing(client, auth_headers):
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Work open", "life_area": "work"}
+    )
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Personal open", "life_area": "personal"}
+    )
+    done = await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Work done", "life_area": "work"}
+    )
+    await client.patch(
+        f"/api/tasks/{done.json()['id']}", headers=auth_headers, json={"status": "done"}
+    )
+
+    res = await client.get("/api/tasks?status=open&life_area=work", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["Work open"]
+    # The view is the open tasks; life_area narrows the body but not the total.
+    assert res.headers["x-total-count"] == "2"
+
+
+async def test_list_response_filters_by_text_query(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Retro prep"})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Buy milk"})
+
+    res = await client.get("/api/tasks?q=retro", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["Retro prep"]
+
+
+async def test_list_response_filters_by_due_window_and_unscheduled(client, auth_headers):
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "In window", "due_date": "2026-05-05"},
+    )
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Out of window", "due_date": "2026-05-20"},
+    )
+
+    windowed = await client.get(
+        "/api/tasks?due_after=2026-05-01&due_before=2026-05-10", headers=auth_headers
+    )
+    assert [t["title"] for t in windowed.json()] == ["In window"]
+
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Pinned", "scheduled_date": "2026-05-05"}
+    )
+    unscheduled = await client.get("/api/tasks?unscheduled=true", headers=auth_headers)
+    titles = {t["title"] for t in unscheduled.json()}
+    assert "Pinned" not in titles
+    assert {"In window", "Out of window"} <= titles
+
+
+async def test_week_response_filters_by_text_query(client, auth_headers):
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Retro prep", "scheduled_date": "2026-05-05"},
+    )
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Buy milk", "scheduled_date": "2026-05-06"},
+    )
+
+    res = await client.get("/api/tasks/week?date=2026-05-04&q=retro", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()] == ["Retro prep"]
+
+
+async def test_board_response_filters_by_life_area(client, auth_headers):
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Work item", "life_area": "work"}
+    )
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Personal item", "life_area": "personal"}
+    )
+
+    res = await client.get("/api/tasks/board?life_area=work", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [t["title"] for t in res.json()["confirmed"]] == ["Work item"]
+
+
+async def test_backlog_response_unknown_goal_is_empty(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Any"})
+
+    res = await client.get("/api/tasks/backlog?goal_id=missing", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+# --- Soft delete, restore, and purge (ADR-0023) ------------------------------
+
+
+async def test_soft_delete_hides_from_every_read(db, sample_user):
+    week_start = date(2026, 5, 4)
+    scheduled = await create_task(
+        db,
+        sample_user.id,
+        {"title": "Scheduled", "status": "scheduled", "scheduled_date": date(2026, 5, 5)},
+    )
+    backlog = await create_task(db, sample_user.id, {"title": "Backlog", "status": "confirmed"})
+
+    await delete_task(db, scheduled)
+    await delete_task(db, backlog)
+
+    assert await list_tasks(db, sample_user.id) == []
+    assert await get_task(db, sample_user.id, scheduled.id) is None
+    assert await get_task(db, sample_user.id, backlog.id) is None
+    assert await list_tasks_for_week(db, sample_user.id, week_start) == []
+    assert await list_backlog(db, sample_user.id) == []
+    buckets = await list_board_tasks(db, sample_user.id)
+    assert all(bucket == [] for bucket in buckets.values())
+
+    assert await count_tasks(db, sample_user.id) == 0
+    assert await count_tasks_for_week(db, sample_user.id, week_start) == 0
+    assert await count_backlog(db, sample_user.id) == 0
+    assert await count_board_tasks(db, sample_user.id) == 0
+
+
+async def test_restore_deleted_brings_task_back_to_every_read(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Restore me", "status": "confirmed"})
+    await delete_task(db, task)
+
+    restored = await restore_deleted_tasks(db, sample_user.id, [task.id])
+
+    assert [t.id for t in restored] == [task.id]
+    recovered = await get_task(db, sample_user.id, task.id)
+    assert recovered is not None
+    assert recovered.deleted_at is None
+    assert [t.title for t in await list_tasks(db, sample_user.id)] == ["Restore me"]
+    assert [t.title for t in await list_backlog(db, sample_user.id)] == ["Restore me"]
+
+
+async def test_restore_deleted_ignores_live_and_foreign_tasks(db, sample_user):
+    live = await create_task(db, sample_user.id, {"title": "Live", "status": "confirmed"})
+
+    assert await restore_deleted_tasks(db, sample_user.id, [live.id]) == []
+    assert await restore_deleted_tasks(db, sample_user.id, []) == []
+
+
+async def test_purge_removes_only_rows_deleted_more_than_30_days_ago(db, sample_user):
+    from app.domains.tasks.models import Task
+
+    old = await create_task(db, sample_user.id, {"title": "Old", "status": "confirmed"})
+    boundary = await create_task(db, sample_user.id, {"title": "Boundary", "status": "confirmed"})
+    recent = await create_task(db, sample_user.id, {"title": "Recent", "status": "confirmed"})
+    for task in (old, boundary, recent):
+        await delete_task(db, task)
+
+    now = datetime.now(UTC)
+    old.deleted_at = now - timedelta(days=31)
+    boundary.deleted_at = now - timedelta(days=30, seconds=1)
+    recent.deleted_at = now - timedelta(days=29)
+    await db.flush()
+
+    old_id, boundary_id, recent_id = old.id, boundary.id, recent.id
+    purged = await purge_deleted_tasks(db, now=now)
+
+    assert purged == 2
+    db.expire_all()
+
+    async def _exists(task_id: str) -> bool:
+        row = (await db.execute(select(Task).where(Task.id == task_id))).scalar_one_or_none()
+        return row is not None
+
+    assert not await _exists(old_id)
+    assert not await _exists(boundary_id)
+    assert await _exists(recent_id)
+
+
+# --- Created and scheduled windows (Task Filter spec gap) --------------------
+
+
+async def test_task_filter_applies_created_window_half_open(db, sample_user):
+    early = await create_task(db, sample_user.id, {"title": "Early", "status": "confirmed"})
+    late = await create_task(db, sample_user.id, {"title": "Late", "status": "confirmed"})
+    early.created_at = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    late.created_at = datetime(2026, 2, 15, 12, 0, tzinfo=UTC)
+    await db.flush()
+
+    matched = await list_tasks(
+        db,
+        sample_user.id,
+        filters=TaskFilter(created_after=date(2026, 1, 15), created_before=date(2026, 3, 1)),
+    )
+
+    assert [task.title for task in matched] == ["Late"]
+
+
+async def test_task_filter_applies_scheduled_window_half_open(db, sample_user):
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Scheduled", "status": "scheduled", "scheduled_date": date(2026, 2, 10)},
+    )
+    await create_task(
+        db,
+        sample_user.id,
+        {"title": "Outside", "status": "scheduled", "scheduled_date": date(2026, 3, 10)},
+    )
+
+    matched = await list_tasks(
+        db,
+        sample_user.id,
+        filters=TaskFilter(scheduled_after=date(2026, 2, 1), scheduled_before=date(2026, 3, 1)),
+    )
+
+    assert [task.title for task in matched] == ["Scheduled"]
+
+
+async def test_list_tasks_filters_by_scheduled_window_and_count_clears_it(client, auth_headers):
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "In", "scheduled_date": "2026-02-10"}
+    )
+    await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Out", "scheduled_date": "2026-03-10"}
+    )
+
+    res = await client.get(
+        "/api/tasks?scheduled_after=2026-02-01&scheduled_before=2026-03-01", headers=auth_headers
+    )
+
+    assert res.status_code == 200
+    assert [task["title"] for task in res.json()] == ["In"]
+    # X-Total-Count is the view size before the narrowing window is applied.
+    assert res.headers["X-Total-Count"] == "2"
+
+
+def test_view_count_filter_clears_every_field_but_status():
+    from app.domains.tasks.service import _view_count_filter
+
+    filters = TaskFilter(
+        status="open",
+        priority=1,
+        life_area="work",
+        goal_id="g1",
+        due_after=date(2026, 1, 1),
+        due_before=date(2026, 2, 1),
+        created_after=date(2026, 1, 1),
+        created_before=date(2026, 2, 1),
+        scheduled_after=date(2026, 1, 1),
+        scheduled_before=date(2026, 2, 1),
+        unscheduled=True,
+        query="x",
+        ids=["a"],
+    )
+
+    cleared = _view_count_filter(filters)
+    assert cleared is not None
+    assert cleared.status == "open"
+    for field in TaskFilter.model_fields:
+        if field != "status":
+            assert getattr(cleared, field) is None, field
