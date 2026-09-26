@@ -35,7 +35,11 @@ TASK_FILTER_PARSE_SYSTEM = (
     "- goal_id: a goal id only when you are certain it is one of the user's goals\n"
     "- due_after: lower bound on the due date, 'YYYY-MM-DD' or a relative phrase\n"
     "- due_before: upper bound on the due date, 'YYYY-MM-DD' or a relative phrase\n"
+    "- scheduled_after: lower bound on the scheduled date, 'YYYY-MM-DD' or a relative phrase\n"
+    "- scheduled_before: upper bound on the scheduled date, 'YYYY-MM-DD' or a relative phrase\n"
     "- unscheduled: true to match tasks with no scheduled date\n\n"
+    "Use scheduled_after/scheduled_before when the sentence refers to when a task "
+    "is scheduled; use due_after/due_before when it refers to a due date. "
     "Never invent goal ids. Today's date and the user's active goals are provided; "
     "use them for relative dates. If nothing can be interpreted, return {}."
 )
@@ -52,6 +56,8 @@ class TaskFilterDraft(BaseModel):
     goal_name: str | None = None
     due_after: str | None = None
     due_before: str | None = None
+    scheduled_after: str | None = None
+    scheduled_before: str | None = None
     unscheduled: bool | None = None
 
 
@@ -155,8 +161,10 @@ def _resolve_date(value: str | None, today: date | None) -> date | None:
     return _month_start(text, today)
 
 
-def _resolve_week_window(draft: TaskFilterDraft, today: date | None) -> tuple[date, date] | None:
-    """Expand a week phrase in either due bound to the whole local week window.
+def _resolve_week_window(
+    after_value: str | None, before_value: str | None, today: date | None
+) -> tuple[date, date] | None:
+    """Expand a week phrase in either bound to the whole local week window.
 
     A bare "this week"/"next week" resolves to a bounded ``(start, end)`` on the
     shared Monday anchor (``app.core.time.week_span``), so "due this week" does
@@ -164,13 +172,36 @@ def _resolve_week_window(draft: TaskFilterDraft, today: date | None) -> tuple[da
     """
     if today is None:
         return None
-    for value in (draft.due_after, draft.due_before):
+    for value in (after_value, before_value):
         offset = _WEEK_PHRASES.get((value or "").strip().lower())
         if offset is not None:
             monday, _ = week_span(today)
             start = monday + timedelta(days=7 * offset)
             return start, start + timedelta(days=7)
     return None
+
+
+def _resolve_window(
+    after_value: str | None, before_value: str | None, today: date | None
+) -> tuple[date | None, date | None]:
+    """Resolve one half-open ``[after, before)`` window against the local clock.
+
+    A week phrase expands to its whole week. A lower and upper bound that land on
+    the same day describe a *point* ("today"), not an empty window: the upper
+    bound moves to the next day so ``[D, D+1)`` covers the whole day. A lone bound
+    stays a bound.
+    """
+    week_window = _resolve_week_window(after_value, before_value, today)
+    if week_window is not None:
+        return week_window
+    after = _resolve_date(after_value, today)
+    before = _resolve_date(before_value, today)
+    if after and before:
+        if before < after:
+            before = None
+        elif before == after:
+            before = before + timedelta(days=1)
+    return after, before
 
 
 def _resolve_goal(
@@ -202,13 +233,22 @@ def _audit_filter_parse(payload: _FilterParseInput, draft: TaskFilterDraft) -> T
     priority = draft.priority
     if priority is not None and not 1 <= priority <= 5:
         priority = min(5, max(1, priority))
-    due_after = _resolve_date(draft.due_after, payload.today)
-    due_before = _resolve_date(draft.due_before, payload.today)
-    week_window = _resolve_week_window(draft, payload.today)
-    if week_window is not None:
-        due_after, due_before = week_window
-    elif due_after and due_before and due_before < due_after:
-        due_before = None
+    due_after, due_before = _resolve_window(draft.due_after, draft.due_before, payload.today)
+    scheduled_after, scheduled_before = _resolve_window(
+        draft.scheduled_after, draft.scheduled_before, payload.today
+    )
+    # A sentence that says "scheduled" but whose date landed in the due fields
+    # ("tasks scheduled for today") is a scheduled window; prefer it over due. A
+    # sentence with no scheduling verb keeps its due window untouched.
+    mentions_scheduling = "schedul" in payload.text.lower()
+    if (
+        mentions_scheduling
+        and scheduled_after is None
+        and scheduled_before is None
+        and (due_after is not None or due_before is not None)
+    ):
+        scheduled_after, scheduled_before = due_after, due_before
+        due_after = due_before = None
     return draft.model_copy(
         update={
             "goal_id": _resolve_goal(payload.goals, draft.goal_id, draft.goal_name),
@@ -217,6 +257,8 @@ def _audit_filter_parse(payload: _FilterParseInput, draft: TaskFilterDraft) -> T
             "priority": priority,
             "due_after": due_after.isoformat() if due_after else None,
             "due_before": due_before.isoformat() if due_before else None,
+            "scheduled_after": scheduled_after.isoformat() if scheduled_after else None,
+            "scheduled_before": scheduled_before.isoformat() if scheduled_before else None,
         }
     )
 
@@ -236,6 +278,12 @@ def _to_task_filter(payload: _FilterParseInput, draft: TaskFilterDraft) -> TaskF
         goal_id=draft.goal_id,
         due_after=date.fromisoformat(draft.due_after) if draft.due_after else None,
         due_before=date.fromisoformat(draft.due_before) if draft.due_before else None,
+        scheduled_after=date.fromisoformat(draft.scheduled_after)
+        if draft.scheduled_after
+        else None,
+        scheduled_before=(
+            date.fromisoformat(draft.scheduled_before) if draft.scheduled_before else None
+        ),
         unscheduled=draft.unscheduled,
         query=draft.query,
     )
