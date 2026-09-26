@@ -25,9 +25,13 @@ import { formatLocalDate } from "../lib/dates";
 import {
   DUE_PRESET_LABELS,
   duePresetFilter,
-  formatDueBound,
+  formatFilterBound,
   parseDuePreset,
+  parseScheduledPreset,
+  SCHEDULED_PRESET_LABELS,
+  scheduledPresetFilter,
   type DuePreset,
+  type ScheduledPreset,
 } from "../lib/taskFilters";
 import type { LifeArea } from "../types/api";
 import type {
@@ -69,6 +73,10 @@ const INTERPRETATION_FIELDS: Record<
   goal_id: (filter) => Boolean(filter.goal_id),
   due_after: (filter) => Boolean(filter.due_after),
   due_before: (filter) => Boolean(filter.due_before),
+  scheduled_after: (filter) => Boolean(filter.scheduled_after),
+  scheduled_before: (filter) => Boolean(filter.scheduled_before),
+  created_after: (filter) => Boolean(filter.created_after),
+  created_before: (filter) => Boolean(filter.created_before),
   unscheduled: (filter) => Boolean(filter.unscheduled),
   query: (filter) => Boolean(filter.query?.trim()),
 };
@@ -97,6 +105,11 @@ export function Tasks() {
   const dueFilter = parseDuePreset(searchParams.get("due"));
   const dueBefore = searchParams.get("due_before");
   const dueAfter = searchParams.get("due_after");
+  const scheduledFilter = parseScheduledPreset(searchParams.get("scheduled"));
+  const scheduledBefore = searchParams.get("scheduled_before");
+  const scheduledAfter = searchParams.get("scheduled_after");
+  const createdBefore = searchParams.get("created_before");
+  const createdAfter = searchParams.get("created_after");
   const unscheduledFilter = searchParams.get("unscheduled") === "true";
   const searchFilter = searchParams.get("q") ?? "";
   const debouncedSearch = useDebouncedValue(searchFilter, 250);
@@ -122,6 +135,17 @@ export function Tasks() {
       if (dueBefore) filter.due_before = dueBefore;
       if (unscheduledFilter) filter.unscheduled = true;
     }
+    if (scheduledFilter)
+      Object.assign(
+        filter,
+        scheduledPresetFilter(scheduledFilter, today, weekStart),
+      );
+    else {
+      if (scheduledAfter) filter.scheduled_after = scheduledAfter;
+      if (scheduledBefore) filter.scheduled_before = scheduledBefore;
+    }
+    if (createdAfter) filter.created_after = createdAfter;
+    if (createdBefore) filter.created_before = createdBefore;
     const q = debouncedSearch.trim();
     if (q) filter.q = q;
     return filter;
@@ -133,6 +157,11 @@ export function Tasks() {
     dueAfter,
     dueBefore,
     unscheduledFilter,
+    scheduledFilter,
+    scheduledAfter,
+    scheduledBefore,
+    createdAfter,
+    createdBefore,
     debouncedSearch,
     today,
     weekStart,
@@ -238,22 +267,54 @@ export function Tasks() {
     if (dueBefore)
       activeFilters.push({
         key: "due_before",
-        label: `Due before ${formatDueBound(dueBefore)}`,
-        onRemove: () => clearDueWindow("due_before"),
+        label: `Due before ${formatFilterBound(dueBefore)}`,
+        onRemove: () => clearFilterWindow("due_before"),
       });
     if (dueAfter)
       activeFilters.push({
         key: "due_after",
-        label: `Due after ${formatDueBound(dueAfter)}`,
-        onRemove: () => clearDueWindow("due_after"),
+        label: `Due after ${formatFilterBound(dueAfter)}`,
+        onRemove: () => clearFilterWindow("due_after"),
       });
     if (unscheduledFilter)
       activeFilters.push({
         key: "unscheduled",
         label: "Unscheduled",
-        onRemove: () => clearDueWindow("unscheduled"),
+        onRemove: () => clearFilterWindow("unscheduled"),
       });
   }
+  if (scheduledFilter)
+    activeFilters.push({
+      key: "scheduled",
+      label: SCHEDULED_PRESET_LABELS[scheduledFilter],
+      onRemove: () => setScheduledFilter(null),
+    });
+  else {
+    if (scheduledBefore)
+      activeFilters.push({
+        key: "scheduled_before",
+        label: `Scheduled before ${formatFilterBound(scheduledBefore)}`,
+        onRemove: () => clearFilterWindow("scheduled_before"),
+      });
+    if (scheduledAfter)
+      activeFilters.push({
+        key: "scheduled_after",
+        label: `Scheduled: ${formatFilterBound(scheduledAfter)}`,
+        onRemove: () => clearFilterWindow("scheduled_after"),
+      });
+  }
+  if (createdBefore)
+    activeFilters.push({
+      key: "created_before",
+      label: `Created before ${formatFilterBound(createdBefore)}`,
+      onRemove: () => clearFilterWindow("created_before"),
+    });
+  if (createdAfter)
+    activeFilters.push({
+      key: "created_after",
+      label: `Created: ${formatFilterBound(createdAfter)}`,
+      onRemove: () => clearFilterWindow("created_after"),
+    });
   if (searchFilter.trim())
     activeFilters.push({
       key: "q",
@@ -352,7 +413,26 @@ export function Tasks() {
     setSearchParams(params, { replace: true });
   }
 
-  function clearDueWindow(key: "due_before" | "due_after" | "unscheduled") {
+  function setScheduledFilter(scheduled: ScheduledPreset | null) {
+    setAskedSentence(null);
+    const params = new URLSearchParams(searchParams);
+    params.delete("scheduled_after");
+    params.delete("scheduled_before");
+    if (scheduled) params.set("scheduled", scheduled);
+    else params.delete("scheduled");
+    setSearchParams(params, { replace: true });
+  }
+
+  function clearFilterWindow(
+    key:
+      | "due_before"
+      | "due_after"
+      | "scheduled_before"
+      | "scheduled_after"
+      | "created_before"
+      | "created_after"
+      | "unscheduled",
+  ) {
     setAskedSentence(null);
     const params = new URLSearchParams(searchParams);
     params.delete(key);
@@ -381,6 +461,11 @@ export function Tasks() {
       "due",
       "due_before",
       "due_after",
+      "scheduled",
+      "scheduled_before",
+      "scheduled_after",
+      "created_before",
+      "created_after",
       "unscheduled",
       "q",
     ])
@@ -393,7 +478,14 @@ export function Tasks() {
     else {
       if (parsed.due_after) params.set("due_after", parsed.due_after);
       if (parsed.due_before) params.set("due_before", parsed.due_before);
+      if (parsed.scheduled_after)
+        params.set("scheduled_after", parsed.scheduled_after);
+      if (parsed.scheduled_before)
+        params.set("scheduled_before", parsed.scheduled_before);
     }
+    if (parsed.created_after) params.set("created_after", parsed.created_after);
+    if (parsed.created_before)
+      params.set("created_before", parsed.created_before);
     const q = parsed.query?.trim();
     if (q) params.set("q", q);
     setSearchParams(params, { replace: true });
@@ -501,6 +593,8 @@ export function Tasks() {
             onPriorityChange={setPriorityFilter}
             due={dueFilter}
             onDueChange={setDueFilter}
+            scheduled={scheduledFilter}
+            onScheduledChange={setScheduledFilter}
             search={searchText}
             onSearchChange={setSearchFilter}
             onSearchSubmit={(text) => void askJarvis(text)}

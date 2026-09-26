@@ -42,6 +42,14 @@ export interface TaskFilter {
   due_before?: string;
   /** Inclusive lower bound on the due date, as a local `YYYY-MM-DD`. */
   due_after?: string;
+  /** Exclusive upper bound on the scheduled date, as a local `YYYY-MM-DD`. */
+  scheduled_before?: string;
+  /** Inclusive lower bound on the scheduled date, as a local `YYYY-MM-DD`. */
+  scheduled_after?: string;
+  /** Exclusive upper bound on the created date, as a `YYYY-MM-DD`. */
+  created_before?: string;
+  /** Inclusive lower bound on the created date, as a `YYYY-MM-DD`. */
+  created_after?: string;
   /** Only tasks with no scheduled date. */
   unscheduled?: boolean;
   /** Free text matched against the title and description. */
@@ -60,6 +68,10 @@ export interface ParsedTaskFilter {
   goal_id?: string | null;
   due_after?: string | null;
   due_before?: string | null;
+  scheduled_after?: string | null;
+  scheduled_before?: string | null;
+  created_after?: string | null;
+  created_before?: string | null;
   unscheduled?: boolean | null;
   query?: string | null;
 }

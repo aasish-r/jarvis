@@ -581,6 +581,121 @@ describe("Tasks", () => {
     );
   });
 
+  it("keeps a parsed scheduled window as filters", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({
+      scheduled_after: "2026-09-16",
+      scheduled_before: "2026-09-17",
+    });
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "tasks scheduled for today" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        scheduled_after: "2026-09-16",
+        scheduled_before: "2026-09-17",
+      }),
+    );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).toContain("scheduled_after=2026-09-16");
+    expect(location).toContain("scheduled_before=2026-09-17");
+    expect(
+      screen.getByRole("button", { name: "Remove Scheduled: Sep 16" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Remove Scheduled before Sep 17" }),
+    ).toBeVisible();
+  });
+
+  it("keeps a parsed created window as filters", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({
+      created_after: "2026-09-01",
+      created_before: "2026-10-01",
+    });
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "tasks created in September" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        created_after: "2026-09-01",
+        created_before: "2026-10-01",
+      }),
+    );
+    const location = screen.getByTestId("location-search").textContent ?? "";
+    expect(location).toContain("created_after=2026-09-01");
+    expect(location).toContain("created_before=2026-10-01");
+    expect(
+      screen.getByRole("button", { name: "Remove Created: Sep 1" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Remove Created before Oct 1" }),
+    ).toBeVisible();
+  });
+
+  it("resets the Ask state when a parsed scheduled chip is removed", async () => {
+    vi.mocked(parseTaskFilter).mockResolvedValue({
+      scheduled_after: "2026-09-16",
+      scheduled_before: "2026-09-17",
+    });
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.change(screen.getByLabelText("Search tasks"), {
+      target: { value: "tasks scheduled for today" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
+    await screen.findByRole("button", { name: "Remove Scheduled: Sep 16" });
+    expect(screen.getByRole("button", { name: /Re-ask/ })).toBeVisible();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Scheduled: Sep 16" }),
+    );
+
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        scheduled_before: "2026-09-17",
+      }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Remove Scheduled: Sep 16" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ask Jarvis/ })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Re-ask/ }),
+    ).not.toBeInTheDocument();
+    expect(parseTaskFilter).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a scheduled preset to the server and into the URL", async () => {
+    renderPage();
+    await screen.findByText("Weekly task");
+
+    fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Scheduled: Today" }));
+
+    await waitFor(() =>
+      expect(listWeekTasks).toHaveBeenLastCalledWith(WEEK_START, {
+        scheduled_after: TODAY,
+        scheduled_before: isoAddDays(TODAY, 1),
+      }),
+    );
+    expect(screen.getByTestId("location-search").textContent).toContain(
+      "scheduled=today",
+    );
+    expect(
+      screen.getByRole("button", { name: "Remove Scheduled: Today" }),
+    ).toBeVisible();
+  });
+
   it("debounces typing into a q request and persists it in the URL", async () => {
     renderPage();
     await screen.findByText("Weekly task");

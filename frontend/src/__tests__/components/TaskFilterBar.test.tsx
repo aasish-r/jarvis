@@ -8,6 +8,8 @@ function renderBar(overrides: Record<string, unknown> = {}) {
     onPriorityChange: vi.fn(),
     due: null,
     onDueChange: vi.fn(),
+    scheduled: null,
+    onScheduledChange: vi.fn(),
     search: "",
     onSearchChange: vi.fn(),
     shown: 0,
@@ -35,6 +37,15 @@ describe("TaskFilterBar", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Due: Overdue" }));
 
     expect(props.onDueChange).toHaveBeenCalledWith("overdue");
+  });
+
+  it("reports a chosen scheduled preset from the menu", () => {
+    const props = renderBar();
+
+    fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Scheduled: Today" }));
+
+    expect(props.onScheduledChange).toHaveBeenCalledWith("today");
   });
 
   it("reports a typed search term", () => {

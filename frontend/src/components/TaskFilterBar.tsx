@@ -2,7 +2,10 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   DUE_PRESET_LABELS,
   DUE_PRESETS,
+  SCHEDULED_PRESET_LABELS,
+  SCHEDULED_PRESETS,
   type DuePreset,
+  type ScheduledPreset,
 } from "../lib/taskFilters";
 import {
   Button,
@@ -32,6 +35,9 @@ interface Props {
   /** Selected due-window shortcut, or null for any. */
   due: DuePreset | null;
   onDueChange: (due: DuePreset | null) => void;
+  /** Selected scheduled-window shortcut, or null for any. */
+  scheduled: ScheduledPreset | null;
+  onScheduledChange: (scheduled: ScheduledPreset | null) => void;
   /** The raw search term; the page owns debouncing the request. */
   search: string;
   onSearchChange: (search: string) => void;
@@ -64,6 +70,8 @@ export function TaskFilterBar({
   onPriorityChange,
   due,
   onDueChange,
+  scheduled,
+  onScheduledChange,
   search,
   onSearchChange,
   onSearchSubmit,
@@ -77,11 +85,16 @@ export function TaskFilterBar({
 }: Props) {
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
   const priorityRef = useRef<HTMLButtonElement>(null);
   const dueRef = useRef<HTMLButtonElement>(null);
+  const scheduledRef = useRef<HTMLButtonElement>(null);
 
   const priorityLabel = priority ? `Priority: P${priority}` : "Priority";
   const dueLabel = due ? DUE_PRESET_LABELS[due] : "Due";
+  const scheduledLabel = scheduled
+    ? SCHEDULED_PRESET_LABELS[scheduled]
+    : "Scheduled";
   const countLabel =
     total === null ? `Showing ${shown}` : `Showing ${shown} of ${total}`;
 
@@ -188,6 +201,44 @@ export function TaskFilterBar({
               }}
             >
               {DUE_PRESET_LABELS[value]}
+            </MenuItem>
+          ))}
+        </Popover>
+        <Button
+          ref={scheduledRef}
+          variant="ghost"
+          size="sm"
+          aria-haspopup="menu"
+          aria-expanded={scheduledOpen}
+          onClick={() => setScheduledOpen((value) => !value)}
+        >
+          {scheduledLabel}
+        </Button>
+        <Popover
+          open={scheduledOpen}
+          onClose={() => setScheduledOpen(false)}
+          anchorRef={scheduledRef}
+          width={180}
+        >
+          <MenuItem
+            active={scheduled === null}
+            onClick={() => {
+              onScheduledChange(null);
+              setScheduledOpen(false);
+            }}
+          >
+            Any scheduled date
+          </MenuItem>
+          {SCHEDULED_PRESETS.map((value) => (
+            <MenuItem
+              key={value}
+              active={scheduled === value}
+              onClick={() => {
+                onScheduledChange(value);
+                setScheduledOpen(false);
+              }}
+            >
+              {SCHEDULED_PRESET_LABELS[value]}
             </MenuItem>
           ))}
         </Popover>

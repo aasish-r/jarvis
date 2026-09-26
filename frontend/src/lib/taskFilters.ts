@@ -20,8 +20,8 @@ export function parseDuePreset(value: string | null): DuePreset | null {
     : null;
 }
 
-/** A short, local label for a parsed due-window bound, e.g. `Oct 1`. */
-export function formatDueBound(iso: string): string {
+/** A short, local label for a parsed window bound, e.g. `Oct 1`. */
+export function formatFilterBound(iso: string): string {
   return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -47,5 +47,47 @@ export function duePresetFilter(
       return { due_after: today, due_before: addDays(weekStart, 7) };
     case "unscheduled":
       return { unscheduled: true };
+  }
+}
+
+/** A scheduled-window shortcut, expanded to `scheduled_before`/`scheduled_after`. */
+export type ScheduledPreset = "today" | "this-week";
+
+export const SCHEDULED_PRESET_LABELS: Record<ScheduledPreset, string> = {
+  today: "Scheduled: Today",
+  "this-week": "Scheduled: This week",
+};
+
+export const SCHEDULED_PRESETS = Object.keys(
+  SCHEDULED_PRESET_LABELS,
+) as ScheduledPreset[];
+
+/** Parse a URL `scheduled` value, ignoring anything that is not a known preset. */
+export function parseScheduledPreset(
+  value: string | null,
+): ScheduledPreset | null {
+  return value !== null && value in SCHEDULED_PRESET_LABELS
+    ? (value as ScheduledPreset)
+    : null;
+}
+
+/**
+ * Expand a scheduled-window shortcut into the server's half-open window
+ * `[scheduled_after, scheduled_before)` over the user's local dates. `weekStart`
+ * is the local Monday of the current week.
+ */
+export function scheduledPresetFilter(
+  preset: ScheduledPreset,
+  today: string,
+  weekStart: string,
+): TaskFilter {
+  switch (preset) {
+    case "today":
+      return { scheduled_after: today, scheduled_before: addDays(today, 1) };
+    case "this-week":
+      return {
+        scheduled_after: today,
+        scheduled_before: addDays(weekStart, 7),
+      };
   }
 }

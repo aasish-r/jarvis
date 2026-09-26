@@ -89,6 +89,87 @@ async def test_parse_clamps_an_inverted_due_window():
     assert result.due_before is None
 
 
+async def test_parse_scheduled_today_yields_a_full_scheduled_day_window():
+    today = date(2026, 9, 25)
+
+    result = await _parse(
+        {"scheduled_after": "today", "scheduled_before": "today"},
+        text="tasks scheduled for today",
+        today=today,
+    )
+
+    assert result.scheduled_after == today
+    assert result.scheduled_before == today + timedelta(days=1)
+    assert result.due_after is None
+    assert result.due_before is None
+
+
+async def test_parse_due_today_widens_to_a_full_day_window():
+    today = date(2026, 9, 25)
+
+    result = await _parse(
+        {"due_after": "today", "due_before": "today"},
+        text="tasks due today",
+        today=today,
+    )
+
+    assert result.due_after == today
+    assert result.due_before == today + timedelta(days=1)
+
+
+async def test_parse_scheduled_today_prefers_scheduled_over_a_due_window():
+    today = date(2026, 9, 25)
+
+    result = await _parse(
+        {"due_after": "today", "due_before": "today"},
+        text="what's scheduled today",
+        today=today,
+    )
+
+    assert result.scheduled_after == today
+    assert result.scheduled_before == today + timedelta(days=1)
+    assert result.due_after is None
+    assert result.due_before is None
+
+
+async def test_parse_scheduled_this_week_bounds_the_scheduled_week():
+    today = date(2026, 9, 25)
+    monday = today - timedelta(days=today.weekday())
+
+    result = await _parse(
+        {"scheduled_before": "this week"},
+        text="scheduled this week",
+        today=today,
+    )
+
+    assert result.scheduled_after == monday
+    assert result.scheduled_before == monday + timedelta(days=7)
+    assert result.due_after is None
+    assert result.due_before is None
+
+
+async def test_parse_a_single_scheduled_bound_stays_a_bound():
+    today = date(2026, 9, 25)
+
+    result = await _parse(
+        {"scheduled_after": "today"},
+        text="scheduled from today",
+        today=today,
+    )
+
+    assert result.scheduled_after == today
+    assert result.scheduled_before is None
+
+
+async def test_scheduling_word_without_a_date_does_not_invent_a_window():
+    result = await _parse({}, text="unscheduled tasks")
+
+    assert result.scheduled_after is None
+    assert result.scheduled_before is None
+    assert result.due_after is None
+    assert result.due_before is None
+
+
 async def test_parse_mixed_sentence_yields_text_and_due_filters():
     result = await _parse(
         {"query": "party", "due_before": "2026-10-01"},
