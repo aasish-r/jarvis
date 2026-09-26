@@ -219,9 +219,9 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         },
     ),
     ViewComponentSpec(
-        id="ideas.list",
-        title="Ideas",
-        description="The user's saved ideas, ranked favourites first.",
+        id="notes.list",
+        title="Notes",
+        description="The user's saved notes, ranked favourites first.",
         form="both",
     ),
 )

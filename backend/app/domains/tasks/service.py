@@ -406,7 +406,7 @@ PURGE_AFTER_DAYS = 30
 async def purge_deleted_tasks(db: AsyncSession, *, now: datetime | None = None) -> int:
     """Hard-delete tasks soft-deleted more than ``PURGE_AFTER_DAYS`` ago.
 
-    The FK-ordered delete of dependent rows (comments, transition events, idea
+    The FK-ordered delete of dependent rows (comments, transition events, note
     links, Telegram outbound links, planner links) is delegated to the core-owned
     retention seam, so this domain never introspects or writes another domain's
     tables (ADR-0025). Returns the number of tasks purged.

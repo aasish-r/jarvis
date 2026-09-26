@@ -42,10 +42,11 @@ export const queryKeys = {
 
   goals: (): QueryKey => ["goals"] as const,
 
-  ideas: {
+  notes: {
     list: (filters?: Record<string, unknown>): QueryKey =>
-      filters ? (["ideas", filters] as const) : (["ideas"] as const),
-    lists: (): QueryKey => ["ideaLists"] as const,
+      filters ? (["notes", filters] as const) : (["notes"] as const),
+    lists: (): QueryKey => ["noteLists"] as const,
+    tags: (): QueryKey => ["noteTags"] as const,
   },
 
   progress: {
