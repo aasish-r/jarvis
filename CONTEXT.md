@@ -79,3 +79,15 @@ _Avoid_: Batch, mass update, bulk job.
 **Natural-language search**:
 The filter-bar mode that turns a typed sentence into a Task Filter, so ordinary language and the Assistant's tool arguments produce the same narrowing.
 _Avoid_: AI search, semantic search (it is not embedding retrieval).
+
+**Note**:
+The generic capture primitive: a titled piece of free text with an optional link, living in exactly one Note List and carrying any number of Tags. A saved recipe or article is a Note.
+_Avoid_: Idea, entry, item, bookmark.
+
+**Note List**:
+The single home a Note belongs to: a named container of Notes, with a description and links to tasks. A Note cannot be unfiled and cannot belong to more than one.
+_Avoid_: Folder, notebook, collection, category, plain "List".
+
+**Tag**:
+A free-form label on a Note, used for grouping and — by convention only — for state such as `tried` or `good`. There is no reserved namespace and no typed status field; the Assistant reuses an existing Tag when intent matches and otherwise creates one.
+_Avoid_: Label, category, status, field.

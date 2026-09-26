@@ -1,14 +1,15 @@
 import { useMemo, useRef, useState } from "react";
-import type { Idea, IdeaFilters } from "../types/ideas";
-import { useIdeaLists, useIdeaMutations, useIdeas } from "./useIdeas";
+import type { Note, NoteFilters } from "../types/notes";
+import { useNoteLists, useNoteMutations, useNoteTags, useNotes } from "./useNotes";
 import { useOpenTasks } from "./useOpenTasks";
 
-export interface IdeaFormValues {
+export interface NoteFormValues {
   list_id: string;
   title: string;
-  note: string;
+  body: string;
   url: string;
   is_favourite: boolean;
+  tags: string[];
 }
 
 export interface ListFormValues {
@@ -17,15 +18,17 @@ export interface ListFormValues {
 }
 
 /**
- * Page orchestration for the Ideas surface: list selection, filters, the
+ * Page orchestration for the Notes surface: list selection, filters, the
  * editor / list popovers and every write, behind one pending/error guard.
  */
-export function useIdeasPage() {
-  const { data: lists = [], isLoading: listsLoading } = useIdeaLists();
+export function useNotesPage() {
+  const { data: lists = [], isLoading: listsLoading } = useNoteLists();
+  const { data: tagVocabulary = [] } = useNoteTags();
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [favouritesOnly, setFavouritesOnly] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [editor, setEditor] = useState<
-    { mode: "new" } | { mode: "edit"; idea: Idea } | null
+    { mode: "new" } | { mode: "edit"; note: Note } | null
   >(null);
   const [newListOpen, setNewListOpen] = useState(false);
   const [listSettingsOpen, setListSettingsOpen] = useState(false);
@@ -40,12 +43,12 @@ export function useIdeasPage() {
     createList,
     updateList,
     deleteList,
-    createIdea,
-    updateIdea,
-    deleteIdea,
+    createNote,
+    updateNote,
+    deleteNote,
     linkTask,
     unlinkTask,
-  } = useIdeaMutations();
+  } = useNoteMutations();
 
   // The rail selection is user intent; the effective list falls back to the
   // first list when nothing is selected or the selected list was deleted.
@@ -55,16 +58,17 @@ export function useIdeasPage() {
   }, [lists, selectedListId]);
   const activeListId = selectedList?.id ?? null;
 
-  const filters = useMemo<IdeaFilters>(
+  const filters = useMemo<NoteFilters>(
     () => ({
       ...(activeListId ? { list_id: activeListId } : {}),
       ...(favouritesOnly ? { favourites_only: true } : {}),
+      ...(selectedTags.length > 0 ? { tags: selectedTags } : {}),
     }),
-    [activeListId, favouritesOnly],
+    [activeListId, favouritesOnly, selectedTags],
   );
 
-  const { data: ideas = [], isLoading: ideasLoading } = useIdeas(filters);
-  const starred = ideas.filter((idea) => idea.is_favourite).length;
+  const { data: notes = [], isLoading: notesLoading } = useNotes(filters);
+  const starred = notes.filter((note) => note.is_favourite).length;
 
   async function run(action: () => Promise<void>) {
     setPending(true);
@@ -78,17 +82,17 @@ export function useIdeasPage() {
     }
   }
 
-  function openNewIdea(event: React.MouseEvent<HTMLButtonElement>) {
+  function openNewNote(event: React.MouseEvent<HTMLButtonElement>) {
     editorAnchorRef.current = event.currentTarget;
     setEditor({ mode: "new" });
   }
 
-  function openEditIdea(
+  function openEditNote(
     event: React.MouseEvent<HTMLButtonElement>,
-    idea: Idea,
+    note: Note,
   ) {
     editorAnchorRef.current = event.currentTarget;
-    setEditor({ mode: "edit", idea });
+    setEditor({ mode: "edit", note });
   }
 
   function openNewList(event: React.MouseEvent<HTMLButtonElement>) {
@@ -109,6 +113,20 @@ export function useIdeasPage() {
     setFavouritesOnly((value) => !value);
   }
 
+  function toggleTagFilter(tag: string) {
+    setSelectedTags((current) => {
+      const key = tag.toLowerCase();
+      const exists = current.some((item) => item.toLowerCase() === key);
+      return exists
+        ? current.filter((item) => item.toLowerCase() !== key)
+        : [...current, tag];
+    });
+  }
+
+  function clearTagFilter() {
+    setSelectedTags([]);
+  }
+
   function closeEditor() {
     setEditor(null);
   }
@@ -121,11 +139,11 @@ export function useIdeasPage() {
     setListSettingsOpen(false);
   }
 
-  function toggleFavourite(idea: Idea) {
+  function toggleFavourite(note: Note) {
     return run(async () => {
-      await updateIdea({
-        id: idea.id,
-        data: { is_favourite: !idea.is_favourite },
+      await updateNote({
+        id: note.id,
+        data: { is_favourite: !note.is_favourite },
       });
     });
   }
@@ -138,21 +156,21 @@ export function useIdeasPage() {
     });
   }
 
-  function saveIdea(values: IdeaFormValues) {
+  function saveNote(values: NoteFormValues) {
     return run(async () => {
       if (editor?.mode === "edit") {
-        await updateIdea({ id: editor.idea.id, data: values });
+        await updateNote({ id: editor.note.id, data: values });
       } else {
-        await createIdea(values);
+        await createNote(values);
       }
       setEditor(null);
     });
   }
 
-  function deleteCurrentIdea() {
+  function deleteCurrentNote() {
     return run(async () => {
       if (editor?.mode !== "edit") return;
-      await deleteIdea(editor.idea.id);
+      await deleteNote(editor.note.id);
       setEditor(null);
     });
   }
@@ -191,12 +209,14 @@ export function useIdeasPage() {
   return {
     lists,
     listsLoading,
+    tagVocabulary,
     selectedList,
     activeListId,
-    ideas,
-    ideasLoading,
+    notes,
+    notesLoading,
     starred,
     favouritesOnly,
+    selectedTags,
     editor,
     newListOpen,
     listSettingsOpen,
@@ -206,19 +226,21 @@ export function useIdeasPage() {
     editorAnchorRef,
     newListAnchorRef,
     listAnchorRef,
-    openNewIdea,
-    openEditIdea,
+    openNewNote,
+    openEditNote,
     openNewList,
     openListSettings,
     selectList,
     toggleFavouritesOnly,
+    toggleTagFilter,
+    clearTagFilter,
     closeEditor,
     closeNewList,
     closeListSettings,
     toggleFavourite,
     saveNewList,
-    saveIdea,
-    deleteCurrentIdea,
+    saveNote,
+    deleteCurrentNote,
     linkTaskToList,
     unlinkTaskFromList,
     saveListSettings,

@@ -94,7 +94,7 @@ NAMESPACE_ROUTING_KEYWORDS: dict[str, frozenset[str]] = {
             "strictness",
         }
     ),
-    "ideas": frozenset(
+    "notes": frozenset(
         {
             "gift",
             "gifts",

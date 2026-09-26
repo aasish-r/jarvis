@@ -18,9 +18,9 @@ import {
   Text,
   Textarea,
 } from "../ui";
-import { useIdeasPage } from "../hooks/useIdeasPage";
-import type { IdeaFormValues } from "../hooks/useIdeasPage";
-import type { Idea, IdeaList } from "../types/ideas";
+import { useNotesPage } from "../hooks/useNotesPage";
+import type { NoteFormValues } from "../hooks/useNotesPage";
+import type { Note, NoteList, NoteTag } from "../types/notes";
 import type { TaskSummaryOut } from "../types/planner";
 
 function formatDate(value: string): string {
@@ -29,41 +29,82 @@ function formatDate(value: string): string {
   return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function subtitleFor(list: IdeaList, starred: number): string {
-  const count = list.idea_count === 1 ? "idea" : "ideas";
+function subtitleFor(list: NoteList, starred: number): string {
+  const count = list.note_count === 1 ? "note" : "notes";
   const linked = (list.linked_tasks ?? []).map((task) => task.title).join(", ");
   const link = linked ? `linked to ${linked}` : "not linked to a task";
-  return `${list.idea_count} ${count} · ${starred} starred · ${link}`;
+  return `${list.note_count} ${count} · ${starred} starred · ${link}`;
 }
 
-function IdeaEditor({
-  idea,
+function NoteEditor({
+  note,
   lists,
+  tagVocabulary,
   defaultListId,
   onSave,
   onDelete,
   onCancel,
   pending,
 }: {
-  idea: Idea | null;
-  lists: IdeaList[];
+  note: Note | null;
+  lists: NoteList[];
+  tagVocabulary: NoteTag[];
   defaultListId: string | null;
-  onSave: (values: IdeaFormValues) => void;
+  onSave: (values: NoteFormValues) => void;
   onDelete: () => void;
   onCancel: () => void;
   pending: boolean;
 }) {
-  const [title, setTitle] = useState(idea?.title ?? "");
-  const [note, setNote] = useState(idea?.note ?? "");
-  const [url, setUrl] = useState(idea?.url ?? "");
-  const [listId, setListId] = useState(idea?.list_id ?? defaultListId ?? "");
-  const [favourite, setFavourite] = useState(idea?.is_favourite ?? false);
+  const [title, setTitle] = useState(note?.title ?? "");
+  const [body, setBody] = useState(note?.body ?? "");
+  const [url, setUrl] = useState(note?.url ?? "");
+  const [listId, setListId] = useState(note?.list_id ?? defaultListId ?? "");
+  const [favourite, setFavourite] = useState(note?.is_favourite ?? false);
+  const [tags, setTags] = useState<string[]>(note?.tags ?? []);
+  const [tagDraft, setTagDraft] = useState("");
 
   const canSave = title.trim().length > 0 && listId.length > 0 && !pending;
 
+  function addTagParts(parts: string[]) {
+    setTagDraft("");
+    if (parts.length === 0) return;
+    setTags((current) => {
+      const seen = new Set(current.map((tag) => tag.toLowerCase()));
+      const next = [...current];
+      for (const part of parts) {
+        const key = part.toLowerCase();
+        if (seen.has(key) || next.length >= 20) continue;
+        seen.add(key);
+        next.push(part);
+      }
+      return next;
+    });
+  }
+
+  function addTags(raw: string) {
+    addTagParts(
+      raw
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean),
+    );
+  }
+
+  const tagNeedle = tagDraft.trim().toLowerCase();
+  const addedTagKeys = new Set(tags.map((tag) => tag.toLowerCase()));
+  const tagSuggestions = tagNeedle
+    ? tagVocabulary
+        .filter(
+          (candidate) =>
+            candidate.tag.toLowerCase().includes(tagNeedle) &&
+            !addedTagKeys.has(candidate.tag.toLowerCase()),
+        )
+        .slice(0, 5)
+    : [];
+
   return (
     <div className="w-80 space-y-3">
-      <Heading variant="rail">{idea ? "Edit idea" : "New idea"}</Heading>
+      <Heading variant="rail">{note ? "Edit note" : "New note"}</Heading>
       <Field label="Title">
         <Input
           value={title}
@@ -71,11 +112,11 @@ function IdeaEditor({
           autoFocus
         />
       </Field>
-      <Field label="Note">
+      <Field label="Body">
         <Textarea
           rows={3}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
         />
       </Field>
       <Field label="Link (optional)">
@@ -110,8 +151,61 @@ function IdeaEditor({
       >
         <span aria-hidden="true">{favourite ? "★" : "☆"}</span> Favourite
       </button>
+      <Field label="Tags">
+        <Input
+          value={tagDraft}
+          placeholder="Add a tag, comma or Enter"
+          onChange={(event) => setTagDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === ",") {
+              event.preventDefault();
+              addTags(tagDraft);
+            }
+          }}
+          onBlur={() => addTags(tagDraft)}
+        />
+      </Field>
+      {tagSuggestions.length > 0 ? (
+        <div
+          data-testid="note-tag-suggestions"
+          className="divide-y divide-border-subtle overflow-hidden rounded-md border border-border-subtle"
+        >
+          {tagSuggestions.map((suggestion) => (
+            <Button
+              key={suggestion.tag}
+              variant="text"
+              size="sm"
+              fullWidth
+              className="justify-start py-2"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => addTagParts([suggestion.tag])}
+            >
+              #{suggestion.tag}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {tags.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5" data-testid="note-editor-tags">
+          {tags.map((tag) => (
+            <Chip key={tag} variant="neutral" micro>
+              {tag}
+              <button
+                type="button"
+                aria-label={`Remove tag ${tag}`}
+                onClick={() =>
+                  setTags((current) => current.filter((item) => item !== tag))
+                }
+                className="ml-0.5 text-text-dim hover:text-text-primary"
+              >
+                ×
+              </button>
+            </Chip>
+          ))}
+        </div>
+      ) : null}
       <div className="flex justify-end gap-2 pt-1">
-        {idea ? (
+        {note ? (
           <Button
             variant="danger"
             size="sm"
@@ -134,9 +228,10 @@ function IdeaEditor({
             onSave({
               list_id: listId,
               title: title.trim(),
-              note: note.trim(),
+              body: body.trim(),
               url: url.trim(),
               is_favourite: favourite,
+              tags,
             })
           }
         >
@@ -206,7 +301,7 @@ function ListSettingsPopover({
   onClose,
   pending,
 }: {
-  list: IdeaList;
+  list: NoteList;
   tasks: TaskSummaryOut[];
   onSave: (values: { name: string; description: string }) => void;
   onDelete: () => void;
@@ -320,16 +415,18 @@ function ListSettingsPopover({
   );
 }
 
-export function Ideas() {
+export function Notes() {
   const {
     lists,
     listsLoading,
+    tagVocabulary,
     selectedList,
     activeListId,
-    ideas,
-    ideasLoading,
+    notes,
+    notesLoading,
     starred,
     favouritesOnly,
+    selectedTags,
     editor,
     newListOpen,
     listSettingsOpen,
@@ -339,24 +436,26 @@ export function Ideas() {
     editorAnchorRef,
     newListAnchorRef,
     listAnchorRef,
-    openNewIdea,
-    openEditIdea,
+    openNewNote,
+    openEditNote,
     openNewList,
     openListSettings,
     selectList,
     toggleFavouritesOnly,
+    toggleTagFilter,
+    clearTagFilter,
     closeEditor,
     closeNewList,
     closeListSettings,
     toggleFavourite,
     saveNewList,
-    saveIdea,
-    deleteCurrentIdea,
+    saveNote,
+    deleteCurrentNote,
     linkTaskToList,
     unlinkTaskFromList,
     saveListSettings,
     removeSelectedList,
-  } = useIdeasPage();
+  } = useNotesPage();
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
@@ -404,7 +503,7 @@ export function Ideas() {
                     ) : null}
                   </span>
                   <span className="shrink-0 text-label text-text-dim">
-                    {list.idea_count}
+                    {list.note_count}
                   </span>
                 </button>
               );
@@ -429,7 +528,7 @@ export function Ideas() {
         <div className="flex items-start justify-between gap-3 border-b border-border-subtle px-6 py-5">
           <div className="min-w-0">
             <Heading variant="section" as="h1">
-              {selectedList?.name ?? "Ideas"}
+              {selectedList?.name ?? "Notes"}
             </Heading>
             {selectedList ? (
               <Text variant="muted" className="mt-1 block">
@@ -447,14 +546,14 @@ export function Ideas() {
               variant="primary"
               size="sm"
               disabled={!selectedList}
-              onClick={openNewIdea}
+              onClick={openNewNote}
             >
-              + New idea
+              + New note
             </Button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 px-6 py-3">
+        <div className="flex flex-wrap items-center gap-2 px-6 py-3">
           <Button
             variant={favouritesOnly ? "gold" : "ghost"}
             size="sm"
@@ -463,79 +562,125 @@ export function Ideas() {
           >
             <span aria-hidden="true">★</span> Favourites only
           </Button>
+          {selectedTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              aria-label={`Clear tag filter ${tag}`}
+              onClick={() => toggleTagFilter(tag)}
+            >
+              <Chip variant="gold" micro>
+                #{tag} ×
+              </Chip>
+            </button>
+          ))}
+          {selectedTags.length > 0 ? (
+            <Button variant="ghost" size="sm" onClick={clearTagFilter}>
+              Clear tags
+            </Button>
+          ) : null}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
           {!selectedList ? (
-            <EmptyState>Choose a list, or create one to start collecting ideas.</EmptyState>
-          ) : ideasLoading ? (
+            <EmptyState>Choose a list, or create one to start collecting notes.</EmptyState>
+          ) : notesLoading ? (
             <LoadingText />
-          ) : ideas.length === 0 ? (
+          ) : notes.length === 0 ? (
             <EmptyState>
-              {favouritesOnly
-                ? "No favourites in this list yet."
-                : "No ideas in this list yet."}
+              {selectedTags.length > 0
+                ? `No notes tagged ${selectedTags
+                    .map((tag) => `#${tag}`)
+                    .join(" and ")}.`
+                : favouritesOnly
+                  ? "No favourites in this list yet."
+                  : "No notes in this list yet."}
             </EmptyState>
           ) : (
             <ul className="space-y-2.5">
-              {ideas.map((idea) => (
+              {notes.map((note) => (
                 <Card
                   as="li"
-                  key={idea.id}
+                  key={note.id}
                   variant="default"
                   padding="sm"
                   className={cn(
                     "flex items-start gap-3",
-                    idea.is_favourite &&
+                    note.is_favourite &&
                       "border-l-[3px] border-l-accent-gold",
                   )}
                 >
                   <IconButton
                     size="md"
                     label={
-                      idea.is_favourite
-                        ? `Remove “${idea.title}” from favourites`
-                        : `Add “${idea.title}” to favourites`
+                      note.is_favourite
+                        ? `Remove “${note.title}” from favourites`
+                        : `Add “${note.title}” to favourites`
                     }
-                    onClick={() => void toggleFavourite(idea)}
-                    className={idea.is_favourite ? "text-accent-gold" : undefined}
+                    onClick={() => void toggleFavourite(note)}
+                    className={note.is_favourite ? "text-accent-gold" : undefined}
                   >
                     <span aria-hidden="true">
-                      {idea.is_favourite ? "★" : "☆"}
+                      {note.is_favourite ? "★" : "☆"}
                     </span>
                   </IconButton>
-                  <button
-                    type="button"
-                    onClick={(event) => openEditIdea(event, idea)}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <Text variant="body-strong" className="block">
-                      {idea.title}
-                    </Text>
-                    {idea.note ? (
-                      <Text variant="muted" className="mt-0.5 block">
-                        {idea.note}
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={(event) => openEditNote(event, note)}
+                      className="w-full text-left"
+                    >
+                      <Text variant="body-strong" className="block">
+                        {note.title}
                       </Text>
-                    ) : null}
-                    {idea.url ? (
-                      <Text
-                        variant="label"
-                        className="mt-1 block text-accent-gold-dark"
-                      >
-                        {idea.url}
-                      </Text>
-                    ) : null}
-                    <span className="mt-1.5 flex items-center gap-2">
-                      <Text variant="micro">
-                        Added {formatDate(idea.created_at)}
-                      </Text>
-                      {idea.is_favourite ? (
-                        <Chip variant="gold" micro>
-                          ★ Favourite
-                        </Chip>
+                      {note.body ? (
+                        <Text variant="muted" className="mt-0.5 block">
+                          {note.body}
+                        </Text>
                       ) : null}
-                    </span>
-                  </button>
+                      {note.url ? (
+                        <Text
+                          variant="label"
+                          className="mt-1 block text-accent-gold-dark"
+                        >
+                          {note.url}
+                        </Text>
+                      ) : null}
+                      <span className="mt-1.5 flex items-center gap-2">
+                        <Text variant="micro">
+                          Added {formatDate(note.created_at)}
+                        </Text>
+                        {note.is_favourite ? (
+                          <Chip variant="gold" micro>
+                            ★ Favourite
+                          </Chip>
+                        ) : null}
+                      </span>
+                    </button>
+                    {note.tags.length > 0 ? (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {note.tags.map((tag) => {
+                          const active = selectedTags.some(
+                            (selected) =>
+                              selected.toLowerCase() === tag.toLowerCase(),
+                          );
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              aria-pressed={active}
+                              data-testid={`note-tag-${note.id}-${tag}`}
+                              onClick={() => toggleTagFilter(tag)}
+                            >
+                              <Chip variant={active ? "gold" : "neutral"} micro>
+                                #{tag}
+                              </Chip>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
                 </Card>
               ))}
             </ul>
@@ -595,15 +740,16 @@ export function Ideas() {
           padded={false}
           className="p-4"
         >
-          <IdeaEditor
-            key={editor.mode === "edit" ? editor.idea.id : "new"}
-            idea={editor.mode === "edit" ? editor.idea : null}
+          <NoteEditor
+            key={editor.mode === "edit" ? editor.note.id : "new"}
+            note={editor.mode === "edit" ? editor.note : null}
             lists={lists}
+            tagVocabulary={tagVocabulary}
             defaultListId={activeListId}
             pending={pending}
             onCancel={closeEditor}
-            onSave={saveIdea}
-            onDelete={deleteCurrentIdea}
+            onSave={saveNote}
+            onDelete={deleteCurrentNote}
           />
         </Popover>
       ) : null}

@@ -1,58 +1,67 @@
-export interface IdeaListLinkedTask {
+export interface NoteListLinkedTask {
   id: string;
   title: string;
 }
 
-export interface IdeaList {
+export interface NoteList {
   id: string;
   name: string;
   description: string;
-  idea_count: number;
-  linked_tasks: IdeaListLinkedTask[];
+  note_count: number;
+  linked_tasks: NoteListLinkedTask[];
   created_at: string;
   updated_at: string;
 }
 
-export interface Idea {
+export interface Note {
   id: string;
   list_id: string;
   list_name: string;
   title: string;
-  note: string;
+  body: string;
   url: string | null;
   is_favourite: boolean;
+  tags: string[];
   created_at: string;
   updated_at: string;
 }
 
-export interface IdeaListCreate {
+export interface NoteTag {
+  tag: string;
+  count: number;
+}
+
+export interface NoteListCreate {
   name: string;
   description?: string;
 }
 
-export interface IdeaListUpdate {
+export interface NoteListUpdate {
   name?: string;
   description?: string;
 }
 
-export interface IdeaCreate {
+export interface NoteCreate {
   list_id: string;
   title: string;
-  note?: string;
+  body?: string;
   url?: string;
   is_favourite?: boolean;
+  tags?: string[];
 }
 
-export interface IdeaUpdate {
+export interface NoteUpdate {
   list_id?: string;
   title?: string;
-  note?: string;
+  body?: string;
   url?: string;
   is_favourite?: boolean;
+  tags?: string[];
 }
 
-export interface IdeaFilters {
+export interface NoteFilters {
   list_id?: string;
   favourites_only?: boolean;
   q?: string;
+  tags?: string[];
 }
