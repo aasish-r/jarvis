@@ -14,17 +14,21 @@ from pydantic import BaseModel, Field
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
+    CapabilityPreview,
     CapabilityResult,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_previewer,
     typed_runner,
 )
 from app.ai.serialization import restorable_fields, restore_input_model, snapshot
+from app.core.effects import EffectResource, write_effect
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task
+from app.domains.tasks.schemas import LifeArea, TaskFilter
 
 TaskView = Literal["list", "board", "backlog", "today"]
 
@@ -87,6 +91,33 @@ class ListTasksInput(BaseModel):
         ),
     )
     priority: int | None = Field(default=None, ge=1, le=5, description="Optional priority 1-5.")
+    life_area: LifeArea | None = Field(
+        default=None, description="Only tasks in 'work' or 'personal'."
+    )
+    goal_id: str | None = Field(default=None, description="Only tasks linked to this goal id.")
+    due_after: date | None = Field(
+        default=None, description="Only tasks due on or after this date (inclusive)."
+    )
+    due_before: date | None = Field(
+        default=None, description="Only tasks due before this date (exclusive)."
+    )
+    created_after: date | None = Field(
+        default=None, description="Only tasks created on or after this date (inclusive)."
+    )
+    created_before: date | None = Field(
+        default=None, description="Only tasks created before this date (exclusive)."
+    )
+    scheduled_after: date | None = Field(
+        default=None, description="Only tasks scheduled on or after this date (inclusive)."
+    )
+    scheduled_before: date | None = Field(
+        default=None, description="Only tasks scheduled before this date (exclusive)."
+    )
+    unscheduled: bool | None = Field(default=None, description="Only tasks with no scheduled date.")
+    query: str | None = Field(
+        default=None,
+        description="Free text matched case-insensitively against task title and description.",
+    )
     view: TaskView = Field(
         default="list",
         description=(
@@ -104,8 +135,23 @@ class ListTasksOutput(BaseModel):
 
 @typed_runner(ListTasksInput)
 async def _run_list(context: CapabilityContext, params: ListTasksInput) -> CapabilityResult:
+    narrowing = TaskFilter(
+        priority=params.priority,
+        life_area=params.life_area,
+        goal_id=params.goal_id,
+        due_after=params.due_after,
+        due_before=params.due_before,
+        created_after=params.created_after,
+        created_before=params.created_before,
+        scheduled_after=params.scheduled_after,
+        scheduled_before=params.scheduled_before,
+        unscheduled=params.unscheduled,
+        query=params.query,
+    )
     if params.view == "board":
-        buckets = await tasks_service.list_board_tasks(context.db, context.user_id)
+        buckets = await tasks_service.list_board_tasks(
+            context.db, context.user_id, filters=narrowing
+        )
         board = {
             name: [_summarize_task(task) for task in bucket] for name, bucket in buckets.items()
         }
@@ -122,7 +168,7 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             },
         )
     elif params.view == "backlog":
-        tasks = await tasks_service.list_backlog(context.db, context.user_id)
+        tasks = await tasks_service.list_backlog(context.db, context.user_id, filters=narrowing)
         output = ListTasksOutput(view="backlog", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(
             component_id="tasks.backlog",
@@ -131,7 +177,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         )
     elif params.view == "today":
         today_d = await today_helper(context.db, context.user_id)
-        week = await tasks_service.list_tasks_for_week(context.db, context.user_id, today_d)
+        week = await tasks_service.list_tasks_for_week(
+            context.db, context.user_id, today_d, filters=narrowing
+        )
         tasks = [task for task in week if task.scheduled_date == today_d]
         output = ListTasksOutput(view="today", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(
@@ -141,7 +189,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         )
     else:
         tasks = await tasks_service.list_tasks(
-            context.db, context.user_id, status=params.status, priority=params.priority
+            context.db,
+            context.user_id,
+            filters=narrowing.model_copy(update={"status": params.status}),
         )
         output = ListTasksOutput(view="list", tasks=[_summarize_task(t) for t in tasks])
         view = ViewReference(
@@ -155,10 +205,11 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
 list_tasks_capability = Capability(
     name="tasks.list",
     description=(
-        "List the user's tasks, optionally filtered by status or priority, and "
-        "render them as a list, board, backlog, or today view. Use this whenever "
-        "the user asks to see, find, or review their tasks, and before acting on "
-        "a task the user referred to by description rather than id."
+        "List the user's tasks, optionally narrowed by status, priority, life "
+        "area, goal, due window, scheduled state, or free text, and render them "
+        "as a list, board, backlog, or today view. Use this whenever the user "
+        "asks to see, find, or review their tasks, and before acting on a task "
+        "the user referred to by description rather than id."
     ),
     input_schema=ListTasksInput,
     output_schema=ListTasksOutput,
@@ -236,19 +287,55 @@ async def _run_delete(context: CapabilityContext, params: DeleteTaskInput) -> Ca
         record_audit=False,
     )
     output = DeleteTaskOutput(task_id=detail["task_id"], title=detail["title"])
-    return CapabilityResult(output=output.model_dump())
+    return CapabilityResult(
+        output=output.model_dump(),
+        undo=UndoSpec("tasks.restore_deleted", {"task_ids": [params.task_id]}),
+    )
 
 
 delete_task_capability = Capability(
     name="tasks.delete",
     description=(
-        "Permanently delete a task. This is destructive and cannot be undone, "
-        "so it always requires the user's confirmation."
+        "Delete a task. This is destructive, so it always requires the user's "
+        "confirmation, but it can be undone."
     ),
     input_schema=DeleteTaskInput,
     output_schema=DeleteTaskOutput,
     permission_scope=PermissionScope.destructive,
     run=_run_delete,
+)
+
+
+class RestoreDeletedTasksInput(BaseModel):
+    task_ids: list[str] = Field(
+        default_factory=list, description="Ids of the soft-deleted tasks to restore."
+    )
+
+
+class RestoreDeletedTasksOutput(BaseModel):
+    task_ids: list[str]
+
+
+@typed_runner(RestoreDeletedTasksInput)
+async def _run_restore_deleted(
+    context: CapabilityContext, params: RestoreDeletedTasksInput
+) -> CapabilityResult:
+    tasks = await tasks_service.restore_deleted_tasks(context.db, context.user_id, params.task_ids)
+    output = RestoreDeletedTasksOutput(task_ids=[task.id for task in tasks])
+    return CapabilityResult(output=output.model_dump(mode="json"))
+
+
+restore_deleted_tasks_capability = Capability(
+    name="tasks.restore_deleted",
+    description=(
+        "Internal: restore soft-deleted tasks by id. Used only to undo a delete "
+        "and never called directly."
+    ),
+    input_schema=RestoreDeletedTasksInput,
+    output_schema=RestoreDeletedTasksOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_deleted,
+    hidden=True,
 )
 
 
@@ -560,5 +647,402 @@ restore_task_capability = Capability(
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
     run=_run_restore,
+    hidden=True,
+)
+
+
+# --- Bulk Capabilities over the shared Task Filter ---------------------------
+#
+# Each bulk verb accepts the same TaskFilter the reads consume (a view selection
+# arrives as ``ids``; a sentence arrives as criteria), resolves the matching ids
+# server-side, and writes one UndoSpec covering the batch. Delete is destructive
+# and stages one confirmation carrying the count and readable criteria; the rest
+# auto-apply. The Capability layer owns only the filter and the snapshot — all
+# per-task lifecycle rules stay in the tasks domain service.
+
+
+class BulkMutationOutput(BaseModel):
+    matched: int
+    task_ids: list[str]
+
+
+def _describe_task_filter(filters: TaskFilter) -> str:
+    """A short, readable rendering of a Task Filter for a confirmation card."""
+    parts: list[str] = []
+    if filters.ids:
+        parts.append("selected")
+    if filters.status == "open":
+        parts.append("open")
+    elif filters.status:
+        parts.append(filters.status.replace("_", " "))
+    if filters.priority is not None:
+        parts.append(f"priority-{filters.priority}")
+    if filters.life_area:
+        parts.append(filters.life_area)
+    if filters.goal_id:
+        parts.append("goal-linked")
+    if filters.unscheduled:
+        parts.append("unscheduled")
+    if filters.due_after is not None and filters.due_before is not None:
+        parts.append(f"due {filters.due_after.isoformat()} to {filters.due_before.isoformat()}")
+    elif filters.due_after is not None:
+        parts.append(f"due on/after {filters.due_after.isoformat()}")
+    elif filters.due_before is not None:
+        parts.append(f"due before {filters.due_before.isoformat()}")
+    if filters.created_after is not None and filters.created_before is not None:
+        parts.append(
+            f"created {filters.created_after.isoformat()} to {filters.created_before.isoformat()}"
+        )
+    elif filters.created_after is not None:
+        parts.append(f"created on/after {filters.created_after.isoformat()}")
+    elif filters.created_before is not None:
+        parts.append(f"created before {filters.created_before.isoformat()}")
+    if filters.scheduled_after is not None and filters.scheduled_before is not None:
+        parts.append(
+            f"scheduled {filters.scheduled_after.isoformat()} to "
+            f"{filters.scheduled_before.isoformat()}"
+        )
+    elif filters.scheduled_after is not None:
+        parts.append(f"scheduled on/after {filters.scheduled_after.isoformat()}")
+    elif filters.scheduled_before is not None:
+        parts.append(f"scheduled before {filters.scheduled_before.isoformat()}")
+    if filters.query:
+        parts.append(f"matching '{filters.query}'")
+    return " ".join(parts)
+
+
+def _bulk_summary(verb: str, filters: TaskFilter, count: int | None = None) -> str:
+    criteria = _describe_task_filter(filters)
+    if count is None:
+        return f"{verb} tasks matching {criteria}" if criteria else f"{verb} all matching tasks"
+    if criteria:
+        return f"{verb} {count} {criteria} tasks"
+    return f"{verb} {count} tasks"
+
+
+def _summarize_bulk(verb: str):
+    def summarize(filters: TaskFilter) -> str:
+        return _bulk_summary(verb, filters)
+
+    return summarize
+
+
+def _bulk_output(tasks) -> BulkMutationOutput:
+    return BulkMutationOutput(matched=len(tasks), task_ids=[task.id for task in tasks])
+
+
+# --- Bulk delete (destructive) ----------------------------------------------
+
+
+class BulkDeleteInput(TaskFilter):
+    """Delete every task matching the filter, as one staged action."""
+
+
+@typed_runner(BulkDeleteInput)
+async def _run_bulk_delete(context: CapabilityContext, params: BulkDeleteInput) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    await tasks_service.delete_tasks(context.db, tasks)
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_deleted", {"task_ids": output.task_ids}),
+    )
+
+
+@typed_previewer(BulkDeleteInput)
+async def _preview_bulk_delete(
+    context: CapabilityContext, params: BulkDeleteInput
+) -> CapabilityPreview:
+    count = await tasks_service.count_matching_tasks(context.db, context.user_id, params)
+    if count == 0:
+        return CapabilityPreview(
+            summary="No tasks match that filter, so there is nothing to delete.",
+            stage=False,
+        )
+    return CapabilityPreview(summary=_bulk_summary("Delete", params, count))
+
+
+bulk_delete_capability = Capability(
+    name="tasks.bulk_delete",
+    description=(
+        "Delete every task matching a filter in one action. Use this to clear a "
+        "set ('clear the backlog', 'delete everything due before Friday'). This "
+        "is destructive, so it always requires the user's confirmation and can "
+        "be undone."
+    ),
+    input_schema=BulkDeleteInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.destructive,
+    run=_run_bulk_delete,
+    preview=_preview_bulk_delete,
+    summarize=_summarize_bulk("Delete"),
+)
+
+
+# --- Bulk complete -----------------------------------------------------------
+
+
+class BulkCompleteInput(TaskFilter):
+    """Mark every task matching the filter complete."""
+
+
+@typed_runner(BulkCompleteInput)
+async def _run_bulk_complete(
+    context: CapabilityContext, params: BulkCompleteInput
+) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    snapshots = [_task_undo(task, {"status", "completed_at"}) for task in tasks]
+    await tasks_service.complete_tasks(context.db, tasks)
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_complete_capability = Capability(
+    name="tasks.bulk_complete",
+    description=(
+        "Mark every task matching a filter complete in one action ('mark "
+        "everything from today done'). Apps immediately and can be undone as a "
+        "batch."
+    ),
+    input_schema=BulkCompleteInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_complete,
+    summarize=_summarize_bulk("Complete"),
+)
+
+
+# --- Bulk update -------------------------------------------------------------
+
+
+# The explicit update targets, keyed by the input field the View Component
+# sends and valued by the task column it sets. Every remaining TaskFilter field
+# is a pure match predicate, so setting a field never also filters on it.
+_BULK_UPDATE_TARGETS = {
+    "set_title": "title",
+    "set_description": "description",
+    "set_priority": "priority",
+    "set_life_area": "life_area",
+    "set_due_date": "due_date",
+    "set_estimated_minutes": "estimated_minutes",
+}
+
+
+class BulkUpdateInput(TaskFilter):
+    """Apply the same field changes to every task matching the filter.
+
+    The View Component sends the selection as ``ids`` and the new values under
+    explicit ``set_*`` names (``{"ids": [...], "set_priority": 1}``). The
+    inherited ``TaskFilter`` fields — including ``priority`` and ``life_area`` —
+    stay pure match predicates, so "set every priority-1 task to personal"
+    matches priority 1 rather than the value being written.
+    """
+
+    set_title: str | None = Field(default=None, min_length=1, max_length=500)
+    set_description: str | None = None
+    set_priority: int | None = Field(default=None, ge=1, le=5)
+    set_life_area: LifeArea | None = None
+    set_due_date: date | None = None
+    set_estimated_minutes: int | None = Field(default=None, ge=1)
+    clear_fields: list[Literal["description", "due_date", "estimated_minutes"]] | None = Field(
+        default=None, description="Fields to clear on every match."
+    )
+
+
+def _bulk_update_filter(params: BulkUpdateInput) -> TaskFilter:
+    """The match predicate for a bulk update: the inherited TaskFilter fields."""
+    return TaskFilter(**params.model_dump(include=set(TaskFilter.model_fields)))
+
+
+def _summarize_bulk_update(params: BulkUpdateInput) -> str:
+    return _bulk_summary("Update", _bulk_update_filter(params))
+
+
+@typed_runner(BulkUpdateInput)
+async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(
+        context.db, context.user_id, _bulk_update_filter(params)
+    )
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    changed: set[str] = set()
+    data: dict = {}
+    for source, target in _BULK_UPDATE_TARGETS.items():
+        if source in params.model_fields_set:
+            data[target] = getattr(params, source)
+            changed.add(target)
+    for field in params.clear_fields or []:
+        data[field] = None
+        changed.add(field)
+    if not data:
+        raise ValueError("bulk_update requires at least one field to change")
+    if "priority" in changed:
+        # A priority change re-ranks the task within its new band.
+        changed.add("sort_rank")
+    snapshots = [_task_undo(task, changed) for task in tasks]
+    await tasks_service.update_tasks(context.db, tasks, data)
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_update_capability = Capability(
+    name="tasks.bulk_update",
+    description=(
+        "Update every task matching a filter at once: set priority, life area, "
+        "due date, title, description, or estimate, or clear a nullable field. "
+        "Apps immediately and can be undone as a batch."
+    ),
+    input_schema=BulkUpdateInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_update,
+    summarize=_summarize_bulk_update,
+)
+
+
+# --- Bulk reschedule ---------------------------------------------------------
+
+
+class BulkRescheduleInput(TaskFilter):
+    """Schedule every task matching the filter for one date."""
+
+    scheduled_date: date = Field(description="The new date to schedule every match for.")
+    scheduled_time: time | None = Field(default=None, description="Optional time of day.")
+
+
+@typed_runner(BulkRescheduleInput)
+async def _run_bulk_reschedule(
+    context: CapabilityContext, params: BulkRescheduleInput
+) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    snapshots = [_task_undo(task, {"status", "scheduled_date", "scheduled_time"}) for task in tasks]
+    await tasks_service.reschedule_tasks(
+        context.db, tasks, params.scheduled_date, params.scheduled_time
+    )
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_reschedule_capability = Capability(
+    name="tasks.bulk_reschedule",
+    description=(
+        "Reschedule every task matching a filter to one date and optional time. "
+        "Apps immediately and can be undone as a batch."
+    ),
+    input_schema=BulkRescheduleInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_reschedule,
+    summarize=_summarize_bulk("Reschedule"),
+)
+
+
+# --- Bulk defer --------------------------------------------------------------
+
+
+class BulkDeferInput(TaskFilter):
+    """Defer every task matching the filter, optionally to a new date."""
+
+    new_date: date | None = Field(
+        default=None,
+        description="The date to defer every match to. Omit to push them back to the backlog.",
+    )
+    reason: str | None = Field(default=None, description="Optional reason for deferring.")
+
+
+@typed_runner(BulkDeferInput)
+async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) -> CapabilityResult:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
+        return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
+    snapshots = [
+        _task_undo(task, {"status", "scheduled_date", "scheduled_time", "deferred_count"})
+        for task in tasks
+    ]
+    await tasks_service.defer_tasks(
+        context.db, tasks, new_date=params.new_date, reason=params.reason
+    )
+    output = _bulk_output(tasks)
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec("tasks.restore_batch", {"tasks": snapshots}),
+    )
+
+
+bulk_defer_capability = Capability(
+    name="tasks.bulk_defer",
+    description=(
+        "Defer every task matching a filter, optionally to a new date, or back "
+        "to the backlog when no date is given. Apps immediately and can be "
+        "undone as a batch."
+    ),
+    input_schema=BulkDeferInput,
+    output_schema=BulkMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_bulk_defer,
+    summarize=_summarize_bulk("Defer"),
+)
+
+
+# --- Hidden batch restore (the non-destructive bulk undo) --------------------
+
+
+class RestoreTasksBatchInput(BaseModel):
+    tasks: list[RestoreTaskInput] = Field(
+        default_factory=list,
+        description="Captured task snapshots to restore, one per affected task.",
+    )
+
+
+class RestoreTasksBatchOutput(BaseModel):
+    task_ids: list[str]
+
+
+@typed_runner(RestoreTasksBatchInput)
+async def _run_restore_batch(
+    context: CapabilityContext, params: RestoreTasksBatchInput
+) -> CapabilityResult:
+    restored: list[str] = []
+    for item in params.tasks:
+        task = await _load_task(context, item.task_id)
+        data = item.model_dump(exclude_unset=True, exclude={"task_id"})
+        for key, value in data.items():
+            setattr(task, key, value)
+        restored.append(task.id)
+    if restored:
+        # One declaration for the whole batch; the effect is the same token the
+        # forward write declared.
+        await context.db.flush()
+        write_effect(EffectResource.tasks)
+    return CapabilityResult(
+        output=RestoreTasksBatchOutput(task_ids=restored).model_dump(mode="json")
+    )
+
+
+restore_batch_capability = Capability(
+    name="tasks.restore_batch",
+    description=(
+        "Internal: restore a batch of tasks to previously captured states. Used "
+        "only to undo a bulk write and never called directly."
+    ),
+    input_schema=RestoreTasksBatchInput,
+    output_schema=RestoreTasksBatchOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_batch,
     hidden=True,
 )

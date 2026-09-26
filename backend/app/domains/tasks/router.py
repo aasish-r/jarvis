@@ -2,11 +2,13 @@ import logging
 from datetime import date as DateType
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.audit import log_llm_call
 from app.ai.insights import compute_insights
 from app.ai.llm import get_llm_client
+from app.ai.task_filter_parser import TaskFilterParser
 from app.ai.task_parser import TaskParser
 from app.ai.week_planner import WeekPlanner
 from app.config import settings
@@ -21,7 +23,9 @@ from app.domains.tasks.schemas import (
     BoardResponse,
     DeferRequest,
     InsightResponse,
+    LifeArea,
     ParsedTaskResponse,
+    ParseFilterRequest,
     ParseTaskRequest,
     PlanWeekResponse,
     ReorderRequest,
@@ -29,10 +33,15 @@ from app.domains.tasks.schemas import (
     SkipRequest,
     TaskCreate,
     TaskEventResponse,
+    TaskFilter,
     TaskResponse,
     TaskUpdate,
 )
 from app.domains.tasks.service import (
+    count_backlog,
+    count_board_tasks,
+    count_tasks,
+    count_tasks_for_week,
     get_task,
     list_backlog,
     list_board_tasks,
@@ -45,43 +54,185 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 
+def _task_filter(
+    *,
+    status: str | None = None,
+    priority: int | None = None,
+    life_area: LifeArea | None = None,
+    goal_id: str | None = None,
+    due_after: DateType | None = None,
+    due_before: DateType | None = None,
+    created_after: DateType | None = None,
+    created_before: DateType | None = None,
+    scheduled_after: DateType | None = None,
+    scheduled_before: DateType | None = None,
+    unscheduled: bool | None = None,
+    q: str | None = None,
+) -> TaskFilter:
+    """Assemble the shared predicate from the GET query params."""
+    return TaskFilter(
+        status=status,
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        created_after=created_after,
+        created_before=created_before,
+        scheduled_after=scheduled_after,
+        scheduled_before=scheduled_before,
+        unscheduled=unscheduled,
+        query=q,
+    )
+
+
 @router.get("", response_model=list[TaskResponse])
 async def list_tasks_route(
+    response: Response,
     status: Annotated[str | None, Query()] = None,
-    priority: Annotated[int | None, Query()] = None,
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    created_after: Annotated[DateType | None, Query()] = None,
+    created_before: Annotated[DateType | None, Query()] = None,
+    scheduled_after: Annotated[DateType | None, Query()] = None,
+    scheduled_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     logger.debug("List tasks status=%s priority=%s user=%s", status, priority, current_user.id)
-    tasks = await list_tasks(db, current_user.id, status=status, priority=priority)
+    filters = _task_filter(
+        status=status,
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        created_after=created_after,
+        created_before=created_before,
+        scheduled_after=scheduled_after,
+        scheduled_before=scheduled_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
+    tasks = await list_tasks(db, current_user.id, filters=filters)
+    response.headers["X-Total-Count"] = str(await count_tasks(db, current_user.id, filters=filters))
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.get("/week", response_model=list[TaskResponse])
 async def list_week_route(
+    response: Response,
     date: DateType = Query(...),
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    created_after: Annotated[DateType | None, Query()] = None,
+    created_before: Annotated[DateType | None, Query()] = None,
+    scheduled_after: Annotated[DateType | None, Query()] = None,
+    scheduled_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tasks = await list_tasks_for_week(db, current_user.id, date)
+    filters = _task_filter(
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        created_after=created_after,
+        created_before=created_before,
+        scheduled_after=scheduled_after,
+        scheduled_before=scheduled_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
+    tasks = await list_tasks_for_week(db, current_user.id, date, filters=filters)
+    response.headers["X-Total-Count"] = str(
+        await count_tasks_for_week(db, current_user.id, date, filters=filters)
+    )
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.get("/backlog", response_model=list[TaskResponse])
 async def list_backlog_route(
+    response: Response,
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    created_after: Annotated[DateType | None, Query()] = None,
+    created_before: Annotated[DateType | None, Query()] = None,
+    scheduled_after: Annotated[DateType | None, Query()] = None,
+    scheduled_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tasks = await list_backlog(db, current_user.id)
+    filters = _task_filter(
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        created_after=created_after,
+        created_before=created_before,
+        scheduled_after=scheduled_after,
+        scheduled_before=scheduled_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
+    tasks = await list_backlog(db, current_user.id, filters=filters)
+    response.headers["X-Total-Count"] = str(
+        await count_backlog(db, current_user.id, filters=filters)
+    )
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.get("/board", response_model=BoardResponse)
 async def list_board_route(
+    response: Response,
+    priority: Annotated[int | None, Query(ge=1, le=5)] = None,
+    life_area: Annotated[LifeArea | None, Query()] = None,
+    goal_id: Annotated[str | None, Query()] = None,
+    due_after: Annotated[DateType | None, Query()] = None,
+    due_before: Annotated[DateType | None, Query()] = None,
+    created_after: Annotated[DateType | None, Query()] = None,
+    created_before: Annotated[DateType | None, Query()] = None,
+    scheduled_after: Annotated[DateType | None, Query()] = None,
+    scheduled_before: Annotated[DateType | None, Query()] = None,
+    unscheduled: Annotated[bool | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    buckets = await list_board_tasks(db, current_user.id)
+    filters = _task_filter(
+        priority=priority,
+        life_area=life_area,
+        goal_id=goal_id,
+        due_after=due_after,
+        due_before=due_before,
+        created_after=created_after,
+        created_before=created_before,
+        scheduled_after=scheduled_after,
+        scheduled_before=scheduled_before,
+        unscheduled=unscheduled,
+        q=q,
+    )
+    buckets = await list_board_tasks(db, current_user.id, filters=filters)
+    response.headers["X-Total-Count"] = str(
+        await count_board_tasks(db, current_user.id, filters=filters)
+    )
     return BoardResponse(
         pending_review=[TaskResponse.model_validate(t) for t in buckets["pending_review"]],
         confirmed=[TaskResponse.model_validate(t) for t in buckets["confirmed"]],
@@ -124,6 +275,35 @@ async def parse_task_route(
     today_d = await today_helper(db, current_user.id)
     result = await parser.parse(req.text, goals=goals_context, today=str(today_d))
     return ParsedTaskResponse.model_validate(result.model_dump())
+
+
+@router.post("/filter/parse", response_model=TaskFilter)
+async def parse_filter_route(
+    req: ParseFilterRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Turn a typed sentence into the shared Task Filter (ADR-0024)."""
+    llm = get_llm_client(model=settings.extraction_model)
+    parser = TaskFilterParser(llm)
+    goals = await list_goals(db, current_user.id)
+    goals_context = [
+        {"id": g.id, "name": g.name, "life_area": g.life_area}
+        for g in goals
+        if g.status == "active"
+    ]
+    today_d = await today_helper(db, current_user.id)
+    result = await parser.parse(req.text, goals=goals_context, today=today_d)
+    await log_llm_call(
+        db,
+        current_user.id,
+        action_type="task_filter_parse",
+        input_summary=req.text,
+        output_data=result.model_dump(mode="json"),
+        model_used=settings.extraction_model,
+    )
+    await db.commit()
+    return result
 
 
 @router.post("/plan-week", response_model=PlanWeekResponse)

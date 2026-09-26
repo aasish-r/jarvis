@@ -34,7 +34,7 @@ export function GoalFilterBar({ value, onChange, lifeArea }: Props) {
   }, [data, onChange, value, visibleGoals]);
 
   return (
-    <div className="mb-4 flex items-center gap-2 py-1.5">
+    <div className="flex items-center gap-2">
       <button
         ref={anchorRef}
         type="button"

@@ -43,6 +43,7 @@ class Task(OwnedBase, TimestampMixin):
     scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     scheduled_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     deferred_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sort_rank: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", index=True)
 

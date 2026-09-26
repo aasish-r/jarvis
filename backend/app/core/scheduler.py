@@ -163,6 +163,19 @@ async def _dispatch_notifications_job() -> None:
         logger.exception("Notifications dispatch job failed")
 
 
+async def _purge_deleted_tasks_job() -> None:
+    """Daily hard-delete of tasks soft-deleted more than 30 days ago (ADR-0023)."""
+    try:
+        from app.core.db import async_session
+        from app.domains.tasks.service import purge_deleted_tasks
+
+        async with async_session() as db:
+            await purge_deleted_tasks(db)
+            await db.commit()
+    except Exception:
+        logger.exception("Soft-deleted task purge job failed")
+
+
 def register_jobs() -> None:
     """Idempotently register all in-process cron jobs.
 
@@ -198,6 +211,14 @@ def register_jobs() -> None:
         _scheduled_reflections_job,
         trigger=CronTrigger.from_crontab("* * * * *"),
         id="scheduled_reflections",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _purge_deleted_tasks_job,
+        trigger=CronTrigger.from_crontab("15 4 * * *"),
+        id="purge_deleted_tasks",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

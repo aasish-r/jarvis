@@ -26,6 +26,66 @@ export interface TaskResponse {
   updated_at: string;
 }
 
+/**
+ * The narrowing predicate shared by every task read and by the Assistant's
+ * `tasks.list` capability. Every field is optional and intersects with the
+ * others, so one value can express "high-priority work due this week".
+ */
+export interface TaskFilter {
+  /** Exact priority: 1 (highest) through 5 (lowest). */
+  priority?: number;
+  /** The task's life area. */
+  life_area?: LifeArea;
+  /** The owning goal's id; unknown ids match nothing rather than erroring. */
+  goal_id?: string;
+  /** Exclusive upper bound on the due date, as a local `YYYY-MM-DD`. */
+  due_before?: string;
+  /** Inclusive lower bound on the due date, as a local `YYYY-MM-DD`. */
+  due_after?: string;
+  /** Exclusive upper bound on the scheduled date, as a local `YYYY-MM-DD`. */
+  scheduled_before?: string;
+  /** Inclusive lower bound on the scheduled date, as a local `YYYY-MM-DD`. */
+  scheduled_after?: string;
+  /** Exclusive upper bound on the created date, as a `YYYY-MM-DD`. */
+  created_before?: string;
+  /** Inclusive lower bound on the created date, as a `YYYY-MM-DD`. */
+  created_after?: string;
+  /** Only tasks with no scheduled date. */
+  unscheduled?: boolean;
+  /** Free text matched against the title and description. */
+  q?: string;
+}
+
+/**
+ * The `TaskFilter`-shaped result of interpreting a natural-language sentence.
+ * Field names mirror the server predicate: free text arrives as `query`, which
+ * the page maps to the `q` URL param.
+ */
+export interface ParsedTaskFilter {
+  status?: string | null;
+  priority?: number | null;
+  life_area?: LifeArea | null;
+  goal_id?: string | null;
+  due_after?: string | null;
+  due_before?: string | null;
+  scheduled_after?: string | null;
+  scheduled_before?: string | null;
+  created_after?: string | null;
+  created_before?: string | null;
+  unscheduled?: boolean | null;
+  query?: string | null;
+}
+
+/**
+ * A task read's payload plus the count for that view before the priority
+ * filter, read from the `X-Total-Count` response header.
+ */
+export interface TaskListResult<T> {
+  data: T;
+  /** Null when the server omits the header, so callers fall back to the shown count. */
+  total: number | null;
+}
+
 export interface TaskCreate {
   title: string;
   description?: string;

@@ -6,6 +6,33 @@ from pydantic import BaseModel, Field
 LifeArea = Literal["work", "personal"]
 
 
+class TaskFilter(BaseModel):
+    """The one declarative task predicate every read consumes.
+
+    The read layer and the ``tasks.list`` capability share the same value so the
+    UI and the Assistant narrow alike.
+    """
+
+    status: str | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
+    life_area: LifeArea | None = None
+    goal_id: str | None = None
+    due_after: date | None = None
+    due_before: date | None = None
+    created_after: date | None = None
+    created_before: date | None = None
+    scheduled_after: date | None = None
+    scheduled_before: date | None = None
+    unscheduled: bool | None = None
+    query: str | None = None
+    ids: list[str] | None = None
+    """When set, match only these task ids (composed with the other predicates).
+
+    The View Components' bulk actions pass a selection here; an empty list is a
+    real predicate that matches nothing.
+    """
+
+
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str | None = None
@@ -100,6 +127,10 @@ class TaskEventResponse(BaseModel):
 
 
 class ParseTaskRequest(BaseModel):
+    text: str
+
+
+class ParseFilterRequest(BaseModel):
     text: str
 
 

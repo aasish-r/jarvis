@@ -9,6 +9,13 @@ export function todayLocalIso(): string {
   return formatLocalDate(new Date());
 }
 
+/** `iso` shifted by `days`, staying on the local calendar. */
+export function addDays(iso: string, days: number): string {
+  const date = new Date(iso + "T12:00:00");
+  date.setDate(date.getDate() + days);
+  return formatLocalDate(date);
+}
+
 /** The Monday of the week containing `d`, at local midnight. */
 export function getMonday(d: Date): Date {
   const day = d.getDay();

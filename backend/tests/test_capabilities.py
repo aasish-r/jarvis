@@ -17,6 +17,11 @@ from app.ai.capabilities.contract import (
     ViewSpec,
 )
 from app.ai.capabilities.tasks import (
+    BulkCompleteInput,
+    BulkDeferInput,
+    BulkDeleteInput,
+    BulkRescheduleInput,
+    BulkUpdateInput,
     CompleteTaskInput,
     CreateTaskInput,
     DeferTaskInput,
@@ -24,6 +29,8 @@ from app.ai.capabilities.tasks import (
     ListTasksInput,
     ReorderTaskInput,
     RescheduleTaskInput,
+    RestoreDeletedTasksInput,
+    RestoreTasksBatchInput,
     SkipTaskInput,
     StartTaskInput,
     UpdateTaskInput,
@@ -90,6 +97,114 @@ async def test_list_tasks_capability_surfaces_a_view_reference(db, sample_user):
     view = result.views[0]
     assert view.component_id == "tasks.list"
     assert view.params["tasks"][0]["title"] == "Ship the ticket"
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_priority(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="High priority", status="confirmed", priority=1))
+    db.add(Task(user_id=sample_user.id, title="Low priority", status="confirmed", priority=5))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(priority=1))
+
+    assert [task["title"] for task in result.output["tasks"]] == ["High priority"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_board_by_priority(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="High priority", status="confirmed", priority=1))
+    db.add(Task(user_id=sample_user.id, title="Low priority", status="confirmed", priority=5))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(
+        _context(db, sample_user), ListTasksInput(view="board", priority=1)
+    )
+
+    confirmed = result.views[0].params["board"]["confirmed"]
+    assert [task["title"] for task in confirmed] == ["High priority"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_backlog_by_priority(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="High priority", status="confirmed", priority=1))
+    db.add(Task(user_id=sample_user.id, title="Low priority", status="confirmed", priority=5))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(
+        _context(db, sample_user), ListTasksInput(view="backlog", priority=1)
+    )
+
+    assert [task["title"] for task in result.views[0].params["tasks"]] == ["High priority"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_life_area(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Work", status="confirmed", life_area="work"))
+    db.add(Task(user_id=sample_user.id, title="Personal", status="confirmed", life_area="personal"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(life_area="work"))
+
+    assert [task["title"] for task in result.output["tasks"]] == ["Work"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_text_query(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Retro prep", status="confirmed"))
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Plan offsite",
+            description="Discuss retro format",
+            status="confirmed",
+        )
+    )
+    db.add(Task(user_id=sample_user.id, title="Buy milk", status="confirmed"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(query="RETRO"))
+
+    assert {task["title"] for task in result.output["tasks"]} == {"Retro prep", "Plan offsite"}
+
+    empty = await capability.run(_context(db, sample_user), ListTasksInput(query="no-such-text"))
+    assert empty.output["tasks"] == []
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_filters_by_unscheduled(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Loose", status="confirmed"))
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Pinned",
+            status="scheduled",
+            scheduled_date=date(2026, 5, 5),
+        )
+    )
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(unscheduled=True))
+
+    assert [task["title"] for task in result.output["tasks"]] == ["Loose"]
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_capability_unknown_goal_is_empty_not_error(db, sample_user):
+    db.add(Task(user_id=sample_user.id, title="Any", status="confirmed"))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(
+        _context(db, sample_user), ListTasksInput(goal_id="does-not-exist")
+    )
+
+    assert result.output["tasks"] == []
 
 
 @pytest.mark.asyncio
@@ -262,8 +377,42 @@ def test_restore_capability_is_registered_but_hidden_from_the_model():
 
     assert registry.get("tasks.restore") is not None
     assert registry.get("tasks.restore").permission_scope is PermissionScope.write
+    assert registry.get("tasks.restore_deleted") is not None
+    assert registry.get("tasks.restore_deleted").permission_scope is PermissionScope.write
     tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
     assert "tasks__restore" not in tool_names
+    assert "tasks__restore_deleted" not in tool_names
+
+
+@pytest.mark.asyncio
+async def test_delete_task_capability_offers_a_restore_deleted_undo(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Delete me", "status": "confirmed"})
+    capability = build_default_registry().get("tasks.delete")
+
+    result = await capability.run(_context(db, sample_user), DeleteTaskInput(task_id=task.id))
+
+    assert await get_task(db, sample_user.id, task.id) is None
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.restore_deleted"
+    assert result.undo.params == {"task_ids": [task.id]}
+
+
+@pytest.mark.asyncio
+async def test_restore_deleted_capability_restores_the_task(db, sample_user):
+    task = await create_task(db, sample_user.id, {"title": "Bring me back", "status": "confirmed"})
+    registry = build_default_registry()
+    await registry.get("tasks.delete").run(
+        _context(db, sample_user), DeleteTaskInput(task_id=task.id)
+    )
+
+    result = await registry.get("tasks.restore_deleted").run(
+        _context(db, sample_user), RestoreDeletedTasksInput(task_ids=[task.id])
+    )
+
+    assert result.output["task_ids"] == [task.id]
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored is not None
+    assert restored.deleted_at is None
 
 
 @pytest.mark.asyncio
@@ -518,3 +667,258 @@ def test_capability_view_spec_must_reference_a_registered_component():
 
     with pytest.raises(ValueError, match="does.not.exist"):
         validate_view_components(CapabilityRegistry(capabilities))
+
+
+# --- Bulk task Capabilities (#109 / #110) -----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_bulk_complete_capability_completes_every_match_and_undoes_as_a_batch(
+    db, sample_user
+):
+    a = await create_task(db, sample_user.id, {"title": "A", "status": "confirmed", "priority": 1})
+    b = await create_task(db, sample_user.id, {"title": "B", "status": "confirmed", "priority": 1})
+    c = await create_task(db, sample_user.id, {"title": "C", "status": "confirmed", "priority": 5})
+
+    capability = build_default_registry().get("tasks.bulk_complete")
+    result = await capability.run(_context(db, sample_user), BulkCompleteInput(priority=1))
+
+    assert result.output["matched"] == 2
+    assert set(result.output["task_ids"]) == {a.id, b.id}
+    assert (await get_task(db, sample_user.id, a.id)).status == "done"
+    assert (await get_task(db, sample_user.id, b.id)).status == "done"
+    assert (await get_task(db, sample_user.id, c.id)).status == "confirmed"
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.restore_batch"
+
+    await _apply_undo(db, sample_user, result)
+
+    assert (await get_task(db, sample_user.id, a.id)).status == "confirmed"
+    assert (await get_task(db, sample_user.id, b.id)).status == "confirmed"
+    assert (await get_task(db, sample_user.id, c.id)).status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_capability_applies_fields_and_undoes_all(db, sample_user):
+    a = await create_task(db, sample_user.id, {"title": "A", "priority": 3})
+    b = await create_task(db, sample_user.id, {"title": "B", "priority": 3})
+
+    capability = build_default_registry().get("tasks.bulk_update")
+    result = await capability.run(
+        _context(db, sample_user),
+        BulkUpdateInput(ids=[a.id, b.id], set_priority=1, set_life_area="work"),
+    )
+
+    assert result.output["matched"] == 2
+    assert set(result.output["task_ids"]) == {a.id, b.id}
+    for task_id in (a.id, b.id):
+        updated = await get_task(db, sample_user.id, task_id)
+        assert updated.priority == 1
+        assert updated.life_area == "work"
+    assert result.undo.capability == "tasks.restore_batch"
+
+    await _apply_undo(db, sample_user, result)
+
+    for task_id in (a.id, b.id):
+        restored = await get_task(db, sample_user.id, task_id)
+        assert restored.priority == 3
+        assert restored.life_area == "personal"
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_capability_can_clear_nullable_fields(db, sample_user):
+    a = await create_task(
+        db, sample_user.id, {"title": "A", "description": "detail", "due_date": date(2026, 9, 20)}
+    )
+
+    capability = build_default_registry().get("tasks.bulk_update")
+    result = await capability.run(
+        _context(db, sample_user),
+        BulkUpdateInput(ids=[a.id], clear_fields=["description", "due_date"]),
+    )
+
+    cleared = await get_task(db, sample_user.id, a.id)
+    assert cleared.description is None
+    assert cleared.due_date is None
+
+    await _apply_undo(db, sample_user, result)
+
+    restored = await get_task(db, sample_user.id, a.id)
+    assert restored.description == "detail"
+    assert restored.due_date == date(2026, 9, 20)
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_treats_filter_fields_as_match_predicates(db, sample_user):
+    urgent = await create_task(
+        db, sample_user.id, {"title": "Urgent", "priority": 1, "life_area": "personal"}
+    )
+    later = await create_task(
+        db, sample_user.id, {"title": "Later", "priority": 3, "life_area": "personal"}
+    )
+
+    capability = build_default_registry().get("tasks.bulk_update")
+    result = await capability.run(
+        _context(db, sample_user),
+        BulkUpdateInput(priority=1, life_area="personal", set_life_area="work"),
+    )
+
+    assert result.output["task_ids"] == [urgent.id]
+    assert (await get_task(db, sample_user.id, urgent.id)).life_area == "work"
+    assert (await get_task(db, sample_user.id, later.id)).life_area == "personal"
+
+
+@pytest.mark.asyncio
+async def test_bulk_reschedule_capability_schedules_every_match_and_undoes_all(db, sample_user):
+    a = await create_task(db, sample_user.id, {"title": "A", "status": "confirmed"})
+    b = await create_task(db, sample_user.id, {"title": "B", "status": "confirmed"})
+
+    capability = build_default_registry().get("tasks.bulk_reschedule")
+    result = await capability.run(
+        _context(db, sample_user),
+        BulkRescheduleInput(
+            ids=[a.id, b.id], scheduled_date=date(2026, 9, 20), scheduled_time=time(9, 0)
+        ),
+    )
+
+    for task_id in (a.id, b.id):
+        updated = await get_task(db, sample_user.id, task_id)
+        assert updated.status == "scheduled"
+        assert updated.scheduled_date == date(2026, 9, 20)
+        assert updated.scheduled_time == time(9, 0)
+
+    await _apply_undo(db, sample_user, result)
+
+    for task_id in (a.id, b.id):
+        restored = await get_task(db, sample_user.id, task_id)
+        assert restored.status == "confirmed"
+        assert restored.scheduled_date is None
+
+
+@pytest.mark.asyncio
+async def test_bulk_defer_capability_defers_every_match_and_undoes_all(db, sample_user):
+    a = await create_task(
+        db,
+        sample_user.id,
+        {"title": "A", "status": "scheduled", "scheduled_date": date(2026, 9, 15)},
+    )
+    b = await create_task(
+        db,
+        sample_user.id,
+        {"title": "B", "status": "scheduled", "scheduled_date": date(2026, 9, 15)},
+    )
+
+    capability = build_default_registry().get("tasks.bulk_defer")
+    result = await capability.run(
+        _context(db, sample_user),
+        BulkDeferInput(ids=[a.id, b.id], new_date=date(2026, 9, 17), reason="slipped"),
+    )
+
+    for task_id in (a.id, b.id):
+        updated = await get_task(db, sample_user.id, task_id)
+        assert updated.scheduled_date == date(2026, 9, 17)
+        assert updated.deferred_count == 1
+
+    await _apply_undo(db, sample_user, result)
+
+    for task_id in (a.id, b.id):
+        restored = await get_task(db, sample_user.id, task_id)
+        assert restored.scheduled_date == date(2026, 9, 15)
+        assert restored.deferred_count == 0
+
+
+@pytest.mark.asyncio
+async def test_bulk_delete_capability_soft_deletes_every_match_and_undoes_as_a_batch(
+    db, sample_user
+):
+    a = await create_task(db, sample_user.id, {"title": "A", "status": "confirmed"})
+    b = await create_task(db, sample_user.id, {"title": "B", "status": "confirmed"})
+    c = await create_task(db, sample_user.id, {"title": "C", "status": "confirmed", "priority": 5})
+
+    capability = build_default_registry().get("tasks.bulk_delete")
+    result = await capability.run(_context(db, sample_user), BulkDeleteInput(priority=3))
+
+    assert result.output["matched"] == 2
+    assert await get_task(db, sample_user.id, a.id) is None
+    assert await get_task(db, sample_user.id, b.id) is None
+    assert await get_task(db, sample_user.id, c.id) is not None
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.restore_deleted"
+    assert set(result.undo.params["task_ids"]) == {a.id, b.id}
+
+    await _apply_undo(db, sample_user, result)
+
+    assert await get_task(db, sample_user.id, a.id) is not None
+    assert await get_task(db, sample_user.id, b.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_bulk_verbs_report_an_empty_match_set_without_an_undo(db, sample_user):
+    await create_task(db, sample_user.id, {"title": "A", "priority": 5})
+    registry = build_default_registry()
+
+    complete = await registry.get("tasks.bulk_complete").run(
+        _context(db, sample_user), BulkCompleteInput(ids=[])
+    )
+    assert complete.output == {"matched": 0, "task_ids": []}
+    assert complete.undo is None
+
+    deferred = await registry.get("tasks.bulk_defer").run(
+        _context(db, sample_user), BulkDeferInput(priority=1)
+    )
+    assert deferred.output["matched"] == 0
+    assert deferred.undo is None
+
+
+@pytest.mark.asyncio
+async def test_bulk_ids_filter_is_composed_with_other_predicates(db, sample_user):
+    work = await create_task(
+        db, sample_user.id, {"title": "Work", "status": "confirmed", "life_area": "work"}
+    )
+    personal = await create_task(
+        db, sample_user.id, {"title": "Personal", "status": "confirmed", "life_area": "personal"}
+    )
+
+    capability = build_default_registry().get("tasks.bulk_complete")
+    result = await capability.run(
+        _context(db, sample_user), BulkCompleteInput(ids=[work.id, personal.id], life_area="work")
+    )
+
+    assert result.output["task_ids"] == [work.id]
+    assert (await get_task(db, sample_user.id, work.id)).status == "done"
+    assert (await get_task(db, sample_user.id, personal.id)).status == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_restore_batch_capability_restores_many_tasks(db, sample_user):
+    a = await create_task(db, sample_user.id, {"title": "A", "status": "confirmed"})
+    b = await create_task(db, sample_user.id, {"title": "B", "status": "confirmed"})
+    registry = build_default_registry()
+    result = await registry.get("tasks.bulk_complete").run(
+        _context(db, sample_user), BulkCompleteInput(ids=[a.id, b.id])
+    )
+
+    snapshots = result.undo.params["tasks"]
+    restore = registry.get("tasks.restore_batch")
+    restored = await restore.run(_context(db, sample_user), RestoreTasksBatchInput(tasks=snapshots))
+
+    assert set(restored.output["task_ids"]) == {a.id, b.id}
+    assert (await get_task(db, sample_user.id, a.id)).status == "confirmed"
+    assert (await get_task(db, sample_user.id, b.id)).status == "confirmed"
+
+
+def test_bulk_capabilities_declare_scope_and_are_registered_hidden_or_not():
+    registry = build_default_registry()
+
+    assert registry.get("tasks.bulk_delete").permission_scope is PermissionScope.destructive
+    for name in (
+        "tasks.bulk_complete",
+        "tasks.bulk_update",
+        "tasks.bulk_reschedule",
+        "tasks.bulk_defer",
+    ):
+        assert registry.get(name).permission_scope is PermissionScope.write, name
+
+    tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
+    assert "tasks__bulk_delete" in tool_names
+    assert "tasks__restore_batch" not in tool_names
