@@ -845,7 +845,7 @@ describe("Tasks first-class selection and bulk bar", () => {
     ];
   }
 
-  it("shows filter scope, then switches to selection scope on a tick", async () => {
+  it("keeps the bulk bar hidden until a task is ticked, and never offers act-on-all", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -853,18 +853,18 @@ describe("Tasks first-class selection and bulk bar", () => {
     renderPageWithSpine(vi.fn(async () => ({ status: "executed" })));
     await screen.findByText("First task");
 
-    expect(screen.getByText("All 2 matching")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: /act on all/i }),
+      screen.queryByRole("toolbar", { name: "Bulk actions" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(/matching/i)).not.toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Select First task" }),
     );
     expect(screen.getByText("1 selected")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Act on all 2 matching" }),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: /act on all/i }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Select Second task" }),
@@ -872,45 +872,24 @@ describe("Tasks first-class selection and bulk bar", () => {
     expect(screen.getByText("2 selected")).toBeVisible();
   });
 
-  it("switches back to filter scope without invoking from the scope button", async () => {
+  it("selects every shown task from Select all and dismisses from Deselect all", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
     });
     const invokeAction = vi.fn(async () => ({ status: "executed" }));
-    renderPageWithSpine(invokeAction, "/tasks?priority=2&q=retro");
+    renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select First task" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Act on all 2 matching" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(screen.getByText("2 selected")).toBeVisible();
 
-    expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
-    expect(screen.getByText("All 2 matching")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Deselect all" }));
+    expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("toolbar", { name: "Bulk actions" }),
+    ).not.toBeInTheDocument();
     expect(invokeAction).not.toHaveBeenCalled();
-  });
-
-  it("invokes the capability over the current filter when nothing is ticked", async () => {
-    vi.mocked(listWeekTasks).mockResolvedValue({
-      data: twoTasks(),
-      total: null,
-    });
-    const invokeAction = vi.fn(async () => ({ status: "executed" }));
-    renderPageWithSpine(invokeAction, "/tasks?priority=2&q=retro");
-    await screen.findByText("First task");
-
-    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
-
-    await waitFor(() =>
-      expect(invokeAction).toHaveBeenCalledWith(
-        "tasks.list",
-        "bulk_complete",
-        { priority: 2, query: "retro" },
-      ),
-    );
   });
 
   it("bulk-completes the ticked tasks through the list capability", async () => {
@@ -1020,7 +999,7 @@ describe("Tasks first-class selection and bulk bar", () => {
     expect(screen.getByText("1 selected")).toBeVisible();
   });
 
-  it("clearing the selection returns the bar to filter scope and leaves the tasks", async () => {
+  it("clearing the selection dismisses the bar and leaves the tasks", async () => {
     vi.mocked(listWeekTasks).mockResolvedValue({
       data: twoTasks(),
       total: null,
@@ -1040,7 +1019,9 @@ describe("Tasks first-class selection and bulk bar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
 
     expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
-    expect(screen.getByText("All 2 matching")).toBeVisible();
+    expect(
+      screen.queryByRole("toolbar", { name: "Bulk actions" }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("First task")).toBeVisible();
     expect(screen.getByText("Second task")).toBeVisible();
     expect(invokeAction).not.toHaveBeenCalled();
