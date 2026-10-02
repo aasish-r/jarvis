@@ -1,5 +1,4 @@
 from datetime import date
-from typing import Literal
 
 from pydantic import BaseModel
 
@@ -45,7 +44,6 @@ class ProgressDayQuality(BaseModel):
 class ProgressDay(BaseModel):
     date: date
     front_ids: list[str]
-    day_type: Literal["build", "deep", "recover", "maintain"] | None = None
     quality: ProgressDayQuality
     caption: str | None = None
     wins: list[str]

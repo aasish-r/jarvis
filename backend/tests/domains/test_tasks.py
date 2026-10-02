@@ -1062,3 +1062,107 @@ def test_view_count_filter_clears_every_field_but_status():
     for field in TaskFilter.model_fields:
         if field != "status":
             assert getattr(cleared, field) is None, field
+
+
+# --- Completed-by-date read --------------------------------------------------
+
+
+async def test_list_completed_tasks_by_local_date_range(client, auth_headers, db):
+    from app.core.time import today as local_today
+    from app.domains.tasks.models import Task
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    today_local = await local_today(db, user_res.json()["id"])
+
+    recent = await client.post("/api/tasks", headers=auth_headers, json={"title": "Done today"})
+    await client.post(f"/api/tasks/{recent.json()['id']}/complete", headers=auth_headers)
+
+    old = await client.post("/api/tasks", headers=auth_headers, json={"title": "Done long ago"})
+    await client.post(f"/api/tasks/{old.json()['id']}/complete", headers=auth_headers)
+    old_row = await db.get(Task, old.json()["id"])
+    old_row.completed_at = datetime.now(UTC) - timedelta(days=10)
+    await db.flush()
+
+    res = await client.get(
+        f"/api/tasks/completed?start={today_local.isoformat()}&end={today_local.isoformat()}",
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
+    assert [task["title"] for task in res.json()] == ["Done today"]
+
+
+async def test_list_completed_tasks_excludes_soft_deleted(client, auth_headers, db):
+    from app.core.time import today as local_today
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    today_local = await local_today(db, user_res.json()["id"])
+
+    task = await client.post("/api/tasks", headers=auth_headers, json={"title": "Gone"})
+    await client.post(f"/api/tasks/{task.json()['id']}/complete", headers=auth_headers)
+    await client.delete(f"/api/tasks/{task.json()['id']}", headers=auth_headers)
+
+    res = await client.get(
+        f"/api/tasks/completed?start={today_local.isoformat()}&end={today_local.isoformat()}",
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
+    assert res.json() == []
+
+
+async def test_list_tasks_completed_on_local_day(client, auth_headers, db):
+    from app.core.time import today as local_today
+    from app.domains.tasks.models import Task
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    today_local = await local_today(db, user_res.json()["id"])
+
+    recent = await client.post("/api/tasks", headers=auth_headers, json={"title": "Done today"})
+    await client.post(f"/api/tasks/{recent.json()['id']}/complete", headers=auth_headers)
+
+    old = await client.post("/api/tasks", headers=auth_headers, json={"title": "Done long ago"})
+    await client.post(f"/api/tasks/{old.json()['id']}/complete", headers=auth_headers)
+    old_row = await db.get(Task, old.json()["id"])
+    old_row.completed_at = datetime.now(UTC) - timedelta(days=10)
+    await db.flush()
+
+    res = await client.get(
+        f"/api/tasks?completed_on={today_local.isoformat()}",
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [task["title"] for task in body] == ["Done today"]
+    assert body[0]["completed_at"] is not None
+    assert body[0]["goal_name"] is None
+    assert res.headers["x-total-count"] == "1"
+
+
+async def test_list_tasks_completed_on_includes_goal_name(client, auth_headers, db):
+    from app.core.time import today as local_today
+
+    user_res = await client.get("/api/auth/me", headers=auth_headers)
+    today_local = await local_today(db, user_res.json()["id"])
+
+    goal_res = await client.post(
+        "/api/goals",
+        headers=auth_headers,
+        json={"name": "Run 3x per week", "category": "career", "life_area": "personal"},
+    )
+    assert goal_res.status_code == 200, goal_res.text
+
+    task = await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Morning run", "goal_id": goal_res.json()["id"]},
+    )
+    assert task.status_code == 200, task.text
+    await client.post(f"/api/tasks/{task.json()['id']}/complete", headers=auth_headers)
+
+    res = await client.get(
+        f"/api/tasks/completed?completed_on={today_local.isoformat()}",
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [task["title"] for task in body] == ["Morning run"]
+    assert body[0]["goal_name"] == "Run 3x per week"

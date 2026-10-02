@@ -45,6 +45,8 @@ from app.domains.tasks.service import (
     get_task,
     list_backlog,
     list_board_tasks,
+    list_completed_tasks_in_range,
+    list_completed_tasks_on_day,
     list_tasks,
     list_tasks_for_week,
 )
@@ -101,10 +103,18 @@ async def list_tasks_route(
     scheduled_before: Annotated[DateType | None, Query()] = None,
     unscheduled: Annotated[bool | None, Query()] = None,
     q: Annotated[str | None, Query()] = None,
+    completed_on: Annotated[DateType | None, Query()] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     logger.debug("List tasks status=%s priority=%s user=%s", status, priority, current_user.id)
+    if completed_on is not None:
+        # Single-day completed read for the calendar's day-detail panel:
+        # ``GET /api/tasks?completed_on=YYYY-MM-DD``. It replaces the open-task
+        # list rather than narrowing it, so the other list params are ignored.
+        completed = await list_completed_tasks_on_day(db, current_user.id, completed_on)
+        response.headers["X-Total-Count"] = str(len(completed))
+        return [TaskResponse.model_validate(t) for t in completed]
     filters = _task_filter(
         status=status,
         priority=priority,
@@ -250,6 +260,31 @@ async def insights_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await compute_insights(current_user.id, week_start, db)
+
+
+@router.get("/completed", response_model=list[TaskResponse])
+async def list_completed_route(
+    start: Annotated[DateType | None, Query()] = None,
+    end: Annotated[DateType | None, Query()] = None,
+    completed_on: Annotated[DateType | None, Query()] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Tasks completed on one local day, or across an inclusive local day range.
+
+    Pass ``completed_on=YYYY-MM-DD`` for a single day, or ``start`` and ``end``
+    for a range. Each task carries ``goal_name`` for the calendar day detail.
+    """
+    if completed_on is not None:
+        tasks = await list_completed_tasks_on_day(db, current_user.id, completed_on)
+    elif start is not None and end is not None:
+        tasks = await list_completed_tasks_in_range(db, current_user.id, start=start, end=end)
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="provide completed_on, or both start and end",
+        )
+    return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.post("/parse", response_model=ParsedTaskResponse)

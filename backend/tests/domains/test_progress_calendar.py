@@ -68,7 +68,6 @@ async def test_transformation_calendar_blanks_future_days(client, auth_headers):
     ).json()
     assert body["days"]
     assert all(day["front_ids"] == [] for day in body["days"])
-    assert all(day["day_type"] is None for day in body["days"])
 
 
 async def test_transformation_calendar_uses_parent_goal_and_evidence(

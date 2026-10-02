@@ -25,8 +25,9 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Endpoints (`/api/tasks`)
 
-- `GET ""` — list, `status=open` (everything but `done`) or `status=<value>`.
+- `GET ""` — list, `status=open` (everything but `done`) or `status=<value>`. Passing `completed_on=YYYY-MM-DD` switches it to a single local day's completed tasks (the calendar's day-detail read; the other list params are ignored).
 - `GET /week`, `GET /backlog`, `GET /board` — weekly, backlog, and board-bucket reads (board window 30 days from the user's local today).
+- `GET /completed` — tasks the user completed on one local day (`completed_on=YYYY-MM-DD`) or across an inclusive local day range (`start`/`end`), oldest first; excludes soft-deleted rows. Each task carries `goal_name` (null when it has no goal) for the calendar's day detail.
 - All four GET reads accept the same narrowing query params: `priority=1..5`, `life_area=work|personal`, `goal_id=<id>`, `due_after=<date>` (inclusive), `due_before=<date>` (exclusive), `created_after=<date>` (inclusive), `created_before=<date>` (exclusive), `scheduled_after=<date>` (inclusive), `scheduled_before=<date>` (exclusive), `unscheduled=true`, and `q=<free text>` (case-insensitive title/description match; `unscheduled` means `scheduled_date IS NULL`). Only the list route takes `status`.
 - All four GET reads return an `X-Total-Count` header: the size of the view before the narrowing predicates are applied. `status` scopes the view (the UI always lists with `status=open`), so it is honoured; every other `TaskFilter` field is cleared for the count, so the UI can render "Showing X of Y" and clearing a filter reveals the rest.
 - `POST ""`, `PATCH/DELETE /{task_id}` — CRUD; `DELETE` soft-deletes and cancels pending reminders (see below).

@@ -92,6 +92,12 @@ class EvidenceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class EvidenceWithLearningResponse(EvidenceResponse):
+    """Dated evidence plus the title of the lesson it belongs to (calendar reads)."""
+
+    learning_title: str
+
+
 class LearningResponse(BaseModel):
     id: str
     user_id: str

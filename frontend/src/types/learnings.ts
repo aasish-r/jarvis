@@ -18,6 +18,11 @@ export interface LearningEvidence {
   created_at: string;
 }
 
+/** Dated evidence plus the title of the lesson it belongs to (calendar reads). */
+export interface LearningEvidenceWithLearning extends LearningEvidence {
+  learning_title: string;
+}
+
 export interface Learning {
   id: string;
   user_id: string;

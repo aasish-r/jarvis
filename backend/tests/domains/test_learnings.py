@@ -513,3 +513,104 @@ async def test_approve_learning_evidence_suggestion_uses_source_date_when_missin
 
     detail = await client.get(f"/api/learnings/{learning_id}", headers=auth_headers)
     assert detail.json()["evidence"][0]["occurred_on"] == "2026-07-02"
+
+
+async def test_list_evidence_by_date_range(client, auth_headers):
+    first = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Morning focus", "lesson": "Protect the first block."},
+    )
+    second = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Move daily", "lesson": "Motion before mood."},
+    )
+    for learning_id, occurred_on, polarity, summary in [
+        (first.json()["id"], "2026-07-01", "followed", "Did the block"),
+        (first.json()["id"], "2026-07-03", "drifted", "Skipped it"),
+        (second.json()["id"], "2026-07-02", "noticed", "Walked instead"),
+    ]:
+        res = await client.post(
+            f"/api/learnings/{learning_id}/evidence",
+            headers=auth_headers,
+            json={"occurred_on": occurred_on, "polarity": polarity, "summary": summary},
+        )
+        assert res.status_code == 200, res.text
+
+    res = await client.get(
+        "/api/learnings/evidence?start=2026-07-01&end=2026-07-02",
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    # Newest evidence first, and each row carries its learning's title.
+    assert [item["occurred_on"] for item in body] == ["2026-07-02", "2026-07-01"]
+    assert [item["learning_title"] for item in body] == ["Move daily", "Morning focus"]
+    assert body[1]["summary"] == "Did the block"
+
+
+async def test_list_evidence_is_user_scoped(client, auth_headers):
+    other = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "evidence-other@example.com",
+            "password": _TEST_PASSWORD,
+            "name": "Other",
+        },
+    )
+    other_headers = {"Authorization": f"Bearer {other.json()['token']}"}
+    created = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Mine", "lesson": "Only mine."},
+    )
+    await client.post(
+        f"/api/learnings/{created.json()['id']}/evidence",
+        headers=auth_headers,
+        json={"occurred_on": "2026-07-01", "polarity": "followed", "summary": "mine"},
+    )
+
+    res = await client.get(
+        "/api/learnings/evidence?start=2026-07-01&end=2026-07-31",
+        headers=other_headers,
+    )
+    assert res.status_code == 200, res.text
+    assert res.json() == []
+
+
+async def test_list_evidence_by_single_date(client, auth_headers):
+    learning = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={"title": "Morning focus", "lesson": "Protect the first block."},
+    )
+    learning_id = learning.json()["id"]
+    for occurred_on, polarity, summary in [
+        ("2026-07-01", "followed", "Did the block"),
+        ("2026-07-02", "drifted", "Skipped it"),
+        ("2026-07-02", "noticed", "Walked instead"),
+    ]:
+        res = await client.post(
+            f"/api/learnings/{learning_id}/evidence",
+            headers=auth_headers,
+            json={"occurred_on": occurred_on, "polarity": polarity, "summary": summary},
+        )
+        assert res.status_code == 200, res.text
+
+    res = await client.get("/api/learnings/evidence?date=2026-07-02", headers=auth_headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    # Only the requested day, newest first, each row carrying polarity/summary/title.
+    assert [item["occurred_on"] for item in body] == ["2026-07-02", "2026-07-02"]
+    assert {item["polarity"] for item in body} == {"drifted", "noticed"}
+    assert all(item["learning_title"] == "Morning focus" for item in body)
+    assert body[0]["summary"]
+
+
+async def test_list_evidence_requires_date_or_range(client, auth_headers):
+    res = await client.get("/api/learnings/evidence", headers=auth_headers)
+    assert res.status_code == 422, res.text
+
+    res = await client.get("/api/learnings/evidence?start=2026-07-01", headers=auth_headers)
+    assert res.status_code == 422, res.text

@@ -39,7 +39,6 @@ export interface ProgressDayQuality {
 export interface ProgressDay {
   date: string;
   front_ids: string[];
-  day_type: "build" | "deep" | "recover" | "maintain" | null;
   quality: ProgressDayQuality;
   caption: string | null;
   wins: string[];
