@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -53,6 +53,69 @@ async def test_next_day_reminder_is_visible_and_reused(db, sample_user):
     assert second.read_at is None
     assert second in await list_inbox(db, sample_user.id)
     assert second.deep_link == "/planner?date=2026-08-03&from=journal&journal_date=2026-08-02"
+
+
+@pytest.mark.asyncio
+async def test_next_day_reminder_removes_earlier_unopened(db, sample_user):
+    from sqlalchemy import select
+
+    from app.domains.notifications.models import Notification
+    from app.domains.notifications.service import create_next_day_plan_ready, list_inbox
+
+    await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 3))
+    latest = await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 4))
+
+    remaining = (
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.user_id == sample_user.id,
+                    Notification.kind == "next_day_plan",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [item.id for item in remaining] == [latest.id]
+    assert [item.id for item in await list_inbox(db, sample_user.id)] == [latest.id]
+
+
+@pytest.mark.asyncio
+async def test_next_day_reminder_removes_all_earlier_unopened(db, sample_user):
+    from app.domains.notifications.service import create_next_day_plan_ready, list_inbox
+
+    await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 3))
+    await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 4))
+    latest = await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 5))
+
+    assert [item.id for item in await list_inbox(db, sample_user.id)] == [latest.id]
+
+
+@pytest.mark.asyncio
+async def test_next_day_reminder_keeps_earlier_opened(db, sample_user):
+    from app.domains.notifications.service import create_next_day_plan_ready, list_inbox
+
+    opened = await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 3))
+    opened.read_at = datetime.now(UTC)
+    await db.flush()
+    latest = await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 4))
+
+    assert {item.id for item in await list_inbox(db, sample_user.id)} == {opened.id, latest.id}
+
+
+@pytest.mark.asyncio
+async def test_next_day_reminder_does_not_touch_other_kinds(db, sample_user):
+    from app.domains.notifications.service import (
+        create_next_day_plan_ready,
+        create_weekly_ready,
+        list_inbox,
+    )
+
+    weekly = await create_weekly_ready(db, sample_user.id, date(2026, 7, 27), "summary-id")
+    latest = await create_next_day_plan_ready(db, sample_user.id, date(2026, 8, 4))
+
+    assert {item.id for item in await list_inbox(db, sample_user.id)} == {weekly.id, latest.id}
 
 
 @pytest.mark.asyncio

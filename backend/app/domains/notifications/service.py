@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
@@ -126,7 +126,7 @@ async def create_weekly_ready(
 async def create_next_day_plan_ready(
     db: AsyncSession, user_id: str, target_date: date
 ) -> Notification:
-    return await schedule(
+    notification = await schedule(
         db,
         user_id,
         kind="next_day_plan",
@@ -139,6 +139,19 @@ async def create_next_day_plan_ready(
         send_at=datetime.now(UTC),
         ref_id=target_date.isoformat(),
     )
+    # Retire earlier reminders the user never opened so the bell only keeps ones
+    # they engaged with. Opened (read_at set) items are preserved; dismissed ones
+    # are already out of the inbox and are cleaned up here too.
+    await db.execute(
+        delete(Notification).where(
+            Notification.user_id == user_id,
+            Notification.kind == "next_day_plan",
+            Notification.id != notification.id,
+            Notification.read_at.is_(None),
+        )
+    )
+    await db.flush()
+    return notification
 
 
 async def list_inbox(db: AsyncSession, user_id: str) -> list[Notification]:
