@@ -97,7 +97,6 @@ async def build_empty_transformation_calendar(
                 ProgressDay(
                     date=current,
                     front_ids=[],
-                    day_type=None,
                     quality=ProgressDayQuality(
                         goal_evidence=False,
                         plan_integrity=False,
@@ -234,7 +233,6 @@ async def build_transformation_calendar(
                 ProgressDay(
                     date=current,
                     front_ids=[],
-                    day_type=None,
                     quality=ProgressDayQuality(
                         goal_evidence=False,
                         plan_integrity=False,
@@ -343,17 +341,6 @@ async def build_transformation_calendar(
         if focus_depth:
             protected_focus_minutes += actual_focus_minutes
 
-        if goal_evidence and focus_depth and plan_integrity:
-            day_type = "deep"
-        elif recovery:
-            day_type = "recover"
-        elif goal_evidence and plan_integrity:
-            day_type = "build"
-        elif goal_evidence:
-            day_type = "maintain"
-        else:
-            day_type = None
-
         caption = captions[0] if captions else (top_distraction if recovery else None)
         challenge = None
         if slipped_minutes > 0:
@@ -365,7 +352,6 @@ async def build_transformation_calendar(
             ProgressDay(
                 date=current,
                 front_ids=sorted(set(front_ids_for_day)),
-                day_type=day_type,
                 quality=ProgressDayQuality(
                     goal_evidence=goal_evidence,
                     plan_integrity=plan_integrity,

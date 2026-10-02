@@ -13,7 +13,7 @@ Owns read-only aggregation for the Progress page's **Transformation Calendar** â
 - No tables. The domain owns no persisted state and produces no Effects.
 - Goal selection (`resolve_selected_goal`): an explicit `goal_id` must be `active`, else first `active` parent that has `active` children, else first `active` goal; `None` when the user has no active goals.
 - A **front** is an active child goal; a flat goal with no active children is its own front.
-- `ProgressDay.day_type` âˆˆ `build | deep | recover | maintain` (or `None`).
+- `ProgressDay` carries the day's `front_ids`, quality flags, `caption`, `wins`, and `challenge`.
 
 ## Endpoints (`/api/progress`)
 
@@ -22,7 +22,7 @@ Owns read-only aggregation for the Progress page's **Transformation Calendar** â
 ## Behavior and gotchas
 
 - Per-day quality flags are derived: `goal_evidence` from goal progress, completed linked tasks, day fronts, or planned focus minutes; `plan_integrity` from completed linked tasks or clean focus blocks; `focus_depth` from actual focus minutes with low slippage; `recovery` from a gap since the last proof day or a hard day.
-- Days after today are emitted blank (no fronts, no `day_type`).
+- Days after today are emitted blank (no fronts, no quality flags).
 - The clock is the user's: `today` and the planner-slot window resolve through `app.core.time` (`today` / `day_bounds`) rather than UTC, so day boundaries follow the user's timezone (ADR-0008).
 - Cross-domain reads: goals (`Goal`, `GoalProgress`), tasks (completed `Task` linked to fronts), planner (`TimeBlock` with status `planned`), and the mental domain's `get_focus_dashboard`.
 - `strength`/`icon` mapping is a keyword heuristic over `category` + `name` (`_goal_icon`), not stored.

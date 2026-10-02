@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -9,6 +11,7 @@ from app.domains.learnings.schemas import (
     EvidenceCreate,
     EvidenceResponse,
     EvidenceUpdate,
+    EvidenceWithLearningResponse,
     LearningCreate,
     LearningDetailResponse,
     LearningResponse,
@@ -23,6 +26,7 @@ from app.domains.learnings.service import (
     get_evidence,
     get_learning,
     get_learning_detail,
+    list_evidence_in_range,
     list_learnings,
     update_evidence,
     update_learning,
@@ -56,6 +60,42 @@ async def create_learning_route(
     learning = await create_learning(db, current_user.id, req.model_dump())
     await db.commit()
     return _learning_response(learning, {"followed": 0, "drifted": 0, "noticed": 0})
+
+
+@router.get("/evidence", response_model=list[EvidenceWithLearningResponse])
+async def list_evidence_route(
+    start: date | None = None,
+    end: date | None = None,
+    day: date | None = Query(default=None, alias="date"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Dated evidence for the calendar.
+
+    Read a single day with ``?date=YYYY-MM-DD`` (a day click), or an inclusive
+    ``?start=``/``?end=`` window (month activity). Spans all of the user's
+    learnings, archived or not, so history predating an archive still shows.
+    """
+    if day is not None:
+        start = end = day
+    if start is None or end is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide ?date=, or both ?start= and ?end=.",
+        )
+    if end < start:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="end must be on or after start.",
+        )
+    rows = await list_evidence_in_range(db, current_user.id, start=start, end=end)
+    return [
+        EvidenceWithLearningResponse(
+            **EvidenceResponse.model_validate(evidence).model_dump(),
+            learning_title=learning.title,
+        )
+        for evidence, learning in rows
+    ]
 
 
 @router.get("/{learning_id}", response_model=LearningDetailResponse)

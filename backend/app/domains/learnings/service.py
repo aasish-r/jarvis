@@ -83,6 +83,27 @@ async def get_learning_detail(
     return learning, counts.get(learning.id, _empty_counts()), list(result.scalars().all())
 
 
+async def list_evidence_in_range(
+    db: AsyncSession, user_id: str, *, start: date, end: date
+) -> list[tuple[LearningEvidence, Learning]]:
+    """Every piece of evidence the user logged between ``start`` and ``end`` (inclusive).
+
+    Spans all of the user's learnings, archived or not, so a progress calendar can
+    mark history that predates a lesson's archive.
+    """
+    result = await db.execute(
+        select(LearningEvidence, Learning)
+        .join(Learning, Learning.id == LearningEvidence.learning_id)
+        .where(
+            LearningEvidence.user_id == user_id,
+            LearningEvidence.occurred_on >= start,
+            LearningEvidence.occurred_on <= end,
+        )
+        .order_by(LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
+    )
+    return [(evidence, learning) for evidence, learning in result.all()]
+
+
 async def create_learning(db: AsyncSession, user_id: str, data: dict) -> Learning:
     learning = Learning(user_id=user_id, **data)
     db.add(learning)

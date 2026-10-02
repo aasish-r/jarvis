@@ -22,6 +22,7 @@ Owns a user's distilled lessons and the dated evidence that they were followed, 
 
 - `GET ""` — list learnings (default `status=active`, `?status=` may be `all`); each carries `evidence_counts` for followed/drifted/noticed.
 - `POST ""` — create a learning; `GET/PATCH/DELETE /{learning_id}` — detail (with evidence), update, archive.
+- `GET /evidence` — dated evidence across all of the user's learnings (archived included) for the progress calendar: `?date=YYYY-MM-DD` for a single day, or `?start=`/`?end=` for an inclusive window; newest first, each row carries its learning's `learning_title`.
 - `POST /{learning_id}/evidence` — add evidence; `PATCH/DELETE /{learning_id}/evidence/{evidence_id}`.
 
 ## Behavior and gotchas

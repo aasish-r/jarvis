@@ -247,6 +247,47 @@ async def count_matching_tasks(
     return await _count_tasks(db, query)
 
 
+async def list_completed_tasks_in_range(
+    db: AsyncSession, user_id: str, *, start: date, end: date
+) -> list[Task]:
+    """Tasks the user completed between the local days ``start`` and ``end`` (inclusive).
+
+    ``completed_at`` is a UTC instant, so the local-day window is resolved through
+    the user's timezone before it becomes a SQL predicate. Soft-deleted rows are
+    excluded, as everywhere else. Each task carries ``goal_name`` (null when it
+    belongs to no goal) for the calendar's day-detail panel.
+    """
+    start_utc, _ = await day_bounds(db, user_id, start)
+    _, end_utc = await day_bounds(db, user_id, end)
+    result = await db.execute(
+        select(Task, Goal.name)
+        .outerjoin(Goal, Goal.id == Task.goal_id)
+        .where(
+            Task.user_id == user_id,
+            Task.deleted_at.is_(None),
+            Task.status == "done",
+            Task.completed_at.is_not(None),
+            Task.completed_at >= start_utc,
+            Task.completed_at < end_utc,
+        )
+        .order_by(Task.completed_at.asc())
+    )
+    tasks: list[Task] = []
+    for task, goal_name in result.all():
+        task.goal_name = goal_name
+        tasks.append(task)
+    return tasks
+
+
+async def list_completed_tasks_on_day(db: AsyncSession, user_id: str, on: date) -> list[Task]:
+    """Tasks the user completed on one local day; the day-detail read.
+
+    A single-day read is the range read with both ends on the same local day, so
+    the timezone handling and soft-delete exclusion stay in one place.
+    """
+    return await list_completed_tasks_in_range(db, user_id, start=on, end=on)
+
+
 async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
     result = await db.execute(
         select(Task).where(Task.id == task_id, Task.user_id == user_id, Task.deleted_at.is_(None))

@@ -24,6 +24,7 @@ export interface TaskResponse {
   comment_count: number;
   created_at: string;
   updated_at: string;
+  goal_name?: string | null;
 }
 
 /**

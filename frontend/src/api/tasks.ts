@@ -37,6 +37,32 @@ export async function listOpenTasks(
   return { data: res.data, total: readTotal(res.headers["x-total-count"]) };
 }
 
+/**
+ * Tasks completed between the inclusive local days `start` and `end`,
+ * oldest first. Used by the progress calendar to mark days and render a
+ * selected day's completed tasks.
+ */
+export async function listCompletedTasks(params: {
+  start: string;
+  end: string;
+}): Promise<TaskResponse[]> {
+  const res = await api.get<TaskResponse[]>("/tasks/completed", {
+    params: { start: params.start, end: params.end },
+  });
+  return res.data;
+}
+
+/**
+ * Tasks completed on a specific day (local date).
+ * Convenience wrapper for single-day queries.
+ */
+export async function listCompletedTasksByDate(date: string): Promise<TaskResponse[]> {
+  const res = await api.get<TaskResponse[]>("/tasks", {
+    params: { completed_on: date },
+  });
+  return res.data;
+}
+
 export async function createTask(data: TaskCreate): Promise<TaskResponse> {
   const res = await api.post<TaskResponse>("/tasks", data);
   return res.data;

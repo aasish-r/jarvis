@@ -2,9 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listGoals } from "../api/goals";
 import { getTransformationCalendar } from "../api/progress";
-import { ProgressTransformationCalendar } from "../components/ProgressTransformationCalendar";
-import { ShowingUpCard } from "../components/ShowingUpCard";
-import { useAuth } from "../hooks/useAuth";
+import { ProgressCalendar } from "../components/ProgressCalendar";
 import { monthWindow } from "../lib/progressCalendar";
 import type { GoalResponse } from "../types/goals";
 import type { TransformationCalendarResponse } from "../types/progress";
@@ -19,7 +17,6 @@ function isActiveGoal(goal: GoalResponse) {
 }
 
 export function Progress() {
-  const { user } = useAuth();
   const goalsQ = useQuery({
     queryKey: ["goals"],
     queryFn: listGoals,
@@ -85,131 +82,34 @@ export function Progress() {
     staleTime: 30_000,
   });
 
-  if (goalsQ.isLoading) {
-    return (
-      <div>
-        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-8">
-          Progress
-        </h1>
-        <p className="text-sm italic text-text-dim">Loading…</p>
-      </div>
-    );
-  }
+  const response = calendarQ.data as TransformationCalendarResponse | undefined;
+  const loading = goalsQ.isLoading || calendarQ.isLoading;
 
-  if (goalsQ.isError) {
-    return (
-      <div>
-        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-8">
-          Progress
-        </h1>
-        <p className="text-sm italic text-text-dim">Could not load goals.</p>
-      </div>
-    );
-  }
+  const handleParentChange = (id: string) => {
+    setSelectedParentId(id);
+    setSelectedChildId("all");
+    const goal = activeGoals.find((g) => g.id === id);
+    if (goal) setVisibleMonth(goal.created_at.slice(0, 7));
+  };
 
-  if (activeGoals.length === 0) {
-    return (
-      <div className="max-w-[1100px] mx-auto">
-        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-6">
-          Progress
-        </h1>
-        <div className="mb-6">
-          <ShowingUpCard enabled={Boolean(user)} />
-        </div>
-        <p className="text-sm text-text-dim italic">
-          Create a goal to start tracking your progress.
-        </p>
-      </div>
-    );
-  }
-
-  if (calendarQ.isLoading || !calendarQ.data) {
-    return (
-      <div className="max-w-[1100px] mx-auto">
-        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight mb-6">
-          Progress
-        </h1>
-        <p className="text-sm italic text-text-dim">Loading calendar…</p>
-      </div>
-    );
-  }
-
-  const response = calendarQ.data as TransformationCalendarResponse;
+  const handleChildChange = (id: string) => {
+    setSelectedChildId(id);
+    const goal = activeGoals.find((g) => g.id === id);
+    if (goal) setVisibleMonth(goal.created_at.slice(0, 7));
+  };
 
   return (
-    <div className="max-w-[1100px] mx-auto">
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight">
-          Progress
-        </h1>
-        <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 text-tiny uppercase tracking-label text-text-dim">
-            Goal
-            <select
-              value={effectiveParentId ?? ""}
-              onChange={(event) => {
-                const nextParentId = event.target.value || null;
-                setSelectedParentId(nextParentId);
-                setSelectedChildId("all");
-                setVisibleMonth(null);
-                const parentGoal = activeGoals.find(
-                  (goal) => goal.id === nextParentId,
-                );
-                if (parentGoal) {
-                  setVisibleMonth(parentGoal.created_at.slice(0, 7));
-                }
-              }}
-              className="rounded-full border border-border-default bg-bg-card px-3 py-1 text-xs text-text-secondary"
-            >
-              {parentGoals.map((goal) => (
-                <option key={goal.id} value={goal.id}>
-                  {goal.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {currentChildren.length > 0 && (
-            <label className="flex items-center gap-2 text-tiny uppercase tracking-label text-text-dim">
-              Sub-Goal
-              <select
-                value={selectedChildId ?? "all"}
-                onChange={(event) => {
-                  const nextChildId = event.target.value || "all";
-                  setSelectedChildId(nextChildId);
-                  setVisibleMonth(null);
-                  const targetGoalId =
-                    nextChildId === "all" ? effectiveParentId : nextChildId;
-                  const targetGoal = activeGoals.find(
-                    (goal) => goal.id === targetGoalId,
-                  );
-                  if (targetGoal) {
-                    setVisibleMonth(targetGoal.created_at.slice(0, 7));
-                  }
-                }}
-                className="rounded-full border border-border-default bg-bg-card px-3 py-1 text-xs text-text-secondary"
-              >
-                <option value="all">All Children</option>
-                {currentChildren.map((goal) => (
-                  <option key={goal.id} value={goal.id}>
-                    {goal.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      </div>
-
-      <div className="mb-6">
-        <ShowingUpCard enabled={Boolean(user)} />
-      </div>
-
-      <ProgressTransformationCalendar
-        response={response}
-        monthIso={effectiveMonth}
-        onMonthChange={(nextMonth) => setVisibleMonth(nextMonth)}
-      />
-    </div>
+    <ProgressCalendar
+      goals={activeGoals}
+      parentGoals={parentGoals}
+      currentChildren={currentChildren}
+      effectiveParentId={effectiveParentId}
+      response={response}
+      loading={loading}
+      effectiveMonth={effectiveMonth}
+      onParentChange={handleParentChange}
+      onChildChange={handleChildChange}
+      onMonthChange={setVisibleMonth}
+    />
   );
 }

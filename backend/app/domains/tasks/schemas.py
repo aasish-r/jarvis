@@ -77,6 +77,7 @@ class TaskResponse(BaseModel):
     status: str
     due_date: date | None
     goal_id: str | None
+    goal_name: str | None = None
     life_area: LifeArea
     source_id: str | None
     ai_reasoning: str | None
