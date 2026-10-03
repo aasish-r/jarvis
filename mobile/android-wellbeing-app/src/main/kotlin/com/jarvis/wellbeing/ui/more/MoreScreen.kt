@@ -47,8 +47,10 @@ import com.jarvis.wellbeing.HealthConnectApi
 import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.MoreSettings
 import com.jarvis.wellbeing.Pairing
+import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
+import com.jarvis.wellbeing.ui.theme.TextOncardDark
 
 /**
  * The More tab (mockup screen A3). It absorbs the device machinery the retired
@@ -504,7 +506,7 @@ private fun PrimaryButton(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(tokens.bgChip)
+            .background(if (enabled) BgButtonPrimary else tokens.bgChip)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(vertical = 12.dp)
             .testTag(testTag),
@@ -513,7 +515,7 @@ private fun PrimaryButton(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (enabled) tokens.textPrimary else tokens.textDisabled,
+            color = if (enabled) TextOncardDark else tokens.textDisabled,
         )
     }
 }
