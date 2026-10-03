@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import trust
@@ -29,6 +30,7 @@ from app.domains.conversation.schemas import (
     InvokeActionRequest,
     InvokeActionResponse,
     MessageOut,
+    PendingSuggestionOut,
     SessionResolutionSeedRequest,
     TurnRequest,
 )
@@ -40,6 +42,7 @@ from app.domains.conversation.service import (
     list_messages,
 )
 from app.domains.planner.service import get_session_feedback, get_slot
+from app.domains.suggestions import service as suggestions_service
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +59,9 @@ def _action_out(action: AssistantAction) -> ActionOut:
     )
 
 
-async def _conversation_out(db: AsyncSession, conversation: Conversation | None) -> ConversationOut:
+async def _conversation_out(
+    db: AsyncSession, conversation: Conversation | None, user_id: str
+) -> ConversationOut:
     messages = await list_messages(db, conversation.id) if conversation is not None else []
     actions_by_message = await actions_service.list_actions_for_messages(
         db, [message.id for message in messages]
@@ -75,7 +80,19 @@ async def _conversation_out(db: AsyncSession, conversation: Conversation | None)
             )
             for message in messages
         ],
+        pending_suggestions=await _pending_suggestions_out(db, user_id),
     )
+
+
+async def _pending_suggestions_out(db: AsyncSession, user_id: str) -> list[PendingSuggestionOut]:
+    """The user's pending bell suggestions, device-token reachable (ADR-0029).
+
+    The Android bell reads these off ``GET /api/conversation`` because that is
+    the one route the paired device token can reach; the list itself is owned
+    by the suggestions domain and reuses its goal-name-aware ``list_pending``.
+    """
+    suggestions = await suggestions_service.list_pending(db, user_id)
+    return [PendingSuggestionOut.model_validate(s) for s in suggestions]
 
 
 @router.get("", response_model=ConversationOut)
@@ -86,7 +103,7 @@ async def get_conversation_route(
     # A read must not create a Conversation: doing so races an immediate "clear"
     # and trips the one-active-per-user index. Creation happens on the first turn.
     conversation = await get_active(db, current_user.id)
-    return await _conversation_out(db, conversation)
+    return await _conversation_out(db, conversation, current_user.id)
 
 
 @router.post("/clear", response_model=ConversationOut)
@@ -95,7 +112,7 @@ async def clear_conversation_route(
     db: AsyncSession = Depends(get_db),
 ):
     conversation = await clear_conversation(db, current_user.id)
-    return await _conversation_out(db, conversation)
+    return await _conversation_out(db, conversation, current_user.id)
 
 
 def _format_sse(event: AssistantEvent) -> str:
@@ -298,6 +315,45 @@ async def _load_pending_or_404(db: AsyncSession, user_id: str, pending_id: str):
     return pending
 
 
+async def _resolve_suggestion_or_404(db: AsyncSession, user_id: str, suggestion_id: str):
+    """Look up an owned bell suggestion for the approve/reject routes.
+
+    The Android bell resolves suggestion cards through the same
+    ``pending-actions/{id}/approve|reject`` route it uses for staged destructive
+    actions (#132), so this is the second id space that route resolves.
+    """
+    suggestion = await suggestions_service.get_suggestion(db, user_id, suggestion_id)
+    if suggestion is None:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+    return suggestion
+
+
+async def _execute_suggestion(db: AsyncSession, user_id: str, suggestion_id: str, *, reject: bool):
+    suggestion = await _resolve_suggestion_or_404(db, user_id, suggestion_id)
+    if suggestion.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "already_resolved",
+                "message": f"Suggestion is already {suggestion.status}",
+            },
+        )
+    if reject:
+        await suggestions_service.dismiss_suggestion(db, suggestion)
+        await db.commit()
+        return {"status": "rejected"}
+    try:
+        created = await suggestions_service.approve_suggestion(db, suggestion)
+    except IntegrityError as exc:
+        raise HTTPException(
+            status_code=400, detail={"error": "integrity", "message": str(exc)}
+        ) from exc
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid suggestion data") from exc
+    await db.commit()
+    return {"status": "approved", "created_record": created}
+
+
 async def _execute_pending(
     db: AsyncSession,
     registry,
@@ -369,6 +425,27 @@ async def _execute_pending(
     }
 
 
+async def _resolve_pending_or_suggestion(
+    db: AsyncSession, registry, user_id: str, pending_id: str, *, reject: bool
+) -> dict:
+    """Resolve one id against either id space the bell can hand back.
+
+    A staged destructive ``PendingAction`` is preferred; when none matches, the
+    id is treated as a bell ``Suggestion``. A suggestion resolve never touches
+    the Conversation thread (the sheet closes on its own), so unlike the
+    destructive path it does not append a marker message.
+    """
+    pending = await actions_service.get_active_pending(db, pending_id)
+    if pending is not None and pending.user_id == user_id:
+        return await _execute_pending(db, registry, user_id, pending_id, reject=reject)
+
+    suggestion = await suggestions_service.get_suggestion(db, user_id, pending_id)
+    if suggestion is not None:
+        return await _execute_suggestion(db, user_id, pending_id, reject=reject)
+
+    raise HTTPException(status_code=404, detail="Pending action not found")
+
+
 @router.post("/pending-actions/{pending_id}/approve")
 async def approve_pending_action_route(
     pending_id: str,
@@ -376,7 +453,9 @@ async def approve_pending_action_route(
     db: AsyncSession = Depends(get_db),
     registry=Depends(get_capability_registry),
 ):
-    return await _execute_pending(db, registry, current_user.id, pending_id, reject=False)
+    return await _resolve_pending_or_suggestion(
+        db, registry, current_user.id, pending_id, reject=False
+    )
 
 
 @router.post("/pending-actions/{pending_id}/reject")
@@ -386,7 +465,9 @@ async def reject_pending_action_route(
     db: AsyncSession = Depends(get_db),
     registry=Depends(get_capability_registry),
 ):
-    return await _execute_pending(db, registry, current_user.id, pending_id, reject=True)
+    return await _resolve_pending_or_suggestion(
+        db, registry, current_user.id, pending_id, reject=True
+    )
 
 
 @router.post("/actions/{action_id}/undo")

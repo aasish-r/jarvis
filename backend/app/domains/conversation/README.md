@@ -20,17 +20,18 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 ## Endpoints (`/api/conversation`)
 
-- `GET ""` — active Conversation with messages and their recorded actions; returns an empty shell when none exists.
+- `GET ""` — active Conversation with messages and their recorded actions, plus the user's pending bell suggestions; returns an empty shell when none exists.
 - `POST /clear` — archive active Conversations and start a fresh one.
 - `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects.
 - `POST /session-resolution` — seed a session-resolution Pane for a `focus_checkin` slot (idempotent per slot).
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
-- `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action.
+- `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action **or** a bell suggestion (see below).
 - `POST /actions/{action_id}/undo` — reverse an applied action.
 
 ## Auth (ADR-0029)
 
 - Every route below accepts **either** a user JWT **or** a paired wellbeing device token (`{device_id}.{secret}`), via `auth.py::get_conversation_user`.
+- Per #142, the Android bell reads its pending suggestions off `GET ""` (`pending_suggestions`) and resolves them through `POST /pending-actions/{id}/approve|reject`, because the Conversation API is the only device-token-reachable surface. Both are scoped to the resolved user (`device.user_id` or JWT `user.id`).
 - The JWT path is tried first and **never falls back**: a well-formed, unexpired JWT with a deleted user or a password changed after `iat` keeps its specific `"User not found"` / `"Password changed, please log in again"` error rather than being masked as a device failure.
 - Only a non-JWT credential (wrong signature, expired, or `device_id.secret`) is verified as a device token; the resolved `device.user_id` supplies the `User`. Device failures return the generic `"Invalid token"` and their reason is logged server-side.
 - An absent or non-bearer `Authorization` header still yields `401 {"detail":"Not authenticated"}` with `WWW-Authenticate` (core `HTTPBearer`), unchanged.
@@ -41,8 +42,9 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - The turn loop lives in `app/ai/assistant.py::stream_turn`; its cross-cutting decisions are named policies (`ClaimCorrection`, `LimitationCapture`, `ViewDedup`, ADR-0015) and relative times are grounded with the user-local clock (`app/core/time.py`, ADR-0008). The confirmation card is built by one `confirmation_view(pending)` shared with `/actions/invoke` (ADR-0015).
 - `/actions/invoke`: the View Component's registry entry is the allowlist; unknown params return `422`; reversible writes record an `AssistantAction` and leave a marker message for undo; destructive writes stage a `PendingAction` and return a confirmation View Reference.
 - `approve` / `reject` consume through the atomic `PendingStore.consume` (`app/core/pending.py`, ADR-0022); a lost race returns `409`. Approve revalidates params and runs `trust.run_capability`; when the result carries an `UndoSpec` it records an `AssistantAction` linked to the confirmation message, so an approved destructive write offers undo exactly like an auto-applied one.
+- `approve` / `reject` resolve **two id spaces**: a staged destructive `PendingAction` first, then a bell `Suggestion` (delegating to the suggestions domain's `approve_suggestion` / `dismiss_suggestion`). This is what lets the Android bell (#132, #142) resolve suggestion cards through the device-token-reachable Conversation route; a suggestion resolve does not append a Conversation marker message. An id matching neither returns `404`, and an already-resolved suggestion returns `409 {"error":"already_resolved"}`.
 - `undo` only works for `status == "applied"` with an `undo_capability_name`; otherwise `409`.
-- Cross-domain reads: `assistant_actions` (actions per message) and `planner` (slot + session feedback for session resolution).
+- Cross-domain reads: `assistant_actions` (actions per message), `planner` (slot + session feedback for session resolution), and `suggestions` (the pending bell list embedded in `GET ""`).
 
 ## Frontend
 
@@ -52,4 +54,4 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 ## Tests
 
-- Backend: `backend/tests/test_conversation.py`, `backend/tests/test_session_resolution.py`, `backend/tests/test_pane_actions.py`, `backend/tests/test_assistant_trust.py`.
+- Backend: `backend/tests/test_conversation.py`, `test_session_resolution.py`, `test_pane_actions.py`, `test_assistant_trust.py`; the pending-suggestion read/resolve over the device token is covered in `test_conversation.py`.
