@@ -37,15 +37,32 @@ class SseParserTest {
 
     @Test
     fun parsesViewAndConfirmation() {
-        val view = "event: view\ndata: {\"type\": \"view\", \"view\": {\"component_id\": \"tasks\"}}"
-        assertEquals(ConversationEvent.View("tasks"), SseParser.parseFrame(view))
+        val view = "event: view\ndata: {\"type\": \"view\", \"view\": " +
+            "{\"component_id\": \"tasks.list\", \"title\": \"Tasks\", " +
+            "\"params\": {\"tasks\": []}}}"
+        val parsed = SseParser.parseFrame(view)
+        assertTrue(parsed is ConversationEvent.View)
+        val component = (parsed as ConversationEvent.View).component
+        assertEquals("tasks.list", component.componentId)
+        assertEquals("Tasks", component.title)
 
         val confirm = "event: confirmation\ndata: {\"type\": \"confirmation\", " +
-            "\"view\": {\"component_id\": \"confirm\"}, \"pending_action_id\": \"p1\"}"
-        assertEquals(
-            ConversationEvent.Confirmation("confirm", "p1"),
-            SseParser.parseFrame(confirm),
-        )
+            "\"view\": {\"component_id\": \"assistant.confirmation\", \"params\": " +
+            "{\"pending_action_id\": \"p1\"}}, \"pending_action_id\": \"p1\"}"
+        val confirmed = SseParser.parseFrame(confirm)
+        assertTrue(confirmed is ConversationEvent.Confirmation)
+        val confirmation = confirmed as ConversationEvent.Confirmation
+        assertEquals("assistant.confirmation", confirmation.component.componentId)
+        assertEquals("p1", confirmation.pendingActionId)
+    }
+
+    @Test
+    fun viewCarriesItsParams() {
+        val frame = "event: view\ndata: {\"type\": \"view\", \"view\": " +
+            "{\"component_id\": \"planner.dayPlan\", \"title\": \"Your day plan\", " +
+            "\"params\": {\"date\": \"2026-10-03\"}}}"
+        val component = (SseParser.parseFrame(frame) as ConversationEvent.View).component
+        assertEquals("2026-10-03", component.params["date"])
     }
 
     @Test

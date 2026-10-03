@@ -49,12 +49,12 @@ object SseParser {
             "thinking" -> ConversationEvent.Thinking
             "token" -> ConversationEvent.Token(payload.optString("text"))
             "reset" -> ConversationEvent.Reset
-            "view" -> payload.viewComponentId()
+            "view" -> payload.viewComponent()
                 ?.let { ConversationEvent.View(it) }
-            "confirmation" -> payload.viewComponentId()
+            "confirmation" -> payload.viewComponent()
                 ?.let {
                     ConversationEvent.Confirmation(
-                        componentId = it,
+                        component = it,
                         pendingActionId = payload.optString("pending_action_id"),
                     )
                 }
@@ -65,11 +65,10 @@ object SseParser {
         }
     }
 
-    /** The `view.component_id` of a view frame, or null when it is missing. */
-    private fun JSONObject.viewComponentId(): String? {
+    /** The `view` object of a view/confirmation frame, or null when malformed. */
+    private fun JSONObject.viewComponent(): ViewComponent? {
         val view = optJSONObject("view") ?: return null
-        val id = view.optString("component_id")
-        return id.ifEmpty { null }
+        return ViewComponent.fromJson(view)
     }
 
     /** The string members of `effects`, tolerating a missing or mistyped list. */
