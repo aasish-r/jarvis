@@ -66,6 +66,11 @@ backend/static/
 
 # Decision aids (mockups, scratch specs) — not committed
 .scratch/
+.planning/
+
+# Root-level scratch screenshots — already-tracked PNGs stay tracked;
+# this only stops future scratch captures showing up as untracked.
+/*.png
 
 # IDE HTTP client local env
 http-client.env.json
