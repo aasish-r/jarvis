@@ -1,19 +1,54 @@
 package com.jarvis.wellbeing.data.conversation
 
+import java.io.File
+import java.net.URI
+import java.util.Base64
+
 /**
  * An image the user attached to an outgoing turn (#137).
  *
- * [uri] is a `content://` URI from the camera or gallery picker; the composer
- * keeps it from pick until the turn is safely sent. [contentType] and
- * [sizeBytes] describe the pick so the picker layer can decide whether to
- * downscale before upload; both may be absent when the provider does not
- * report them.
+ * [uri] points at the downscaled JPEG the composer copied into the app cache
+ * (a `file://` URI); the composer keeps it from pick until the turn is safely
+ * sent. [contentType] and [sizeBytes] describe the stored image; [contentType]
+ * may be absent for a pick that never reached the cache, and defaults to
+ * `image/jpeg` on the wire.
  */
 data class PendingAttachment(
     val uri: String,
     val contentType: String? = null,
     val sizeBytes: Long = 0L,
 )
+
+/** The wire form of an attached image: MIME type plus raw base64 bytes (#137). */
+internal data class TurnAttachmentPayload(
+    val mediaType: String,
+    val data: String,
+)
+
+/**
+ * Encode [attachment]'s cached JPEG for the turn request, or null when there is
+ * no attachment so a text-only turn stays byte-for-byte unchanged.
+ *
+ * The composer downscales every pick into the app cache and hands over a
+ * `file://` URI, so the bytes are read straight from disk with no Android
+ * `ContentResolver` — which keeps this pure and JVM-unit-testable.
+ *
+ * @throws ConversationException when the cached file cannot be read; the caller
+ *   must surface that failure rather than send a turn that drops the image.
+ */
+internal fun encodeTurnAttachment(attachment: PendingAttachment?): TurnAttachmentPayload? {
+    if (attachment == null) return null
+    val bytes = try {
+        File(URI(attachment.uri)).readBytes()
+    } catch (e: Exception) {
+        throw ConversationException("Could not read the attached photo: ${e.message}")
+    }
+    val mediaType = attachment.contentType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
+    return TurnAttachmentPayload(
+        mediaType = mediaType,
+        data = Base64.getEncoder().encodeToString(bytes),
+    )
+}
 
 /**
  * Positive when [width]×[height] must be scaled down to fit inside a
