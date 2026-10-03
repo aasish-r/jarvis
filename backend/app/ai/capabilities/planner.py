@@ -217,6 +217,8 @@ def build_session_resolution_payload(
             "life_area": block.life_area,
             "status": block.status,
             "notes": block.notes,
+            # The check-in screen lists the slot's tasks (mockup C1, #141).
+            "tasks": [{"id": task.id, "title": task.title} for task in (block.tasks or [])],
         },
         "feedback": (
             None
