@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import com.jarvis.wellbeing.TodaySchedule
 import java.time.OffsetDateTime
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -429,6 +430,194 @@ class ChatViewModelTest {
         val first = vm.state.value.messages.first()
         assertEquals(ChatMessage.Role.User, first.role)
         assertEquals("Log water", first.text)
+    }
+
+    @Test
+    fun viewEventCommitsItsComponentWithTheReply() = runTest(dispatcher) {
+        val component = ViewComponent("tasks.list", "Task list", emptyMap())
+        val source = ScriptedSource(
+            listOf(
+                ConversationEvent.Token("Five things due."),
+                ConversationEvent.View(component),
+                ConversationEvent.Done("m1"),
+            ),
+        )
+        val vm = viewModel(source)
+
+        vm.onDraftChange("What's on my plate?")
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val reply = vm.state.value.messages.last()
+        assertEquals(ChatMessage.Role.Assistant, reply.role)
+        assertEquals(listOf(component), reply.viewComponents)
+        // The live-turn views clear once the reply commits.
+        assertTrue(vm.state.value.streamingViews.isEmpty())
+    }
+
+    @Test
+    fun confirmationEventRegistersAndRendersInline() = runTest(dispatcher) {
+        val component = ViewComponent(
+            "assistant.confirmation",
+            "Confirm action",
+            mapOf("pending_action_id" to "p1", "summary" to "delete 3 tasks"),
+        )
+        val source = ScriptedSource(
+            listOf(
+                ConversationEvent.Confirmation(component, "p1"),
+                ConversationEvent.Done("m1"),
+            ),
+        )
+        val vm = viewModel(source)
+
+        vm.onDraftChange("Delete my completed tasks")
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            listOf(component),
+            vm.state.value.messages.last().viewComponents,
+        )
+        assertEquals(ConfirmationState.Idle, vm.state.value.confirmation("p1"))
+    }
+
+    @Test
+    fun completingATaskMarksTheRowThenReloads() = runTest(dispatcher) {
+        val actions = FakeActionsSource()
+        val thread = FakeThreadSource(emptyList())
+        val vm = ChatViewModel(
+            client = ScriptedSource(emptyList()),
+            pendingSource = null,
+            threadSource = thread,
+            actionsSource = actions,
+            clock = { now },
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.completeTask("tasks.list", "t1")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("t1"), actions.completedTasks)
+        assertEquals(TaskRowState.Completed, vm.state.value.taskRow("t1"))
+    }
+
+    @Test
+    fun aStagedTaskCompletionSurfacesAnInlineConfirmation() = runTest(dispatcher) {
+        val confirmation = ViewComponent(
+            "assistant.confirmation",
+            "Confirm action",
+            mapOf("pending_action_id" to "p9", "summary" to "delete 3 tasks"),
+        )
+        val actions = FakeActionsSource(
+            outcome = ViewActionOutcome(
+                status = "pending",
+                pendingActionId = "p9",
+                confirmation = confirmation,
+            ),
+        )
+        val vm = ChatViewModel(
+            client = ScriptedSource(emptyList()),
+            pendingSource = null,
+            threadSource = null,
+            actionsSource = actions,
+            clock = { now },
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.completeTask("tasks.list", "t1")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val card = vm.state.value.messages.last().viewComponents.single()
+        assertEquals("assistant.confirmation", card.componentId)
+        assertEquals(ConfirmationState.Idle, vm.state.value.confirmation("p9"))
+    }
+
+    @Test
+    fun approvingAConfirmationResolvesItAndReloadsTheThread() = runTest(dispatcher) {
+        val actions = FakeActionsSource()
+        val thread = FakeThreadSource(emptyList())
+        val vm = ChatViewModel(
+            client = ScriptedSource(emptyList()),
+            pendingSource = null,
+            threadSource = thread,
+            actionsSource = actions,
+            clock = { now },
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+        val loadsBefore = thread.loads
+
+        vm.approveConfirmation("p1")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("p1"), actions.approved)
+        assertEquals(ConfirmationState.Handled, vm.state.value.confirmation("p1"))
+        assertTrue(thread.loads > loadsBefore)
+    }
+
+    @Test
+    fun acceptingAPlanBlockMarksItAccepted() = runTest(dispatcher) {
+        val actions = FakeActionsSource()
+        val vm = ChatViewModel(
+            client = ScriptedSource(emptyList()),
+            pendingSource = null,
+            threadSource = null,
+            actionsSource = actions,
+            clock = { now },
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.acceptPlanBlock("planner.dayPlan", "m1", 0, JSONObject())
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("planner.dayPlan"), actions.invokedComponents)
+        assertEquals(PlanBlockState.Accepted, vm.state.value.planBlock("m1:0"))
+    }
+
+    @Test
+    fun rejectingAPlanBlockNeedsNoNetwork() = runTest(dispatcher) {
+        val actions = FakeActionsSource()
+        val vm = ChatViewModel(
+            client = ScriptedSource(emptyList()),
+            pendingSource = null,
+            threadSource = null,
+            actionsSource = actions,
+            clock = { now },
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.rejectPlanBlock("m1", 1)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(actions.invokedComponents.isEmpty())
+        assertEquals(PlanBlockState.Rejected, vm.state.value.planBlock("m1:1"))
+    }
+
+    /** Records invocations and serves a scripted action outcome. */
+    private class FakeActionsSource(
+        private val outcome: ViewActionOutcome = ViewActionOutcome(status = "executed"),
+    ) : ConversationActionsSource {
+        val completedTasks = mutableListOf<String>()
+        val invokedComponents = mutableListOf<String>()
+        val approved = mutableListOf<String>()
+        val rejected = mutableListOf<String>()
+
+        override suspend fun invokeViewAction(
+            componentId: String,
+            actionId: String,
+            params: JSONObject,
+        ): ViewActionOutcome {
+            invokedComponents += componentId
+            params.optString("task_id").takeIf { it.isNotEmpty() }?.let(completedTasks::add)
+            return outcome
+        }
+
+        override suspend fun approvePending(id: String) {
+            approved += id
+        }
+
+        override suspend fun rejectPending(id: String) {
+            rejected += id
+        }
     }
 
     /** A mutable thread that records undo calls and mirrors the server's status. */

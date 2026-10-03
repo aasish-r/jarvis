@@ -21,6 +21,11 @@ data class ChatMessage(
     val text: String,
     /** Actions applied by this assistant turn, in order (mockup A1/B3). */
     val actions: List<ConversationAction> = emptyList(),
+    /**
+     * View Components this message rendered, in order (ADR-0030). Persisted
+     * alongside the message, so a reload rebuilds the native cards.
+     */
+    val viewComponents: List<ViewComponent> = emptyList(),
     /** When the turn was persisted, used for the day divider. Null when unknown. */
     val createdAt: OffsetDateTime? = null,
 ) {
@@ -33,6 +38,8 @@ data class ChatUiState(
     val draft: String = "",
     /** The assistant reply streaming in right now; null when idle. */
     val streamingText: String? = null,
+    /** View Components that arrived during the live turn (ADR-0030). */
+    val streamingViews: List<ViewComponent> = emptyList(),
     /** True from send until the first token lands. */
     val thinking: Boolean = false,
     /** True from send until the stream finishes or is stopped. */
@@ -53,10 +60,42 @@ data class ChatUiState(
     val prompts: List<String> = emptyList(),
     /** The id of an action being undone, so its chip can dim. */
     val undoingActionId: String? = null,
+    /**
+     * Per-task row state for the native TaskList cards (ADR-0030), keyed by
+     * task id. A completed row renders struck-through; an in-flight row dims.
+     */
+    val taskRows: Map<String, TaskRowState> = emptyMap(),
+    /**
+     * Per-block state for the native Planner card, keyed by the owning message
+     * id plus block index (`"$messageId:$index"`) so two plans in one thread do
+     * not collide.
+     */
+    val planBlocks: Map<String, PlanBlockState> = emptyMap(),
+    /**
+     * Per-confirmation state, keyed by pending-action id: whether approve/
+     * reject is in flight and, once resolved, that it was handled.
+     */
+    val confirmations: Map<String, ConfirmationState> = emptyMap(),
 ) {
     val canSend: Boolean get() = !isStreaming && draft.isNotBlank()
 
     val pendingCount: Int get() = pendingSuggestions.size
 
     val badge: String? get() = badgeLabel(pendingCount)
+
+    fun taskRow(id: String): TaskRowState = taskRows[id] ?: TaskRowState.Idle
+
+    fun planBlock(key: String): PlanBlockState = planBlocks[key] ?: PlanBlockState.Pending
+
+    fun confirmation(id: String): ConfirmationState =
+        confirmations[id] ?: ConfirmationState.Idle
 }
+
+/** The render state of one TaskList row (ADR-0030). */
+enum class TaskRowState { Idle, Completing, Completed, Failed }
+
+/** The render state of one Planner block (ADR-0030). */
+enum class PlanBlockState { Pending, Accepting, Accepted, Rejected }
+
+/** The render state of one inline confirmation (ADR-0030). */
+enum class ConfirmationState { Idle, Resolving, Handled, Failed }

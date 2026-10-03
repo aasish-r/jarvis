@@ -90,4 +90,52 @@ class ConversationThreadTest {
         assertNull(messages.single().createdAt)
         assertTrue(messages.single().actions.isEmpty())
     }
+
+    @Test
+    fun parsesViewReferencesIntoComponents() {
+        val messages = ConversationClient.parseThread(
+            JSONObject(
+                """
+                {"id":"c1","messages":[
+                  {"id":"m1","role":"assistant","content":"Five things due.",
+                   "view_references":[
+                     {"component_id":"tasks.list","title":"Task list",
+                      "params":{"tasks":[{"id":"t1","title":"Call amma"}]}}
+                   ]}
+                ]}
+                """.trimIndent(),
+            ),
+        )
+        val views = messages.single().viewComponents
+        assertEquals(1, views.size)
+        assertEquals("tasks.list", views.single().componentId)
+        assertEquals(1, viewComponentTaskItems(views.single().params).size)
+    }
+
+    @Test
+    fun anAppliedInvokeReturnsExecutedWithoutAConfirmation() {
+        val outcome = ConversationClient.parseActionOutcome(
+            JSONObject("""{"status":"executed","message_id":"m1","views":[]}"""),
+        )
+        assertEquals("executed", outcome.status)
+        assertFalse(outcome.needsConfirmation)
+        assertNull(outcome.confirmation)
+    }
+
+    @Test
+    fun aStagedInvokeReturnsItsInlineConfirmation() {
+        val outcome = ConversationClient.parseActionOutcome(
+            JSONObject(
+                """
+                {"status":"pending","pending_action_id":"p1","views":[
+                  {"component_id":"assistant.confirmation","title":"Confirm action",
+                   "params":{"pending_action_id":"p1","summary":"delete 3 tasks"}}
+                ]}
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(outcome.needsConfirmation)
+        assertEquals("p1", outcome.pendingActionId)
+        assertEquals("assistant.confirmation", outcome.confirmation?.componentId)
+    }
 }
