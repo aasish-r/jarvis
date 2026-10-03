@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -51,6 +51,20 @@ class BoomLLM:
 
 def _headers(user_id: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_token(user_id)}"}
+
+
+async def _pair_device(client, user_id: str) -> tuple[str, str]:
+    """Return (raw_device_token, device_id) for an already-created user."""
+    headers = _headers(user_id)
+    code = (await client.post("/api/wellbeing/link", headers=headers)).json()["code"]
+    exch = (
+        await client.post("/api/wellbeing/exchange", json={"code": code, "device_name": "Pixel"})
+    ).json()
+    return exch["token"], exch["device_id"]
+
+
+def _device_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.asyncio
@@ -542,3 +556,157 @@ async def test_turn_bulk_completes_every_matching_task_and_records_a_batch_undo(
     assert action.capability_name == "tasks.bulk_complete"
     assert action.undo_capability_name == "tasks.restore_batch"
     assert len(action.undo_params["tasks"]) == 2
+
+
+# ---------------------------------------------------------------------------
+# Device-token auth on the Conversation API (ADR-0029)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_turn_route_accepts_device_token(client, db, sample_user):
+    from app.main import app
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    app.dependency_overrides[get_assistant_llm] = lambda: FakeLLM(["Hi", "!"])
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_device_headers(token),
+        json={"message": "hello"},
+    )
+
+    assert response.status_code == 200
+    assert "event: thinking" in response.text
+    assert "event: token" in response.text
+    assert "event: done" in response.text
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert [(m.role, m.content) for m in messages] == [
+        ("user", "hello"),
+        ("assistant", "Hi!"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_turn_route_device_token_runs_capabilities(client, db, sample_user):
+    from app.domains.tasks.models import Task
+    from app.main import app
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    db.add(Task(user_id=sample_user.id, title="Device task", status="confirmed"))
+    await db.flush()
+    app.dependency_overrides[get_assistant_llm] = lambda: ToolCallingLLM(
+        "tasks__list", {"status": "open"}
+    )
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_device_headers(token),
+        json={"message": "show my tasks"},
+    )
+
+    assert response.status_code == 200
+    assert "event: view" in response.text
+    assert "tasks.list" in response.text
+
+
+@pytest.mark.asyncio
+async def test_turn_route_device_token_revoked_is_401(client, sample_user):
+    token, device_id = await _pair_device(client, sample_user.id)
+
+    revoke = await client.delete(
+        f"/api/wellbeing/devices/{device_id}", headers=_headers(sample_user.id)
+    )
+    assert revoke.status_code == 204
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_device_headers(token),
+        json={"message": "hello"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_turn_route_invalid_device_secret_is_401(client, sample_user):
+    _token, device_id = await _pair_device(client, sample_user.id)
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_device_headers(f"{device_id}.wrong"),
+        json={"message": "hello"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("credential", ["not-a-token", "a.b", "a.", ".b", "not.a.jwt"])
+async def test_turn_route_malformed_credential_is_401(client, credential):
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_device_headers(credential),
+        json={"message": "hello"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_turn_route_valid_jwt_error_is_not_masked_by_device_fallback(client, db, sample_user):
+    token = create_token(sample_user.id)
+    sample_user.password_changed_at = datetime.now(UTC) + timedelta(seconds=60)
+    await db.flush()
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "hello"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Password changed, please log in again"
+
+
+@pytest.mark.asyncio
+async def test_turn_route_absent_credential_shape_unchanged(client):
+    response = await client.post("/api/conversation/turn", json={"message": "hello"})
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Not authenticated"
+
+
+@pytest.mark.asyncio
+async def test_conversation_routes_accept_device_token(client, sample_user):
+    token, _device_id = await _pair_device(client, sample_user.id)
+    headers = _device_headers(token)
+
+    assert (await client.get("/api/conversation", headers=headers)).status_code == 200
+    assert (await client.post("/api/conversation/clear", headers=headers)).status_code == 200
+
+    # The action routes resolve the same User: a missing id reaches the handler
+    # (404) rather than being rejected as unauthenticated.
+    approve = await client.post(
+        "/api/conversation/pending-actions/missing/approve", headers=headers
+    )
+    assert approve.status_code == 404
+    reject = await client.post("/api/conversation/pending-actions/missing/reject", headers=headers)
+    assert reject.status_code == 404
+    undo = await client.post("/api/conversation/actions/missing/undo", headers=headers)
+    assert undo.status_code == 404
+
+    invoke = await client.post(
+        "/api/conversation/actions/invoke",
+        headers=headers,
+        json={"component_id": "missing.component", "action_id": "x"},
+    )
+    assert invoke.status_code == 404
+
+    session = await client.post(
+        "/api/conversation/session-resolution",
+        headers=headers,
+        json={"slot_id": "missing"},
+    )
+    assert session.status_code == 404
