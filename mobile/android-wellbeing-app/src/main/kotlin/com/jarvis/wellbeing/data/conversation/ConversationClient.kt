@@ -1,6 +1,7 @@
 package com.jarvis.wellbeing.data.conversation
 
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -77,6 +78,22 @@ interface ConversationActionsSource {
 }
 
 /**
+ * The journal write behind the no-loss fallback (#138): when a Conversation turn
+ * matches no Capability, its text is offered as a journal entry and accepting
+ * writes a real `input_sources` record through the notes/journal domain.
+ *
+ * NOTE (backend gap): the journal domain's `PUT /api/journal/{date}` is guarded
+ * by `get_current_user` (JWT only), so a paired device token is rejected with
+ * `401`. The call is implemented against that route so it works the moment the
+ * route admits device tokens (or a device-token Conversation route is added);
+ * until then the ViewModel surfaces the failure and keeps the text preserved.
+ */
+interface JournalCaptureSource {
+    /** Upsert a journal entry for [date] holding [text]. */
+    suspend fun saveJournalEntry(date: LocalDate, text: String)
+}
+
+/**
  * The result of a View Component action: either it applied, or it staged a
  * confirmation the thread now has to render (mirrors `InvokeActionResponse`).
  */
@@ -102,7 +119,7 @@ class ConversationClient(
     httpClient: OkHttpClient = defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ConversationTurnSource, PendingSuggestionsSource, ConversationThreadSource,
-    ConversationActionsSource {
+    ConversationActionsSource, JournalCaptureSource {
     private val client = httpClient
 
     /**
@@ -317,6 +334,38 @@ class ConversationClient(
 
     /** Reject a staged destructive action (`POST /pending-actions/{id}/reject`). */
     override suspend fun rejectPending(id: String) = resolvePending(id, "reject")
+
+    /**
+     * Write the no-loss journal fallback (#138).
+     *
+     * Targets the journal domain's upsert route, `PUT /api/journal/{date}`. That
+     * route currently authenticates with `get_current_user` (JWT only), so a
+     * device token is rejected with `401` — the response detail is surfaced so
+     * the gap is legible rather than swallowed. Once the route admits device
+     * tokens this succeeds unchanged.
+     *
+     * @throws ConversationException when the device is unpaired or the write fails.
+     */
+    override suspend fun saveJournalEntry(date: LocalDate, text: String) {
+        requireDeviceToken()
+        val body = JSONObject().put("text", text).toString()
+        val request = Request.Builder()
+            .url("$baseUrl/api/journal/$date")
+            .header("Authorization", "Bearer $deviceToken")
+            .header("Accept", "application/json")
+            .put(body.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val detail = response.body?.string().orEmpty()
+                    throw ConversationException(
+                        "Could not save to your journal (${response.code}): $detail",
+                    )
+                }
+            }
+        }
+    }
 
     private fun requireDeviceToken() {
         if (deviceToken.isBlank()) {

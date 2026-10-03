@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.jarvis.wellbeing.TodaySchedule
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.UUID
@@ -32,9 +33,11 @@ class ChatViewModel(
     private val pendingSource: PendingSuggestionsSource? = client as? PendingSuggestionsSource,
     private val threadSource: ConversationThreadSource? = client as? ConversationThreadSource,
     private val actionsSource: ConversationActionsSource? = client as? ConversationActionsSource,
+    private val journalSource: JournalCaptureSource? = client as? JournalCaptureSource,
     private val daySource: DaySource? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val now: () -> OffsetDateTime = { OffsetDateTime.now(ZoneId.systemDefault()) },
+    private val today: () -> LocalDate = { LocalDate.now(ZoneId.systemDefault()) },
     private val displayName: String? = null,
 ) : ViewModel() {
 
@@ -45,6 +48,15 @@ class ChatViewModel(
 
     private var turnJob: Job? = null
     private var accumulator = ChunkAccumulator()
+
+    /**
+     * Per-turn bookkeeping for the no-loss journal fallback (#138): the user
+     * text of the turn in flight, and whether it rendered a View Component
+     * (which includes a staged confirmation). A turn that ends with neither a
+     * View nor a recorded action is preserved as an offer to journal it.
+     */
+    private var turnMessage: String = ""
+    private var turnHadView: Boolean = false
 
     init {
         refreshPending()
@@ -245,6 +257,8 @@ class ChatViewModel(
     private fun runTurn(message: String) {
         turnJob = viewModelScope.launch {
             accumulator = ChunkAccumulator()
+            turnMessage = message
+            turnHadView = false
             try {
                 client.streamTurn(message) { event ->
                     // Called inline from the stream read; keep state updates
@@ -255,6 +269,9 @@ class ChatViewModel(
                 // Actions live on the persisted message, not the stream: reload
                 // the thread so this turn's undo chips appear (mockup A1/B3).
                 loadThread()
+                // With the thread reloaded, decide whether this turn needs the
+                // no-loss journal fallback (#138).
+                offerJournalFallbackIfNeeded()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -286,23 +303,29 @@ class ChatViewModel(
                 accumulator.clear()
                 _state.update { it.copy(streamingText = "") }
             }
-            is ConversationEvent.View -> _state.update {
-                it.copy(streamingViews = it.streamingViews + event.component)
-            }
-            is ConversationEvent.Confirmation -> _state.update {
-                val id = event.pendingActionId.ifEmpty {
-                    ConfirmationPayload.from(event.component.params).pendingActionId
+            is ConversationEvent.View -> {
+                turnHadView = true
+                _state.update {
+                    it.copy(streamingViews = it.streamingViews + event.component)
                 }
-                // A confirmation is also a card; append it so it renders with
-                // the reply, and record its resolving state by pending id.
-                it.copy(
-                    streamingViews = it.streamingViews + event.component,
-                    confirmations = if (id.isEmpty()) {
-                        it.confirmations
-                    } else {
-                        it.confirmations + (id to ConfirmationState.Idle)
-                    },
-                )
+            }
+            is ConversationEvent.Confirmation -> {
+                turnHadView = true
+                _state.update {
+                    val id = event.pendingActionId.ifEmpty {
+                        ConfirmationPayload.from(event.component.params).pendingActionId
+                    }
+                    // A confirmation is also a card; append it so it renders with
+                    // the reply, and record its resolving state by pending id.
+                    it.copy(
+                        streamingViews = it.streamingViews + event.component,
+                        confirmations = if (id.isEmpty()) {
+                            it.confirmations
+                        } else {
+                            it.confirmations + (id to ConfirmationState.Idle)
+                        },
+                    )
+                }
             }
             is ConversationEvent.DataChanged -> Unit // No cache to invalidate yet.
             is ConversationEvent.Done -> _state.update { it.copy(thinking = false) }
@@ -339,6 +362,89 @@ class ChatViewModel(
                 isStreaming = false,
                 retryMessage = null,
             )
+        }
+    }
+
+    /**
+     * Offer the no-loss journal fallback when this turn applied no Capability
+     * (#138). Called after the post-turn thread reload, so any recorded action is
+     * visible: if the turn rendered no View and its assistant reply carries no
+     * action, the user's text would otherwise be silently dropped — so it is
+     * preserved as an offer to save it to the journal.
+     *
+     * A turn already handled by a fallback (Saved/Dismissed) is left alone, and
+     * a new turn replaces a stale offer.
+     */
+    private fun offerJournalFallbackIfNeeded() {
+        val state = _state.value
+        if (state.journalFallback?.state == JournalFallback.State.Saving) return
+        val hadAction = state.messages.lastOrNull()
+            ?.takeIf { it.role == ChatMessage.Role.Assistant }
+            ?.actions
+            ?.isNotEmpty() == true
+        if (!shouldOfferJournalFallback(turnMessage, hadAction, turnHadView)) {
+            // Actionable turn: clear any offer from a previous turn.
+            _state.update { it.copy(journalFallback = null) }
+            return
+        }
+        _state.update {
+            it.copy(
+                journalFallback = JournalFallback(
+                    message = turnMessage,
+                    date = today(),
+                ),
+            )
+        }
+    }
+
+    /** Accept the offered capture: write the preserved text as a journal entry. */
+    fun acceptJournalFallback() {
+        val fallback = _state.value.journalFallback ?: return
+        if (fallback.state == JournalFallback.State.Saving) return
+        val source = journalSource
+        if (source == null) {
+            _state.update {
+                it.copy(
+                    journalFallback = fallback.copy(state = JournalFallback.State.Failed),
+                    error = "Saving to your journal isn't available on this device",
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(journalFallback = fallback.copy(state = JournalFallback.State.Saving))
+        }
+        viewModelScope.launch {
+            try {
+                source.saveJournalEntry(fallback.date, fallback.message)
+                _state.update { current ->
+                    val offered = current.journalFallback ?: fallback
+                    current.copy(journalFallback = offered.copy(state = JournalFallback.State.Saved))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update { current ->
+                    val offered = current.journalFallback ?: fallback
+                    current.copy(
+                        journalFallback = offered.copy(state = JournalFallback.State.Failed),
+                        error = t.message ?: "Couldn't save to your journal",
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Dismiss the offered capture. Quiet: the offer leaves the composer area and
+     * nothing is written. The user's message stays in the transcript, so no turn
+     * is silently dropped even then.
+     */
+    fun dismissJournalFallback() {
+        val fallback = _state.value.journalFallback ?: return
+        if (fallback.state == JournalFallback.State.Saving) return
+        _state.update {
+            it.copy(journalFallback = fallback.copy(state = JournalFallback.State.Dismissed))
         }
     }
 
