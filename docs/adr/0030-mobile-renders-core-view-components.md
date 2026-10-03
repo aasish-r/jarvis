@@ -1,0 +1,3 @@
+# Mobile renders a core subset of View Components
+
+The Android app renders TaskList, Planner, and Confirmation natively; every other View Component answers in text with an "Open web app" affordance instead of getting a dedicated mobile layout. The Assistant keeps adapting its phrasing to the question — no `compact_friendly` flag or mobile-specific response format is introduced — and the web app stays the rich canvas, so the mobile surface stays small while still covering the interactions people actually do from a phone. Considered: rendering every View Component on mobile (best parity, most work, least-used surface), and text-and-confirmations only (simplest, but drops the task and planner interactions).

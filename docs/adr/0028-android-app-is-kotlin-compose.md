@@ -1,0 +1,3 @@
+# Android app is Kotlin + Jetpack Compose
+
+The Android app's new Conversation-first UI is built in Kotlin with Jetpack Compose, while the existing Health Connect, pairing, and sync code stays in Java and is reached through interop rather than rewritten. Chat is a greenfield, list-heavy, streaming surface where Compose's declarative model pays off and the project is open to modernising, while leaving the working integrations in Java avoids re-testing Health Connect for no gain. Considered: staying on Java + XML Views (no migration cost, but the weakest fit for a streaming message list), and a full rewrite (cleanest codebase, but discards working integration code and its tests).
