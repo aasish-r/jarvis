@@ -76,3 +76,7 @@ backend/static/
 http-client.env.json
 
 .playwright-mcp/
+
+# Eclipse/IDE metadata from Android tooling
+mobile/android-wellbeing-app/.project
+mobile/android-wellbeing-app/.settings/
