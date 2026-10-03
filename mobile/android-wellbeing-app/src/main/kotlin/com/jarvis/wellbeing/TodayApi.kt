@@ -30,6 +30,23 @@ object TodayApi {
     fun cancel(prefs: SharedPreferences, slotId: String?): String =
         request(prefs, "POST", "/api/planner/device/slots/$slotId/cancel", "{}")
 
+    /**
+     * Mark a focus/task slot done.
+     *
+     * A dedicated `/planner/device/slots/{id}/complete` route does not exist yet,
+     * so this reuses the Conversation action invoker, which accepts a device
+     * token (ADR-0029) and routes to the `planner.complete_slot` Capability
+     * through the registered `planner.dayCalendar` View Component allowlist.
+     */
+    @Throws(IOException::class)
+    fun complete(prefs: SharedPreferences, slotId: String?): String {
+        val body = JSONObject()
+            .put("component_id", "planner.dayCalendar")
+            .put("action_id", "complete")
+            .put("params", JSONObject().put("block_id", slotId))
+        return request(prefs, "POST", "/api/conversation/actions/invoke", body.toString())
+    }
+
     @Throws(IOException::class)
     fun feedback(prefs: SharedPreferences, slotId: String?, body: String): String =
         request(prefs, "POST", "/api/planner/device/slots/$slotId/feedback", body)
