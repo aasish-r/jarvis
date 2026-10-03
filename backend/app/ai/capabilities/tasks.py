@@ -16,6 +16,7 @@ from app.ai.capabilities.contract import (
     CapabilityContext,
     CapabilityPreview,
     CapabilityResult,
+    ConfirmationItem,
     PermissionScope,
     UndoSpec,
     ViewReference,
@@ -293,6 +294,22 @@ async def _run_delete(context: CapabilityContext, params: DeleteTaskInput) -> Ca
     )
 
 
+@typed_previewer(DeleteTaskInput)
+async def _preview_delete(context: CapabilityContext, params: DeleteTaskInput) -> CapabilityPreview:
+    task = await tasks_service.get_task(context.db, context.user_id, params.task_id)
+    if task is None:
+        # The task is already gone: report it rather than staging a confirmation
+        # for a delete that would no-op.
+        return CapabilityPreview(
+            summary="That task no longer exists, so there is nothing to delete.",
+            stage=False,
+        )
+    return CapabilityPreview(
+        summary=f"Delete '{task.title}'",
+        items=[ConfirmationItem(id=task.id, label=task.title)],
+    )
+
+
 delete_task_capability = Capability(
     name="tasks.delete",
     description=(
@@ -303,6 +320,7 @@ delete_task_capability = Capability(
     output_schema=DeleteTaskOutput,
     permission_scope=PermissionScope.destructive,
     run=_run_delete,
+    preview=_preview_delete,
 )
 
 
@@ -755,13 +773,16 @@ async def _run_bulk_delete(context: CapabilityContext, params: BulkDeleteInput) 
 async def _preview_bulk_delete(
     context: CapabilityContext, params: BulkDeleteInput
 ) -> CapabilityPreview:
-    count = await tasks_service.count_matching_tasks(context.db, context.user_id, params)
-    if count == 0:
+    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    if not tasks:
         return CapabilityPreview(
             summary="No tasks match that filter, so there is nothing to delete.",
             stage=False,
         )
-    return CapabilityPreview(summary=_bulk_summary("Delete", params, count))
+    return CapabilityPreview(
+        summary=_bulk_summary("Delete", params, len(tasks)),
+        items=[ConfirmationItem(id=task.id, label=task.title) for task in tasks],
+    )
 
 
 bulk_delete_capability = Capability(

@@ -473,6 +473,57 @@ async def test_turn_stages_one_bulk_delete_pending_with_count_and_criteria(db, s
 
 
 @pytest.mark.asyncio
+async def test_bulk_delete_confirmation_lists_the_affected_tasks(db, sample_user):
+    a = Task(user_id=sample_user.id, title="A", status="confirmed", life_area="work")
+    b = Task(user_id=sample_user.id, title="B", status="confirmed", life_area="work")
+    c = Task(user_id=sample_user.id, title="C", status="confirmed", life_area="personal")
+    db.add_all([a, b, c])
+    await db.flush()
+
+    events = await _turn(
+        db, sample_user.id, ToolCallingLLM("tasks__bulk_delete", {"life_area": "work"})
+    )
+
+    confirmation = next(e for e in events if e.type == "confirmation")
+    items = confirmation.view.params["items"]
+    assert {item["id"] for item in items} == {a.id, b.id}
+    assert {item["label"] for item in items} == {"A", "B"}
+
+    # The staged row persists the same list, so a refetched card re-renders it.
+    pending = (await _pending_rows(db, sample_user))[0]
+    assert {item["id"] for item in pending.items} == {a.id, b.id}
+    assert {item["label"] for item in pending.items} == {"A", "B"}
+
+
+@pytest.mark.asyncio
+async def test_single_delete_confirmation_lists_the_task(db, sample_user):
+    task = Task(user_id=sample_user.id, title="Delete me", status="confirmed")
+    db.add(task)
+    await db.flush()
+
+    events = await _turn(db, sample_user.id, ToolCallingLLM("tasks__delete", {"task_id": task.id}))
+
+    confirmation = next(e for e in events if e.type == "confirmation")
+    assert confirmation.view.params["items"] == [{"id": task.id, "label": "Delete me"}]
+
+
+@pytest.mark.asyncio
+async def test_previewless_destructive_confirmation_carries_no_items(db, sample_user):
+    # settings.update_impactful stages without a previewer: the additive field
+    # must still be present and empty, so the card renders as before.
+    events = await _turn(
+        db,
+        sample_user.id,
+        ToolCallingLLM("settings__update_impactful", {"telegram_chat_id": "999"}),
+    )
+
+    confirmation = next(e for e in events if e.type == "confirmation")
+    assert confirmation.view.params["items"] == []
+    pending = (await _pending_rows(db, sample_user))[0]
+    assert pending.items == []
+
+
+@pytest.mark.asyncio
 async def test_approved_bulk_delete_soft_deletes_exactly_the_matches_and_offers_batch_undo(
     client, db, sample_user
 ):
@@ -610,6 +661,7 @@ async def test_view_component_bulk_delete_stages_and_approves_through_the_action
     body = response.json()
     assert body["status"] == "pending"
     assert "2" in body["views"][0]["params"]["summary"]
+    assert {item["id"] for item in body["views"][0]["params"]["items"]} == {a.id, b.id}
     assert await get_task(db, sample_user.id, a.id) is not None
 
     approve = await client.post(
