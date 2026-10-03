@@ -1027,6 +1027,51 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
     return block
 
 
+async def restore_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
+    """Put a slot back into a previously captured state.
+
+    The inverse of a slot write. Restorable fields and ``task_ids`` are applied
+    through ``update_slot`` so they run the same obligations as a forward write;
+    ``status``, ``cancellation_reason`` and ``series_id`` are not updatable
+    through ``update_slot`` and are applied directly, then the slot's reminders
+    are resynced and its day/momentum staleness declared.
+    """
+    data = dict(data)
+    status = data.pop("status", _UNSET)
+    cancellation_reason = data.pop("cancellation_reason", _UNSET)
+    series_id = data.pop("series_id", _UNSET)
+    # ``update_slot`` rejects an explicit None ends_at (in-progress slots have
+    # none), so restore that field directly after the field update.
+    ends_at_override = _UNSET
+    if data.get("ends_at", _UNSET) is None:
+        ends_at_override = None
+        data.pop("ends_at", None)
+    # ``update_slot`` reads an offset-free datetime as user-local, but a
+    # snapshot's naive datetime came from the database and is really UTC.
+    for field in ("starts_at", "ends_at"):
+        value = data.get(field)
+        if isinstance(value, datetime) and value.tzinfo is None:
+            data[field] = value.replace(tzinfo=UTC)
+
+    if data:
+        await update_slot(db, user_id, block, data)
+    if ends_at_override is not _UNSET:
+        block.ends_at = ends_at_override
+    status_changed = status is not _UNSET and status != block.status
+    if status is not _UNSET:
+        block.status = status
+    if cancellation_reason is not _UNSET:
+        block.cancellation_reason = cancellation_reason
+    if series_id is not _UNSET:
+        block.series_id = series_id
+    await db.flush()
+    await sync_slot_notifications(db, block)
+    await db.refresh(block)
+    logger.info("Slot restored id=%s user=%s status=%s", block.id, user_id, block.status)
+    await _emit_day_effects(db, user_id, block, momentum=status_changed)
+    return block
+
+
 async def cancel_slot(
     db: AsyncSession, user_id: str, block: TimeBlock, *, reason: str | None = None
 ) -> TimeBlock:
@@ -1331,6 +1376,39 @@ async def update_session_feedback(
 async def delete_session_feedback(db: AsyncSession, feedback: SessionFeedback) -> None:
     await db.delete(feedback)
     await db.flush()
+
+
+async def restore_session(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    *,
+    status: str,
+    had_feedback: bool,
+    feedback: dict,
+) -> tuple[TimeBlock, SessionFeedback | None]:
+    """Put a session's status and feedback back into a captured state.
+
+    The inverse of ``planner.resolve_session``: it sets the status, restores or
+    removes the feedback row, then runs the same obligations as the forward
+    resolution — reminder resync and the day/momentum Effects.
+    """
+    block.status = status
+    existing = await get_session_feedback(db, user_id, block.id)
+    if had_feedback:
+        if existing is None:
+            existing = await create_session_feedback(db, user_id, block, **feedback)
+        else:
+            existing = await update_session_feedback(db, block, existing, **feedback)
+    elif existing is not None:
+        await delete_session_feedback(db, existing)
+        existing = None
+    await db.flush()
+    await sync_slot_notifications(db, block)
+    await db.refresh(block)
+    logger.info("Session restored id=%s user=%s status=%s", block.id, user_id, block.status)
+    await _emit_day_effects(db, user_id, block, momentum=True)
+    return block, existing
 
 
 async def extract_and_attach_learning(
