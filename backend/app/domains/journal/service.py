@@ -55,6 +55,8 @@ async def append_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
         entry = InputSource(user_id=user_id, type="journal", content=text, date=entry_date)
         db.add(entry)
     else:
+        if entry.extraction_status == "extracted":
+            entry.extraction_status = "stale"
         entry.content = f"{entry.content}\n\n---\n{text}"
     await db.flush()
     write_effect(EffectResource.journal)

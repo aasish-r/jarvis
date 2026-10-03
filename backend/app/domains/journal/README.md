@@ -26,7 +26,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 ## Behavior and gotchas
 
 - The `PUT` write is the only device-token-reachable route here (ADR-0029): it uses the shared `get_user_from_jwt_or_device` combined dependency (also behind the Conversation API's `get_conversation_user`) so the device-token checks cannot drift; the reads stay JWT-only.
-- `append_entry` exists in `service.py` (joins with a `\n\n---\n` separator) but is **not** exposed by any route.
+- `append_entry` joins with a `\n\n---\n` separator and, like `upsert_entry`, flips an already-`extracted` entry to `stale` so appended text is not mistaken for extracted content. It backs the Assistant's `journal.append` Capability; the Capability does not call extraction itself, though the `stale` flag lets the nightly scheduler re-extract the entry.
 - Extraction runs the `ExtractionEngine` (built from `get_llm_client(settings.extraction_model)`, ADR-0010) with the user's goals as context, then `enrich_meal_extractions`, then dedups new items against existing suggestions with `SuggestionJudge` (built from `get_llm_client(settings.simple_model)`; falls back to dismiss-and-recreate on judge failure).
 - On success it auto-completes focus habits from the journal and declares the `journal` and `suggestions` Effects through `write_effect` (ADR-0007). Upserts declare `journal`.
 - If the engine raises, the entry is marked `failed` and the error re-raised; partial work is not committed.
