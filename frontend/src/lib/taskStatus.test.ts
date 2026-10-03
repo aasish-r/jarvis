@@ -5,8 +5,11 @@ import {
   TASK_STATUS_TRANSITIONS,
   canTransition,
   isTerminalStatus,
+  reactivateMove,
   reactivateStatus,
   taskStatusLabel,
+  taskStatusMenuMoves,
+  taskStatusMoveLabel,
 } from "./taskStatus";
 
 describe("TASK_STATUS_TRANSITIONS", () => {
@@ -90,6 +93,77 @@ describe("reactivateStatus", () => {
   it("returns confirmed when the task has no scheduled date", () => {
     expect(reactivateStatus({ scheduled_date: null })).toBe("confirmed");
     expect(reactivateStatus({})).toBe("confirmed");
+  });
+});
+
+describe("taskStatusMoveLabel", () => {
+  it("names the destination each move reaches", () => {
+    expect(taskStatusMoveLabel("confirmed")).toBe("Move to backlog");
+    expect(taskStatusMoveLabel("scheduled")).toBe("Move to scheduled");
+    expect(taskStatusMoveLabel("in_progress")).toBe("Move to in progress");
+    expect(taskStatusMoveLabel("done")).toBe("Mark complete");
+    expect(taskStatusMoveLabel("skipped")).toBe("Skip…");
+  });
+});
+
+describe("reactivateMove", () => {
+  it("labels the destination reactivateStatus returns", () => {
+    expect(reactivateMove({ scheduled_date: "2026-09-16" })).toEqual({
+      to: "scheduled",
+      label: "Move to scheduled",
+    });
+    expect(reactivateMove({ scheduled_date: null })).toEqual({
+      to: "confirmed",
+      label: "Move to backlog",
+    });
+    expect(reactivateMove({})).toEqual({
+      to: "confirmed",
+      label: "Move to backlog",
+    });
+  });
+});
+
+describe("taskStatusMenuMoves", () => {
+  it("offers done → in_progress unconditionally", () => {
+    for (const scheduled_date of ["2026-09-16", null]) {
+      const moves = taskStatusMenuMoves({ status: "done", scheduled_date });
+      expect(moves.some((move) => move.to === "in_progress")).toBe(true);
+    }
+  });
+
+  it("labels the done reopen move by the destination it reaches", () => {
+    expect(
+      taskStatusMenuMoves({ status: "done", scheduled_date: null }),
+    ).toEqual([
+      { to: "in_progress", label: "Move to in progress" },
+      { to: "confirmed", label: "Move to backlog" },
+    ]);
+    expect(
+      taskStatusMenuMoves({ status: "done", scheduled_date: "2026-09-16" }),
+    ).toEqual([
+      { to: "in_progress", label: "Move to in progress" },
+      { to: "scheduled", label: "Move to scheduled" },
+    ]);
+  });
+
+  it("does not repeat a destination when the reopen edge already reaches it", () => {
+    expect(
+      taskStatusMenuMoves({ status: "skipped", scheduled_date: null }),
+    ).toEqual([{ to: "confirmed", label: "Move to backlog" }]);
+    expect(
+      taskStatusMenuMoves({ status: "skipped", scheduled_date: "2026-09-16" }),
+    ).toEqual([
+      { to: "scheduled", label: "Move to scheduled" },
+      { to: "confirmed", label: "Move to backlog" },
+    ]);
+  });
+
+  it("only offers legal transition-table destinations", () => {
+    for (const status of TASK_STATUSES) {
+      for (const move of taskStatusMenuMoves({ status })) {
+        expect(canTransition(status, move.to)).toBe(true);
+      }
+    }
   });
 });
 

@@ -1,4 +1,3 @@
-import type { ChipVariant } from "../ui";
 import { todayLocalIso } from "./dates";
 import { taskStatusLabel } from "./taskStatus";
 
@@ -90,7 +89,6 @@ export type TaskBadgeId =
 export interface TaskBadge {
   id: TaskBadgeId;
   label: string;
-  variant: ChipVariant;
   ariaLabel?: string;
 }
 
@@ -106,8 +104,8 @@ export interface TaskBadgeOptions {
 }
 
 /**
- * The badges a task card should render, in display order. Callers render each
- * with the `Chip` primitive using the badge's `variant`.
+ * The badges a task card should render, in display order. This owns *which*
+ * badges apply and their copy; each renderer maps a badge id to its own classes.
  */
 export function taskBadges(
   task: TaskPresentationInput,
@@ -125,19 +123,17 @@ export function taskBadges(
     badges.push({
       id: "priority",
       label: `P${task.priority}`,
-      variant: priority === "always" ? "neutral" : "danger",
     });
   }
 
   if (includeBadge("goal") && task.goal_id) {
-    badges.push({ id: "goal", label: "↳ goal", variant: "gold" });
+    badges.push({ id: "goal", label: "↳ goal" });
   }
 
   if (includeBadge("effort") && task.effort_level && task.effort_category) {
     badges.push({
       id: "effort",
       label: `${task.effort_level} · ${task.effort_category}`,
-      variant: "neutral",
     });
   }
 
@@ -145,7 +141,6 @@ export function taskBadges(
     badges.push({
       id: "estimate",
       label: `~${task.estimated_minutes}m`,
-      variant: "neutral",
     });
   }
 
@@ -153,7 +148,6 @@ export function taskBadges(
     badges.push({
       id: "comments",
       label: `💬 ${task.comment_count}`,
-      variant: "plain",
       ariaLabel: `${task.comment_count} comments`,
     });
   }
@@ -162,7 +156,6 @@ export function taskBadges(
     badges.push({
       id: "status",
       label: taskStatusLabel(task.status),
-      variant: "neutral",
     });
   }
 

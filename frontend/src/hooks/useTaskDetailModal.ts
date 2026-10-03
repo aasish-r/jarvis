@@ -10,8 +10,8 @@ import {
   updateTask,
 } from "../api/tasks";
 import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
-import { reactivateStatus } from "../lib/taskStatus";
-import type { TaskEvent, TaskResponse } from "../types/tasks";
+import { reactivateMove, taskStatusMenuMoves } from "../lib/taskStatus";
+import type { BoardStatus, TaskEvent, TaskResponse } from "../types/tasks";
 import { useGoals } from "./useGoals";
 
 type OpenForm = "defer" | "skip" | "schedule" | null;
@@ -147,7 +147,7 @@ export function useTaskDetailModal({
           label: "Reopen",
           onSelect: () =>
             runAndClose(() =>
-              updateTask(task.id, { status: reactivateStatus(task) }),
+              updateTask(task.id, { status: reactivateMove(task).to }),
             ),
         };
       case "pending_review":
@@ -161,84 +161,35 @@ export function useTaskDetailModal({
     }
   }
 
+  // Run one status move through the mechanism its destination implies: complete
+  // fades the source board card, skip collects a reason, everything else is a
+  // plain status patch. Which destinations are offered comes from taskStatus.
+  function selectStatusMove(to: BoardStatus) {
+    if (to === "done") return completeWithFade();
+    if (to === "skipped") return toggleForm("skip");
+    return runAndClose(() => updateTask(task.id, { status: to }));
+  }
+
   function statusMenuItems(): TaskDetailAction[] {
-    switch (task.status) {
-      case "scheduled":
-        return [
-          {
-            label: "Mark complete",
-            onSelect: () => completeWithFade(),
-          },
-          { label: "Defer…", onSelect: () => toggleForm("defer") },
-          { label: "Skip…", onSelect: () => toggleForm("skip") },
-          {
-            label: "Move to backlog",
-            onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: "confirmed" })),
-          },
-        ];
-      case "in_progress":
-        return [
-          {
-            label: "Back to scheduled",
-            onSelect: () =>
-              runAndClose(() =>
-                updateTask(task.id, { status: reactivateStatus(task) }),
-              ),
-          },
-          { label: "Defer…", onSelect: () => toggleForm("defer") },
-          { label: "Skip…", onSelect: () => toggleForm("skip") },
-        ];
-      case "confirmed":
-        return [
-          {
-            label: "Mark complete",
-            onSelect: () => completeWithFade(),
-          },
-          { label: "Skip…", onSelect: () => toggleForm("skip") },
-        ];
-      case "done":
-        return [
-          ...(task.scheduled_date
-            ? [
-                {
-                  label: "Move to in progress",
-                  onSelect: (): void => {
-                    void runAndClose(() =>
-                      updateTask(task.id, { status: "in_progress" }),
-                    );
-                  },
-                },
-              ]
-            : []),
-          {
-            label: "Move to scheduled",
-            onSelect: () =>
-              runAndClose(() =>
-                updateTask(task.id, { status: reactivateStatus(task) }),
-              ),
-          },
-        ];
-      case "skipped":
-        return [
-          {
-            label: "Move to scheduled",
-            onSelect: () =>
-              runAndClose(() =>
-                updateTask(task.id, { status: reactivateStatus(task) }),
-              ),
-          },
-          {
-            label: "Move to backlog",
-            onSelect: () =>
-              runAndClose(() => updateTask(task.id, { status: "confirmed" })),
-          },
-        ];
-      case "pending_review":
-        return [{ label: "Skip…", onSelect: () => toggleForm("skip") }];
-      default:
-        return [];
+    const status = task.status as BoardStatus;
+    const items: TaskDetailAction[] = taskStatusMenuMoves({
+      status,
+      scheduled_date: task.scheduled_date,
+    }).map((move) => ({
+      label: move.label,
+      onSelect: () => selectStatusMove(move.to),
+    }));
+
+    // Defer reschedules in place rather than moving status; it sits after the
+    // first move on the two statuses where deferring is offered.
+    if (status === "scheduled" || status === "in_progress") {
+      items.splice(1, 0, {
+        label: "Defer…",
+        onSelect: () => toggleForm("defer"),
+      });
     }
+
+    return items;
   }
 
   function submitSchedule() {
