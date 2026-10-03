@@ -1,0 +1,3 @@
+# Android offline cache is read-only
+
+The Android app caches the recent Conversation and today's schedule in Room (SQLite) and serves both offline, but every new action needs a network connection — there is no offline send queue and no local-first write. Read-only caching covers the realistic offline moment (glancing at history or the day) without the conflict-resolution and replay machinery a single-user product does not need yet. Considered: no offline at all (simplest, but blank screens on the subway), and an offline action queue / full local-first (best continuity, disproportionate complexity now).
