@@ -9,13 +9,23 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { GoalResponse } from "../types/goals";
-import type { TransformationCalendarResponse, ProgressWin, ProgressDay } from "../types/progress";
+import type { GoalProgressResponse, GoalResponse } from "../types/goals";
+import type { TransformationCalendarResponse, ProgressDay } from "../types/progress";
 import { listLearningEvidenceByDate, type LearningEvidenceWithLearning } from "../api/learnings";
 import { listCompletedTasksByDate } from "../api/tasks";
+import { listGoalProgress } from "../api/goals";
 import { Card } from "../ui/Card";
 import { Text } from "../ui/Text";
 import { format, startOfWeek, addDays, isSameMonth, isToday, parseISO } from "date-fns";
+
+/** Emoji indicator for a 1–5 goal-progress sentiment score. */
+function sentimentEmoji(sentiment: number): string {
+  if (sentiment <= 1) return "😟";
+  if (sentiment === 2) return "😕";
+  if (sentiment === 3) return "😐";
+  if (sentiment === 4) return "🙂";
+  return "😄";
+}
 
 interface Props {
   goals: GoalResponse[];
@@ -60,6 +70,19 @@ export function ProgressCalendar({
     enabled: !!selectedDate,
   });
 
+  // Fetch goal progress notes for every goal, then keep the selected day's.
+  const goalIds = goals.map((goal) => goal.id);
+  const { data: dayGoalProgress = [], isLoading: isLoadingProgress } = useQuery<GoalProgressResponse[]>({
+    queryKey: ['goal-progress', selectedDate, goalIds],
+    queryFn: async () => {
+      const results = await Promise.all(goalIds.map((id) => listGoalProgress(id)));
+      return results
+        .flat()
+        .filter((entry) => entry.date === selectedDate);
+    },
+    enabled: !!selectedDate && goalIds.length > 0,
+  });
+
   if (loading) {
     return (
       <div className="max-w-[1200px] mx-auto">
@@ -92,9 +115,15 @@ export function ProgressCalendar({
     );
   }
 
-  const wins: ProgressWin[] = response?.weekly_wins || [];
-  // TODO: Backend should return wins with date field so we can filter by selectedDate
-  const dayWins = wins;
+  // Progress days carry per-day wins (plain strings), so look up the
+  // selected day rather than using the week-level `weekly_wins`.
+  const selectedDay = (response?.days || []).find(
+    (d: ProgressDay) => d.date === selectedDate
+  );
+  const dayWins = selectedDay?.wins ?? [];
+
+  // Map goal ids to names for labelling goal progress notes.
+  const goalNameById = new Map(goals.map((goal) => [goal.id, goal.name]));
 
   // Build calendar data
   const daysWithActivity = new Set(
@@ -258,85 +287,120 @@ export function ProgressCalendar({
 
           {selectedDate && (
             <div className="space-y-6">
-              {/* Learning outcomes for the day */}
-              <div>
-                <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
-                  <span className="text-lg">💡</span>
-                  Learning outcomes
-                </h4>
-                {isLoadingLearnings ? (
-                  <Text className="text-text-dim text-sm italic">Loading...</Text>
-                ) : dayLearnings.length === 0 ? (
-                  <Text className="text-text-dim text-sm italic">
-                    No learning evidence recorded for this day
-                  </Text>
-                ) : (
-                  <ul className="space-y-2">
-                    {dayLearnings.map((evidence) => {
-                      const badgeColor = {
-                        followed: "bg-bg-pale text-accent-gold",
-                        noticed: "bg-bg-pale text-text-secondary",
-                        drifted: "bg-bg-pale text-text-muted",
-                      }[evidence.polarity];
+              {/* Learning outcomes for the day (hidden when empty) */}
+              {(isLoadingLearnings || dayLearnings.length > 0) && (
+                <div>
+                  <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
+                    <span className="text-lg">💡</span>
+                    Learning outcomes
+                  </h4>
+                  {isLoadingLearnings ? (
+                    <Text className="text-text-dim text-sm italic">Loading...</Text>
+                  ) : (
+                    <ul className="space-y-2">
+                      {dayLearnings.map((evidence) => {
+                        const badgeColor = {
+                          followed: "bg-bg-pale text-accent-gold",
+                          noticed: "bg-bg-pale text-text-secondary",
+                          drifted: "bg-bg-pale text-text-muted",
+                        }[evidence.polarity];
 
-                      return (
-                        <li 
-                          key={evidence.id}
+                        return (
+                          <li
+                            key={evidence.id}
+                            className="flex gap-3 items-start p-3 rounded-lg bg-bg-pale"
+                          >
+                            <span className={`px-2 py-1 rounded text-xs font-medium ${badgeColor}`}>
+                              {evidence.polarity}
+                            </span>
+                            <div className="flex-1">
+                              <Text className="font-medium">{evidence.summary}</Text>
+                              {evidence.learning_title && (
+                                <Text as="div" className="text-xs font-semibold text-text-secondary mt-1">
+                                  {evidence.learning_title}
+                                </Text>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {/* Completed tasks for the day (hidden when empty) */}
+              {(isLoadingTasks || dayTasks.length > 0) && (
+                <div>
+                  <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
+                    <span className="text-lg">✅</span>
+                    Completed tasks
+                  </h4>
+                  {isLoadingTasks ? (
+                    <Text className="text-text-dim text-sm italic">Loading...</Text>
+                  ) : (
+                    <ul className="space-y-2">
+                      {dayTasks.map((task) => (
+                        <li
+                          key={task.id}
                           className="flex gap-3 items-start p-3 rounded-lg bg-bg-pale"
                         >
-                          <span className={`px-2 py-1 rounded text-xs font-medium ${badgeColor}`}>
-                            {evidence.polarity}
-                          </span>
+                          <span className="text-accent-gold">✓</span>
                           <div className="flex-1">
-                            <Text className="font-medium">{evidence.summary}</Text>
-                            {evidence.learning_title && (
-                              <Text className="text-xs text-text-muted mt-1">
-                                {evidence.learning_title}
+                            <Text className="font-medium">{task.title}</Text>
+                            {task.goal_name && (
+                              <Text as="div" className="text-xs text-text-muted mt-1">
+                                Goal:{" "}
+                                <span className="font-medium text-accent-gold">
+                                  {task.goal_name}
+                                </span>
                               </Text>
                             )}
                           </div>
                         </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
-              {/* Completed tasks for the day */}
-              <div>
-                <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
-                  <span className="text-lg">✅</span>
-                  Completed tasks
-                </h4>
-                {isLoadingTasks ? (
-                  <Text className="text-text-dim text-sm italic">Loading...</Text>
-                ) : dayTasks.length === 0 ? (
-                  <Text className="text-text-dim text-sm italic">
-                    No tasks completed on this day
-                  </Text>
-                ) : (
-                  <ul className="space-y-2">
-                    {dayTasks.map((task) => (
-                      <li 
-                        key={task.id}
-                        className="flex gap-3 items-start p-3 rounded-lg bg-bg-pale"
-                      >
-                        <span className="text-accent-gold">✓</span>
-                        <div className="flex-1">
-                          <Text className="font-medium">{task.title}</Text>
-                          {task.goal_name && (
-                            <Text className="text-xs text-accent-gold mt-1">
-                              {task.goal_name}
+              {/* Goal progress notes for the day (hidden when empty) */}
+              {(isLoadingProgress || dayGoalProgress.length > 0) && (
+                <div>
+                  <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
+                    <span className="text-lg">📝</span>
+                    Goal progress
+                  </h4>
+                  {isLoadingProgress ? (
+                    <Text className="text-text-dim text-sm italic">Loading...</Text>
+                  ) : (
+                    <ul className="space-y-2">
+                      {dayGoalProgress.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="flex gap-3 items-start p-3 rounded-lg bg-bg-pale"
+                        >
+                          <span
+                            className="text-lg"
+                            title={`Feeling ${entry.sentiment} of 5`}
+                          >
+                            {sentimentEmoji(entry.sentiment)}
+                          </span>
+                          <div className="flex-1">
+                            <Text as="div" className="text-xs text-text-muted mb-1">
+                              {goalNameById.get(entry.goal_id) ?? "Goal"} ·{" "}
+                              {format(parseISO(entry.date), "MMM d")}
                             </Text>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                            <Text className="font-medium">{entry.note}</Text>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
-              {/* Wins for the day */}
+              {/* Wins for the day (hidden when empty) */}
               {dayWins.length > 0 && (
                 <div>
                   <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
@@ -345,12 +409,12 @@ export function ProgressCalendar({
                   </h4>
                   <ul className="space-y-2">
                     {dayWins.map((win, idx) => (
-                      <li 
+                      <li
                         key={idx}
                         className="flex gap-3 items-start p-3 rounded-lg bg-accent-gold/10 border border-accent-gold/30"
                       >
                         <span className="text-accent-gold">★</span>
-                        <Text className="font-medium">{win.title}</Text>
+                        <Text className="font-medium">{win}</Text>
                       </li>
                     ))}
                   </ul>
@@ -358,16 +422,22 @@ export function ProgressCalendar({
               )}
 
               {/* Empty state */}
-              {dayLearnings.length === 0 && dayTasks.length === 0 && dayWins.length === 0 && !isLoadingLearnings && !isLoadingTasks && (
-                <div className="text-center py-8">
-                  <Text className="text-text-muted mb-2">
-                    No activity recorded for {format(parseISO(selectedDate), "MMMM d")}
-                  </Text>
-                  <Text className="text-sm text-text-dim">
-                    This day is available for logging progress
-                  </Text>
-                </div>
-              )}
+              {!isLoadingLearnings &&
+                !isLoadingTasks &&
+                !isLoadingProgress &&
+                dayLearnings.length === 0 &&
+                dayTasks.length === 0 &&
+                dayGoalProgress.length === 0 &&
+                dayWins.length === 0 && (
+                  <div className="text-center py-8">
+                    <Text as="div" className="text-text-muted mb-2">
+                      No activity recorded for {format(parseISO(selectedDate), "MMMM d")}
+                    </Text>
+                    <Text className="text-sm text-text-dim">
+                      This day is available for logging progress
+                    </Text>
+                  </div>
+                )}
             </div>
           )}
         </Card>
