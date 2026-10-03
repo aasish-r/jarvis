@@ -216,3 +216,62 @@ async def test_bulk_complete_domain_function_completes_every_task(db, sample_use
 
     assert a.status == "done"
     assert b.status == "done"
+
+
+# --- The create seam: `_handle_create` owns the create rules ---------------
+
+
+async def test_apply_create_action_defaults_status_to_confirmed(db, sample_user):
+    from app.domains.tasks.actions import apply_task_action
+    from app.domains.tasks.service import get_task
+
+    result = await apply_task_action(
+        db, sample_user.id, action="create", payload={"title": "Buy milk"}, record_audit=False
+    )
+
+    task = await get_task(db, sample_user.id, result["task_id"])
+    assert task.status == "confirmed"
+    assert task.completed_at is None
+
+
+async def test_apply_create_action_with_scheduled_date_defaults_to_scheduled(db, sample_user):
+    from datetime import date
+
+    from app.domains.tasks.actions import apply_task_action
+    from app.domains.tasks.service import get_task
+
+    result = await apply_task_action(
+        db,
+        sample_user.id,
+        action="create",
+        payload={"title": "Timed task", "scheduled_date": "2026-05-03"},
+        record_audit=False,
+    )
+
+    task = await get_task(db, sample_user.id, result["task_id"])
+    assert task.status == "scheduled"
+    assert task.scheduled_date == date(2026, 5, 3)
+
+
+async def test_apply_create_action_done_stamps_completed_at(db, sample_user):
+    from app.domains.tasks.actions import apply_task_action
+    from app.domains.tasks.service import get_task
+
+    result = await apply_task_action(
+        db,
+        sample_user.id,
+        action="create",
+        payload={"title": "Already done", "status": "done"},
+        record_audit=False,
+    )
+
+    task = await get_task(db, sample_user.id, result["task_id"])
+    assert task.status == "done"
+    assert task.completed_at is not None
+
+
+async def test_apply_create_action_requires_a_title(db, sample_user):
+    from app.domains.tasks.actions import apply_task_action
+
+    with pytest.raises(ValueError, match="title required"):
+        await apply_task_action(db, sample_user.id, action="create", payload={}, record_audit=False)

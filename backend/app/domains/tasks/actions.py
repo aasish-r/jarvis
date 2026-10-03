@@ -15,6 +15,7 @@ from app.domains.audit.models import AiAuditLog
 from app.domains.comments.service import create_comment
 from app.domains.tasks.service import (
     complete_task,
+    completed_at_for_status,
     create_task,
     defer_task,
     delete_task,
@@ -134,7 +135,14 @@ async def _handle_create(db, user_id, task_id, payload):
     data = {key: value for key, value in payload.items() if key in _WRITE_FIELDS}
     if not data.get("title"):
         raise ValueError("title required for create action")
-    task = await create_task(db, user_id, _coerce_dates(data))
+    _coerce_dates(data)
+    # The create seam owns the status default and the done-stamp so every
+    # caller (REST/JWT, device, Capability, suggestion materializer) gets the
+    # same rules without restating them.
+    status = data.get("status") or ("scheduled" if data.get("scheduled_date") else "confirmed")
+    data["status"] = status
+    data["completed_at"] = completed_at_for_status(None, status, None)
+    task = await create_task(db, user_id, data)
     return {"task_id": task.id, "title": task.title}
 
 

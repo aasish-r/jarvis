@@ -804,6 +804,43 @@ async def test_approve_completed_task_creates_done_task(client, db):
     assert tasks.json()[0]["completed_at"] is not None
 
 
+@pytest.mark.asyncio
+async def test_task_materializer_uses_the_create_seam(db, sample_user):
+    """The task materializer routes through the tasks create dispatcher: the
+    dispatcher owns the status default and the done-stamp, and the write still
+    declares the ``tasks`` Effect."""
+    from app.core.effects import begin_effects, drain_effects
+    from app.domains.suggestions.service import _materialize_task
+
+    confirmed = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Call amma",
+        parsed_data={"title": "Call amma"},
+        status="approved",
+    )
+    done = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Refill pickles",
+        parsed_data={"title": "Refill pickles", "status": "done"},
+        status="approved",
+    )
+    db.add_all([confirmed, done])
+    await db.flush()
+
+    begin_effects()
+    confirmed_result = await _materialize_task(db, sample_user.id, confirmed)
+    done_result = await _materialize_task(db, sample_user.id, done)
+    effects = drain_effects()
+
+    assert confirmed_result.record.status == "confirmed"
+    assert confirmed_result.record.completed_at is None
+    assert done_result.record.status == "done"
+    assert done_result.record.completed_at is not None
+    assert "tasks" in effects
+
+
 async def test_create_suggestion_demotes_orphan_goal_progress_to_event(client, db, auth_and_user):
     from app.domains.suggestions.service import create_suggestion
 
