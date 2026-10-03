@@ -183,11 +183,32 @@ data class DayPlan(
     }
 }
 
-/** The Confirmation payload: the staged action's id and human summary. */
+/**
+ * One affected record the confirmation card lists by name (`ConfirmationItem`
+ * on the wire, #145): the record's `id` and its human `label` (a task title).
+ */
+data class ConfirmationItem(
+    val id: String,
+    val label: String,
+) {
+    companion object {
+        /** A row without a label has nothing to show, so it yields null. */
+        fun fromJson(json: JSONObject): ConfirmationItem? {
+            val label = json.optString("label").takeIf { it.isNotBlank() } ?: return null
+            return ConfirmationItem(id = json.optString("id"), label = label)
+        }
+    }
+}
+
+/**
+ * The Confirmation payload: the staged action's id, its human summary, and the
+ * affected records the card itemises under the summary (mockup B4, #145/#148).
+ */
 data class ConfirmationPayload(
     val pendingActionId: String,
     val capability: String? = null,
     val summary: String? = null,
+    val items: List<ConfirmationItem> = emptyList(),
 ) {
     companion object {
         fun from(params: Map<String, Any?>, fallbackId: String = ""): ConfirmationPayload {
@@ -196,9 +217,21 @@ data class ConfirmationPayload(
                 pendingActionId = id,
                 capability = (params["capability"] as? String)?.takeIf { it.isNotBlank() },
                 summary = (params["summary"] as? String)?.takeIf { it.isNotBlank() },
+                items = viewComponentConfirmationItems(params),
             )
         }
     }
+}
+
+/** Read the `items` array of a Confirmation payload, skipping malformed rows. */
+fun viewComponentConfirmationItems(params: Map<String, Any?>): List<ConfirmationItem> {
+    val array = params.toJsonArray("items") ?: return emptyList()
+    val out = ArrayList<ConfirmationItem>(array.length())
+    for (i in 0 until array.length()) {
+        val row = array.optJSONObject(i) ?: continue
+        ConfirmationItem.fromJson(row)?.let(out::add)
+    }
+    return out
 }
 
 /** Turn `focus_block`/`deep_work` into "Focus block" for a planner row chip. */
