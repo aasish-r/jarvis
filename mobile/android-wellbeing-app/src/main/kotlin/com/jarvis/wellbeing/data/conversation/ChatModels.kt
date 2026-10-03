@@ -1,10 +1,28 @@
 package com.jarvis.wellbeing.data.conversation
 
+import java.time.OffsetDateTime
+
+/**
+ * An action the assistant applied during a turn, with its undo state
+ * (`ActionOut` on the backend). Reversible writes render a working "Undo …"
+ * chip; everything else shows a quiet applied status (mockup A1/B3).
+ */
+data class ConversationAction(
+    val id: String,
+    val label: String,
+    val status: String,
+    val undoable: Boolean,
+)
+
 /** A message shown in the chat transcript. `id` is stable for list keys. */
 data class ChatMessage(
     val id: String,
     val role: Role,
     val text: String,
+    /** Actions applied by this assistant turn, in order (mockup A1/B3). */
+    val actions: List<ConversationAction> = emptyList(),
+    /** When the turn was persisted, used for the day divider. Null when unknown. */
+    val createdAt: OffsetDateTime? = null,
 ) {
     enum class Role { User, Assistant }
 }
@@ -29,6 +47,12 @@ data class ChatUiState(
     val bellOpen: Boolean = false,
     /** Ids currently being approved/dismissed, so their cards can dim. */
     val resolving: Set<String> = emptySet(),
+    /** The opening witness block, sourced from today's data (mockup A1/B1). */
+    val opening: TranscriptFormat.OpeningWitness? = null,
+    /** Quick-action prompt chips above the composer (mockup C2). */
+    val prompts: List<String> = emptyList(),
+    /** The id of an action being undone, so its chip can dim. */
+    val undoingActionId: String? = null,
 ) {
     val canSend: Boolean get() = !isStreaming && draft.isNotBlank()
 

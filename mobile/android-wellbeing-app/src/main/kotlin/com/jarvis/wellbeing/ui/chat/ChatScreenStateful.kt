@@ -8,8 +8,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.jarvis.wellbeing.TodayApi
+import com.jarvis.wellbeing.TodaySchedule
 import com.jarvis.wellbeing.data.conversation.ChatViewModel
 import com.jarvis.wellbeing.data.conversation.ConversationClient
+import com.jarvis.wellbeing.data.conversation.DaySource
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Stateful chat entry point: wires a [ChatViewModel] to the paired device token
@@ -21,7 +28,13 @@ import com.jarvis.wellbeing.data.conversation.ConversationClient
 fun ChatScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val client = remember(context) { buildConversationClient(context) }
-    val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(client))
+    val prefs = remember(context) {
+        context.getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE)
+    }
+    val daySource = remember(prefs) { todayDaySource(prefs) }
+    val viewModel: ChatViewModel = viewModel(
+        factory = ChatViewModel.factory(client = client, daySource = daySource),
+    )
     val state by viewModel.state.collectAsState()
 
     ChatScreen(
@@ -34,6 +47,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         onCloseBell = viewModel::closeBell,
         onApproveSuggestion = viewModel::approveSuggestion,
         onDismissSuggestion = viewModel::dismissSuggestion,
+        onUndoAction = viewModel::undoAction,
+        onSendPrompt = viewModel::sendPrompt,
         modifier = modifier,
     )
 }
@@ -45,4 +60,21 @@ private fun buildConversationClient(context: Context): ConversationClient {
     val serverUrl = prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
     val token = prefs.getString("device_token", "").orEmpty()
     return ConversationClient(baseUrl = serverUrl, deviceToken = token)
+}
+
+/**
+ * Source the opening witness block from the device-today endpoint (mockup
+ * A1/B1). A missing or unreadable day yields null, so the chat shows the
+ * greeting-only empty state rather than failing.
+ */
+private fun todayDaySource(
+    prefs: android.content.SharedPreferences,
+): DaySource = DaySource {
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = TodayApi.getToday(prefs)
+            val now = OffsetDateTime.now(ZoneId.systemDefault())
+            TodaySchedule.buildView(TodaySchedule.parse(payload), now)
+        }.getOrNull()
+    }
 }
