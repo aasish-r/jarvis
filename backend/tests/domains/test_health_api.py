@@ -1,7 +1,7 @@
 from datetime import date
 
 from app.core.models import InputSource
-from app.domains.comments.service import create_telegram_attachment
+from app.domains.comments.service import create_detached_attachment
 from app.domains.health.models import MenstrualCycle
 from app.domains.suggestions.models import Suggestion
 
@@ -24,7 +24,7 @@ async def test_health_api_contract(client, db, fake_gcs):
         json={"sex_at_birth": "female"},
     )
 
-    attachment = await create_telegram_attachment(
+    attachment = await create_detached_attachment(
         db,
         user_id,
         gcs_object="users/health-api/image.jpg",

@@ -75,7 +75,7 @@ class WeightLogResponse(BaseModel):
 
 class FitnessCaptureRequest(BaseModel):
     text: str
-    source_type: Literal["fitness_page", "telegram"]
+    source_type: Literal["fitness_page"]
     date: Date | None = None
 
 

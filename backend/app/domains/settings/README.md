@@ -1,6 +1,6 @@
 # Settings domain
 
-Owns per-user preferences — push level, enabled Widgets, planner setup — and the Telegram link state. This README is the living record of what the domain does; update it when behavior changes.
+Owns per-user preferences — push level, enabled Widgets, planner setup. This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
@@ -15,19 +15,15 @@ Owns per-user preferences — push level, enabled Widgets, planner setup — and
 - `push_level` defaults to `3` and the update schema constrains it to `1..5`.
 - `enabled_widgets` defaults to `["yesterday", "open_loops", "body_today", "week_question"]`.
 - `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`.
-- `telegram_chat_id` is nullable but unique (`uq_user_settings_telegram_chat_id`).
 
 ## Endpoints (`/api/settings`)
 
 - `GET ""` — current settings (creates a defaults row if none).
 - `PATCH ""` — partial update from `exclude_unset` fields; emits the `settings` Effect.
-- `POST /telegram/link` — mint a one-time deep-link token via `begin_telegram_link`; `501` when the bot is not configured; declares the `settings` Effect.
-- `POST /telegram/unlink` — clear `telegram_chat_id`.
 
 ## Behavior and gotchas
 
-- Every `update_settings` write declares the `settings` Effect through `write_effect` (ADR-0007); the unlink route goes through it, and the link route declares it inside `begin_telegram_link`.
-- `telegram_linked` is derived in the response (`bool(telegram_chat_id)`), not a stored column.
+- Every `update_settings` write declares the `settings` Effect through `write_effect` (ADR-0007).
 
 ## Frontend
 

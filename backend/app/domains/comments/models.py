@@ -14,7 +14,7 @@ class TaskComment(Base, TimestampMixin):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), nullable=False, index=True)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # source: web | telegram_reply | telegram_ai
+    # source: web | ai | telegram_reply | telegram_ai (last two are legacy rows)
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     source_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ai_confidence: Mapped[float | None] = mapped_column(nullable=True)

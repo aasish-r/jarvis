@@ -2,8 +2,7 @@
 
 Seam 2: each Capability's ``run`` is exercised against the real test database,
 asserting the domain effect. Seam 1: ``stream_turn`` is driven with a scripted
-model to assert that low-risk preferences auto-apply and are echoed back, while
-impactful settings stage a destructive confirmation instead of applying.
+model to assert that low-risk preferences auto-apply and are echoed back.
 """
 
 import json
@@ -16,13 +15,12 @@ from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext, PermissionScope
 from app.ai.capabilities.settings import (
     ReadSettingsInput,
-    UpdateImpactfulSettingsInput,
     UpdateSettingsInput,
 )
 from app.ai.llm import ChatChunk, ToolCall
 from app.core.auth.service import create_token
 from app.core.models import User
-from app.domains.assistant_actions.models import AssistantAction, PendingAction
+from app.domains.assistant_actions.models import AssistantAction
 from app.domains.profiles.models import UserProfile
 from app.domains.settings.service import get_or_create
 
@@ -68,7 +66,7 @@ def test_registry_exposes_settings_capabilities():
 
     names = {capability.name for capability in registry.all()}
 
-    assert {"settings.read", "settings.update", "settings.update_impactful"} <= names
+    assert {"settings.read", "settings.update"} <= names
 
 
 def test_settings_capabilities_declare_their_scopes():
@@ -79,18 +77,6 @@ def test_settings_capabilities_declare_their_scopes():
 
     update = registry.get("settings.update")
     assert update.permission_scope is PermissionScope.write
-
-    impactful = registry.get("settings.update_impactful")
-    assert impactful.permission_scope is PermissionScope.destructive
-
-
-def test_low_risk_input_excludes_impactful_settings():
-    """Impactful fields are only reachable through the destructive Capability."""
-    low_risk_fields = set(UpdateSettingsInput.model_fields)
-    impactful_fields = set(UpdateImpactfulSettingsInput.model_fields)
-
-    assert "telegram_chat_id" not in low_risk_fields
-    assert "telegram_chat_id" in impactful_fields
 
 
 async def test_read_settings_capability_returns_settings_preferences_and_profile(db, sample_user):
@@ -151,20 +137,6 @@ async def test_update_settings_capability_offers_undo_that_restores_preferences(
     assert sample_user.preferences == {"theme": "light", "density": "cozy"}
 
 
-async def test_update_impactful_settings_capability_applies_integration_settings(db, sample_user):
-    capability = build_default_registry().get("settings.update_impactful")
-
-    result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
-        UpdateImpactfulSettingsInput(telegram_chat_id="12345"),
-    )
-
-    settings = await get_or_create(db, sample_user.id)
-    assert settings.telegram_chat_id == "12345"
-    assert "telegram" in result.output["summary"].lower()
-    assert result.undo is None
-
-
 async def test_turn_auto_applies_low_risk_setting_and_reports_the_change(db, sample_user):
     llm = ToolCallThenEchoLLM("settings__update", {"push_level": 5})
 
@@ -189,47 +161,6 @@ async def test_turn_auto_applies_low_risk_setting_and_reports_the_change(db, sam
     done = [event for event in events if event.type == "done"][0]
     assert "push level" in done.message.content.lower()
     assert "5" in done.message.content
-
-
-async def test_turn_stages_an_impactful_setting_change_for_confirmation(db, sample_user):
-    llm = ToolCallThenEchoLLM("settings__update_impactful", {"telegram_chat_id": "999"})
-    events = await _turn(db, sample_user.id, llm)
-
-    still_unlinked = await get_or_create(db, sample_user.id)
-    assert still_unlinked.telegram_chat_id is None
-
-    confirmations = [event for event in events if event.type == "confirmation"]
-    assert len(confirmations) == 1
-    assert confirmations[0].view.component_id == "assistant.confirmation"
-    assert "telegram" in confirmations[0].view.params["summary"].lower()
-
-    pending = (
-        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
-        .scalars()
-        .all()
-    )
-    assert len(pending) == 1
-    assert pending[0].capability_name == "settings.update_impactful"
-
-
-async def test_approved_impactful_setting_change_is_applied(client, db, sample_user):
-    llm = ToolCallThenEchoLLM("settings__update_impactful", {"telegram_chat_id": "999"})
-    await _turn(db, sample_user.id, llm)
-    pending = (
-        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
-        .scalars()
-        .one()
-    )
-
-    response = await client.post(
-        f"/api/conversation/pending-actions/{pending.id}/approve",
-        headers=_headers(sample_user.id),
-    )
-
-    assert response.status_code == 200
-    settings = await get_or_create(db, sample_user.id)
-    await db.refresh(settings)
-    assert settings.telegram_chat_id == "999"
 
 
 async def test_undo_route_restores_a_low_risk_setting_change(client, db, sample_user):

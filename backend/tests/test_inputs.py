@@ -54,7 +54,7 @@ async def test_filter_by_type(client, auth_headers):
     await client.post(
         "/api/inputs",
         headers=auth_headers,
-        json={"type": "telegram", "content": "E2", "date": "2026-04-29"},
+        json={"type": "capture", "content": "E2", "date": "2026-04-29"},
     )
     res = await client.get("/api/inputs?type=journal", headers=auth_headers)
     assert len(res.json()) == 1

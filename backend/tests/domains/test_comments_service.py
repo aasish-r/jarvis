@@ -80,14 +80,14 @@ async def test_cross_user_returns_404(db, sample_user, sample_task):
 
 
 @pytest.mark.asyncio
-async def test_create_telegram_attachment_uses_explicit_id(db, sample_user):
+async def test_create_detached_attachment_uses_explicit_id(db, sample_user):
     """Telegram ingest passes a pre-generated id so the GCS path matches the row."""
     import uuid
 
-    from app.domains.comments.service import create_telegram_attachment
+    from app.domains.comments.service import create_detached_attachment
 
     explicit_id = str(uuid.uuid4())
-    a = await create_telegram_attachment(
+    a = await create_detached_attachment(
         db,
         sample_user.id,
         id=explicit_id,
@@ -107,7 +107,7 @@ async def test_create_telegram_attachment_uses_explicit_id(db, sample_user):
 async def test_create_comment_cannot_claim_health_owned_attachment(db, sample_user, sample_task):
     from datetime import date
 
-    from app.domains.comments.service import create_comment, create_telegram_attachment
+    from app.domains.comments.service import create_comment, create_detached_attachment
     from app.domains.health.attachments import claim_attachments
     from app.domains.health.models import HealthIssue, HealthOccurrence
 
@@ -128,7 +128,7 @@ async def test_create_comment_cannot_claim_health_owned_attachment(db, sample_us
     )
     db.add(occurrence)
     await db.flush()
-    attachment = await create_telegram_attachment(
+    attachment = await create_detached_attachment(
         db,
         sample_user.id,
         gcs_object=f"users/{sample_user.id}/comments/image.jpg",

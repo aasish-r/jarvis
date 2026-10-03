@@ -28,12 +28,3 @@ async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) 
     logger.info("UserSettings updated user=%s", settings.user_id)
     await db.refresh(settings)
     return settings
-
-
-async def begin_telegram_link(db: AsyncSession, user_id: str) -> str:
-    """Mint a one-time Telegram deep-link token and declare the settings Effect."""
-    from app.domains.telegram.linking import generate_link_token
-
-    token = await generate_link_token(db, user_id)
-    write_effect(EffectResource.settings)
-    return token

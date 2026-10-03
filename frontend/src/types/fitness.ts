@@ -2,7 +2,7 @@ import type { Suggestion } from "./api";
 
 // ---- Fitness API types (spec §4) ----
 
-export type CaptureSourceType = "fitness_page" | "telegram";
+export type CaptureSourceType = "fitness_page";
 
 export type FitnessSuggestionType =
   | "meal"

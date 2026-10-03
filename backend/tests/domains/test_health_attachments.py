@@ -29,9 +29,9 @@ async def _occurrence(db, user_id: str):
 
 
 async def _uploaded_attachment(db, user_id: str):
-    from app.domains.comments.service import create_telegram_attachment
+    from app.domains.comments.service import create_detached_attachment
 
-    return await create_telegram_attachment(
+    return await create_detached_attachment(
         db,
         user_id,
         gcs_object=f"users/{user_id}/comments/image.jpg",
@@ -44,7 +44,7 @@ async def _uploaded_attachment(db, user_id: str):
 async def test_claim_requires_uploaded_detached_attachment_owned_by_user(db, sample_user):
     from app.core.models import User
     from app.domains.comments.service import (
-        create_telegram_attachment,
+        create_detached_attachment,
         register_attachment_for_upload,
     )
     from app.domains.health.attachments import claim_attachments
@@ -60,7 +60,7 @@ async def test_claim_requires_uploaded_detached_attachment_owned_by_user(db, sam
     other = User(email="other@example.com", password_hash="x", name="Other")
     db.add(other)
     await db.flush()
-    foreign = await create_telegram_attachment(
+    foreign = await create_detached_attachment(
         db,
         other.id,
         gcs_object=f"users/{other.id}/comments/image.jpg",
