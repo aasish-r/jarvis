@@ -89,16 +89,35 @@ class CapabilityResult:
 
 
 @dataclass(frozen=True)
+class ConfirmationItem:
+    """One affected record named on a destructive Capability's confirmation.
+
+    The inline card lists these under the summary (mockup B4), so a bulk action
+    shows exactly which rows it will touch. ``id`` is the record's identifier;
+    ``label`` is its human name (a task title). Kept dependency-free like
+    ``ViewSpec`` so the contract does not import any domain model.
+    """
+
+    id: str
+    label: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"id": self.id, "label": self.label}
+
+
+@dataclass(frozen=True)
 class CapabilityPreview:
     """A destructive Capability's context-aware preview for its confirmation.
 
     ``summary`` is the one-line card copy (the match count plus the readable
-    criteria); ``stage`` is False when the predicate matched nothing, so the
-    trust spine reports the no-op instead of staging an empty confirmation.
+    criteria) and ``items`` are the affected records the card lists by name;
+    ``stage`` is False when the predicate matched nothing, so the trust spine
+    reports the no-op instead of staging an empty confirmation.
     """
 
     summary: str
     stage: bool = True
+    items: list[ConfirmationItem] = field(default_factory=list)
 
 
 CapabilityRunner = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityResult]]

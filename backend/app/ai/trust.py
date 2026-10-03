@@ -27,6 +27,7 @@ from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
     CapabilityResult,
+    ConfirmationItem,
     PermissionScope,
 )
 from app.ai.serialization import jsonable
@@ -130,6 +131,7 @@ async def execute(
     """Route one Capability invocation through its permission scope."""
     if capability.permission_scope is PermissionScope.destructive:
         summary: str
+        items: list[ConfirmationItem] = []
         if capability.preview is not None:
             context = CapabilityContext(db=db, user_id=user_id, today=await today(db, user_id))
             preview = await capability.preview(context, params)
@@ -139,6 +141,7 @@ async def execute(
                 logger.info("Destructive capability no-op user=%s cap=%s", user_id, capability.name)
                 return TrustResult(TrustOutcome.noop, message=preview.summary)
             summary = preview.summary.strip().rstrip(".") or summarize(capability, params)
+            items = preview.items
         else:
             summary = summarize(capability, params)
         pending = await actions_service.create_pending(
@@ -148,6 +151,7 @@ async def execute(
             capability_name=capability.name,
             params=params.model_dump(mode="json"),
             summary=summary,
+            items=[item.to_dict() for item in items],
         )
         return TrustResult(TrustOutcome.staged, pending=pending, message=summary)
 

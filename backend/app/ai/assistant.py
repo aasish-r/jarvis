@@ -152,6 +152,7 @@ def confirmation_view(pending: PendingAction) -> ViewReference:
             "pending_action_id": pending.id,
             "capability": pending.capability_name,
             "summary": pending.summary,
+            "items": pending.items or [],
         },
     )
 
