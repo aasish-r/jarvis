@@ -37,6 +37,9 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import com.jarvis.wellbeing.R
 import com.jarvis.wellbeing.data.conversation.ChatMessage
 import com.jarvis.wellbeing.data.conversation.ChatUiState
+import com.jarvis.wellbeing.data.conversation.AttachmentSlot
+import com.jarvis.wellbeing.data.conversation.AttachmentSource
 import com.jarvis.wellbeing.data.conversation.ConversationAction
 import com.jarvis.wellbeing.data.conversation.TranscriptFormat
 import com.jarvis.wellbeing.data.conversation.ViewComponent
@@ -99,12 +104,15 @@ fun ChatScreen(
     onAcceptJournalFallback: () -> Unit = {},
     onDismissJournalFallback: () -> Unit = {},
     onOpenWebApp: () -> Unit = {},
+    onAttachmentSource: (AttachmentSource) -> Unit = {},
+    onAttachmentCleared: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalJarvisTokens.current
     val listState = rememberLazyListState()
     val streaming = uiState.streamingText
     val nowMillis = System.currentTimeMillis()
+    var attachmentSheetOpen by remember { mutableStateOf(false) }
     val viewActions = ViewComponentActions(
         onCompleteTask = onCompleteTask,
         onOpenToday = onOpenToday,
@@ -194,11 +202,40 @@ fun ChatScreen(
             PromptRow(prompts = uiState.prompts, enabled = !uiState.isStreaming, onPrompt = onSendPrompt)
         }
 
+        // The picked photo rides above the field so its state is visible while
+        // the draft is typed (#137); a failed downscale keeps it for a retry.
+        when (val attachment = uiState.attachment) {
+            is AttachmentSlot.Selected -> AttachmentPreviewRow(
+                attachment = attachment.attachment,
+                error = null,
+                onClear = onAttachmentCleared,
+            )
+            is AttachmentSlot.Failed -> AttachmentPreviewRow(
+                attachment = attachment.attachment,
+                error = attachment.message,
+                onClear = onAttachmentCleared,
+            )
+            AttachmentSlot.Empty -> Unit
+        }
+
         Composer(
             uiState = uiState,
             onDraftChange = onDraftChange,
             onSend = onSend,
             onStop = onStop,
+            onOpenAttachments = { attachmentSheetOpen = true },
+        )
+    }
+
+    if (attachmentSheetOpen) {
+        AttachmentSheet(
+            onPick = { source ->
+                attachmentSheetOpen = false
+                // The camera/gallery launch lives in the stateful host; the
+                // screen only names the source (#137).
+                onAttachmentSource(source)
+            },
+            onClose = { attachmentSheetOpen = false },
         )
     }
 
@@ -381,6 +418,13 @@ private fun MessageBubble(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (user) Alignment.End else Alignment.Start,
     ) {
+        // A user photo renders above its bubble, right-aligned with it (#137).
+        if (user && message.attachment != null) {
+            TranscriptPhoto(
+                attachment = message.attachment,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
         Text(
             text = message.text,
             style = MaterialTheme.typography.bodyMedium,
@@ -625,13 +669,14 @@ private fun ErrorRow(message: String, canRetry: Boolean, onRetry: () -> Unit) {
     }
 }
 
-/** The pinned composer: pill text field, mic, and send/stop (mockup A1/B2). */
+/** The pinned composer: attach, pill text field, mic, and send/stop (A1/B2). */
 @Composable
 private fun Composer(
     uiState: ChatUiState,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onOpenAttachments: () -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -642,6 +687,11 @@ private fun Composer(
             .padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ComposerAttachmentButton(
+            onClick = onOpenAttachments,
+            modifier = Modifier.testTag("chat_attach"),
+        )
+        Spacer(Modifier.width(8.dp))
         TextField(
             value = uiState.draft,
             onValueChange = onDraftChange,
