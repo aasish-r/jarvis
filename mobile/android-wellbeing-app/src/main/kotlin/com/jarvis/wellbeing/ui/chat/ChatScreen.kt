@@ -188,6 +188,12 @@ fun ChatScreen(
             )
         }
 
+        // Read-only offline cache (ADR-0031): a quiet inline line, not an error
+        // — the transcript and day are still readable, but sending needs network.
+        if (uiState.offline) {
+            OfflineRow()
+        }
+
         // The no-loss fallback (#138): after a turn that matched no Capability,
         // preserve the input and offer to save it as a journal entry.
         uiState.journalFallback?.takeIf { it.isVisible }?.let { fallback ->
@@ -630,6 +636,27 @@ private fun StreamingBubble(
                 }
             }
         }
+    }
+}
+
+/** A quiet inline notice shown when the device is offline (ADR-0031). */
+@Composable
+private fun OfflineRow() {
+    val tokens = LocalJarvisTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(tokens.bgPage)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Offline — showing your last messages. Reconnect to send.",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textMuted,
+            fontStyle = FontStyle.Italic,
+            modifier = Modifier.testTag("chat_offline_notice"),
+        )
     }
 }
 

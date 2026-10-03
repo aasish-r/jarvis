@@ -133,6 +133,15 @@ tab, `task_due` / `task_reminder` open the Today tab, and `focus_checkin` opens 
 full-screen focus check-in. The routing uses the backend `url` deep-link carried on the
 notification, so a reminder does not just land on the default Chat tab.
 
+## Offline cache
+
+The recent Conversation transcript and today's schedule are cached read-only in Room (ADR-0031).
+A successful device-token fetch refreshes the cache; when the network is unavailable the last
+cached messages and today's schedule are served instead of a blank screen. Every new action —
+sending a message, completing a slot, adding a task — still needs the network: the app disables
+sending with a quiet inline notice rather than failing a turn, and there is no offline send queue
+or optimistic local write. The cache refreshes automatically when the device reconnects.
+
 ## QA
 
 `qa.sh` builds the APK, installs it on the selected `adb` device, launches `com.jarvis.wellbeing/.MainActivity`, dumps the UI tree, captures a screenshot, and writes logs under `build/qa/`.

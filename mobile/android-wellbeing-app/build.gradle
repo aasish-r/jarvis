@@ -2,6 +2,7 @@ plugins {
     id 'com.android.application' version '8.9.1'
     id 'org.jetbrains.kotlin.android' version '2.1.20'
     id 'org.jetbrains.kotlin.plugin.compose' version '2.1.20'
+    id 'com.google.devtools.ksp' version '2.1.20-1.0.32'
     id 'com.google.gms.google-services' version '4.4.2'
 }
 
@@ -16,6 +17,7 @@ def releaseKeyAlias = releaseProperties.getProperty('keyAlias') ?: System.getenv
 def releaseKeyPassword = releaseProperties.getProperty('keyPassword') ?: System.getenv('JARVIS_RELEASE_KEY_PASSWORD')
 def versionCodeOverride = System.getenv('JARVIS_VERSION_CODE') ?: findProperty('versionCode')
 def versionNameOverride = System.getenv('JARVIS_VERSION_NAME') ?: findProperty('versionName')
+def roomVersion = '2.7.1'
 
 android {
     namespace 'com.jarvis.wellbeing'
@@ -32,6 +34,14 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    testOptions {
+        unitTests {
+            // Robolectric runs the Room in-memory database on the JVM so the
+            // cache read/write path is covered by `testDebugUnitTest` (#130).
+            includeAndroidResources = true
+        }
     }
 
     compileOptions {
@@ -81,6 +91,13 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
 
+    // Read-only offline cache (#130, ADR-0031): the recent Conversation and
+    // today's schedule live in Room so airplane mode can show the last known
+    // state. No write queue — every new action still needs the network.
+    implementation "androidx.room:room-runtime:$roomVersion"
+    implementation "androidx.room:room-ktx:$roomVersion"
+    ksp "androidx.room:room-compiler:$roomVersion"
+
     implementation 'androidx.health.connect:connect-client:1.1.0'
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-messaging'
@@ -91,6 +108,10 @@ dependencies {
     // the device-today payload (TodaySchedule.parse).
     testImplementation 'org.json:json:20240303'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
+    // Robolectric supplies the Android runtime (SQLite) Room needs so the
+    // read-only cache is testable on the JVM (#130).
+    testImplementation 'org.robolectric:robolectric:4.15.1'
+    testImplementation 'androidx.test:core:1.7.0'
 
     androidTestImplementation composeBom
     androidTestImplementation 'androidx.test:runner:1.7.0'

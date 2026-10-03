@@ -50,6 +50,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.jarvis.wellbeing.TodayApi
 import com.jarvis.wellbeing.TodaySchedule
 import com.jarvis.wellbeing.WellbeingSync
+import com.jarvis.wellbeing.data.cache.AndroidConnectivityMonitor
+import com.jarvis.wellbeing.data.cache.CachingTodaySource
+import com.jarvis.wellbeing.data.cache.OfflineCacheProvider
+import com.jarvis.wellbeing.data.cache.TodayLoad
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +65,9 @@ import java.time.ZoneId
 /** The state a load can land in; failures stay quiet per the witness framing. */
 private sealed interface TodayUiState {
     data object Loading : TodayUiState
-    data class Ready(val day: TodaySchedule.Today) : TodayUiState
+
+    /** [fromCache] is true when the read-only cache served an offline day. */
+    data class Ready(val day: TodaySchedule.Today, val fromCache: Boolean) : TodayUiState
 
     /** A quiet line instead of a card — never red, never a retry button. */
     data class Quiet(val line: String) : TodayUiState
@@ -85,13 +91,49 @@ fun TodayScreen(
     val prefs = remember(context) {
         context.getSharedPreferences(WellbeingSync.PREFS_NAME, Context.MODE_PRIVATE)
     }
+    // ADR-0031: the day reads through the Room cache; actions stay network-only.
+    val connectivity = remember(context) { AndroidConnectivityMonitor(context) }
+    val cache = remember(context) { OfflineCacheProvider.get(context) }
+    val todaySource = remember(prefs, cache, connectivity) {
+        CachingTodaySource(
+            fetchOnline = { fetchDay(prefs) },
+            cache = cache,
+            connectivity = connectivity,
+        )
+    }
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<TodayUiState>(TodayUiState.Loading) }
     var refreshing by remember { mutableStateOf(false) }
     var addingTask by remember { mutableStateOf(false) }
+    var offline by remember { mutableStateOf(!connectivity.isOnline()) }
 
     suspend fun load() {
-        state = withContext(Dispatchers.IO) { fetchToday(prefs) }
+        val result = withContext(Dispatchers.IO) {
+            try {
+                Result.success(todaySource.loadToday())
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+        }
+        offline = !connectivity.isOnline()
+        state = result.fold(
+            onSuccess = { loaded ->
+                when {
+                    // Offline with nothing cached yet: say so quietly.
+                    loaded.day == null && loaded.fromCache ->
+                        TodayUiState.Quiet("Offline — nothing cached for today yet.")
+                    loaded.day == null -> TodayUiState.Quiet("Nothing from today yet.")
+                    else -> TodayUiState.Ready(loaded.day, fromCache = loaded.fromCache)
+                }
+            },
+            onFailure = { t ->
+                if (t is TodayApi.HttpStatusException && t.statusCode == 401) {
+                    TodayUiState.Quiet("Pair this device to see your day.")
+                } else {
+                    TodayUiState.Quiet("Nothing from today yet.")
+                }
+            },
+        )
     }
 
     suspend fun act(action: suspend () -> Unit) {
@@ -150,9 +192,11 @@ fun TodayScreen(
 
             is TodayUiState.Ready -> TodayBody(
                 day = current.day,
+                offline = offline,
+                fromCache = current.fromCache,
                 onSnooze = { slot -> scope.launch { act { TodayApi.snooze(prefs, slot.id) } } },
                 onComplete = { slot -> scope.launch { act { TodayApi.complete(prefs, slot.id) } } },
-                onAddTask = { addingTask = true },
+                onAddTask = { if (!offline) addingTask = true },
             )
         }
     }
@@ -165,23 +209,20 @@ internal fun addTaskBody(title: String, lifeArea: String): String =
         .put("life_area", if (lifeArea == "work") "work" else "personal")
         .toString()
 
-private suspend fun fetchToday(prefs: SharedPreferences): TodayUiState = try {
-    // The calendar and the tasks-due list are independent routes (#141); one
-    // failing (non-auth) must not blank the other, so degrade each to empty.
+/**
+ * Fetch today's raw slots and tasks (ADR-0031). The calendar and the tasks-due
+ * list are independent routes (#141); one failing (non-auth) must not blank the
+ * other, so each degrades to empty. A `401` propagates so the caller can show
+ * the pairing line rather than an empty day.
+ */
+private suspend fun fetchDay(
+    prefs: SharedPreferences,
+): Pair<List<TodaySchedule.Slot>, List<TodaySchedule.Task>> {
     val slots = runCatching { TodaySchedule.parse(TodayApi.getToday(prefs)) }
         .getOrElse { if (it is TodayApi.HttpStatusException && it.statusCode == 401) throw it else emptyList() }
     val tasks = runCatching { TodaySchedule.parseTasks(TodayApi.getTasks(prefs)) }
         .getOrElse { if (it is TodayApi.HttpStatusException && it.statusCode == 401) throw it else emptyList() }
-    val now = OffsetDateTime.now(ZoneId.systemDefault())
-    TodayUiState.Ready(TodaySchedule.buildView(slots, tasks, now))
-} catch (e: TodayApi.HttpStatusException) {
-    if (e.statusCode == 401) {
-        TodayUiState.Quiet("Pair this device to see your day.")
-    } else {
-        TodayUiState.Quiet("Nothing from today yet.")
-    }
-} catch (_: Exception) {
-    TodayUiState.Quiet("Nothing from today yet.")
+    return slots to tasks
 }
 
 @Composable
@@ -212,6 +253,8 @@ private fun QuietBody(line: String) {
 @Composable
 private fun TodayBody(
     day: TodaySchedule.Today,
+    offline: Boolean,
+    fromCache: Boolean,
     onSnooze: (TodaySchedule.Slot) -> Unit,
     onComplete: (TodaySchedule.Slot) -> Unit,
     onAddTask: () -> Unit,
@@ -225,11 +268,24 @@ private fun TodayBody(
     ) {
         item { PageHead(eyebrow = day.eyebrow, heading = "Today") }
 
+        // ADR-0031: a quiet inline line when the day is served from the cache
+        // and no new action can be taken; never a red error.
+        if (offline || fromCache) {
+            item { OfflineNote() }
+        }
+
         val now = day.now
         when {
             now != null -> {
                 item { SectionLabel("Now", first = true) }
-                item { NowCard(now, onSnooze = { onSnooze(now) }, onComplete = { onComplete(now) }) }
+                item {
+                    NowCard(
+                        now,
+                        offline = offline,
+                        onSnooze = { onSnooze(now) },
+                        onComplete = { onComplete(now) },
+                    )
+                }
             }
 
             day.upcoming.isEmpty() -> item {
@@ -249,10 +305,25 @@ private fun TodayBody(
 
         // Always reachable: "+ Add task" lives here even on an empty day.
         item { SectionLabel("Tasks due", first = false) }
-        item { TasksCard(day.tasks, onAddTask) }
+        item { TasksCard(day.tasks, enabled = !offline, onAddTask) }
 
         item { Spacer(Modifier.height(10.dp)) }
     }
+}
+
+/** A quiet offline notice on the Today tab (ADR-0031). */
+@Composable
+private fun OfflineNote() {
+    val tokens = LocalJarvisTokens.current
+    Text(
+        text = "Offline — showing your cached day. Reconnect to make changes.",
+        style = MaterialTheme.typography.bodySmall,
+        color = tokens.textMuted,
+        fontStyle = FontStyle.Italic,
+        modifier = Modifier
+            .padding(horizontal = 6.dp)
+            .testTag("today_offline_notice"),
+    )
 }
 
 @Composable
@@ -274,6 +345,7 @@ private fun SectionLabel(text: String, first: Boolean) {
 @Composable
 private fun NowCard(
     slot: TodaySchedule.Slot,
+    offline: Boolean,
     onSnooze: () -> Unit,
     onComplete: () -> Unit,
 ) {
@@ -314,6 +386,7 @@ private fun NowCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onSnooze,
+                enabled = !offline,
                 shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textMuted),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -322,6 +395,7 @@ private fun NowCard(
             }
             Button(
                 onClick = onComplete,
+                enabled = !offline,
                 shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = tokens.textPrimary,
@@ -415,7 +489,7 @@ private fun TypeChip(type: String) {
 }
 
 @Composable
-private fun TasksCard(tasks: List<TodaySchedule.Task>, onAddTask: () -> Unit) {
+private fun TasksCard(tasks: List<TodaySchedule.Task>, enabled: Boolean, onAddTask: () -> Unit) {
     val tokens = LocalJarvisTokens.current
     val shape = RoundedCornerShape(8.dp)
     Column(
@@ -459,11 +533,11 @@ private fun TasksCard(tasks: List<TodaySchedule.Task>, onAddTask: () -> Unit) {
         Text(
             text = "+ Add task",
             style = MaterialTheme.typography.labelLarge,
-            color = tokens.gold,
+            color = if (enabled) tokens.gold else tokens.textDisabled,
             modifier = Modifier
                 .padding(vertical = 4.dp)
                 .testTag("today_add_task")
-                .clickable(onClick = onAddTask),
+                .clickable(enabled = enabled, onClick = onAddTask),
         )
     }
 }
