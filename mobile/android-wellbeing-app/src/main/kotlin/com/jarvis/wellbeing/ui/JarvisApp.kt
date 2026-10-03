@@ -14,6 +14,7 @@ import com.jarvis.wellbeing.ui.chat.ChatScreen
 import com.jarvis.wellbeing.ui.more.MoreScreen
 import com.jarvis.wellbeing.ui.nav.JarvisBottomBar
 import com.jarvis.wellbeing.ui.nav.JarvisTab
+import com.jarvis.wellbeing.ui.nav.jarvisTabAt
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import com.jarvis.wellbeing.ui.today.TodayScreen
 
@@ -30,7 +31,7 @@ fun JarvisApp(initialTab: JarvisTab? = null) {
     var selectedIndex by rememberSaveable {
         mutableIntStateOf((initialTab ?: JarvisTab.Chat).ordinal)
     }
-    val selected = JarvisTab.entries[selectedIndex]
+    val selected = jarvisTabAt(selectedIndex)
 
     Scaffold(
         containerColor = tokens.bgPage,
@@ -47,7 +48,9 @@ fun JarvisApp(initialTab: JarvisTab? = null) {
                 .padding(innerPadding),
         ) {
             when (selected) {
-                JarvisTab.Chat -> ChatScreen()
+                JarvisTab.Chat -> ChatScreen(
+                    onOpenToday = { selectedIndex = JarvisTab.Today.ordinal },
+                )
                 JarvisTab.Today -> TodayScreen()
                 JarvisTab.More -> MoreScreen()
             }
