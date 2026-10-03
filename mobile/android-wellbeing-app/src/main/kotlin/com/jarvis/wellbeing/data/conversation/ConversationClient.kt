@@ -23,6 +23,19 @@ interface ConversationTurnSource {
 }
 
 /**
+ * Reads the persisted thread — messages plus their applied actions — so a
+ * reload (and, after a turn, the undo chips) can be rendered over the device
+ * token (mockup A1/B3, ADR-0029).
+ */
+interface ConversationThreadSource {
+    /** The active Conversation's messages and their actions, oldest first. */
+    suspend fun loadThread(): List<ChatMessage>
+
+    /** Reverse an applied action through the Conversation API. */
+    suspend fun undo(actionId: String)
+}
+
+/**
  * The pending-suggestion feed behind the chat bell (mockup C3), read and acted
  * on over the device-token Conversation API (ADR-0029).
  */
@@ -50,7 +63,7 @@ class ConversationClient(
     private val deviceToken: String,
     httpClient: OkHttpClient = defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : ConversationTurnSource, PendingSuggestionsSource {
+) : ConversationTurnSource, PendingSuggestionsSource, ConversationThreadSource {
     private val client = httpClient
 
     /**
@@ -148,6 +161,60 @@ class ConversationClient(
 
     override suspend fun reject(id: String) = resolvePending(id, "reject")
 
+    /**
+     * Read the persisted transcript with each message's recorded actions, so a
+     * reload restores the undo chips (mockup A1/B3).
+     *
+     * @throws ConversationException when the device is unpaired or the read fails.
+     */
+    override suspend fun loadThread(): List<ChatMessage> {
+        requireDeviceToken()
+        val request = Request.Builder()
+            .url("$baseUrl/api/conversation")
+            .header("Authorization", "Bearer $deviceToken")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw ConversationException(
+                        "Loading the conversation failed (${response.code})",
+                    )
+                }
+                val body = response.body?.string().orEmpty()
+                parseThread(JSONObject(body))
+            }
+        }
+    }
+
+    /**
+     * Reverse an applied action through `POST /api/conversation/actions/{id}/undo`
+     * (ADR-0029). The backend appends an "Undone — …" marker, so the caller
+     * reloads the thread afterwards.
+     *
+     * @throws ConversationException when the device is unpaired, the action is
+     *   not undoable, or the call fails.
+     */
+    override suspend fun undo(actionId: String) {
+        requireDeviceToken()
+        val request = Request.Builder()
+            .url("$baseUrl/api/conversation/actions/$actionId/undo")
+            .header("Authorization", "Bearer $deviceToken")
+            .post(EMPTY_BODY)
+            .build()
+        withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val detail = response.body?.string().orEmpty()
+                    throw ConversationException(
+                        "Could not undo that action (${response.code}): $detail",
+                    )
+                }
+            }
+        }
+    }
+
     private suspend fun resolvePending(id: String, action: String) {
         requireDeviceToken()
         val request = Request.Builder()
@@ -189,6 +256,60 @@ class ConversationClient(
             return (0 until array.length()).map { index ->
                 PendingSuggestion.fromJson(array.getJSONObject(index))
             }
+        }
+
+        /**
+         * Read the transcript out of a `GET /api/conversation` body. Rows missing
+         * an id or content are skipped quietly — one bad message must not blank
+         * the thread. Actions keep their wire order and default to quiet when a
+         * field is absent.
+         */
+        internal fun parseThread(body: JSONObject): List<ChatMessage> {
+            val array = body.optJSONArray("messages") ?: JSONArray()
+            val messages = ArrayList<ChatMessage>(array.length())
+            for (i in 0 until array.length()) {
+                val row = array.optJSONObject(i) ?: continue
+                val id = row.optString("id")
+                if (id.isEmpty()) continue
+                val role = when (row.optString("role")) {
+                    "user" -> ChatMessage.Role.User
+                    "assistant" -> ChatMessage.Role.Assistant
+                    else -> continue
+                }
+                messages.add(
+                    ChatMessage(
+                        id = id,
+                        role = role,
+                        text = row.optString("content"),
+                        actions = parseActions(row.optJSONArray("actions")),
+                        createdAt = TranscriptFormat.parseCreatedAt(
+                            if (row.isNull("created_at")) null else row.optString("created_at"),
+                        ),
+                    ),
+                )
+            }
+            return messages
+        }
+
+        private fun parseActions(array: JSONArray?): List<ConversationAction> {
+            if (array == null) return emptyList()
+            val actions = ArrayList<ConversationAction>(array.length())
+            for (i in 0 until array.length()) {
+                val row = array.optJSONObject(i) ?: continue
+                val id = row.optString("id")
+                if (id.isEmpty()) continue
+                actions.add(
+                    ConversationAction(
+                        id = id,
+                        label = row.optString("label").ifEmpty {
+                            row.optString("capability_name").replace(".", " ")
+                        },
+                        status = row.optString("status", "applied"),
+                        undoable = row.optBoolean("undoable", false),
+                    ),
+                )
+            }
+            return actions
         }
     }
 }
