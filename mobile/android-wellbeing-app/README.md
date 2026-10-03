@@ -19,16 +19,34 @@ src/androidTest/kotlin/            # Compose UI tests
 
 Theme tokens mirror the web system (`frontend/src/index.css`, `docs/design-system.md`): warm off-white `bg.page`, gold `accent.gold`, Fraunces for emotionally weighted text and Inter for operational text, radius 4/6/8/14, and the single reserved floating shadow. Fraunces and Inter are bundled as OFL TTFs under `src/main/res/font/` — see [`FONT_LICENSES.md`](FONT_LICENSES.md).
 
-## Build
+## Build & test
 
-1. Make sure `ANDROID_HOME` points at an installed Android SDK with platform `android-36.1`.
+1. Make sure `ANDROID_HOME` points at an installed Android SDK with platform `android-36.1`, and use JDK 17+.
 2. From this directory, run:
 
 ```bash
 ./build.sh
 ```
 
-The APK is written to `build/jarvis-wellbeing.apk`.
+The APK is written to `build/jarvis-wellbeing.apk`. `build.sh` downloads Gradle 8.11.1 into the gitignored `.gradle/` on first use; every later command reuses it.
+
+### Unit tests
+
+`src/test/kotlin` holds JVM unit tests. Room tests run on Robolectric, so no device or emulator is needed:
+
+```bash
+.gradle/gradle-8.11.1/bin/gradle -p . testDebugUnitTest
+```
+
+Run `./build.sh` once first if `.gradle/gradle-8.11.1` does not exist yet.
+
+### Instrumented tests
+
+`src/androidTest/kotlin` holds Compose UI tests that require a connected device or a running emulator:
+
+```bash
+.gradle/gradle-8.11.1/bin/gradle -p . connectedDebugAndroidTest
+```
 
 ## Play release
 
