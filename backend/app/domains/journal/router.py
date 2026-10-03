@@ -4,7 +4,7 @@ from datetime import date as Date
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth.dependencies import get_current_user
+from app.core.auth.dependencies import get_current_user, get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.domains.journal.schemas import (
@@ -31,9 +31,13 @@ router = APIRouter(prefix="/api/journal", tags=["journal"])
 async def save_entry_route(
     entry_date: Date,
     req: JournalSave,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
+    # The write accepts a user JWT OR a paired wellbeing device token (ADR-0029),
+    # resolving to the same User. This is the route the #138 no-loss Android
+    # fallback calls (`PUT /api/journal/{date}`) with its device token; reads
+    # below stay JWT-only so the device credential's blast radius is one write.
     entry = await upsert_entry(db, current_user.id, entry_date, req.text)
     await db.commit()
     return JournalSaveResponse(input_source_id=entry.id, saved_at=entry.updated_at)

@@ -1227,3 +1227,78 @@ async def test_save_declares_journal_effect(client, auth_headers):
     assert res.status_code == 200, res.text
     effects = res.headers.get("x-data-effects", "").split(",")
     assert "journal" in effects
+
+
+# ---- Device-token write (ADR-0029, #146) ----
+
+
+async def _pair_device(client, user_token: str) -> tuple[str, str]:
+    """Return (raw_device_token, device_id) paired to the JWT's user."""
+    headers = {"Authorization": f"Bearer {user_token}"}
+    code = (await client.post("/api/wellbeing/link", headers=headers)).json()["code"]
+    exch = (
+        await client.post("/api/wellbeing/exchange", json={"code": code, "device_name": "Pixel"})
+    ).json()
+    return exch["token"], exch["device_id"]
+
+
+async def test_save_accepts_device_token(client):
+    """The #138 Android fallback writes under a paired device token, not a JWT."""
+    register = await client.post(
+        "/api/auth/register",
+        json={"email": "device@example.com", "password": "secret123", "name": "Device"},
+    )
+    device_token, _device_id = await _pair_device(client, register.json()["token"])
+
+    res = await client.put(
+        "/api/journal/2026-05-01",
+        headers={"Authorization": f"Bearer {device_token}"},
+        json={"text": "Captured from the phone without a login."},
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["input_source_id"] is not None
+    assert res.json()["saved_at"] is not None
+
+
+async def test_device_token_write_is_scoped_to_the_device_user(client, auth_headers):
+    """A device-token write lands on `device.user_id`, invisible to other users."""
+    # auth_headers registers test@example.com; the device pairs to that same user.
+    token = auth_headers["Authorization"].removeprefix("Bearer ")
+    device_token, _device_id = await _pair_device(client, token)
+
+    await client.put(
+        "/api/journal/2026-05-01",
+        headers={"Authorization": f"Bearer {device_token}"},
+        json={"text": "Written over the device token."},
+    )
+
+    # The owning user (JWT) sees the entry...
+    owner = await client.get("/api/journal/2026-05-01", headers=auth_headers)
+    assert owner.status_code == 200
+    assert owner.json()["text"] == "Written over the device token."
+
+    # ...another user does not.
+    other = await client.post(
+        "/api/auth/register",
+        json={"email": "other@example.com", "password": "secret123", "name": "Other"},
+    )
+    other_headers = {"Authorization": f"Bearer {other.json()['token']}"}
+    assert (await client.get("/api/journal/2026-05-01", headers=other_headers)).status_code == 404
+
+
+async def test_save_rejects_bad_device_token(client):
+    register = await client.post(
+        "/api/auth/register",
+        json={"email": "badtoken@example.com", "password": "secret123", "name": "Bad"},
+    )
+    _device_token, device_id = await _pair_device(client, register.json()["token"])
+
+    res = await client.put(
+        "/api/journal/2026-05-01",
+        headers={"Authorization": f"Bearer {device_id}.wrong"},
+        json={"text": "Should not save."},
+    )
+
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Invalid token"
