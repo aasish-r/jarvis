@@ -87,6 +87,8 @@ dependencies {
     implementation 'com.google.firebase:firebase-appdistribution:16.0.0-beta20'
 
     testImplementation 'junit:junit:4.13.2'
+    // Android ships a stubbed org.json; JVM unit tests need a real one to parse
+    // the device-today payload (TodaySchedule.parse).
     testImplementation 'org.json:json:20240303'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
 

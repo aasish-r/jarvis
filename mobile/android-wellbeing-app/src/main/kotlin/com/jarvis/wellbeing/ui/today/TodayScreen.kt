@@ -1,16 +1,468 @@
 package com.jarvis.wellbeing.ui.today
 
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.jarvis.wellbeing.ui.components.JarvisPlaceholderScreen
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.jarvis.wellbeing.TodayApi
+import com.jarvis.wellbeing.TodaySchedule
+import com.jarvis.wellbeing.WellbeingSync
+import com.jarvis.wellbeing.ui.theme.JarvisPill
+import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+/** The state a load can land in; failures stay quiet per the witness framing. */
+private sealed interface TodayUiState {
+    data object Loading : TodayUiState
+    data class Ready(val day: TodaySchedule.Today) : TodayUiState
+
+    /** A quiet line instead of a card — never red, never a retry button. */
+    data class Quiet(val line: String) : TodayUiState
+}
+
+/**
+ * Mockup A2 · Today — the day at a glance, one tab away from chat.
+ *
+ * Loads `/api/planner/device/today` with the paired device token, splits it into
+ * Now / Upcoming / Tasks-due, and refreshes on first show, on resume, and on
+ * pull-to-refresh. Every failure renders a quiet line: the tab witnesses the
+ * day, it does not shout.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TodayScreen(
+    modifier: Modifier = Modifier,
+    onAddTask: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences(WellbeingSync.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<TodayUiState>(TodayUiState.Loading) }
+    var refreshing by remember { mutableStateOf(false) }
+
+    suspend fun load() {
+        state = withContext(Dispatchers.IO) { fetchToday(prefs) }
+    }
+
+    suspend fun act(action: suspend () -> Unit) {
+        withContext(Dispatchers.IO) {
+            try {
+                action()
+            } catch (_: Exception) {
+                // A failed action leaves the day as-is; the refresh below reconciles.
+            }
+        }
+        load()
+    }
+
+    // ADR-0031: the schedule is cached read-only; returning to the tab is the
+    // natural moment to revalidate against the server. This effect also fires on
+    // first show, so no separate initial load is needed.
+    LifecycleResumeEffect(Unit) {
+        scope.launch { load() }
+        onPauseOrDispose { }
+    }
+
+    val tokens = LocalJarvisTokens.current
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            scope.launch {
+                load()
+                refreshing = false
+            }
+        },
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.bgPage)
+            .testTag("screen_today"),
+    ) {
+        when (val current = state) {
+            is TodayUiState.Loading -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = tokens.gold, strokeWidth = 2.dp)
+            }
+
+            is TodayUiState.Quiet -> QuietBody(current.line)
+
+            is TodayUiState.Ready -> TodayBody(
+                day = current.day,
+                onSnooze = { slot -> scope.launch { act { TodayApi.snooze(prefs, slot.id) } } },
+                onComplete = { slot -> scope.launch { act { TodayApi.complete(prefs, slot.id) } } },
+                onAddTask = onAddTask,
+            )
+        }
+    }
+}
+
+private suspend fun fetchToday(prefs: SharedPreferences): TodayUiState = try {
+    val payload = TodayApi.getToday(prefs)
+    val now = OffsetDateTime.now(ZoneId.systemDefault())
+    TodayUiState.Ready(TodaySchedule.buildView(TodaySchedule.parse(payload), now))
+} catch (e: TodayApi.HttpStatusException) {
+    if (e.statusCode == 401) {
+        TodayUiState.Quiet("Pair this device to see your day.")
+    } else {
+        TodayUiState.Quiet("Nothing from today yet.")
+    }
+} catch (_: Exception) {
+    TodayUiState.Quiet("Nothing from today yet.")
+}
 
 @Composable
-fun TodayScreen(modifier: Modifier = Modifier) {
-    JarvisPlaceholderScreen(
-        eyebrow = "Today",
-        heading = "Today",
-        body = "Your schedule, focus check-ins, and Health Connect sync will live here.",
-        screenTag = "screen_today",
-        modifier = modifier,
+private fun QuietBody(line: String) {
+    val tokens = LocalJarvisTokens.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 22.dp, vertical = 6.dp),
+    ) {
+        PageHead(eyebrow = "", heading = "Today")
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 48.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Text(
+                text = line,
+                style = MaterialTheme.typography.headlineSmall,
+                color = tokens.textDim,
+                fontStyle = FontStyle.Italic,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TodayBody(
+    day: TodaySchedule.Today,
+    onSnooze: (TodaySchedule.Slot) -> Unit,
+    onComplete: (TodaySchedule.Slot) -> Unit,
+    onAddTask: (() -> Unit)?,
+) {
+    val tokens = LocalJarvisTokens.current
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        item { PageHead(eyebrow = day.eyebrow, heading = "Today") }
+
+        val now = day.now
+        when {
+            now != null -> {
+                item { SectionLabel("Now", first = true) }
+                item { NowCard(now, onSnooze = { onSnooze(now) }, onComplete = { onComplete(now) }) }
+            }
+
+            day.upcoming.isEmpty() && day.tasks.isEmpty() -> item {
+                Text(
+                    text = "Nothing on the calendar today.",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = tokens.textDim,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+                )
+            }
+        }
+
+        if (day.upcoming.isNotEmpty()) {
+            item { SectionLabel("Upcoming", first = now == null) }
+            items(day.upcoming, key = { it.id }) { slot -> BlockCard(slot) }
+        }
+
+        if (day.tasks.isNotEmpty()) {
+            item { SectionLabel("Tasks due", first = false) }
+            item { TasksCard(day.tasks, onAddTask) }
+        }
+
+        item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, first: Boolean) {
+    val tokens = LocalJarvisTokens.current
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = tokens.textDim,
+        modifier = Modifier.padding(
+            start = 2.dp,
+            end = 2.dp,
+            top = if (first) 4.dp else 12.dp,
+            bottom = 1.dp,
+        ),
     )
 }
+
+@Composable
+private fun NowCard(
+    slot: TodaySchedule.Slot,
+    onSnooze: () -> Unit,
+    onComplete: () -> Unit,
+) {
+    val tokens = LocalJarvisTokens.current
+    BlockShell(accentGold = true) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = timeRange(slot),
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.textDim,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(tokens.gold),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = TodaySchedule.statusLine(slot, OffsetDateTime.now(ZoneId.systemDefault())),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.textMuted,
+                )
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = slot.title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = tokens.textPrimary,
+        )
+        Spacer(Modifier.height(11.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onSnooze,
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textMuted),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("Snooze 10 min", style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = onComplete,
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.textPrimary,
+                    contentColor = tokens.bgPage,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("Complete", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockCard(slot: TodaySchedule.Slot) {
+    val tokens = LocalJarvisTokens.current
+    BlockShell(accentGold = false) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = timeRange(slot),
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.textDim,
+            )
+            TypeChip(slot.type)
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = slot.title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = tokens.textPrimary,
+        )
+    }
+}
+
+/**
+ * The mockup card anatomy: `bg.card`, 1px `border.default`, 8px radius, 15/13
+ * padding. [accentGold] draws the 3px gold left edge that marks the live block.
+ */
+@Composable
+private fun BlockShell(accentGold: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val tokens = LocalJarvisTokens.current
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(tokens.bgCard, shape)
+            .border(1.dp, tokens.borderDefault, shape),
+    ) {
+        if (accentGold) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp))
+                    .background(tokens.gold),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 15.dp, vertical = 13.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun TypeChip(type: String) {
+    val tokens = LocalJarvisTokens.current
+    val (bg, fg) = when (type) {
+        "personal" -> tokens.lifePersonalBg to tokens.lifePersonalText
+        "focus", "task" -> tokens.lifeWorkBg to tokens.lifeWorkText
+        else -> tokens.bgChip to tokens.textMuted
+    }
+    Box(
+        modifier = Modifier
+            .clip(JarvisPill)
+            .background(bg)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = type.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+        )
+    }
+}
+
+@Composable
+private fun TasksCard(tasks: List<TodaySchedule.Slot>, onAddTask: (() -> Unit)?) {
+    val tokens = LocalJarvisTokens.current
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(tokens.bgCard, shape)
+            .border(1.dp, tokens.borderDefault, shape)
+            .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp),
+    ) {
+        tasks.forEachIndexed { index, task ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(15.dp)
+                        .border(1.5.dp, tokens.borderDefault, RoundedCornerShape(4.dp)),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                TypeChip(task.type)
+            }
+            if (index < tasks.lastIndex) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(tokens.borderSubtle),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        val interactive = onAddTask != null
+        Text(
+            text = "+ Add task",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (interactive) tokens.gold else tokens.textDim,
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .then(if (onAddTask != null) Modifier.clickable(onClick = onAddTask) else Modifier),
+        )
+    }
+}
+
+@Composable
+private fun PageHead(eyebrow: String, heading: String) {
+    val tokens = LocalJarvisTokens.current
+    Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+        if (eyebrow.isNotEmpty()) {
+            Text(
+                text = eyebrow.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textDim,
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        Text(
+            text = heading,
+            style = MaterialTheme.typography.headlineMedium,
+            color = tokens.textPrimary,
+        )
+    }
+}
+
+private fun timeRange(slot: TodaySchedule.Slot): String =
+    TodaySchedule.formatRange(slot.startsAt, slot.endsAt, ZoneId.systemDefault())
