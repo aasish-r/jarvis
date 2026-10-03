@@ -35,11 +35,10 @@ delegates back to `approve_suggestion` / `dismiss_suggestion` here.
 
 ## Behavior and gotchas
 
-- `materialize_or_stage_extracted_item` is the shared staging seam for the Journal, Telegram, and Fitness capture paths.
+- `materialize_or_stage_extracted_item` is the shared staging seam for the Journal and Fitness capture paths.
 - Reparse builds its `ExtractionEngine` from `get_llm_client(settings.extraction_model)` and `generate_goal_nudges` builds its `GoalNudgeComposer` from `get_llm_client(settings.simple_model)` (ADR-0010); both resolve the user's local day through `app.core.time.today` (ADR-0008).
 - Health extraction types are only accepted when the source `InputSource.type == "journal"`.
 - Low-quality meal extractions always stage, even at high confidence (unresolved ingredient / zero-kcal guard).
-- `create_suggestion` best-effort pushes to Telegram; failures are logged, not raised.
 - Materializers delegate to owning-domain services and emit that domain's Effects; suggestion writes emit the `suggestions` Effect.
 - `generate_goal_nudges` creates `goal_nudge` suggestions for inactive goals and active goals with no recent `GoalProgress`; approval can re-activate a goal, which also declares the `goals` Effect.
 - `tomorrow_candidate` approval materializes nothing — it keeps the reviewed preference on the Journal suggestion for the planner to read.

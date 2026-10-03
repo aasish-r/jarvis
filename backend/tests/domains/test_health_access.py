@@ -213,7 +213,7 @@ async def test_viewer_cannot_write_or_read_after_revocation(client):
 async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db):
     from datetime import date
 
-    from app.domains.comments.service import create_telegram_attachment
+    from app.domains.comments.service import create_detached_attachment
     from app.domains.health.attachments import claim_attachments
     from app.domains.health.models import HealthOccurrence, MenstrualCycle
 
@@ -237,7 +237,7 @@ async def test_shared_health_hides_excluded_occurrence_and_brief_data(client, db
     occurrence.source_journal_id = "private-journal"
     occurrence.source_suggestion_id = "private-suggestion"
     occurrence.source_excerpt = "private journal excerpt"
-    attachment = await create_telegram_attachment(
+    attachment = await create_detached_attachment(
         db,
         owner["user"]["id"],
         gcs_object="users/owner/private.jpg",

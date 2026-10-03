@@ -17,7 +17,7 @@ client cache.
 
 ## Model and invariants
 
-- `TaskComment` stores `task_id`, `user_id`, nullable `body`, `source` (`web | telegram_reply | telegram_ai`), optional `source_message_id`, and `ai_confidence`.
+- `TaskComment` stores `task_id`, `user_id`, nullable `body`, `source` (`web | ai`, plus legacy `telegram_reply | telegram_ai` rows), optional `source_message_id`, and `ai_confidence`.
 - A comment must have a body **or** at least one attachment (`ValueError` otherwise).
 - `CommentAttachment.comment_id` is nullable: rows are created detached, then claimed by a comment. `uploaded` marks bytes present in GCS.
 - Attaching requires the attachment to belong to the same user, have `comment_id IS NULL`, and not be claimed by a health occurrence (`HealthOccurrenceAttachment`).
@@ -34,10 +34,10 @@ client cache.
 
 ## Behavior and gotchas
 
-- All bytes flow browser/Telegram ↔ GCS via short-lived signed URLs; the FastAPI process never holds image data.
+- All bytes flow browser/caller ↔ GCS via short-lived signed URLs; the FastAPI process never holds image data.
 - `storage.py` signs locally with key-file credentials, but on GCE metadata credentials routes signing through the IAM `signBlob` API (`service_account_email` + `access_token`).
-- `create_comment` is also called by the task action materializer (default source `telegram_ai`); `create_telegram_attachment` lets the Telegram photo-ingest pipeline create already-uploaded detached rows.
-- Every persisted comment/attachment write (comment create/update/delete, attachment register/finalize, Telegram attachment create) declares `EffectResource.comments`.
+- `create_comment` is also called by the task action materializer (default source `ai`); `create_detached_attachment` creates already-uploaded detached rows for callers that have the bytes in GCS.
+- Every persisted comment/attachment write (comment create/update/delete, attachment register/finalize, detached attachment create) declares `EffectResource.comments`.
 
 ## Frontend
 

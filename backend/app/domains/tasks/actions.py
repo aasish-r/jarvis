@@ -89,7 +89,7 @@ async def _handle_comment(db, user_id, task_id, payload):
         user_id,
         task_id,
         body=payload.get("body"),
-        source=payload.get("source", "telegram_ai"),
+        source=payload.get("source", "ai"),
         attachment_ids=payload.get("attachment_ids", []) or [],
         source_message_id=payload.get("source_message_id"),
         ai_confidence=payload.get("ai_confidence"),

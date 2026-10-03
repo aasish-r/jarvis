@@ -69,17 +69,6 @@
       "state": ["sleep_log_in_db", "mental_log_in_db"]
     }
   },
-  "telegram": {
-    "domains": ["telegram"],
-    "files": ["backend/app/domains/telegram/"],
-    "endpoints": ["/webhook/telegram"],
-    "ui_paths": [],
-    "checks": {
-      "api": ["webhook_accepts_update", "extraction_triggered", "reply_sent"],
-      "ui": [],
-      "state": ["input_source_created", "audit_log_entry"]
-    }
-  },
   "journal": {
     "domains": ["journal"],
     "files": ["backend/app/domains/journal/", "frontend/src/pages/Journal"],

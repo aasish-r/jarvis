@@ -1,10 +1,9 @@
 """One model-parameterized store for staged pending actions.
 
-Both the Conversation's destructive confirmations and the Telegram
-pending-action flow stage a row and then need the same atomic consume gate:
-delete the row and return it only if it is still unexpired, so exactly one
+A destructive confirmation stages a row and then needs the same atomic consume
+gate: delete the row and return it only if it is still unexpired, so exactly one
 caller wins. ``PendingStore`` owns that lifecycle for whichever model a domain
-passes in, so neither caller restates create/get/get_active/delete/consume.
+passes in, so no caller restates create/get/get_active/delete/consume.
 """
 
 from datetime import UTC, datetime, timedelta

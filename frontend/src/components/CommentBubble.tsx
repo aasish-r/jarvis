@@ -19,6 +19,7 @@ function relativeTime(iso: string): string {
 
 const SOURCE_LABEL: Record<Comment["source"], string> = {
   web: "web",
+  ai: "ai",
   telegram_reply: "telegram",
   telegram_ai: "telegram (ai)",
 };

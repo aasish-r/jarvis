@@ -293,7 +293,7 @@ async def test_incomplete_low_confidence_task_action_is_not_staged(db, sample_us
 
     source = InputSource(
         user_id=sample_user.id,
-        type="telegram",
+        type="journal",
         content="Finished it",
         date=date(2026, 9, 3),
     )
@@ -415,7 +415,7 @@ async def test_task_action_uses_shared_confidence_threshold(db, sample_user, fak
     task = Task(user_id=sample_user.id, title="Finish report", status="confirmed")
     source = InputSource(
         user_id=sample_user.id,
-        type="telegram",
+        type="journal",
         content="Finished the report",
         date=date(2026, 9, 3),
     )

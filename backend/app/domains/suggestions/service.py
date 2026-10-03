@@ -120,14 +120,6 @@ async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Sugge
     write_effect(EffectResource.suggestions)
     logger.info("Suggestion created id=%s type=%s user=%s", suggestion.id, suggestion.type, user_id)
 
-    # Push to Telegram (best-effort, non-blocking)
-    try:
-        from app.domains.telegram.outbound import notify_new_suggestion
-
-        await notify_new_suggestion(db, suggestion)
-    except Exception:
-        logger.warning("Telegram notification failed suggestion=%s", suggestion.id, exc_info=True)
-
     return suggestion
 
 
@@ -675,7 +667,7 @@ async def materialize_task_action_high_conf(
             auto_applied=True,
             payload={
                 "body": parsed.get("body"),
-                "source": "telegram_ai",
+                "source": "ai",
                 "ai_confidence": confidence,
                 "attachment_ids": parsed.get("attachment_ids", []) or [],
                 "skip_reason": parsed.get("skip_reason"),

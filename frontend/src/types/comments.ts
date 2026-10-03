@@ -10,7 +10,7 @@ export interface Comment {
   id: string;
   task_id: string;
   body: string | null;
-  source: "web" | "telegram_reply" | "telegram_ai";
+  source: "web" | "ai" | "telegram_reply" | "telegram_ai";
   ai_confidence: number | null;
   created_at: string;
   updated_at: string;

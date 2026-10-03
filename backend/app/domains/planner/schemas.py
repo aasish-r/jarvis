@@ -109,6 +109,7 @@ class TimeBlockOut(BaseModel):
     ends_at: datetime | None
     block_type: Literal["task", "focus", "break", "personal", "meeting"]
     life_area: LifeArea
+    # "telegram" is retained for historical rows only; no new slot is written with it.
     source: Literal["manual", "ai", "telegram"]
     status: SessionStatus
     snooze_count: int
@@ -183,7 +184,7 @@ class SlotCreateRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     block_type: Literal["task", "focus", "break", "personal", "meeting"]
     life_area: LifeArea | None = None
-    source: Literal["manual", "ai", "telegram"] = "manual"
+    source: Literal["manual", "ai"] = "manual"
     starts_at: datetime
     ends_at: datetime
     effort_category: (

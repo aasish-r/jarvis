@@ -44,11 +44,6 @@ TRANSPORT_EXEMPT: dict[str, str] = {
         "'trust' (which declares their domain effects), and there is no "
         "'conversation' EffectResource for /clear to declare"
     ),
-    "telegram": (
-        "webhook adapter: its writes delegate to journal/tasks/suggestions "
-        "services, which declare those effects; its response goes to Telegram, "
-        "not to a Jarvis client that reconciles a cache"
-    ),
 }
 
 
