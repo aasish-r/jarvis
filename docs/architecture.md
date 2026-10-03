@@ -38,7 +38,7 @@ Async work (notifications, scheduled extractions) runs on the in-process schedul
 - **Routing** — `capabilities/routing.py::CapabilityRouter` deterministically exposes only the namespaces a turn needs, from capability-name tokens and the curated `route_tokens` metadata; `always_available` capabilities survive subsetting, and an unmatched turn falls back to the full catalog. One agent, not a specialist swarm (ADR-0002).
 - **Trust spine** — `backend/app/ai/trust.py::execute`. `read` runs freely; `write` auto-applies and, when it declares an `UndoSpec`, records an undoable `AssistantAction`; `destructive` always stages a `PendingAction` for explicit approval and records an undo when it declares one (ADR-0026). Undo captures and restores flow through the generated snapshot seam (`ai/serialization.py`, ADR-0009). Every mutating call is audited (`ai/audit.py`).
 - **Turn endpoint** — `POST /api/conversation/turn` → `stream_turn`, persisting the user message, streaming the model, executing capabilities, then persisting the assistant message. SSE event types: `thinking`, `token`, `reset`, `view`, `confirmation`, `data_changed`, `error`, `done`. The frontend consumes SSE with a raw `fetch` reader (`frontend/src/api/conversation.ts`) so it can send the Bearer token; `EventSource` is not used.
-- **Persistence** — `domains/conversation/models.py`: `conversations` (one active per user via a partial unique index) and `messages` (role, content, `view_references`). Pending/undo state lives in `domains/assistant_actions/models.py` (`pending_actions`, `assistant_actions`); both the Conversation's confirmations and Telegram's pending flow share the model-parameterized `PendingStore` (`core/pending.py`, ADR-0022).
+- **Persistence** — `domains/conversation/models.py`: `conversations` (one active per user via a partial unique index) and `messages` (role, content, `view_references`). Pending/undo state lives in `domains/assistant_actions/models.py` (`pending_actions`, `assistant_actions`) via the model-parameterized `PendingStore` (`core/pending.py`, ADR-0022).
 - **Approval / undo / view actions** — `/pending-actions/{id}/approve|reject`, `/actions/{id}/undo`, and `/actions/invoke` (an allowlist for actions a rendered View Component may trigger).
 
 The Conversation **bypasses the extraction pipeline** (ADR-0004): it calls typed Capabilities directly and never writes `input_sources`.
@@ -58,7 +58,7 @@ Write endpoints declare the resources they made stale through one typed seam: `E
 
 The backend is 31 vertical slices under `backend/app/domains/`, each with its own models, service, router, and schemas:
 
-`assistant_actions`, `audit`, `comments`, `conversation`, `daily_reflections`, `events`, `fitness`, `foods`, `gcal`, `goals`, `guidelines`, `health`, `health_connect`, `journal`, `learnings`, `limitations`, `mental`, `monthly_reflections`, `notes`, `notifications`, `nutrition`, `planner`, `profiles`, `progress`, `settings`, `sleep`, `suggestions`, `tasks`, `telegram`, `weekly_summaries`, `wellbeing`.
+`assistant_actions`, `audit`, `comments`, `conversation`, `daily_reflections`, `events`, `fitness`, `foods`, `gcal`, `goals`, `guidelines`, `health`, `health_connect`, `journal`, `learnings`, `limitations`, `mental`, `monthly_reflections`, `notes`, `notifications`, `nutrition`, `planner`, `profiles`, `progress`, `settings`, `sleep`, `suggestions`, `tasks`, `weekly_summaries`, `wellbeing`.
 
 The data layer is **60+ user-scoped tables** built by **Alembic migrations** (`backend/alembic/versions/`). User-owned rows share one model base: `OwnedBase` (UUID `id`, `user_id` FK, `created_at`) plus `TimestampMixin` (`updated_at`) in `backend/app/core/models.py` (ADR-0011). Cross-cutting infrastructure lives in `backend/app/core/`:
 
@@ -99,7 +99,7 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 | Widget routes | `widgets/registry.py` — `WidgetDef`; the router mounts one route per registration | 0016 |
 | Cross-domain reads | `core/cross_domain_reads.py` | 0020 |
 | Owned-resource routers | `core/resource_router.py::owned_resource_router` over `core/owner_scoped.py` | 0021 |
-| Pending actions | `core/pending.py::PendingStore` (Conversation + Telegram) | 0022 |
+| Pending actions | `core/pending.py::PendingStore` (Conversation) | 0022 |
 | Typed query keys | `frontend/src/lib/queryKeys.ts`; `lib/effects.ts` maps resources to those keys | 0005 amendment |
 | Task status/presentation | `frontend/src/lib/taskStatus.ts` + `taskPresentation.ts` (single source for the four task renderers) | — |
 | React Query task board | `frontend/src/hooks/useBoardTasks.ts` — `useQuery(queryKeys.tasks.board())`; refreshed only by the `tasks` effect | 0005 |
@@ -110,13 +110,12 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 | --- | --- | --- |
 | Conversation (web) | Primary, shipped | `domains/conversation/`, `ai/assistant.py` |
 | Journal | Active; still uses the legacy extraction path | `domains/journal/service.py` |
-| Telegram | Active; legacy extraction path; slated to retire (ADR-0001) | `domains/telegram/inbound.py` |
 | Android wellbeing app | Shipped (App Distribution / Play AAB) | `mobile/android-wellbeing-app/` |
 | Chrome extension | Shipped (MV3, sideload) | `extension/` |
 | Health Connect (Android) | Active | `domains/health_connect/` |
-| Notifications | Active: web push + FCM + Telegram | `domains/notifications/` |
+| Notifications | Active: web push + FCM | `domains/notifications/` |
 
-`input_sources` (`core/models.py`) is a capture table for Journal and Telegram only.
+`input_sources` (`core/models.py`) is a capture table for the Journal path only.
 
 ## Deployment and CI/CD
 
@@ -129,5 +128,5 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 
 ## Legacy, being retired
 
-- The **AI Extraction Engine + `input_sources`** path serves Journal and Telegram only; new work should use Capabilities.
+- The **AI Extraction Engine + `input_sources`** path serves Journal only; new work should use Capabilities.
 - The **Companion Rail** (`frontend/src/widgets/`, `components/CompanionRail.tsx`) was deleted in the refactor (ADR-0017); the Conversation and Side Panel replaced it. Read-only aggregations survive as backend Widgets (`app/widgets/registry.py`, ADR-0016) and as View Components.

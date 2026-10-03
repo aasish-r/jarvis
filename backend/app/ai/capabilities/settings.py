@@ -60,8 +60,6 @@ def _describe_changes(data: dict[str, Any]) -> str:
             parts.extend(
                 f"{pref.replace('_', ' ')} to {_format_value(item)}" for pref, item in value.items()
             )
-        elif key == "telegram_chat_id":
-            parts.append("telegram unlinked" if value is None else f"telegram to {value}")
         else:
             parts.append(f"{label} to {_format_value(value)}")
     if not parts:
@@ -93,7 +91,6 @@ class ReadSettingsOutput(BaseModel):
     push_level: int
     enabled_widgets: list[str]
     show_planner_setup: bool
-    telegram_linked: bool
     name: str
     timezone: str
     preferences: dict
@@ -108,7 +105,6 @@ async def _run_read(context: CapabilityContext, params: BaseModel) -> Capability
         push_level=settings.push_level,
         enabled_widgets=list(settings.enabled_widgets or []),
         show_planner_setup=settings.show_planner_setup,
-        telegram_linked=bool(settings.telegram_chat_id),
         name=user.name,
         timezone=user.timezone,
         preferences=dict(user.preferences or {}),
@@ -234,48 +230,4 @@ update_settings_capability = Capability(
     output_schema=UpdateSettingsOutput,
     permission_scope=PermissionScope.write,
     run=_run_update,
-)
-
-
-class UpdateImpactfulSettingsInput(BaseModel):
-    telegram_chat_id: str | None = Field(
-        default=None,
-        description="Telegram chat id to link the integration to, or null to unlink it.",
-    )
-
-
-class UpdateImpactfulSettingsOutput(BaseModel):
-    summary: str
-    changes: dict[str, Any]
-
-
-@typed_runner(UpdateImpactfulSettingsInput)
-async def _run_update_impactful(
-    context: CapabilityContext, params: UpdateImpactfulSettingsInput
-) -> CapabilityResult:
-    data = params.model_dump(exclude_unset=True)
-    if not data:
-        raise ValueError("No impactful setting was provided.")
-    settings = await settings_service.get_or_create(context.db, context.user_id)
-    await settings_service.update_settings(context.db, settings, data)
-    output = UpdateImpactfulSettingsOutput(summary=_describe_changes(data), changes=data)
-    return CapabilityResult(output=output.model_dump(mode="json"))
-
-
-def _summarize_impactful(params: BaseModel) -> str:
-    return _describe_changes(params.model_dump(exclude_unset=True))
-
-
-update_impactful_settings_capability = Capability(
-    name="settings.update_impactful",
-    description=(
-        "Change an impactful setting that affects a connected integration, such "
-        "as linking or unlinking Telegram. This always requires the user's "
-        "confirmation before it is applied."
-    ),
-    input_schema=UpdateImpactfulSettingsInput,
-    output_schema=UpdateImpactfulSettingsOutput,
-    permission_scope=PermissionScope.destructive,
-    run=_run_update_impactful,
-    summarize=_summarize_impactful,
 )

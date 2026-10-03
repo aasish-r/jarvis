@@ -91,17 +91,6 @@ async def dispatch_due(db: AsyncSession) -> None:
                 ],
                 return_exceptions=True,
             )
-            from app.domains.telegram.outbound import notify_notification
-
-            telegram_sent = False
-            if notification.kind in {"weekly_reflection_ready", "next_day_plan"}:
-                telegram_sent = await notify_notification(
-                    db,
-                    notification.user_id,
-                    notification.payload["title"],
-                    notification.payload["body"],
-                )
-
             stale_ids = [
                 channel.id
                 for channel, result in zip(channels, results, strict=False)
@@ -112,9 +101,7 @@ async def dispatch_due(db: AsyncSession) -> None:
                     delete(NotificationChannel).where(NotificationChannel.id.in_(stale_ids))
                 )
 
-            notification.status = (
-                "sent" if telegram_sent or any(result is True for result in results) else "failed"
-            )
+            notification.status = "sent" if any(result is True for result in results) else "failed"
             notification.sent_at = now
             await db.flush()
         except Exception:

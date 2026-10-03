@@ -20,7 +20,5 @@ def test_task_action_comment_with_attachments():
         target_confidence=0.4,
         candidate_task_ids=["t1", "t2"],
         body="budget is 10k",
-        attachment_telegram_file_ids=["AAAA"],
     )
     assert a.body == "budget is 10k"
-    assert a.attachment_telegram_file_ids == ["AAAA"]

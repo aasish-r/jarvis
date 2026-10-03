@@ -120,7 +120,6 @@ NAMESPACE_ROUTING_KEYWORDS: dict[str, frozenset[str]] = {
             "preferences",
             "setting",
             "settings",
-            "telegram",
             "timezone",
             "widgets",
         }

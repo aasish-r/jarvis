@@ -74,7 +74,7 @@ _SESSION_FEEDBACK_NON_RESTORABLE = frozenset({"time_block_id", "learning_id"})
 BlockType = Literal["task", "focus", "break", "personal", "meeting"]
 LifeArea = Literal["work", "personal"]
 EffortCategory = Literal["deep_work", "errand", "admin", "creative", "social", "exercise"]
-SlotSource = Literal["manual", "ai", "telegram"]
+SlotSource = Literal["manual", "ai"]
 
 
 class PlanDayInput(BaseModel):

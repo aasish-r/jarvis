@@ -23,9 +23,6 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     log_level: str = "INFO"
     goal_slippage_window_days: int = 14
-    telegram_bot_token: str = ""
-    telegram_bot_username: str = ""
-    telegram_webhook_secret: str = ""
     usda_api_key: str = ""
     gcs_comments_bucket: str = ""
     vapid_public_key: str = ""

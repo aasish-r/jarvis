@@ -211,7 +211,6 @@ class TaskAction(BaseModel):
     target_confidence: float = 0.0
     candidate_task_ids: list[str] = []
     body: str | None = None
-    attachment_telegram_file_ids: list[str] = []
     skip_reason: str | None = None
     defer_until: date | None = None
     defer_reason: str | None = None

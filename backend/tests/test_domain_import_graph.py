@@ -2,8 +2,8 @@
 
 P2-C1 removed the direct back-edges for four pairs; a pair being "acyclic" here
 means **neither member imports the other directly** (the original shape was a
-mutual import). It does not mean the whole graph is acyclic: those pairs still
-sit inside one larger transitive cycle, and full-graph acyclicity is not yet
+mutual import). It does not mean the whole graph is acyclic: the pairs still sit
+inside larger transitive cycles, and full-graph acyclicity is not yet
 achievable. So the second test pins the remaining strongly connected components
 to the documented set — a *new* cycle (or a newly broken one) fails and must be
 reviewed deliberately.
@@ -23,28 +23,14 @@ CYCLE_PAIRS = (
     ("health", "suggestions"),
 )
 
-# The one remaining cycle group. It is a single transitive blob rather than the
-# four original pairs because the pairs were only broken at the direct-edge
-# level; every member reaches every other through the services they share. When
-# a later pass dissolves it, update this constant on purpose.
+# The remaining cycle groups. They shrank when the Telegram rail was retired:
+# telegram had been the hub that tied journal/notifications/settings/suggestions
+# into one transitive blob with the rest. When a later pass dissolves one,
+# update this constant on purpose.
 KNOWN_CYCLE_GROUPS = (
-    frozenset(
-        {
-            "comments",
-            "fitness",
-            "goals",
-            "health",
-            "health_connect",
-            "journal",
-            "mental",
-            "notifications",
-            "planner",
-            "settings",
-            "suggestions",
-            "tasks",
-            "telegram",
-        }
-    ),
+    frozenset({"comments", "goals", "health", "tasks"}),
+    frozenset({"fitness", "health_connect"}),
+    frozenset({"mental", "planner"}),
 )
 
 

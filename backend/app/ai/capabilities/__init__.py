@@ -73,7 +73,6 @@ from app.ai.capabilities.routing import CapabilityRouter, RoutingDecision
 from app.ai.capabilities.routing_keywords import with_route_tokens
 from app.ai.capabilities.settings import (
     read_settings_capability,
-    update_impactful_settings_capability,
     update_settings_capability,
 )
 from app.ai.capabilities.sleep import (
@@ -192,7 +191,6 @@ def build_default_registry() -> CapabilityRegistry:
         delete_note_list_capability,
         read_settings_capability,
         update_settings_capability,
-        update_impactful_settings_capability,
         show_view_capability,
         report_limitation_capability,
         log_workout_capability,

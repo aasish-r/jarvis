@@ -509,12 +509,12 @@ async def test_single_delete_confirmation_lists_the_task(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_previewless_destructive_confirmation_carries_no_items(db, sample_user):
-    # settings.update_impactful stages without a previewer: the additive field
+    # sleep.delete_log stages without a previewer: the additive field
     # must still be present and empty, so the card renders as before.
     events = await _turn(
         db,
         sample_user.id,
-        ToolCallingLLM("settings__update_impactful", {"telegram_chat_id": "999"}),
+        ToolCallingLLM("sleep__delete_log", {"log_id": "nonexistent"}),
     )
 
     confirmation = next(e for e in events if e.type == "confirmation")

@@ -2,7 +2,6 @@ import { GoogleCalendarPanel } from "../components/GoogleCalendarPanel";
 import { NotificationsPanel } from "../components/NotificationsPanel";
 import { OAuthCallbackToast } from "../components/OAuthCallbackToast";
 import { ProfileForm } from "../components/ProfileForm";
-import { TelegramLink } from "../components/TelegramLink";
 import { WellbeingPanel } from "../components/WellbeingPanel";
 
 export default function Settings() {
@@ -12,7 +11,6 @@ export default function Settings() {
       <h1 className="font-serif text-2xl text-text-primary mb-8">Settings</h1>
       <ProfileForm />
       <NotificationsPanel />
-      <TelegramLink />
       <WellbeingPanel />
       <GoogleCalendarPanel />
     </div>

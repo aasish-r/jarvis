@@ -177,7 +177,7 @@ async def finalize_attachment(
     return a
 
 
-async def create_telegram_attachment(
+async def create_detached_attachment(
     db: AsyncSession,
     user_id: str,
     *,
@@ -186,11 +186,11 @@ async def create_telegram_attachment(
     mime_type: str,
     size_bytes: int,
 ) -> CommentAttachment:
-    """Create a CommentAttachment row for a Telegram-ingested photo.
+    """Create an uploaded CommentAttachment row not yet attached to a comment.
 
-    Used by the Telegram photo-ingest pipeline. The attachment is created
-    detached (comment_id=None) and marked uploaded — bytes are already in GCS
-    by the time this is called.
+    The attachment is created detached (comment_id=None) and marked uploaded —
+    bytes are already in GCS by the time this is called. Callers may pass a
+    pre-generated ``id`` so an external object path matches the row.
     """
     kwargs = {} if id is None else {"id": id}
     a = CommentAttachment(
