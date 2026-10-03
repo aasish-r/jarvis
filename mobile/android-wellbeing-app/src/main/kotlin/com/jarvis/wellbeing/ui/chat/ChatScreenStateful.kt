@@ -30,6 +30,10 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         onSend = viewModel::send,
         onStop = viewModel::stop,
         onRetry = viewModel::retry,
+        onOpenBell = viewModel::openBell,
+        onCloseBell = viewModel::closeBell,
+        onApproveSuggestion = viewModel::approveSuggestion,
+        onDismissSuggestion = viewModel::dismissSuggestion,
         modifier = modifier,
     )
 }

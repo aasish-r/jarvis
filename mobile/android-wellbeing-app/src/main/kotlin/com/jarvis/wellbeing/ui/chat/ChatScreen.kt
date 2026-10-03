@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.jarvis.wellbeing.R
 import com.jarvis.wellbeing.data.conversation.ChatMessage
 import com.jarvis.wellbeing.data.conversation.ChatUiState
+import com.jarvis.wellbeing.ui.bell.BellAffordance
+import com.jarvis.wellbeing.ui.bell.PendingSuggestionsSheet
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.DangerBg
 import com.jarvis.wellbeing.ui.theme.JarvisPill
@@ -71,11 +73,16 @@ fun ChatScreen(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onRetry: () -> Unit,
+    onOpenBell: () -> Unit = {},
+    onCloseBell: () -> Unit = {},
+    onApproveSuggestion: (String) -> Unit = {},
+    onDismissSuggestion: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalJarvisTokens.current
     val listState = rememberLazyListState()
     val streaming = uiState.streamingText
+    val nowMillis = System.currentTimeMillis()
 
     // Follow the tail as the reply grows; keyed on the visible text length so a
     // new batch scrolls into view.
@@ -92,6 +99,10 @@ fun ChatScreen(
             .imePadding()
             .testTag("screen_chat"),
     ) {
+        ChatHeader(
+            badge = uiState.badge,
+            onBellClick = onOpenBell,
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -125,6 +136,37 @@ fun ChatScreen(
             onSend = onSend,
             onStop = onStop,
         )
+    }
+
+    if (uiState.bellOpen) {
+        PendingSuggestionsSheet(
+            suggestions = uiState.pendingSuggestions,
+            nowMillis = nowMillis,
+            resolving = uiState.resolving,
+            onApprove = onApproveSuggestion,
+            onDismiss = onDismissSuggestion,
+            onClose = onCloseBell,
+        )
+    }
+}
+
+/** The chat header: the Jarvis wordmark and the bell with its count (mockup C3). */
+@Composable
+private fun ChatHeader(badge: String?, onBellClick: () -> Unit) {
+    val tokens = LocalJarvisTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "Jarvis",
+            style = MaterialTheme.typography.headlineMedium,
+            color = tokens.textPrimary,
+        )
+        BellAffordance(badge = badge, onClick = onBellClick)
     }
 }
 
