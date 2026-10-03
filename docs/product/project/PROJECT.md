@@ -1,8 +1,10 @@
 # Jarvis — AI Life Coach
 
+> **Point-in-time snapshot (content last updated 2026-09-16; banner added 2026-10-04).** This document predates the retirement of the Telegram rail (see [ADR-0032](../../adr/0032-retire-telegram-rail.md)) and later surface changes. Current requirements and milestone state live on the [GitHub issue tracker](https://github.com/aasish-r/jarvis/issues); treat everything below as historical context.
+
 ## What This Is
 
-A personal AI life coach that captures life data across many domains (tasks, fitness, nutrition, sleep, mental wellbeing, journaling, browser attention) from many surfaces (web app, Telegram bot, Chrome extension), grounds an extraction-engine LLM in real context, and reflects it back through dashboards, daily narration, and weekly summaries.
+A personal AI life coach that captures life data across many domains (tasks, fitness, nutrition, sleep, mental wellbeing, journaling, browser attention) from many surfaces (web app, Android app, Chrome extension), grounds an extraction-engine LLM in real context, and reflects it back through dashboards, daily narration, and weekly summaries.
 
 Single-user system. Backend = Python/FastAPI + SQLite. Frontend = React/Vite/TypeScript + Tailwind. AI = LiteLLM. UI design language is locked to paper.design tokens via the Paper MCP.
 
@@ -20,13 +22,13 @@ The user can see *why* their day went the way it did — across food, training, 
 
 **Codebase:** ~65k LOC (41k Python + 24k TypeScript + Chrome extension)
 **Stack:** FastAPI, SQLAlchemy async, SQLite, React 19, Vite 8, Tailwind 4, LiteLLM, Chrome MV3
-**Surfaces today:** web app (login → today/tasks/fitness/journal/progress/weekly/settings/guidelines/planner), Telegram bot (extraction-driven), Chrome extension (browser attention)
+**Surfaces today:** web app (login → today/tasks/fitness/journal/progress/weekly/settings/guidelines/planner), Android app (Conversation + typed Capabilities; replaces the retired Telegram rail), Chrome extension (browser attention)
 
 **Domains in backend:**
 - `goals/` — goal tracking
 - `tasks/` — priority-based task management
-- `fitness/` — workouts, weight, PRs (Telegram capture)
-- `nutrition/` — meals, water, food library, portion math (Telegram capture)
+- `fitness/` — workouts, weight, PRs (Android app capture)
+- `nutrition/` — meals, water, food library, portion math (Android app capture)
 - `sleep/` — sleep/wake, quality
 - `mental/` — `mental_fitness_logs` table with mood, energy, flow, session_type — **no dedicated UI yet**
 - `events/` — generic JSON event stream
@@ -36,15 +38,13 @@ The user can see *why* their day went the way it did — across food, training, 
 - `audit/` — AI audit logs
 - `weekly_summaries/` — composite weekly view
 
-**Frontend pages:** Today, Tasks, Fitness, Journal, Progress, WeeklySummary, Settings, Goals, Guidelines, Planner — **no Mental page**.
+**Frontend pages:** Today, Tasks, Fitness, Mental Health, Journal, Progress, WeeklySummary, Settings, Goals, Guidelines, Planner.
 
 ## Next Milestone Goals
 
 **Candidates for next milestone:**
 
-- Telegram Day-Replan (deferred Phase 12) — triage layer + slot-action dispatcher
 - Execution loop — slot notifications, end-of-slot check-in, cron infra, daily retro
-- Mental wellbeing surface — dedicated page for mood/energy/flow + cross-domain impact analysis
 - Guideline/rule design rethink — current model may be too limiting
 
 **Workflow for starting next milestone:** use `superpowers:brainstorming` to explore, then `superpowers:writing-plans` to draft per-phase plans.
@@ -93,18 +93,18 @@ The user can see *why* their day went the way it did — across food, training, 
 
 - Site blocking during focus blocks — would trigger extraction of `wellbeing` into a separate service (deferred to v4-equivalent)
 - Cross-browser support (Firefox/Safari/Arc) for the wellbeing extension
-- Mobile app — web + Telegram is the surface set
+- Mobile app — at the time of writing deferred; the Android app has since landed (ADR-0028) and now covers the Telegram domains (ADR-0032)
 - Shared/multi-user data — single-user app, every query scoped by `user_id`
 - Real-time event push from extension — 15-min batch is the intentional choice
 - Text-box correction parsing for nutrition — UI-only corrections (more reliable than NLP)
 
 ## Context
 
-- **Surfaces are heterogeneous, data is unified.** Web app, Telegram bot, Chrome extension all feed the same `input_sources` + domain models. AI extraction sits above all domains and runs the same way regardless of surface.
+- **Surfaces are heterogeneous, data is unified.** Web app, Android app, Chrome extension all feed the same `input_sources` + domain models. AI extraction sits above all domains and runs the same way regardless of surface.
 - **AI behavior is grounded, not vibe-based.** Every "reflection"-style output (narration, journal prompts, weekly summary, extraction system-prompt blocks) reads from real domain data. New surfaces should follow this pattern.
 - **`paper.design` is the source of truth for UI.** All Jarvis-side surfaces conform to its tokens, type scale, spacing, and component idioms. Use Paper MCP (`mcp__plugin_paper-desktop_paper__*`) to confirm before writing UI code. The Chrome extension popup is an explicit exception (lives in browser chrome).
 - **Domain isolation is hard.** Domains can read each other but never write across boundaries. AI layer reads via service functions, never directly joins domain tables.
-- **Mental domain has data shape but no surface.** `mental_fitness_logs` has mood/energy/flow/session_type fields and is wired to `input_sources`, but there's no dedicated page. This is the most obvious next-milestone gap given the wellbeing sensor now exists.
+- **Mental domain gained a surface.** `mental_fitness_logs` has mood/energy/flow/session_type fields and is wired to `input_sources`; a dedicated `/mental-health` page now exists. At the time of writing this was flagged as the most obvious next-milestone gap.
 
 ## Constraints
 
@@ -115,8 +115,7 @@ The user can see *why* their day went the way it did — across food, training, 
 - **Extraction integration**: Cross-domain reads from the AI layer use late-binding imports (see `extraction.py:79-86`)
 - **Wellbeing reads**: Anything reading wellbeing data goes through `wellbeing.summary()` only — preserves the future-extraction boundary
 - **UI design**: paper.design via Paper MCP — confirm tokens before coding new surfaces
-- **Telegram capture**: Inbound messages route through `domains/telegram/router.py` → extraction engine → auto-commit; mirror this pattern for any new capture surface
-- **Telegram outbound**: Bell notifications mirror to Telegram automatically; new domains opting in should respect this
+- **Capture surfaces**: The Telegram rail was retired end-to-end (ADR-0032). Journal capture still routes through the generic `ExtractionEngine` + `input_sources`; the Android app uses the Conversation + typed Capabilities
 
 ## Key Decisions
 
@@ -146,9 +145,7 @@ The user can see *why* their day went the way it did — across food, training, 
 
 ## Seeds for Next Milestone
 
-- **Mental wellbeing surface** — `mental_fitness_logs` exists but has no page; user wants a dedicated Mental page that shows mood, meditations, mood-impact of yoga/walks/workouts, and integrates wellbeing-domain attention data
 - **Bidirectional journal-mood loop** — extract mood from journal text; surface attention data inside journal reflection
-- **Telegram mental capture** — physical (fitness/nutrition) is captured via Telegram today; mental should mirror that surface
 - **Cross-domain mood-impact analysis** — show how a yoga session / walk / workout shifted mood/energy on the same day
 - Remember/re-log previous meals ("had yesterday's salad")
 - JetBrains Mono font token fix (cosmetic)
