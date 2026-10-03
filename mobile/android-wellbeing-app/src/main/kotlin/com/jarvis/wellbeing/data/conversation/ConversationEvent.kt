@@ -5,9 +5,9 @@ package com.jarvis.wellbeing.data.conversation
  * server's `AssistantEvent` types (`backend/app/ai/assistant.py`) and the
  * frontend's `ConversationEvent` union.
  *
- * This first slice only needs the text-bearing events (`thinking | token |
- * reset | done | error`) plus `data_changed`; the `view` / `confirmation`
- * events are parsed but rendered in a later ticket (#126).
+ * The text-bearing events (`thinking | token | reset | done | error`) drive
+ * the live reply; `view` / `confirmation` carry the full View Component so the
+ * core three render natively and the rest fall back (ADR-0030, #127).
  */
 sealed interface ConversationEvent {
     /** The server is about to answer; shown as "Thinking…". */
@@ -19,11 +19,18 @@ sealed interface ConversationEvent {
     /** The server retracted the streamed reply and is re-answering. */
     data object Reset : ConversationEvent
 
-    /** A View Component reference; ignored by the text-only slice. */
-    data class View(val componentId: String) : ConversationEvent
+    /** A View Component the turn rendered, with its params. */
+    data class View(val component: ViewComponent) : ConversationEvent
 
-    /** A confirmation View Component; ignored by the text-only slice. */
-    data class Confirmation(val componentId: String, val pendingActionId: String) : ConversationEvent
+    /**
+     * A confirmation View Component. `pendingActionId` is also carried inside
+     * the component's params, but the event keeps it explicit because it is the
+     * id the approve/reject calls need.
+     */
+    data class Confirmation(
+        val component: ViewComponent,
+        val pendingActionId: String,
+    ) : ConversationEvent
 
     /** Resource effects the turn declared; Android has no cache to invalidate yet. */
     data class DataChanged(val effects: List<String>) : ConversationEvent

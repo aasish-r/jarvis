@@ -56,6 +56,7 @@ import com.jarvis.wellbeing.data.conversation.ChatMessage
 import com.jarvis.wellbeing.data.conversation.ChatUiState
 import com.jarvis.wellbeing.data.conversation.ConversationAction
 import com.jarvis.wellbeing.data.conversation.TranscriptFormat
+import com.jarvis.wellbeing.data.conversation.ViewComponent
 import com.jarvis.wellbeing.ui.bell.BellAffordance
 import com.jarvis.wellbeing.ui.bell.PendingSuggestionsSheet
 import com.jarvis.wellbeing.ui.theme.AccentGoldDark
@@ -64,7 +65,10 @@ import com.jarvis.wellbeing.ui.theme.DangerBg
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import com.jarvis.wellbeing.ui.theme.TextOncardDark
+import com.jarvis.wellbeing.ui.viewcomponent.ViewComponentActions
+import com.jarvis.wellbeing.ui.viewcomponent.ViewComponentHost
 import java.time.OffsetDateTime
+import org.json.JSONObject
 
 /**
  * Chat is home (mockup A1/B1/B2): a transcript that streams the assistant reply
@@ -85,12 +89,29 @@ fun ChatScreen(
     onDismissSuggestion: (String) -> Unit = {},
     onUndoAction: (String) -> Unit = {},
     onSendPrompt: (String) -> Unit = {},
+    onCompleteTask: (componentId: String, taskId: String) -> Unit = { _, _ -> },
+    onOpenToday: () -> Unit = {},
+    onAcceptPlanBlock: (componentId: String, messageId: String, index: Int, params: JSONObject) -> Unit =
+        { _, _, _, _ -> },
+    onRejectPlanBlock: (messageId: String, index: Int) -> Unit = { _, _ -> },
+    onApproveConfirmation: (String) -> Unit = {},
+    onCancelConfirmation: (String) -> Unit = {},
+    onOpenWebApp: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalJarvisTokens.current
     val listState = rememberLazyListState()
     val streaming = uiState.streamingText
     val nowMillis = System.currentTimeMillis()
+    val viewActions = ViewComponentActions(
+        onCompleteTask = onCompleteTask,
+        onOpenToday = onOpenToday,
+        onAcceptPlanBlock = onAcceptPlanBlock,
+        onRejectPlanBlock = onRejectPlanBlock,
+        onApproveConfirmation = onApproveConfirmation,
+        onCancelConfirmation = onCancelConfirmation,
+        onOpenWebApp = onOpenWebApp,
+    )
 
     // Follow the tail as the reply grows; keyed on the visible text length so a
     // new batch scrolls into view.
@@ -131,12 +152,20 @@ fun ChatScreen(
                 MessageBubble(
                     message = row.message,
                     undoingActionId = uiState.undoingActionId,
+                    uiState = uiState,
+                    actions = viewActions,
                     onUndo = onUndoAction,
                 )
             }
             if (streaming != null || uiState.thinking) {
                 item(key = "live") {
-                    StreamingBubble(text = streaming.orEmpty(), thinking = uiState.thinking)
+                    StreamingBubble(
+                        text = streaming.orEmpty(),
+                        thinking = uiState.thinking,
+                        views = uiState.streamingViews,
+                        uiState = uiState,
+                        actions = viewActions,
+                    )
                 }
             }
         }
@@ -330,6 +359,8 @@ private val AssistantBubbleShape = RoundedCornerShape(
 private fun MessageBubble(
     message: ChatMessage,
     undoingActionId: String?,
+    uiState: ChatUiState,
+    actions: ViewComponentActions,
     onUndo: (String) -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
@@ -355,6 +386,23 @@ private fun MessageBubble(
                 )
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         )
+        // View Components sit under the assistant bubble (mockup A1/B4/B5):
+        // the core three natively, everything else as a quiet fallback card.
+        if (!user && message.viewComponents.isNotEmpty()) {
+            Column(
+                modifier = Modifier.padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                message.viewComponents.forEach { component ->
+                    ViewComponentHost(
+                        component = component,
+                        messageId = message.id,
+                        uiState = uiState,
+                        actions = actions,
+                    )
+                }
+            }
+        }
         // Actions sit under the assistant bubble: a working undo chip for a
         // reversible write, a quiet applied status otherwise (mockup A1/B3).
         if (message.actions.isNotEmpty()) {
@@ -452,7 +500,13 @@ private fun PromptRow(
  * the batch text with a blinking gold caret (mockup B2).
  */
 @Composable
-private fun StreamingBubble(text: String, thinking: Boolean) {
+private fun StreamingBubble(
+    text: String,
+    thinking: Boolean,
+    views: List<ViewComponent>,
+    uiState: ChatUiState,
+    actions: ViewComponentActions,
+) {
     val tokens = LocalJarvisTokens.current
     val caretVisible by rememberInfiniteTransition(label = "caret").animateFloat(
         initialValue = 1f,
@@ -463,7 +517,10 @@ private fun StreamingBubble(text: String, thinking: Boolean) {
         ),
         label = "caretAlpha",
     )
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
+    ) {
         Box(
             modifier = Modifier
                 .widthIn(max = 320.dp)
@@ -496,6 +553,25 @@ private fun StreamingBubble(text: String, thinking: Boolean) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textPrimary,
                 )
+            }
+        }
+        // View Components land mid-turn (the `view` event precedes `done`), so
+        // the core cards appear beside the streaming reply (ADR-0030).
+        if (views.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                views.forEach { component ->
+                    ViewComponentHost(
+                        component = component,
+                        messageId = "live",
+                        uiState = uiState,
+                        actions = actions,
+                    )
+                }
             }
         }
     }

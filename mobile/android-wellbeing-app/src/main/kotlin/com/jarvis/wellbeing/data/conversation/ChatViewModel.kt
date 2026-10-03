@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Supplies today's planner data for the opening witness block (mockup A1/B1). */
@@ -30,6 +31,7 @@ class ChatViewModel(
     private val client: ConversationTurnSource,
     private val pendingSource: PendingSuggestionsSource? = client as? PendingSuggestionsSource,
     private val threadSource: ConversationThreadSource? = client as? ConversationThreadSource,
+    private val actionsSource: ConversationActionsSource? = client as? ConversationActionsSource,
     private val daySource: DaySource? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val now: () -> OffsetDateTime = { OffsetDateTime.now(ZoneId.systemDefault()) },
@@ -284,10 +286,25 @@ class ChatViewModel(
                 accumulator.clear()
                 _state.update { it.copy(streamingText = "") }
             }
-            is ConversationEvent.View,
-            is ConversationEvent.Confirmation,
-            is ConversationEvent.DataChanged,
-            -> Unit // View Components render in a later slice (#126 follow-up).
+            is ConversationEvent.View -> _state.update {
+                it.copy(streamingViews = it.streamingViews + event.component)
+            }
+            is ConversationEvent.Confirmation -> _state.update {
+                val id = event.pendingActionId.ifEmpty {
+                    ConfirmationPayload.from(event.component.params).pendingActionId
+                }
+                // A confirmation is also a card; append it so it renders with
+                // the reply, and record its resolving state by pending id.
+                it.copy(
+                    streamingViews = it.streamingViews + event.component,
+                    confirmations = if (id.isEmpty()) {
+                        it.confirmations
+                    } else {
+                        it.confirmations + (id to ConfirmationState.Idle)
+                    },
+                )
+            }
+            is ConversationEvent.DataChanged -> Unit // No cache to invalidate yet.
             is ConversationEvent.Done -> _state.update { it.copy(thinking = false) }
             is ConversationEvent.Error -> _state.update {
                 it.copy(error = event.message, retryMessage = null)
@@ -301,11 +318,14 @@ class ChatViewModel(
         accumulator.flush(clock())
         val text = accumulator.text
         _state.update { current ->
-            val messages = if (text.isNotEmpty()) {
+            val views = current.streamingViews
+            val hasReply = text.isNotEmpty() || views.isNotEmpty()
+            val messages = if (hasReply) {
                 current.messages + ChatMessage(
                     id = newId(),
                     role = ChatMessage.Role.Assistant,
                     text = text,
+                    viewComponents = views,
                     createdAt = now(),
                 )
             } else {
@@ -314,12 +334,160 @@ class ChatViewModel(
             current.copy(
                 messages = messages,
                 streamingText = null,
+                streamingViews = emptyList(),
                 thinking = false,
                 isStreaming = false,
                 retryMessage = null,
             )
         }
     }
+
+    /**
+     * Complete a task-list row (ADR-0030). The write goes through the owning
+     * component's `complete` action, so the same trust spine that guards the web
+     * decides whether it applies or stages a confirmation.
+     */
+    fun completeTask(componentId: String, taskId: String) {
+        val source = actionsSource ?: return
+        if (_state.value.taskRow(taskId) == TaskRowState.Completing) return
+        _state.update { it.copy(taskRows = it.taskRows + (taskId to TaskRowState.Completing)) }
+        viewModelScope.launch {
+            try {
+                val outcome = source.invokeViewAction(
+                    componentId = componentId,
+                    actionId = "complete",
+                    params = JSONObject().put("task_id", taskId),
+                )
+                applyActionOutcome(outcome, taskId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        taskRows = it.taskRows + (taskId to TaskRowState.Failed),
+                        error = t.message ?: "Couldn't complete that task",
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Accept a proposed planner block (ADR-0030): create the slot through the
+     * Planner component's `create_slot` action, then mark the block accepted.
+     * Rejecting a block is a local decision (the server logs feedback only), so
+     * [rejectPlanBlock] needs no network.
+     */
+    fun acceptPlanBlock(componentId: String, messageId: String, index: Int, params: JSONObject) {
+        val source = actionsSource ?: return
+        val key = planKey(messageId, index)
+        if (_state.value.planBlock(key) == PlanBlockState.Accepting) return
+        _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Accepting)) }
+        viewModelScope.launch {
+            try {
+                val outcome = source.invokeViewAction(
+                    componentId = componentId,
+                    actionId = "create_slot",
+                    params = params,
+                )
+                if (outcome.needsConfirmation) {
+                    applyActionOutcome(outcome, null)
+                    _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Pending)) }
+                } else {
+                    _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Accepted)) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        planBlocks = it.planBlocks + (key to PlanBlockState.Pending),
+                        error = t.message ?: "Couldn't accept that block",
+                    )
+                }
+            }
+        }
+    }
+
+    /** Reject a proposed planner block locally; nothing is written server-side. */
+    fun rejectPlanBlock(messageId: String, index: Int) {
+        val key = planKey(messageId, index)
+        _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Rejected)) }
+    }
+
+    /** Approve a staged confirmation inline (mockup B4). */
+    fun approveConfirmation(pendingActionId: String) =
+        resolveConfirmation(pendingActionId, approve = true)
+
+    /** Cancel a staged confirmation without applying it (mockup B4). */
+    fun rejectConfirmation(pendingActionId: String) =
+        resolveConfirmation(pendingActionId, approve = false)
+
+    private fun resolveConfirmation(pendingActionId: String, approve: Boolean) {
+        val source = actionsSource ?: return
+        if (pendingActionId.isEmpty()) return
+        if (_state.value.confirmation(pendingActionId) == ConfirmationState.Resolving) return
+        _state.update {
+            it.copy(confirmations = it.confirmations + (pendingActionId to ConfirmationState.Resolving))
+        }
+        viewModelScope.launch {
+            try {
+                if (approve) source.approvePending(pendingActionId) else source.rejectPending(pendingActionId)
+                _state.update {
+                    it.copy(confirmations = it.confirmations + (pendingActionId to ConfirmationState.Handled))
+                }
+                // The server appends a marker message and any refreshed views, so
+                // reload to pick them up (mirrors the web's refetch).
+                loadThread()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        confirmations = it.confirmations + (pendingActionId to ConfirmationState.Failed),
+                        error = t.message ?: "Couldn't update that confirmation",
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Fold an action outcome into state: a plain write marks the row done, a
+     * staged write surfaces its confirmation card inline.
+     */
+    private fun applyActionOutcome(
+        outcome: ViewActionOutcome,
+        taskId: String?,
+    ) {
+        if (outcome.needsConfirmation && outcome.confirmation != null) {
+            val id = outcome.pendingActionId
+                ?: ConfirmationPayload.from(outcome.confirmation.params).pendingActionId
+            _state.update { current ->
+                current.copy(
+                    messages = current.messages + ChatMessage(
+                        id = newId(),
+                        role = ChatMessage.Role.Assistant,
+                        text = "",
+                        viewComponents = listOf(outcome.confirmation),
+                        createdAt = now(),
+                    ),
+                    confirmations = if (id.isEmpty()) {
+                        current.confirmations
+                    } else {
+                        current.confirmations + (id to ConfirmationState.Idle)
+                    },
+                )
+            }
+        } else if (taskId != null) {
+            _state.update { it.copy(taskRows = it.taskRows + (taskId to TaskRowState.Completed)) }
+            // Completing from a card writes server-side; reload so the row's
+            // real status and any refreshed views are authoritative.
+            loadThread()
+        }
+    }
+
+    private fun planKey(messageId: String, index: Int): String = "$messageId:$index"
 
     private fun newId(): String = UUID.randomUUID().toString()
 
