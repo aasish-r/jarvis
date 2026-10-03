@@ -7,7 +7,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `models.py` — `Conversation`, `Message`.
 - `schemas.py` — wire models (`ConversationOut`, `MessageOut`, `ActionOut`, turn/invoke requests).
 - `service.py` — active-Conversation lifecycle and message persistence.
-- `auth.py` — `get_conversation_user`: accepts a user JWT or a paired wellbeing device token (ADR-0029).
+- `auth.py` — `get_conversation_user`: accepts a user JWT or a paired wellbeing device token (ADR-0029); delegates to the shared `app.core.auth.dependencies.get_user_from_jwt_or_device`.
 - `router.py` — HTTP surface mounted at `/api/conversation`.
 
 ## Model and invariants

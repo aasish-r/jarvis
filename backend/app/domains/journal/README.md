@@ -17,7 +17,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 
 ## Endpoints (`/api/journal`)
 
-- `PUT /{entry_date}` — upsert the entry for a date; returns `input_source_id` and `saved_at`.
+- `PUT /{entry_date}` — upsert the entry for a date; returns `input_source_id` and `saved_at`. Accepts **either** a user JWT **or** a paired wellbeing device token (ADR-0029), resolving to the same user; all writes are scoped by the resolved `user_id`. This is the route the #138 no-loss Android fallback calls.
 - `POST /{entry_date}/extract` — run extraction on an existing entry (`404` if none); returns `suggestion_count` of created/updated suggestions.
 - `GET /recent?days=1..90` — most recent entries (default 7).
 - `GET /dates?from_date=&to_date=` — dates that have entries.
@@ -25,6 +25,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 
 ## Behavior and gotchas
 
+- The `PUT` write is the only device-token-reachable route here (ADR-0029): it uses the shared `get_user_from_jwt_or_device` combined dependency (also behind the Conversation API's `get_conversation_user`) so the device-token checks cannot drift; the reads stay JWT-only.
 - `append_entry` exists in `service.py` (joins with a `\n\n---\n` separator) but is **not** exposed by any route.
 - Extraction runs the `ExtractionEngine` (built from `get_llm_client(settings.extraction_model)`, ADR-0010) with the user's goals as context, then `enrich_meal_extractions`, then dedups new items against existing suggestions with `SuggestionJudge` (built from `get_llm_client(settings.simple_model)`; falls back to dismiss-and-recreate on judge failure).
 - On success it auto-completes focus habits from the journal and declares the `journal` and `suggestions` Effects through `write_effect` (ADR-0007). Upserts declare `journal`.
