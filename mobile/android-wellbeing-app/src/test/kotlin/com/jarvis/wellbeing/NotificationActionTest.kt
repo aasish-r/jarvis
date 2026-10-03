@@ -75,4 +75,94 @@ class NotificationActionTest {
         assertEquals("Finish the report", due.body)
         assertFalse(due.hasActions())
     }
+
+    // ---------------------------------------------------------------------
+    // #139: deep-link parity with the backend FCM contract. The backend
+    // always sends `url` (channels/fcm.py); `kind` decides the actionable
+    // shape and `url` is the authoritative screen.
+    // ---------------------------------------------------------------------
+
+    @Test
+    fun slotLeadAndStartDeepLinkToToday() {
+        for (kind in listOf("slot_lead", "slot_start")) {
+            val action = NotificationAction.from(
+                mapOf(
+                    "kind" to kind,
+                    "slot_id" to "slot-1",
+                    "url" to "/planner?slot_id=slot-1",
+                ),
+            )
+            assertEquals(NotificationAction.Type.SLOT, action.type)
+            assertEquals(NotificationAction.Destination.TODAY, action.destination())
+            assertEquals("/planner", action.urlPath())
+            assertTrue(action.hasActions())
+        }
+    }
+
+    @Test
+    fun taskDueAndReminderDeepLinkToToday() {
+        for (kind in listOf("task_due", "task_reminder")) {
+            val action = NotificationAction.from(
+                mapOf(
+                    "kind" to kind,
+                    "slot_id" to "task-1",
+                    "url" to "/tasks?task_id=task-1",
+                ),
+            )
+            assertEquals(NotificationAction.Type.GENERIC, action.type)
+            assertEquals(NotificationAction.Destination.TODAY, action.destination())
+            assertEquals("/tasks", action.urlPath())
+            assertFalse(action.hasActions())
+        }
+    }
+
+    @Test
+    fun focusCheckinDeepLinksToCheckin() {
+        val action = NotificationAction.from(
+            mapOf(
+                "kind" to "focus_checkin",
+                "slot_id" to "slot-9",
+                "url" to "/?slot_id=slot-9",
+            ),
+        )
+        assertEquals(NotificationAction.Type.FOCUS_CHECKIN, action.type)
+        assertEquals(NotificationAction.Destination.FOCUS_CHECKIN, action.destination())
+    }
+
+    @Test
+    fun unknownKindWithoutUrlFallsBackToChat() {
+        val action = NotificationAction.from(mapOf("kind" to "weekly_reflection_ready"))
+        assertEquals(NotificationAction.Destination.CHAT, action.destination())
+    }
+
+    @Test
+    fun urlPathToleratesMissingAndPathOnlyUrls() {
+        assertEquals(null, NotificationAction.from(mapOf("kind" to "task_due")).urlPath())
+        assertEquals(
+            "/tasks",
+            NotificationAction.from(mapOf("kind" to "task_due", "url" to "/tasks?task_id=1")).urlPath(),
+        )
+    }
+
+    @Test
+    fun routePrefersExplicitDestinationExtra() {
+        assertEquals(
+            NotificationAction.Destination.TODAY,
+            NotificationAction.routeDestination(
+                destinationExtra = NotificationAction.Destination.TODAY.name,
+                typeExtra = null,
+            ),
+        )
+        assertEquals(
+            NotificationAction.Destination.FOCUS_CHECKIN,
+            NotificationAction.routeDestination(
+                destinationExtra = null,
+                typeExtra = NotificationAction.Type.FOCUS_CHECKIN.name,
+            ),
+        )
+        assertEquals(
+            NotificationAction.Destination.CHAT,
+            NotificationAction.routeDestination(destinationExtra = "not-a-destination", typeExtra = null),
+        )
+    }
 }

@@ -20,11 +20,16 @@ import com.jarvis.wellbeing.ui.today.TodayScreen
 /**
  * The 3-tab shell. Tab state is saved across rotation; #131 can swap the
  * `when` for a NavHost without touching [JarvisBottomBar].
+ *
+ * [initialTab] seeds the selected tab from a notification deep-link (#139);
+ * null keeps Chat, the home tab, as the default.
  */
 @Composable
-fun JarvisApp() {
+fun JarvisApp(initialTab: JarvisTab? = null) {
     val tokens = LocalJarvisTokens.current
-    var selectedIndex by rememberSaveable { mutableIntStateOf(JarvisTab.Chat.ordinal) }
+    var selectedIndex by rememberSaveable {
+        mutableIntStateOf((initialTab ?: JarvisTab.Chat).ordinal)
+    }
     val selected = JarvisTab.entries[selectedIndex]
 
     Scaffold(

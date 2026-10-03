@@ -128,6 +128,11 @@ connect and sync periods, steps, workouts, and active calories. It does not requ
 The **More** tab has local toggles for push notifications, focus reminders, and task due
 alerts. They persist in the app's shared preferences and need no network or pairing.
 
+FCM taps deep-link to the matching screen (#139): `slot_lead` / `slot_start` open the Today
+tab, `task_due` / `task_reminder` open the Today tab, and `focus_checkin` opens the
+full-screen focus check-in. The routing uses the backend `url` deep-link carried on the
+notification, so a reminder does not just land on the default Chat tab.
+
 ## QA
 
 `qa.sh` builds the APK, installs it on the selected `adb` device, launches `com.jarvis.wellbeing/.MainActivity`, dumps the UI tree, captures a screenshot, and writes logs under `build/qa/`.

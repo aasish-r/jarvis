@@ -1,14 +1,41 @@
 package com.jarvis.wellbeing
 
-/** Maps the backend's FCM data contract to native destinations. */
+import java.net.URI
+
+/**
+ * Maps the backend's FCM data contract to native destinations.
+ *
+ * The backend (`app/domains/notifications/channels/fcm.py`) always sends
+ * `kind`, `title`, `body`, `url` and — for slot/task notifications — `slot_id`.
+ * The `url` is the authoritative deep-link: `/planner?slot_id=…` for
+ * `slot_lead`/`slot_start`, `/tasks?task_id=…` for `task_due`/`task_reminder`
+ * and `/` for `focus_checkin`. [destination] preserves that intent so a tap
+ * opens the right screen instead of always landing on the shell (#139).
+ */
 class NotificationAction private constructor(
     val type: Type,
     val kind: String?,
     val slotId: String?,
     val title: String?,
     val body: String?,
+    val url: String?,
 ) {
     enum class Type { SLOT, FOCUS_CHECKIN, GENERIC }
+
+    /**
+     * The screen a tap should land on, derived from `kind` first (the ported
+     * Java code keyed on `kind`) and falling back to the backend `url` path.
+     */
+    enum class Destination {
+        /** The full-screen focus check-in (#131). */
+        FOCUS_CHECKIN,
+
+        /** The Today tab, i.e. planner slots and tasks. */
+        TODAY,
+
+        /** The assistant conversation. */
+        CHAT,
+    }
 
     fun hasActions(): Boolean = type == Type.SLOT && !slotId.isNullOrEmpty()
 
@@ -18,6 +45,36 @@ class NotificationAction private constructor(
 
     fun requestCode(action: String): Int = (notificationTag() + ":" + action).hashCode()
 
+    /** Where a tap on this notification should route. */
+    fun destination(): Destination = when (type) {
+        Type.FOCUS_CHECKIN -> Destination.FOCUS_CHECKIN
+        Type.SLOT -> Destination.TODAY
+        Type.GENERIC -> destinationForKindOrUrl()
+    }
+
+    private fun destinationForKindOrUrl(): Destination = when {
+        kind == "task_due" || kind == "task_reminder" -> Destination.TODAY
+        urlPath() == "/tasks" -> Destination.TODAY
+        urlPath() == "/planner" -> Destination.TODAY
+        urlPath() == "/" -> Destination.CHAT
+        else -> Destination.CHAT
+    }
+
+    /** The path component of the backend [url], or null when absent/malformed. */
+    fun urlPath(): String? {
+        val raw = url?.trim().orEmpty()
+        if (raw.isEmpty()) {
+            return null
+        }
+        return try {
+            val path = URI(raw).path
+            path?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            // A path-only deep-link like "/tasks?task_id=…" is still valid.
+            raw.substringBefore('?').substringBefore('#').takeIf { it.startsWith("/") }
+        }
+    }
+
     companion object {
         @JvmStatic
         fun from(data: Map<String, String>): NotificationAction {
@@ -25,13 +82,35 @@ class NotificationAction private constructor(
             val slotId = data["slot_id"]
             val title = data["title"]
             val body = data["body"]
+            val url = data["url"]
             if (kind == "focus_checkin") {
-                return NotificationAction(Type.FOCUS_CHECKIN, kind, slotId, title, body)
+                return NotificationAction(Type.FOCUS_CHECKIN, kind, slotId, title, body, url)
             }
             if ((kind == "slot_lead" || kind == "slot_start") && slotId != null) {
-                return NotificationAction(Type.SLOT, kind, slotId, title, body)
+                return NotificationAction(Type.SLOT, kind, slotId, title, body, url)
             }
-            return NotificationAction(Type.GENERIC, kind, slotId, title, body)
+            return NotificationAction(Type.GENERIC, kind, slotId, title, body, url)
+        }
+
+        /**
+         * Pure resolution of the two string extras the messaging service puts
+         * on the launch intent (#139). The explicit destination wins; otherwise
+         * the legacy `notification_type` extra keeps focus check-in routing
+         * working for notifications posted before this change.
+         */
+        @JvmStatic
+        fun routeDestination(
+            destinationExtra: String?,
+            typeExtra: String?,
+        ): Destination {
+            if (destinationExtra != null) {
+                return runCatching { Destination.valueOf(destinationExtra) }
+                    .getOrDefault(Destination.CHAT)
+            }
+            if (typeExtra == Type.FOCUS_CHECKIN.name) {
+                return Destination.FOCUS_CHECKIN
+            }
+            return Destination.CHAT
         }
     }
 }
