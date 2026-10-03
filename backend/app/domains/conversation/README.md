@@ -13,7 +13,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 ## Model and invariants
 
 - `Conversation.status` defaults to `active`; the partial unique index `uq_conversations_active_user` enforces at most one active Conversation per user.
-- `Message` stores `role`, `content`, and `view_references` (opaque JSON persisted so View References survive a reload), and uses a Python microsecond `created_at` default because ordering is part of the contract.
+- `Message` stores `role`, `content`, `view_references` (opaque JSON persisted so View References survive a reload), and `attachments` (opaque JSON rows `{"media_type", "data"}` for images sent on a user turn, #147), and uses a Python microsecond `created_at` default because ordering is part of the contract.
 - `list_messages` orders by `created_at, id`. `get_or_create_active` handles the create race by rolling back and taking the winner's row.
 - A read must not create a Conversation: `GET ""` uses `get_active` only, so creation happens on the first turn or invoke.
 - `clear_conversation` archives every active Conversation and starts a fresh one.
@@ -22,7 +22,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 - `GET ""` — active Conversation with messages and their recorded actions, plus the user's pending bell suggestions; returns an empty shell when none exists.
 - `POST /clear` — archive active Conversations and start a fresh one.
-- `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects.
+- `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects. The JSON body is `{message, attachment?}`; `attachment` is an optional `{media_type, data}` image (base64, no data-URL prefix) persisted on the user message so it renders in the transcript (#147). A turn without `attachment` is unchanged.
 - `POST /session-resolution` — seed a session-resolution Pane for a `focus_checkin` slot (idempotent per slot).
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
 - `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action **or** a bell suggestion (see below).
@@ -39,6 +39,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 ## Behavior and gotchas
 
 - `/turn` persists the turn before the client learns about its Effects; because SSE cannot carry the `X-Data-Effects` header, declared Effects ride a `data_changed` event after commit.
+- An attached image is stored on the user `Message` (`attachments`) and re-attached to the model payload by `app/ai/assistant.py::_to_chat_messages` as a base64 `image_url` part, so a vision-capable model can use it without a separate upload path (#147).
 - The turn loop lives in `app/ai/assistant.py::stream_turn`; its cross-cutting decisions are named policies (`ClaimCorrection`, `LimitationCapture`, `ViewDedup`, ADR-0015) and relative times are grounded with the user-local clock (`app/core/time.py`, ADR-0008). The confirmation card is built by one `confirmation_view(pending)` shared with `/actions/invoke` (ADR-0015).
 - `/actions/invoke`: the View Component's registry entry is the allowlist; unknown params return `422`; reversible writes record an `AssistantAction` and leave a marker message for undo; destructive writes stage a `PendingAction` and return a confirmation View Reference.
 - `approve` / `reject` consume through the atomic `PendingStore.consume` (`app/core/pending.py`, ADR-0022); a lost race returns `409`. Approve revalidates params and runs `trust.run_capability`; when the result carries an `UndoSpec` it records an `AssistantAction` linked to the confirmation message, so an approved destructive write offers undo exactly like an auto-applied one.
