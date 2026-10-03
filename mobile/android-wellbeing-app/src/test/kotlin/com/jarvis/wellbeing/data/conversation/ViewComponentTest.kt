@@ -127,6 +127,42 @@ class ViewComponentTest {
         assertNull(fallback.capability)
     }
 
+    @Test
+    fun parsesConfirmationItemsAndSkipsMalformedRows() {
+        val payload = ConfirmationPayload.from(
+            mapOf(
+                "pending_action_id" to "p1",
+                "summary" to "delete 3 completed tasks",
+                "items" to org.json.JSONArray(
+                    """
+                    [
+                      {"id":"t1","label":"Pay the electricity bill"},
+                      {"id":"t2","label":"Call amma"},
+                      {"id":"t3","label":"Buy groceries"},
+                      {"id":"t4","label":""},
+                      {"id":"t5"}
+                    ]
+                    """,
+                ),
+            ),
+        )
+        assertEquals(3, payload.items.size)
+        assertEquals("t1", payload.items[0].id)
+        assertEquals("Pay the electricity bill", payload.items[0].label)
+        assertEquals("Buy groceries", payload.items[2].label)
+    }
+
+    @Test
+    fun aConfirmationWithoutItemsStillParsesWithAnEmptyList() {
+        val payload = ConfirmationPayload.from(
+            mapOf("pending_action_id" to "p1", "summary" to "delete 3 completed tasks"),
+        )
+        assertTrue(payload.items.isEmpty())
+        assertTrue(viewComponentConfirmationItems(emptyMap()).isEmpty())
+        // A non-array `items` is not a crash: it simply yields no rows.
+        assertTrue(viewComponentConfirmationItems(mapOf("items" to "nope")).isEmpty())
+    }
+
     private fun plannerParams(): Map<String, Any?> = mapOf(
         "date" to "2026-10-03",
         "proposal" to JSONObject(

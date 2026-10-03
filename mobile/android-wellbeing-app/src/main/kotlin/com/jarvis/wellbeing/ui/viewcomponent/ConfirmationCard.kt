@@ -5,10 +5,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.jarvis.wellbeing.data.conversation.ConfirmationItem
 import com.jarvis.wellbeing.data.conversation.ConfirmationPayload
 import com.jarvis.wellbeing.data.conversation.ConfirmationState
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
@@ -67,6 +73,14 @@ internal fun ConfirmationCard(
             color = tokens.textPrimary,
             modifier = Modifier.testTag("view_confirmation_title"),
         )
+        if (payload.items.isNotEmpty()) {
+            ConfirmationItemList(
+                items = payload.items,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+            )
+        }
         when (state) {
             ConfirmationState.Handled -> Text(
                 text = "Handled.",
@@ -101,6 +115,42 @@ internal fun ConfirmationCard(
                     danger = true,
                     onClick = onApprove,
                     testTag = "view_confirmation_approve",
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The affected records under the summary (mockup B4): each row a gold check
+ * beside its label, quiet enough to sit under the red decision but explicit
+ * about exactly what the staged action will touch.
+ */
+@Composable
+private fun ConfirmationItemList(
+    items: List<ConfirmationItem>,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalJarvisTokens.current
+    Column(modifier = modifier.testTag("view_confirmation_items")) {
+        items.forEach { item ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = tokens.gold,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
                 )
             }
         }
