@@ -69,6 +69,7 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-graphics'
     implementation 'androidx.compose.ui:ui-tooling-preview'
@@ -82,6 +83,9 @@ dependencies {
     implementation 'com.google.firebase:firebase-appdistribution:16.0.0-beta20'
 
     testImplementation 'junit:junit:4.13.2'
+    // Android ships a stubbed org.json; JVM unit tests need a real one to parse
+    // the device-today payload (TodaySchedule.parse).
+    testImplementation 'org.json:json:20240303'
 
     androidTestImplementation composeBom
     androidTestImplementation 'androidx.test:runner:1.7.0'
