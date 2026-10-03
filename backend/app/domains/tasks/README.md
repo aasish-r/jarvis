@@ -36,6 +36,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 - `GET /{task_id}/events` — transition history.
 - `POST /parse`, `POST /plan-week`, `GET /insights` — AI parsing, week planning, and insights. `/parse` and `/filter/parse` go through `get_llm_client()`; only `/filter/parse` writes an `AiAuditLog` (`task_filter_parse`).
 - `POST /filter/parse` — `{ "text": str }` → the shared `TaskFilter` (ADR-0024); the deterministic post-pass resolves owned goal names, drops hallucinated ids, and anchors relative dates to the user-local clock (`app.core.time`). An uninterpretable sentence falls back to `query=text`.
+- The Android Today tab reaches a small task slice through the planner's device surface (`/api/planner/device/tasks`, ADR-0029 + #141): `GET` lists open tasks due for the day, `POST` creates one via this domain's `create_task`. Both are authenticated by device token and scoped to `device.user_id`; they do not use the JWT-only routes above.
 
 ## Behavior and gotchas
 
