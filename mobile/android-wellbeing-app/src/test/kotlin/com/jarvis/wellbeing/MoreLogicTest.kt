@@ -2,6 +2,7 @@ package com.jarvis.wellbeing
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -113,5 +114,60 @@ class MoreLogicTest {
             ),
             MoreSettings.defaults(),
         )
+    }
+
+    @Test
+    fun notificationKindsMapToTheirCategory() {
+        assertEquals(MoreSettings.Notification.Focus, MoreSettings.categoryForKind("focus_checkin"))
+        assertEquals(MoreSettings.Notification.Push, MoreSettings.categoryForKind("slot_lead"))
+        assertEquals(MoreSettings.Notification.Push, MoreSettings.categoryForKind("slot_start"))
+        assertEquals(MoreSettings.Notification.TaskDue, MoreSettings.categoryForKind("task_reminder"))
+        assertEquals(MoreSettings.Notification.TaskDue, MoreSettings.categoryForKind("task_due"))
+        assertNull(MoreSettings.categoryForKind("mystery_kind"))
+        assertNull(MoreSettings.categoryForKind(null))
+    }
+
+    @Test
+    fun gatingRespectsEachToggle() {
+        // All categories on.
+        val on = MoreSettings.Notification.entries.associateWith { true }
+        assertTrue(MoreSettings.shouldDeliver("focus_checkin", on))
+        assertTrue(MoreSettings.shouldDeliver("slot_lead", on))
+        assertTrue(MoreSettings.shouldDeliver("task_due", on))
+
+        // Focus off only: slot/task still deliver.
+        val focusOff = on + (MoreSettings.Notification.Focus to false)
+        assertFalse(MoreSettings.shouldDeliver("focus_checkin", focusOff))
+        assertTrue(MoreSettings.shouldDeliver("slot_lead", focusOff))
+        assertTrue(MoreSettings.shouldDeliver("task_due", focusOff))
+
+        // Push off only: focus/task still deliver.
+        val pushOff = on + (MoreSettings.Notification.Push to false)
+        assertFalse(MoreSettings.shouldDeliver("slot_lead", pushOff))
+        assertFalse(MoreSettings.shouldDeliver("slot_start", pushOff))
+        assertTrue(MoreSettings.shouldDeliver("focus_checkin", pushOff))
+        assertTrue(MoreSettings.shouldDeliver("task_reminder", pushOff))
+
+        // Task due off only (its real default is false anyway).
+        val taskOff = on + (MoreSettings.Notification.TaskDue to false)
+        assertFalse(MoreSettings.shouldDeliver("task_due", taskOff))
+        assertFalse(MoreSettings.shouldDeliver("task_reminder", taskOff))
+        assertTrue(MoreSettings.shouldDeliver("focus_checkin", taskOff))
+        assertTrue(MoreSettings.shouldDeliver("slot_lead", taskOff))
+    }
+
+    @Test
+    fun unknownKindsAlwaysDeliver() {
+        val allOff = MoreSettings.Notification.entries.associateWith { false }
+        assertTrue(MoreSettings.shouldDeliver("mystery_kind", allOff))
+        assertTrue(MoreSettings.shouldDeliver(null, allOff))
+    }
+
+    @Test
+    fun missingToggleFallsBackToDefault() {
+        // Push and Focus default on, TaskDue defaults off.
+        assertTrue(MoreSettings.shouldDeliver("slot_lead", emptyMap()))
+        assertTrue(MoreSettings.shouldDeliver("focus_checkin", emptyMap()))
+        assertFalse(MoreSettings.shouldDeliver("task_due", emptyMap()))
     }
 }

@@ -29,6 +29,11 @@ class JarvisMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         val remoteNotification = remoteMessage.notification
         val action = NotificationAction.from(remoteMessage.data)
+
+        if (!notificationEnabled(action.kind)) {
+            return
+        }
+
         val title = remoteNotification?.title ?: action.title
         val body = remoteNotification?.body ?: action.body
 
@@ -83,6 +88,19 @@ class JarvisMessagingService : FirebaseMessagingService() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    /**
+     * Reads the More tab's notification toggles and decides whether [kind]
+     * should post. Unknown kinds are delivered; mapped categories default to
+     * `MoreSettings.Notification.default` when no toggle has been stored yet.
+     */
+    private fun notificationEnabled(kind: String?): Boolean {
+        val prefs = getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE)
+        val enabled = MoreSettings.Notification.entries.associateWith {
+            prefs.getBoolean(it.prefKey, it.default)
+        }
+        return MoreSettings.shouldDeliver(kind, enabled)
     }
 
     private fun ensureChannel(manager: NotificationManager) {
