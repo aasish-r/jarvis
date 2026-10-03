@@ -24,6 +24,7 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
     queryKeys.tasks.openTasks(),
     queryKeys.tasks.insights(),
     queryKeys.tasks.board(),
+    queryKeys.tasks.completedByDate(),
   ],
   goals: () => [queryKeys.goals()],
   notes: () => [
@@ -31,7 +32,10 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
     queryKeys.notes.lists(),
     queryKeys.notes.tags(),
   ],
-  progress: () => [queryKeys.progress.transformationCalendar()],
+  progress: () => [
+    queryKeys.progress.transformationCalendar(),
+    queryKeys.goalProgress(),
+  ],
   fitness: () => [queryKeys.fitness.all()],
   suggestions: () => [
     queryKeys.suggestions.list(),
