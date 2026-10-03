@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint format db-migrate db-reset docker-build docker-run
+.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint lint-frontend typecheck format db-migrate db-reset clean docker-build docker-run
 
 # Frontend commands must run on the Node version pinned in .nvmrc (Node 24).
 # `make` runs recipes in a fresh non-interactive shell that never sources nvm,
@@ -14,7 +14,7 @@ dev:
 	( trap 'kill 0' INT TERM EXIT; $(MAKE) dev-backend & $(MAKE) dev-frontend & wait )
 
 dev-backend:
-	cd backend && . venv/bin/activate && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+	cd backend && uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 dev-frontend:
 	$(NODE) cd frontend && npm run dev
@@ -34,20 +34,32 @@ test-frontend:
 	$(NODE) cd frontend && npm test -- --run
 
 lint:
-	cd backend && . venv/bin/activate && ruff check . && ruff format --check .
+	cd backend && uv run ruff check . && uv run ruff format --check .
+	$(MAKE) lint-frontend
+
+lint-frontend:
 	$(NODE) cd frontend && npm run lint && npm run typecheck
 
+typecheck:
+	$(NODE) cd frontend && npm run typecheck
+
 format:
-	cd backend && . venv/bin/activate && ruff check --fix . && ruff format .
+	cd backend && uv run ruff check --fix . && uv run ruff format .
 	$(NODE) cd frontend && npm run format
 
 db-migrate:
-	cd backend && . venv/bin/activate && alembic upgrade head
+	cd backend && uv run alembic upgrade head
 
 db-reset:
 	rm -f data/jarvis.db
 	mkdir -p data
 	$(MAKE) db-migrate
+
+# Prune orphaned Python caches. Safe and idempotent: find handles the
+# no-match case, and `rm -rf` is a no-op when the paths are already gone.
+clean:
+	find backend -type d -name __pycache__ -prune -exec rm -rf {} +
+	rm -rf backend/.pytest_cache backend/.ruff_cache
 
 # ─────────────────────────── deploy ────────────────────────────
 # Deployment targets.
