@@ -42,9 +42,13 @@ class JarvisMessagingService : FirebaseMessagingService() {
 
         val intent = Intent(this, MainActivity::class.java)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        intent.data = Uri.parse("jarvis://notification/" + Uri.encode(action.notificationTag()))
+        intent.data = Uri.parse(launchData(action))
         intent.putExtra(TodayActionReceiver.EXTRA_SLOT_ID, action.slotId)
         intent.putExtra("notification_type", action.type.name)
+        // The backend `url` is the authoritative screen; carry both the raw
+        // deep-link and the resolved destination so MainActivity can route.
+        intent.putExtra(EXTRA_DEEP_LINK, action.url)
+        intent.putExtra(EXTRA_DESTINATION, action.destination().name)
 
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -73,6 +77,20 @@ class JarvisMessagingService : FirebaseMessagingService() {
         }
         val notification = builder.build()
         manager.notify(action.notificationTag(), action.notificationId(), notification)
+    }
+
+    /**
+     * The launch intent's data URI. The backend `url` deep-link (e.g.
+     * `/planner?slot_id=…`) is used when present so intents for different
+     * destinations are not deduplicated by `FLAG_UPDATE_CURRENT`;
+     * otherwise fall back to the tag-based URI the ported code used.
+     */
+    private fun launchData(action: NotificationAction): String {
+        val url = action.url?.trim()
+        if (!url.isNullOrEmpty()) {
+            return "jarvis://notification" + if (url.startsWith("/")) url else "/$url"
+        }
+        return "jarvis://notification/" + Uri.encode(action.notificationTag())
     }
 
     private fun actionIntent(action: String, notificationAction: NotificationAction): PendingIntent {
@@ -117,5 +135,8 @@ class JarvisMessagingService : FirebaseMessagingService() {
 
     companion object {
         private const val CHANNEL_ID = "jarvis_alerts"
+
+        const val EXTRA_DEEP_LINK = "deep_link"
+        const val EXTRA_DESTINATION = "notification_destination"
     }
 }
