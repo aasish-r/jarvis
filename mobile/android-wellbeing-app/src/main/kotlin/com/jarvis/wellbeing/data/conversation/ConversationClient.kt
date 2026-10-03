@@ -21,9 +21,8 @@ interface ConversationTurnSource {
      * the reply stream, invoking [onEvent] for every parsed event. Cancelling
      * the calling coroutine aborts the HTTP call.
      *
-     * The turn API does not yet accept attachments server-side, so a client
-     * implementation must degrade to a text-only turn when one is present
-     * rather than dropping the send.
+     * When [attachment] is present its cached bytes are read and sent inline as
+     * base64 alongside the text; a null attachment keeps the turn text-only.
      */
     suspend fun streamTurn(
         message: String,
@@ -143,19 +142,24 @@ class ConversationClient(
         if (deviceToken.isBlank()) {
             throw ConversationException("Pair the device first")
         }
-        // #137: the backend turn route accepts only `{message}` today, so an
-        // attached image is carried client-side (rendered optimistically in the
-        // transcript) until the API grows an attachment field. Sending the text
-        // alone keeps the turn usable rather than failing the send.
+        // #137: carry the attached photo inline as base64 alongside the text.
+        // encodeTurnAttachment throws when the cached file cannot be read, so a
+        // failed read surfaces as a failed turn instead of a ghost image.
+        val body = JSONObject().put("message", message)
+        encodeTurnAttachment(attachment)?.let { payload ->
+            body.put(
+                "attachment",
+                JSONObject()
+                    .put("media_type", payload.mediaType)
+                    .put("data", payload.data),
+            )
+        }
         val request = Request.Builder()
             .url("$baseUrl/api/conversation/turn")
             .header("Authorization", "Bearer $deviceToken")
             .header("Accept", "text/event-stream")
             .header("Cache-Control", "no-cache")
-            .post(
-                JSONObject().put("message", message).toString()
-                    .toRequestBody(JSON_MEDIA_TYPE),
-            )
+            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
         val failure = withContext(ioDispatcher) {
