@@ -1,6 +1,6 @@
 """GCS wrapper for comment image attachments.
 
-All bytes flow directly between the browser/Telegram-bot worker and GCS via
+All bytes flow directly between the browser/caller and GCS via
 short-lived signed URLs. The FastAPI process never holds image data.
 
 Signing on a GCE VM

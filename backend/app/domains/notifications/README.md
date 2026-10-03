@@ -7,7 +7,7 @@ Owns scheduled notification records, the delivery channels that carry them (Web 
 - `models.py` — `Notification`, `NotificationChannel`; `CHANNEL_KINDS = web_push | fcm`, `NOTIFICATION_STATUSES = pending | sent | failed | cancelled`.
 - `schemas.py` — `InAppNotification`, `NotificationChannelOut`, `EnrollChannelIn`, `VapidPublicKeyOut`.
 - `service.py` — `schedule` / `cancel_by_ref` / `send_now`, inbox read/dismiss, channel enrollment, weekly/next-day creators.
-- `dispatch.py` — `dispatch_due()`: sends pending due notifications to a user's channels plus Telegram.
+- `dispatch.py` — `dispatch_due()`: sends pending due notifications to a user's channels.
 - `channels/web_push.py`, `channels/fcm.py` — transport senders; Web Push raises `SubscriptionExpired` on 404/410.
 - `router.py` — HTTP surface, mounted at `/api/notifications`.
 
@@ -28,8 +28,7 @@ Owns scheduled notification records, the delivery channels that carry them (Web 
 
 ## Behavior and gotchas
 
-- `dispatch_due()` runs every minute (`core/scheduler.py`), selects `pending` with `send_at <= now`, sends to all of the user's channels concurrently, and marks `sent` only if at least one channel or Telegram succeeded, else `failed`.
-- For `weekly_reflection_ready` / `next_day_plan`, dispatch also pushes via `telegram.outbound.notify_notification`. This is the only reason those kinds reach Telegram.
+- `dispatch_due()` runs every minute (`core/scheduler.py`), selects `pending` with `send_at <= now`, sends to all of the user's channels concurrently, and marks `sent` only if at least one channel succeeded, else `failed`.
 - `create_next_day_plan_ready` hard-deletes the user's earlier `next_day_plan` rows that were never opened (`read_at IS NULL`) when it creates a new day's reminder, so the bell keeps at most one stale reminder — and only if the user opened it. Opened items persist; other kinds are untouched.
 - Web Push 404/410 deletes the stale channel row during dispatch.
 - Producers in other domains call `schedule` / `cancel_by_ref` by `ref_id`: planner (`slot_lead`, `slot_start`, `focus_checkin`), tasks (`TASK_REMINDER_KINDS`), and the scheduler (`weekly_reflection_ready`, `next_day_plan`). `focus_checkin` deep-links to `/` (the Conversation); slot lead/start deep-link to `/planner`.

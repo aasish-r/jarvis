@@ -58,27 +58,6 @@ async def test_dispatch_marks_failed_when_all_channels_fail(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_dispatch_sends_to_linked_telegram_without_web_push(db, sample_user, monkeypatch):
-    from app.domains.notifications import dispatch
-    from app.domains.settings.models import UserSettings
-
-    notification = await _seed_pending(db, sample_user, channels=False, kind="next_day_plan")
-    db.add(UserSettings(user_id=sample_user.id, telegram_chat_id="123"))
-    await db.flush()
-    sent = AsyncMock()
-    monkeypatch.setattr(
-        "app.domains.telegram.outbound.get_telegram_client",
-        lambda: type("Client", (), {"send_message": sent})(),
-    )
-
-    await dispatch.dispatch_due(db)
-
-    await db.refresh(notification)
-    assert notification.status == "sent"
-    sent.assert_awaited_once_with(chat_id="123", text="t\n\nb")
-
-
-@pytest.mark.asyncio
 async def test_dispatch_drops_stale_web_subscription_on_410(db, sample_user):
     from app.domains.notifications import dispatch
     from app.domains.notifications.channels.web_push import SubscriptionExpired

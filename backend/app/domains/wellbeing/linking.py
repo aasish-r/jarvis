@@ -1,6 +1,5 @@
 """Pairing-code lifecycle for wellbeing extension linking.
 
-Mirrors ``app/domains/telegram/linking.py``:
   * 6-char alphanumeric one-time code
   * 10-minute TTL
   * one-time-use (consumed_at marked on exchange)

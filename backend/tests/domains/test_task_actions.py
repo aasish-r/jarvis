@@ -93,7 +93,7 @@ async def test_apply_comment_action(db, sample_user, sample_task):
         target_task_id=sample_task.id,
         confidence=0.9,
         auto_applied=True,
-        payload={"body": "budget is 10k", "source": "telegram_ai", "attachment_ids": []},
+        payload={"body": "budget is 10k", "source": "ai", "attachment_ids": []},
     )
     from sqlalchemy import select
 

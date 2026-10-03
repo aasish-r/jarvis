@@ -27,8 +27,7 @@ export function CommentThread({ taskId }: Props) {
     <div className="space-y-3">
       {comments.length === 0 ? (
         <div className="text-sm text-text-muted">
-          No comments yet. Add notes, photos, or send a Telegram message about
-          this task.
+          No comments yet. Add notes or photos about this task.
         </div>
       ) : (
         <div className="space-y-2">

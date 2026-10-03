@@ -124,7 +124,7 @@ async def test_create_brief_excludes_one_day_occurrences_outside_the_selected_ra
 
 async def test_create_brief_rejects_mixed_domain_and_foreign_issue_or_image(db, sample_user):
     from app.core.models import User
-    from app.domains.comments.service import create_telegram_attachment
+    from app.domains.comments.service import create_detached_attachment
     from app.domains.health.attachments import claim_attachments
     from app.domains.health.briefs import create_brief
 
@@ -135,7 +135,7 @@ async def test_create_brief_rejects_mixed_domain_and_foreign_issue_or_image(db, 
     await db.flush()
     foreign = await seed_issue(db, other.id)
     occurrence = await seed_occurrence(db, sample_user.id, physical.id)
-    attachment = await create_telegram_attachment(
+    attachment = await create_detached_attachment(
         db,
         sample_user.id,
         gcs_object="users/x/image.jpg",
@@ -144,7 +144,7 @@ async def test_create_brief_rejects_mixed_domain_and_foreign_issue_or_image(db, 
     )
     await claim_attachments(db, sample_user.id, occurrence.id, [attachment.id])
     foreign_occurrence = await seed_occurrence(db, other.id, foreign.id)
-    foreign_attachment = await create_telegram_attachment(
+    foreign_attachment = await create_detached_attachment(
         db,
         other.id,
         gcs_object="users/other/image.jpg",
@@ -185,7 +185,7 @@ async def test_create_combined_brief_groups_selected_records_without_inferring_c
     db, sample_user
 ):
     from app.core.models import User
-    from app.domains.comments.service import create_telegram_attachment
+    from app.domains.comments.service import create_detached_attachment
     from app.domains.health.attachments import claim_attachments
     from app.domains.health.brief_router import list_briefs_route
     from app.domains.health.briefs import create_brief
@@ -212,14 +212,14 @@ async def test_create_combined_brief_groups_selected_records_without_inferring_c
     ignored_occurrence = await seed_occurrence(
         db, sample_user.id, ignored.id, source_type="journal", source_excerpt="Ignored note"
     )
-    selected_attachment = await create_telegram_attachment(
+    selected_attachment = await create_detached_attachment(
         db,
         sample_user.id,
         gcs_object="users/x/selected.jpg",
         mime_type="image/jpeg",
         size_bytes=1,
     )
-    ignored_attachment = await create_telegram_attachment(
+    ignored_attachment = await create_detached_attachment(
         db,
         sample_user.id,
         gcs_object="users/x/ignored.jpg",
