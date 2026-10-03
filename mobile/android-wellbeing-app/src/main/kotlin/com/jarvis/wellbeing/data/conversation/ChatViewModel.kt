@@ -19,6 +19,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 class ChatViewModel(
     private val client: ConversationTurnSource,
+    private val pendingSource: PendingSuggestionsSource? = client as? PendingSuggestionsSource,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -28,8 +29,69 @@ class ChatViewModel(
     private var turnJob: Job? = null
     private var accumulator = ChunkAccumulator()
 
+    init {
+        refreshPending()
+    }
+
     fun onDraftChange(value: String) {
         _state.update { it.copy(draft = value) }
+    }
+
+    /** Refresh the bell count from the pending store (mockup C3). */
+    fun refreshPending() {
+        val source = pendingSource ?: return
+        viewModelScope.launch {
+            try {
+                val pending = source.loadPending()
+                _state.update { it.copy(pendingSuggestions = pending) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                // A failed feed must not blank the chat: keep whatever we had.
+                _state.update { it.copy(error = t.message ?: "Couldn't load suggestions") }
+            }
+        }
+    }
+
+    fun openBell() {
+        _state.update { it.copy(bellOpen = true) }
+        refreshPending()
+    }
+
+    fun closeBell() {
+        _state.update { it.copy(bellOpen = false) }
+    }
+
+    /** Approve a suggestion; the card leaves the list once the store confirms. */
+    fun approveSuggestion(id: String) = resolveSuggestion(id, approve = true)
+
+    /** Dismiss a suggestion without applying it. */
+    fun dismissSuggestion(id: String) = resolveSuggestion(id, approve = false)
+
+    private fun resolveSuggestion(id: String, approve: Boolean) {
+        val source = pendingSource ?: return
+        if (id in _state.value.resolving) return
+        _state.update { it.copy(resolving = it.resolving + id) }
+        viewModelScope.launch {
+            try {
+                if (approve) source.approve(id) else source.reject(id)
+                _state.update { current ->
+                    current.copy(
+                        pendingSuggestions = current.pendingSuggestions.filterNot { it.id == id },
+                        resolving = current.resolving - id,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        resolving = it.resolving - id,
+                        error = t.message ?: "Couldn't update that suggestion",
+                    )
+                }
+            }
+        }
     }
 
     /** Send the current draft (mockup A1/B2: send flips to stop while streaming). */
