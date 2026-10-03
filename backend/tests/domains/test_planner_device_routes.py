@@ -292,6 +292,37 @@ async def test_device_create_task_creates_for_device_user(client, db, sample_use
     assert [t["title"] for t in listing.json()] == ["Buy milk"]
 
 
+@pytest.mark.asyncio
+async def test_device_create_task_uses_the_create_seam_defaults_and_effects(
+    client, db, sample_user
+):
+    """The device route goes through the tasks create dispatcher: it gets the
+    dispatcher's status default, declares the ``tasks`` Effect, and writes no
+    audit row (``record_audit=False``)."""
+    from app.domains.audit.models import AiAuditLog
+
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+
+    res = await client.post(
+        "/api/planner/device/tasks",
+        headers=_headers(device, secret),
+        json={"title": "Walk the dog"},
+    )
+    assert res.status_code == 201, res.text
+    assert res.json()["status"] == "confirmed"
+
+    effects = res.headers.get("x-data-effects", "").split(",")
+    assert "tasks" in effects
+
+    audits = (
+        (await db.execute(select(AiAuditLog).where(AiAuditLog.action_type == "task_action:create")))
+        .scalars()
+        .all()
+    )
+    assert list(audits) == []
+
+
 # ---------------------------------------------------------------------------
 # 6. Auth — all routes reject a missing/invalid device token
 # ---------------------------------------------------------------------------

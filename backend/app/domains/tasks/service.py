@@ -316,6 +316,26 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
     return task
 
 
+def completed_at_for_status(
+    old_status: str | None, new_status: str | None, current: datetime | None
+) -> datetime | None:
+    """The ``completed_at`` a status change implies.
+
+    Entering ``done`` stamps the instant; leaving ``done`` clears it; any other
+    move (or no move) leaves it as it was. Shared by the create dispatcher
+    (``actions._handle_create``, with ``old_status=None``) and
+    ``_apply_status_transition`` (update/restore) so the done-stamp rule lives
+    in one place.
+    """
+    if new_status is None or new_status == old_status:
+        return current
+    if old_status == "done":
+        return None
+    if new_status == "done" and current is None:
+        return datetime.now(UTC)
+    return current
+
+
 async def _apply_status_transition(
     db: AsyncSession, task: Task, old_status: str, new_status: str | None
 ) -> None:
@@ -325,10 +345,7 @@ async def _apply_status_transition(
     records the same transition the write did.
     """
     if new_status is not None and new_status != old_status:
-        if old_status == "done":
-            task.completed_at = None
-        if new_status == "done" and task.completed_at is None:
-            task.completed_at = datetime.now(UTC)
+        task.completed_at = completed_at_for_status(old_status, new_status, task.completed_at)
         await log_event(db, task.id, task.user_id, old_status, new_status)
 
 

@@ -263,21 +263,18 @@ def _created(record: object) -> MaterializeResult:
 async def _materialize_task(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
-    from app.domains.tasks.service import create_task
+    from app.domains.tasks.actions import apply_task_action
+    from app.domains.tasks.service import get_task
 
     parsed = suggestion.parsed_data or {}
     scheduled_date = _parse_date(parsed.get("scheduled_date"))
     scheduled_time = _parse_time(parsed.get("scheduled_time")) if scheduled_date else None
-    status = (
-        "done" if parsed.get("status") == "done" else "scheduled" if scheduled_date else "confirmed"
-    )
     data = {
         "source_id": suggestion.input_source_id,
         "goal_id": parsed.get("goal_id") or suggestion.goal_id,
         "title": parsed.get("title") or suggestion.body_text,
         "description": parsed.get("description"),
         "priority": parsed.get("priority", 3),
-        "status": status,
         "due_date": _parse_date(parsed.get("due_date")),
         "scheduled_date": scheduled_date,
         "scheduled_time": scheduled_time,
@@ -285,9 +282,13 @@ async def _materialize_task(
         "estimated_minutes": parsed.get("estimated_minutes"),
         "effort_level": parsed.get("effort_level"),
         "effort_category": parsed.get("effort_category"),
-        "completed_at": datetime.now(UTC) if status == "done" else None,
     }
-    return _created(await create_task(db, user_id, data))
+    # The dispatcher owns the status default and the done-stamp; only a parsed
+    # ``done`` is passed explicitly.
+    if parsed.get("status") == "done":
+        data["status"] = "done"
+    detail = await apply_task_action(db, user_id, action="create", payload=data, record_audit=False)
+    return _created(await get_task(db, user_id, detail["task_id"]))
 
 
 async def _materialize_fitness(
