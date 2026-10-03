@@ -2,11 +2,12 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listChannels, removeChannel } from "../api/notifications";
 import { useWebPush } from "../hooks/useWebPush";
+import { queryKeys } from "../lib/queryKeys";
 
 export function NotificationsPanel() {
   const { status, enable } = useWebPush();
   const { data: channels = [], refetch } = useQuery({
-    queryKey: ["notifications", "channels"],
+    queryKey: queryKeys.notifications.channels(),
     queryFn: listChannels,
   });
 

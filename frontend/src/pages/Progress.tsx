@@ -4,6 +4,7 @@ import { listGoals } from "../api/goals";
 import { getTransformationCalendar } from "../api/progress";
 import { ProgressCalendar } from "../components/ProgressCalendar";
 import { monthWindow } from "../lib/progressCalendar";
+import { queryKeys } from "../lib/queryKeys";
 import type { GoalResponse } from "../types/goals";
 import type { TransformationCalendarResponse } from "../types/progress";
 
@@ -18,7 +19,7 @@ function isActiveGoal(goal: GoalResponse) {
 
 export function Progress() {
   const goalsQ = useQuery({
-    queryKey: ["goals"],
+    queryKey: queryKeys.goals(),
     queryFn: listGoals,
     staleTime: 60_000,
   });
@@ -64,12 +65,10 @@ export function Progress() {
   }, [visibleMonth]);
 
   const calendarQ = useQuery({
-    queryKey: [
-      "progress",
-      "transformation-calendar",
+    queryKey: queryKeys.progress.transformationCalendar(
       effectiveGoalId,
       effectiveMonth,
-    ],
+    ),
     queryFn: () => {
       const { start, end } = monthWindow(effectiveMonth);
       return getTransformationCalendar({

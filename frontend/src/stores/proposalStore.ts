@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { QueryKey } from "@tanstack/react-query";
 import { queryClient } from "../lib/queryClient";
+import { queryKeys } from "../lib/queryKeys";
 import type { ProposedDayPlan } from "../types/planner";
 
 // ---- State shape ----
@@ -20,8 +21,7 @@ const EMPTY_STATE: ProposalState = {
 // The proposal is client-owned state, so it lives in the query cache under its
 // own resource rather than in bespoke module state. It has no fetcher; the
 // query is a cache entry the store and its consumers read and write.
-const RESOURCE = "aiPlanProposal";
-queryClient.setQueryDefaults([RESOURCE], {
+queryClient.setQueryDefaults(queryKeys.aiPlanProposal(), {
   gcTime: Infinity,
   staleTime: Infinity,
 });
@@ -29,7 +29,7 @@ queryClient.setQueryDefaults([RESOURCE], {
 let identity: { userId: string; date: string } | null = null;
 
 function keyOf(userId: string, date: string): QueryKey {
-  return [RESOURCE, userId, date];
+  return queryKeys.aiPlanProposal(userId, date);
 }
 
 function currentKey(): QueryKey | null {
@@ -128,7 +128,7 @@ export const proposalStore = {
   clear() {
     for (const query of queryClient
       .getQueryCache()
-      .findAll({ queryKey: [RESOURCE] })) {
+      .findAll({ queryKey: queryKeys.aiPlanProposal() })) {
       queryClient.removeQueries({ queryKey: query.queryKey });
     }
     if (identity) {

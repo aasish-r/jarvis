@@ -18,6 +18,7 @@ import {
   useToast,
 } from "../ui";
 import { useDayPlan } from "../hooks/useDayPlan";
+import { queryKeys } from "../lib/queryKeys";
 import { PaneDayGrid } from "../components/PaneDayGrid";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -89,12 +90,12 @@ export function DayCalendarPane({
   const isToday = date === formatLocalDate(now);
 
   async function invalidate() {
-    await queryClient.invalidateQueries({ queryKey: ["dayPlan", date] });
+    await queryClient.invalidateQueries({ queryKey: queryKeys.dayPlan(date) });
   }
 
   async function handleComplete(blockId: string) {
     if (!viewActions || !componentId || !actions?.complete) return;
-    queryClient.setQueryData<DayPlan>(["dayPlan", date], (prev) =>
+    queryClient.setQueryData<DayPlan>(queryKeys.dayPlan(date), (prev) =>
       prev
         ? {
             ...prev,
@@ -136,7 +137,7 @@ export function DayCalendarPane({
 
   async function handleUncomplete(blockId: string) {
     if (!viewActions || !componentId || !actions?.uncomplete) return;
-    queryClient.setQueryData<DayPlan>(["dayPlan", date], (prev) =>
+    queryClient.setQueryData<DayPlan>(queryKeys.dayPlan(date), (prev) =>
       prev
         ? {
             ...prev,
@@ -166,7 +167,7 @@ export function DayCalendarPane({
     next: { starts_at?: string; ends_at?: string },
   ) {
     if (!viewActions || !componentId || !actions?.update_slot) return;
-    queryClient.setQueryData<DayPlan>(["dayPlan", date], (prev) =>
+    queryClient.setQueryData<DayPlan>(queryKeys.dayPlan(date), (prev) =>
       prev
         ? {
             ...prev,
