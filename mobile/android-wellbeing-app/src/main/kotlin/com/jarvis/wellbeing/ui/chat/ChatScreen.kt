@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,13 +54,17 @@ import androidx.compose.ui.unit.dp
 import com.jarvis.wellbeing.R
 import com.jarvis.wellbeing.data.conversation.ChatMessage
 import com.jarvis.wellbeing.data.conversation.ChatUiState
+import com.jarvis.wellbeing.data.conversation.ConversationAction
+import com.jarvis.wellbeing.data.conversation.TranscriptFormat
 import com.jarvis.wellbeing.ui.bell.BellAffordance
 import com.jarvis.wellbeing.ui.bell.PendingSuggestionsSheet
+import com.jarvis.wellbeing.ui.theme.AccentGoldDark
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.DangerBg
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import com.jarvis.wellbeing.ui.theme.TextOncardDark
+import java.time.OffsetDateTime
 
 /**
  * Chat is home (mockup A1/B1/B2): a transcript that streams the assistant reply
@@ -77,6 +83,8 @@ fun ChatScreen(
     onCloseBell: () -> Unit = {},
     onApproveSuggestion: (String) -> Unit = {},
     onDismissSuggestion: (String) -> Unit = {},
+    onUndoAction: (String) -> Unit = {},
+    onSendPrompt: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalJarvisTokens.current
@@ -111,9 +119,20 @@ fun ChatScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { OpeningState() }
-            items(uiState.messages, key = { it.id }) { message ->
-                MessageBubble(message)
+            item(key = "opening") { OpeningState(uiState.opening) }
+            val rows = transcriptRows(uiState.messages)
+            items(rows, key = { it.message.id }) { row ->
+                if (row.showDivider) {
+                    DayDivider(
+                        label = row.dividerLabel ?: "",
+                        modifier = Modifier.testTag("chat_day_divider"),
+                    )
+                }
+                MessageBubble(
+                    message = row.message,
+                    undoingActionId = uiState.undoingActionId,
+                    onUndo = onUndoAction,
+                )
             }
             if (streaming != null || uiState.thinking) {
                 item(key = "live") {
@@ -128,6 +147,10 @@ fun ChatScreen(
                 canRetry = uiState.retryMessage != null,
                 onRetry = onRetry,
             )
+        }
+
+        if (uiState.prompts.isNotEmpty()) {
+            PromptRow(prompts = uiState.prompts, enabled = !uiState.isStreaming, onPrompt = onSendPrompt)
         }
 
         Composer(
@@ -146,6 +169,37 @@ fun ChatScreen(
             onApprove = onApproveSuggestion,
             onDismiss = onDismissSuggestion,
             onClose = onCloseBell,
+        )
+    }
+}
+
+/** One transcript row: a message plus whether a day divider sits above it. */
+internal data class TranscriptRow(
+    val message: ChatMessage,
+    val showDivider: Boolean,
+    val dividerLabel: String?,
+)
+
+/**
+ * Present messages in order with day dividers inserted when the calendar day
+ * changes (mockup A1/B1). Pure so the screen's grouping is testable.
+ */
+internal fun transcriptRows(
+    messages: List<ChatMessage>,
+    now: OffsetDateTime = OffsetDateTime.now(),
+): List<TranscriptRow> {
+    var previous: OffsetDateTime? = null
+    return messages.map { message ->
+        val createdAt = message.createdAt
+        val showDivider = createdAt != null &&
+            TranscriptFormat.needsDayDivider(createdAt, previous)
+        createdAt?.let { previous = it }
+        TranscriptRow(
+            message = message,
+            showDivider = showDivider,
+            dividerLabel = createdAt
+                ?.takeIf { showDivider }
+                ?.let { TranscriptFormat.dayDividerLabel(it, now) },
         )
     }
 }
@@ -170,31 +224,89 @@ private fun ChatHeader(badge: String?, onBellClick: () -> Unit) {
     }
 }
 
-/** The empty-chat greeting (mockup B1: "Jarvis speaks first"). */
+/**
+ * The opening witness block (mockup A1): date eyebrow, greeting, narration, and
+ * affirmation, sourced from today's data. With no day to witness it keeps the
+ * greeting and "Ask me anything." empty state (mockup B1).
+ */
 @Composable
-private fun OpeningState() {
+private fun OpeningState(opening: TranscriptFormat.OpeningWitness?) {
     val tokens = LocalJarvisTokens.current
-    Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+    Column(modifier = Modifier.padding(top = 8.dp, start = 6.dp, end = 6.dp, bottom = 4.dp)) {
         Text(
-            text = "JARVIS",
+            text = (opening?.eyebrow ?: "JARVIS").uppercase(),
             style = MaterialTheme.typography.labelSmall,
             color = tokens.textDim,
         )
         Spacer(Modifier.height(7.dp))
         Text(
-            text = "Good evening.",
+            text = opening?.greeting ?: "Good evening.",
             style = MaterialTheme.typography.headlineMedium,
             color = tokens.textPrimary,
+            modifier = Modifier.testTag("chat_greeting"),
         )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "Ask me anything.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = tokens.textDim,
-            fontStyle = FontStyle.Italic,
-            modifier = Modifier.testTag("chat_empty_state"),
-        )
+        opening?.narration?.let { narration ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = narration,
+                style = MaterialTheme.typography.headlineSmall,
+                color = tokens.textSecondary,
+                modifier = Modifier.testTag("chat_narration"),
+            )
+        }
+        opening?.affirmation?.let { affirmation ->
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = affirmation,
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.textMuted,
+                fontStyle = FontStyle.Italic,
+                modifier = Modifier.testTag("chat_affirmation"),
+            )
+        }
+        if (opening == null || opening.narration == null) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "Ask me anything.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.textDim,
+                fontStyle = FontStyle.Italic,
+                modifier = Modifier.testTag("chat_empty_state"),
+            )
+        }
     }
+}
+
+/** A hairline day divider with a centered label (mockup A1: "Today · 6:42 pm"). */
+@Composable
+private fun DayDivider(label: String, modifier: Modifier = Modifier) {
+    val tokens = LocalJarvisTokens.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Divider()
+        Text(
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.textDim,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+        Divider()
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Divider() {
+    val tokens = LocalJarvisTokens.current
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .height(1.dp)
+            .background(tokens.borderSubtle),
+    )
 }
 
 /** Corner shape for a user bubble: 14 px pill with a 4 px tail bottom-right. */
@@ -215,12 +327,16 @@ private val AssistantBubbleShape = RoundedCornerShape(
 
 /** One transcript bubble: dark for you, white card for Jarvis (mockup A1). */
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun MessageBubble(
+    message: ChatMessage,
+    undoingActionId: String?,
+    onUndo: (String) -> Unit,
+) {
     val tokens = LocalJarvisTokens.current
     val user = message.role == ChatMessage.Role.User
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (user) Arrangement.End else Arrangement.Start,
+        horizontalAlignment = if (user) Alignment.End else Alignment.Start,
     ) {
         Text(
             text = message.text,
@@ -239,6 +355,95 @@ private fun MessageBubble(message: ChatMessage) {
                 )
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         )
+        // Actions sit under the assistant bubble: a working undo chip for a
+        // reversible write, a quiet applied status otherwise (mockup A1/B3).
+        if (message.actions.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .padding(top = 8.dp, start = 4.dp)
+                    .testTag("chat_action_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                message.actions.forEach { action ->
+                    ActionChip(
+                        action = action,
+                        busy = undoingActionId == action.id,
+                        onUndo = onUndo,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** An undoable action's ghost chip, or its quiet applied status (mockup A1/B3). */
+@Composable
+private fun ActionChip(action: ConversationAction, busy: Boolean, onUndo: (String) -> Unit) {
+    val tokens = LocalJarvisTokens.current
+    if (action.undoable) {
+        Text(
+            text = TranscriptFormat.undoLabel(action),
+            style = MaterialTheme.typography.labelLarge,
+            color = tokens.textMuted,
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.medium)
+                .border(1.dp, tokens.borderDefault, MaterialTheme.shapes.medium)
+                .selectable(
+                    selected = false,
+                    enabled = !busy,
+                    role = Role.Button,
+                    onClick = { onUndo(action.id) },
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .testTag("chat_undo_action"),
+        )
+    } else {
+        Text(
+            text = TranscriptFormat.appliedLabel(action),
+            style = MaterialTheme.typography.labelMedium,
+            color = tokens.textDim,
+            modifier = Modifier.testTag("chat_action_applied"),
+        )
+    }
+}
+
+/** The quick-action prompt chips above the composer (mockup C2). */
+@Composable
+private fun PromptRow(
+    prompts: List<String>,
+    enabled: Boolean,
+    onPrompt: (String) -> Unit,
+) {
+    val tokens = LocalJarvisTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(tokens.bgCard)
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 14.dp, end = 14.dp, top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        prompts.forEachIndexed { index, prompt ->
+            val highlighted = index == 0
+            Text(
+                text = prompt,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (highlighted) AccentGoldDark else tokens.textMuted,
+                modifier = Modifier
+                    .clip(JarvisPill)
+                    .background(if (highlighted) tokens.goldPale else tokens.bgCard)
+                    .border(1.dp, if (highlighted) tokens.borderFocus else tokens.borderDefault, JarvisPill)
+                    .selectable(
+                        selected = false,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = { onPrompt(prompt) },
+                    )
+                    .padding(horizontal = 13.dp, vertical = 6.dp)
+                    .testTag("chat_prompt_chip"),
+            )
+        }
     }
 }
 

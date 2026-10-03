@@ -7,6 +7,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import com.jarvis.wellbeing.TodaySchedule
+import java.time.OffsetDateTime
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +42,20 @@ class ChatViewModelTest {
         source: ConversationTurnSource,
         pending: PendingSuggestionsSource? = null,
     ) = ChatViewModel(client = source, pendingSource = pending, clock = { now })
+
+    private fun threadViewModel(
+        source: ConversationTurnSource,
+        thread: ConversationThreadSource,
+        day: DaySource? = null,
+    ) = ChatViewModel(
+        client = source,
+        pendingSource = null,
+        threadSource = thread,
+        daySource = day,
+        clock = { now },
+        now = { OffsetDateTime.parse("2026-10-03T18:42:00+00:00") },
+        displayName = "Aasish",
+    )
 
     @Test
     fun sendShowsUserMessageAndThinkingThenCommitsReply() = runTest(dispatcher) {
@@ -278,6 +294,173 @@ class ChatViewModelTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals("abc", vm.state.value.messages.last().text)
+    }
+
+    @Test
+    fun threadLoadsOnInitWithActions() = runTest(dispatcher) {
+        val thread = FakeThreadSource(
+            thread = listOf(
+                ChatMessage(
+                    id = "m1",
+                    role = ChatMessage.Role.Assistant,
+                    text = "Logged — that's 4 glasses today.",
+                    actions = listOf(
+                        ConversationAction("a1", "logged water", "applied", undoable = true),
+                    ),
+                ),
+            ),
+        )
+        val vm = threadViewModel(ScriptedSource(emptyList()), thread)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, vm.state.value.messages.size)
+        assertTrue(vm.state.value.messages.single().actions.single().undoable)
+    }
+
+    @Test
+    fun turnReloadsTheThreadForItsActions() = runTest(dispatcher) {
+        val thread = FakeThreadSource(
+            thread = listOf(
+                ChatMessage(id = "m1", role = ChatMessage.Role.User, text = "Hello"),
+            ),
+        )
+        val vm = threadViewModel(
+            ScriptedSource(listOf(ConversationEvent.Token("Done."))),
+            thread,
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.onDraftChange("Hello")
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // The turn reloads the thread after committing, so this turn's actions
+        // land in the transcript.
+        assertTrue(thread.loads >= 2)
+    }
+
+    @Test
+    fun undoActionCallsTheSourceAndMarksTheChipUndone() = runTest(dispatcher) {
+        val thread = FakeThreadSource(
+            thread = listOf(
+                ChatMessage(
+                    id = "m1",
+                    role = ChatMessage.Role.Assistant,
+                    text = "Logged.",
+                    actions = listOf(
+                        ConversationAction("a1", "logged water", "applied", undoable = true),
+                    ),
+                ),
+            ),
+        )
+        val vm = threadViewModel(ScriptedSource(emptyList()), thread)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.undoAction("a1")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("a1"), thread.undone)
+        val action = vm.state.value.messages.single().actions.single()
+        assertEquals("undone", action.status)
+        assertFalse(action.undoable)
+    }
+
+    @Test
+    fun failedUndoSurfacesAnErrorAndClearsTheBusyFlag() = runTest(dispatcher) {
+        val thread = FakeThreadSource(
+            thread = listOf(
+                ChatMessage(
+                    id = "m1",
+                    role = ChatMessage.Role.Assistant,
+                    text = "Logged.",
+                    actions = listOf(
+                        ConversationAction("a1", "logged water", "applied", undoable = true),
+                    ),
+                ),
+            ),
+            failUndo = true,
+        )
+        val vm = threadViewModel(ScriptedSource(emptyList()), thread)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.undoAction("a1")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertNotNull(vm.state.value.error)
+        assertNull(vm.state.value.undoingActionId)
+    }
+
+    @Test
+    fun openingWitnessIsBuiltFromToday() = runTest(dispatcher) {
+        val day = TodaySchedule.buildView(
+            listOf(
+                TodaySchedule.Slot(
+                    id = "t1",
+                    startsAt = "2026-10-03T14:00:00+00:00",
+                    endsAt = null,
+                    title = "Call amma",
+                    type = "task",
+                    status = "planned",
+                ),
+            ),
+            OffsetDateTime.parse("2026-10-03T18:42:00+00:00"),
+        )
+        val vm = threadViewModel(
+            ScriptedSource(emptyList()),
+            FakeThreadSource(emptyList()),
+            day = DaySource { day },
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val opening = vm.state.value.opening
+        assertNotNull(opening)
+        assertEquals("Good evening, Aasish.", opening!!.greeting)
+        assertEquals("One task is due.", opening.narration)
+    }
+
+    @Test
+    fun promptsAreSeededAndSendPromptSendsIt() = runTest(dispatcher) {
+        val vm = viewModel(ScriptedSource(listOf(ConversationEvent.Token("Sure"))))
+        assertTrue(vm.state.value.prompts.isNotEmpty())
+
+        vm.sendPrompt("Log water")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val first = vm.state.value.messages.first()
+        assertEquals(ChatMessage.Role.User, first.role)
+        assertEquals("Log water", first.text)
+    }
+
+    /** A mutable thread that records undo calls and mirrors the server's status. */
+    private class FakeThreadSource(
+        private var thread: List<ChatMessage>,
+        private val failUndo: Boolean = false,
+    ) : ConversationThreadSource {
+        val undone = mutableListOf<String>()
+        var loads = 0
+
+        override suspend fun loadThread(): List<ChatMessage> {
+            loads++
+            return thread
+        }
+
+        override suspend fun undo(actionId: String) {
+            if (failUndo) throw ConversationException("Could not undo")
+            undone += actionId
+            // The backend commits the undone status before responding, so a
+            // reload returns the action as undone.
+            thread = thread.map { message ->
+                message.copy(
+                    actions = message.actions.map { action ->
+                        if (action.id == actionId) {
+                            action.copy(status = "undone", undoable = false)
+                        } else {
+                            action
+                        }
+                    },
+                )
+            }
+        }
     }
 
     /** Emits a fixed script, optionally suspending after [suspendAfter] events. */
