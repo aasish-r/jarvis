@@ -21,7 +21,7 @@ import type {
   NoteUpdate,
 } from "../types/notes";
 
-const LISTS_KEY = ["noteLists"] as const;
+const LISTS_KEY = queryKeys.notes.lists();
 
 export function useNoteLists() {
   return useQuery({
@@ -43,7 +43,7 @@ export function useNoteTags() {
 
 export function useNotes(filters: NoteFilters = {}) {
   return useQuery({
-    queryKey: ["notes", filters],
+    queryKey: queryKeys.notes.list(filters),
     queryFn: () => listNotes(filters),
     staleTime: 60_000,
     refetchOnWindowFocus: true,

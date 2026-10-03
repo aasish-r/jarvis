@@ -5,9 +5,10 @@ import {
   listGuidelines,
   updateGuideline,
 } from "../api/guidelines";
+import { queryKeys } from "../lib/queryKeys";
 import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/guidelines";
 
-const QUERY_KEY = ["guidelines", "active"] as const;
+const QUERY_KEY = queryKeys.guidelines();
 
 export function useGuidelines() {
   const queryClient = useQueryClient();

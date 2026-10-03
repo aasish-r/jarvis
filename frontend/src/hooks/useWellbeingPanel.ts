@@ -10,6 +10,7 @@ import {
   wipeAllData,
   type WellbeingWipeResponse,
 } from "../api/wellbeing";
+import { queryKeys } from "../lib/queryKeys";
 
 /**
  * Owns the Wellbeing panel's data behaviour: device/domain queries, pairing
@@ -30,11 +31,11 @@ export function useWellbeingPanel() {
   >(null);
 
   const devicesQ = useQuery({
-    queryKey: ["wellbeing", "devices"],
+    queryKey: queryKeys.wellbeing.devices(),
     queryFn: listDevices,
   });
   const domainsQ = useQuery({
-    queryKey: ["wellbeing", "domains"],
+    queryKey: queryKeys.wellbeing.domains(),
     queryFn: () => listDomains(),
   });
 

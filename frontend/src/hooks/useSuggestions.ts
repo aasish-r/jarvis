@@ -8,6 +8,7 @@ import {
   listPending,
 } from "../api/suggestions";
 import { confirmHealthSuggestion } from "../api/health";
+import { queryKeys } from "../lib/queryKeys";
 import type { HealthSuggestion } from "../types/health";
 
 export function useConfirmHealthSuggestion() {
@@ -16,8 +17,8 @@ export function useConfirmHealthSuggestion() {
     mutationFn: ({ id, payload }: { id: string; payload: HealthSuggestion }) =>
       confirmHealthSuggestion(id, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["suggestions"] });
-      queryClient.invalidateQueries({ queryKey: ["suggestionsCount"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.suggestions.list() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.suggestions.count() });
     },
   });
   return (id: string, payload: HealthSuggestion) =>
@@ -28,19 +29,19 @@ export function useSuggestions() {
   const queryClient = useQueryClient();
 
   const { data: suggestions = [], isLoading: loading } = useQuery({
-    queryKey: ["suggestions"],
+    queryKey: queryKeys.suggestions.list(),
     queryFn: listPending,
   });
 
   const { data: count = 0 } = useQuery({
-    queryKey: ["suggestionsCount"],
+    queryKey: queryKeys.suggestions.count(),
     queryFn: getCount,
   });
 
   // Suggestion materializers write domain records (fitness, nutrition, …)
   // whose services do not yet declare effects on this path.
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ["fitness"] });
+    queryClient.invalidateQueries({ queryKey: queryKeys.fitness.all() });
   };
 
   const onError = (action: string) => (err: unknown) => {

@@ -1,4 +1,5 @@
 import type { QueryKey } from "@tanstack/react-query";
+import type { NoteFilters } from "../types/notes";
 import type { TaskFilter } from "../types/tasks";
 
 /**
@@ -48,7 +49,7 @@ export const queryKeys = {
   goals: (): QueryKey => ["goals"] as const,
 
   notes: {
-    list: (filters?: Record<string, unknown>): QueryKey =>
+    list: (filters?: NoteFilters): QueryKey =>
       filters ? (["notes", filters] as const) : (["notes"] as const),
     lists: (): QueryKey => ["noteLists"] as const,
     tags: (): QueryKey => ["noteTags"] as const,
@@ -129,16 +130,23 @@ export const queryKeys = {
 
   health: {
     all: (): QueryKey => ["health"] as const,
-    timeline: (userId: string, filters?: Record<string, unknown>): QueryKey =>
-      ["health", "timeline", userId, filters] as const,
+    // `userId` is undefined for the owner's own record, so it is part of the
+    // key as-is (see `useHealthApi`).
+    timeline: (
+      userId: string | undefined,
+      filters?: Record<string, unknown>,
+    ): QueryKey => ["health", "timeline", userId, filters] as const,
     issues: (
       domain: string,
       filters: Record<string, unknown>,
-      userId: string,
+      userId: string | undefined,
     ): QueryKey => ["health", "issues", domain, filters, userId] as const,
     connect: (): QueryKey => ["health-connect"] as const,
-    cycleRail: (userId: string, from: IsoDate, to: IsoDate): QueryKey =>
-      ["health-connect", "rail", userId, from, to] as const,
+    cycleRail: (
+      userId: string | undefined,
+      from: IsoDate,
+      to: IsoDate,
+    ): QueryKey => ["health-connect", "rail", userId, from, to] as const,
   },
 
   wellbeing: {

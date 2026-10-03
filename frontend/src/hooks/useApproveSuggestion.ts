@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { approveSuggestion } from "../api/suggestions";
+import { queryKeys } from "../lib/queryKeys";
 import type { FitnessDashboard } from "../types/fitness";
 
 interface Args {
@@ -9,7 +10,7 @@ interface Args {
 
 export function useApproveSuggestion(date: string) {
   const qc = useQueryClient();
-  const key = ["fitness", "dashboard", date] as const;
+  const key = queryKeys.fitness.dashboard(date);
   return useMutation({
     mutationFn: ({ suggestionId }: Args) => approveSuggestion(suggestionId),
     onMutate: async ({ optimisticKcalDelta }: Args) => {
