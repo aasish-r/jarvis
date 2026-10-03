@@ -1,6 +1,8 @@
 package com.jarvis.wellbeing.ui.chat
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,15 +25,28 @@ import kotlinx.coroutines.withContext
  * read from `SharedPreferences("jarvis_wellbeing")`, exactly like
  * `TodayApi.java` reads it. The ViewModel survives configuration changes, so a
  * streaming turn keeps running across rotation.
+ *
+ * [onOpenToday] is the shell's navigation seam for the TaskList card's "View in
+ * Today →" link (ADR-0030); it defaults to a no-op so a host that has not wired
+ * it still renders the card.
  */
 @Composable
-fun ChatScreen(modifier: Modifier = Modifier) {
+fun ChatScreen(
+    modifier: Modifier = Modifier,
+    onOpenToday: () -> Unit = {},
+) {
     val context = LocalContext.current
     val client = remember(context) { buildConversationClient(context) }
     val prefs = remember(context) {
         context.getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE)
     }
     val daySource = remember(prefs) { todayDaySource(prefs) }
+    val serverUrl = remember(prefs) {
+        prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
+    }
+    val openWebApp = remember(context, serverUrl) {
+        { openInBrowser(context, serverUrl) }
+    }
     val viewModel: ChatViewModel = viewModel(
         factory = ChatViewModel.factory(client = client, daySource = daySource),
     )
@@ -49,6 +64,13 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         onDismissSuggestion = viewModel::dismissSuggestion,
         onUndoAction = viewModel::undoAction,
         onSendPrompt = viewModel::sendPrompt,
+        onCompleteTask = viewModel::completeTask,
+        onOpenToday = onOpenToday,
+        onAcceptPlanBlock = viewModel::acceptPlanBlock,
+        onRejectPlanBlock = viewModel::rejectPlanBlock,
+        onApproveConfirmation = viewModel::approveConfirmation,
+        onCancelConfirmation = viewModel::rejectConfirmation,
+        onOpenWebApp = openWebApp,
         modifier = modifier,
     )
 }
@@ -60,6 +82,13 @@ private fun buildConversationClient(context: Context): ConversationClient {
     val serverUrl = prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
     val token = prefs.getString("device_token", "").orEmpty()
     return ConversationClient(baseUrl = serverUrl, deviceToken = token)
+}
+
+/** The fallback cards' "Open web app" action, opening the paired server URL. */
+private fun openInBrowser(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
 }
 
 /**

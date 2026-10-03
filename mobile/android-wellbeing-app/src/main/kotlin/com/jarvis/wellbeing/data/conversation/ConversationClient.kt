@@ -51,6 +51,44 @@ interface PendingSuggestionsSource {
 }
 
 /**
+ * The write surface behind the native View Components (ADR-0030, #127): a
+ * task-list row completes, a planner block is accepted, and a staged
+ * confirmation is approved or rejected. All three go over the device-token
+ * Conversation API, so the same trust spine the web uses decides how a write
+ * applies.
+ */
+interface ConversationActionsSource {
+    /**
+     * Invoke a View Component's allowlisted action (`POST
+     * /api/conversation/actions/invoke`). Returns the server's outcome: a plain
+     * write or a newly staged confirmation the caller must render.
+     */
+    suspend fun invokeViewAction(
+        componentId: String,
+        actionId: String,
+        params: JSONObject,
+    ): ViewActionOutcome
+
+    /** Approve a staged pending action; the server executes it. */
+    suspend fun approvePending(id: String)
+
+    /** Reject a staged pending action without applying it. */
+    suspend fun rejectPending(id: String)
+}
+
+/**
+ * The result of a View Component action: either it applied, or it staged a
+ * confirmation the thread now has to render (mirrors `InvokeActionResponse`).
+ */
+data class ViewActionOutcome(
+    val status: String,
+    val pendingActionId: String? = null,
+    val confirmation: ViewComponent? = null,
+) {
+    val needsConfirmation: Boolean get() = status == "pending"
+}
+
+/**
  * Talks to the Conversation API under the paired device token (ADR-0029).
  *
  * `POST /api/conversation/turn` returns an SSE stream, so the client reads the
@@ -63,7 +101,8 @@ class ConversationClient(
     private val deviceToken: String,
     httpClient: OkHttpClient = defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : ConversationTurnSource, PendingSuggestionsSource, ConversationThreadSource {
+) : ConversationTurnSource, PendingSuggestionsSource, ConversationThreadSource,
+    ConversationActionsSource {
     private val client = httpClient
 
     /**
@@ -234,6 +273,51 @@ class ConversationClient(
         }
     }
 
+    /**
+     * Invoke a View Component action through the Conversation trust spine
+     * (`POST /api/conversation/actions/invoke`, ADR-0030). A destructive
+     * capability comes back as `pending`; the response carries the confirmation
+     * View Component inline, so the thread can render it without a refetch.
+     *
+     * @throws ConversationException when the device is unpaired, the action is
+     *   not allowlisted for the component, or the write fails.
+     */
+    override suspend fun invokeViewAction(
+        componentId: String,
+        actionId: String,
+        params: JSONObject,
+    ): ViewActionOutcome {
+        requireDeviceToken()
+        val body = JSONObject()
+            .put("component_id", componentId)
+            .put("action_id", actionId)
+            .put("params", params)
+            .toString()
+        val request = Request.Builder()
+            .url("$baseUrl/api/conversation/actions/invoke")
+            .header("Authorization", "Bearer $deviceToken")
+            .header("Accept", "application/json")
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val detail = response.body?.string().orEmpty()
+                    throw ConversationException(
+                        "Could not apply that action (${response.code}): $detail",
+                    )
+                }
+                parseActionOutcome(JSONObject(response.body?.string().orEmpty()))
+            }
+        }
+    }
+
+    /** Approve a staged destructive action (`POST /pending-actions/{id}/approve`). */
+    override suspend fun approvePending(id: String) = resolvePending(id, "approve")
+
+    /** Reject a staged destructive action (`POST /pending-actions/{id}/reject`). */
+    override suspend fun rejectPending(id: String) = resolvePending(id, "reject")
+
     private fun requireDeviceToken() {
         if (deviceToken.isBlank()) {
             throw ConversationException("Pair the device first")
@@ -282,6 +366,7 @@ class ConversationClient(
                         role = role,
                         text = row.optString("content"),
                         actions = parseActions(row.optJSONArray("actions")),
+                        viewComponents = parseViewComponents(row.optJSONArray("view_references")),
                         createdAt = TranscriptFormat.parseCreatedAt(
                             if (row.isNull("created_at")) null else row.optString("created_at"),
                         ),
@@ -310,6 +395,41 @@ class ConversationClient(
                 )
             }
             return actions
+        }
+
+        /**
+         * Read a message's View Components from its persisted `view_references`.
+         * Rows missing a component id are skipped quietly; a message with no
+         * references (or an older server that omits the field) yields an empty
+         * list rather than failing.
+         */
+        private fun parseViewComponents(array: JSONArray?): List<ViewComponent> {
+            if (array == null) return emptyList()
+            val views = ArrayList<ViewComponent>(array.length())
+            for (i in 0 until array.length()) {
+                val row = array.optJSONObject(i) ?: continue
+                ViewComponent.fromJson(row)?.let(views::add)
+            }
+            return views
+        }
+
+        /**
+         * Read an `InvokeActionResponse`. A staged write reports `pending` and
+         * carries the confirmation as the first of `views`; an applied write
+         * reports `executed`. Either way, the first parseable view travels back
+         * so the caller can render it.
+         */
+        internal fun parseActionOutcome(body: JSONObject): ViewActionOutcome {
+            val status = body.optString("status", "executed")
+            val views = parseViewComponents(body.optJSONArray("views"))
+            val id = body.optString("pending_action_id").takeIf { it.isNotEmpty() }
+            return ViewActionOutcome(
+                status = status,
+                pendingActionId = id,
+                confirmation = views.firstOrNull {
+                    ViewComponentRouting.kindOf(it.componentId) == ComponentKind.Confirmation
+                } ?: views.firstOrNull(),
+            )
         }
     }
 }
