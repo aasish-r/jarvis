@@ -19,6 +19,7 @@ class MessageOut(BaseModel):
     role: str
     content: str
     view_references: list[dict[str, Any]] = Field(default_factory=list)
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
     actions: list[ActionOut] = Field(default_factory=list)
     created_at: datetime
 
@@ -53,8 +54,23 @@ class ConversationOut(BaseModel):
     pending_suggestions: list[PendingSuggestionOut] = Field(default_factory=list)
 
 
+class TurnAttachment(BaseModel):
+    """An image attached to a turn (#147), carried inline on the JSON request.
+
+    The client (Android composer, #137) downscales the picked photo and sends it
+    as base64. ``media_type`` is the image MIME type the bytes should be
+    interpreted as (``image/jpeg``, ``image/png``, …); ``data`` is the raw base64
+    payload without a data-URL prefix.
+    """
+
+    media_type: str = "image/jpeg"
+    data: str
+
+
 class TurnRequest(BaseModel):
     message: str
+    # Optional so a text-only turn is unchanged and older clients stay valid.
+    attachment: TurnAttachment | None = None
 
 
 class InvokeActionRequest(BaseModel):

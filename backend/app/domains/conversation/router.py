@@ -75,6 +75,7 @@ async def _conversation_out(
                 role=message.role,
                 content=message.content,
                 view_references=message.view_references,
+                attachments=message.attachments,
                 actions=[_action_out(action) for action in actions_by_message.get(message.id, [])],
                 created_at=message.created_at,
             )
@@ -139,7 +140,14 @@ async def turn_route(
     registry=Depends(get_capability_registry),
 ):
     async def event_stream() -> AsyncIterator[str]:
-        async for event in stream_turn(db, current_user.id, req.message, llm, registry):
+        async for event in stream_turn(
+            db,
+            current_user.id,
+            req.message,
+            llm,
+            registry,
+            attachment=req.attachment.model_dump() if req.attachment else None,
+        ):
             yield _format_sse(event)
         # Persist the turn before the client learns about its effects, so a
         # refetch triggered by those effects cannot race the commit.

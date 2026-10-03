@@ -57,12 +57,14 @@ async def append_message(
     role: str,
     content: str,
     view_references: list[dict] | None = None,
+    attachments: list[dict] | None = None,
 ) -> Message:
     message = Message(
         conversation_id=conversation_id,
         role=role,
         content=content,
         view_references=view_references or [],
+        attachments=attachments or [],
     )
     db.add(message)
     await db.flush()
