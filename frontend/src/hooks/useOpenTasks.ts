@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { listOpenTasks } from "../api/tasks";
+import { queryKeys } from "../lib/queryKeys";
 import type { TaskSummaryOut } from "../types/planner";
 import type { TaskResponse } from "../types/tasks";
 
@@ -23,7 +24,7 @@ export function useOpenTasks(): {
   error: Error | null;
 } {
   const { data, isLoading, error } = useQuery({
-    queryKey: ["openTasks"],
+    queryKey: queryKeys.tasks.openTasks(),
     queryFn: () => listOpenTasks(),
     staleTime: 60_000,
     refetchOnWindowFocus: false,

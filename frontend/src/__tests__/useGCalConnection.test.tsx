@@ -9,6 +9,7 @@ vi.mock("../api/gcal", () => ({
 
 import { getConnection, type GCalConnection } from "../api/gcal";
 import { useGCalConnection } from "../hooks/useGCalConnection";
+import { queryKeys } from "../lib/queryKeys";
 
 function makeWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -57,10 +58,12 @@ describe("useGCalConnection", () => {
     await waitFor(() => {
       const cache = qc
         .getQueryCache()
-        .find({ queryKey: ["gcal", "connection"] });
+        .find({ queryKey: queryKeys.gcal.connection() });
       expect(cache).toBeDefined();
     });
-    const cache = qc.getQueryCache().find({ queryKey: ["gcal", "connection"] });
+    const cache = qc
+      .getQueryCache()
+      .find({ queryKey: queryKeys.gcal.connection() });
     // The options used at observe time live on observers
     const observers = cache?.observers ?? [];
     expect(observers.length).toBeGreaterThan(0);

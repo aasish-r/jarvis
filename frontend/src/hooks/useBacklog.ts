@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { listBacklog } from "../api/tasks";
+import { queryKeys } from "../lib/queryKeys";
 
 export function useBacklog() {
   const { data, isLoading: loading, refetch } = useQuery({
-    queryKey: ["backlog"],
+    queryKey: queryKeys.tasks.backlog(),
     queryFn: () => listBacklog(),
   });
 

@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { applyEffects, parseEffects } from "../../lib/effects";
+import { queryKeys } from "../../lib/queryKeys";
 
 describe("parseEffects", () => {
   it("splits, trims, and drops empties", () => {
@@ -44,5 +45,21 @@ describe("applyEffects", () => {
     const spy = vi.spyOn(client, "invalidateQueries").mockResolvedValue();
     await applyEffects(client, ["nope", "dayPlan:2026-09-16"]);
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidates the ProgressCalendar per-date families through their resources", async () => {
+    const client = new QueryClient();
+    const learningKey = queryKeys.learnings.evidenceByDate("2026-09-16");
+    const tasksKey = queryKeys.tasks.completedByDate("2026-09-16");
+    const goalProgressKey = queryKeys.goalProgress("2026-09-16", ["g1"]);
+    client.setQueryData(learningKey, []);
+    client.setQueryData(tasksKey, []);
+    client.setQueryData(goalProgressKey, []);
+
+    await applyEffects(client, ["learnings", "tasks", "progress"]);
+
+    expect(client.getQueryState(learningKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(tasksKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(goalProgressKey)?.isInvalidated).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { completeSlot, createSlot, deleteSlot, updateSlot } from "../api/planner";
+import { queryKeys } from "../lib/queryKeys";
 import { deriveTaskSlotTitle } from "../lib/plannerSlots";
 import type {
   DayPlan,
@@ -11,7 +12,7 @@ import type {
 
 export function usePlannerSlots(date: string) {
   const queryClient = useQueryClient();
-  const queryKey = ["dayPlan", date];
+  const queryKey = queryKeys.dayPlan(date);
 
   const create = useMutation({
     mutationFn: (data: SlotCreateRequest) => createSlot(data),

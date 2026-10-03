@@ -8,8 +8,9 @@ import { WeeklyReflection } from "../components/WeeklyReflection";
 import { getDailyReflection, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummary } from "../api/journal";
 import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
 import { useJournal } from "../hooks/useJournal";
-import { Heading, SectionLabel } from "../ui";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
+import { queryKeys } from "../lib/queryKeys";
+import { Heading, SectionLabel } from "../ui";
 
 function todayDate(): string {
   return todayLocalIso();
@@ -50,7 +51,7 @@ export function Journal() {
   const selectedDate =
     requestedDate && isValidIsoDate(requestedDate) ? requestedDate : today;
   const { data: reflections } = useQuery({
-    queryKey: ["journal-reflections", selectedDate],
+    queryKey: queryKeys.journal.reflections(selectedDate),
     queryFn: async () => {
       const daily = await getDailyReflection(selectedDate);
       const weekly =
@@ -65,11 +66,11 @@ export function Journal() {
     },
   });
   const { data: weeklyHistory = [] } = useQuery({
-    queryKey: ["weekly-summary", "history"],
+    queryKey: queryKeys.journal.weeklySummaries(),
     queryFn: getWeeklySummaryHistory,
   });
   const { data: monthlyHistory = [] } = useQuery({
-    queryKey: ["monthly-reflections", "history"],
+    queryKey: queryKeys.journal.monthlyReflections(),
     queryFn: getMonthlyReflectionHistory,
   });
   const weeklyDates = new Set(weeklyHistory.map((reflection) => weekEnd(reflection.week_start)));

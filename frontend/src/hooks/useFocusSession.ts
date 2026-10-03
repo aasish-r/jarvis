@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { finishFocusSession, startFocusSession } from "../api/planner";
+import { queryKeys } from "../lib/queryKeys";
 import type { DayPlan, TimeBlockOut } from "../types/planner";
 
 export function useFocusSession(date: string) {
   const queryClient = useQueryClient();
-  const queryKey = ["dayPlan", date];
+  const queryKey = queryKeys.dayPlan(date);
 
   const refresh = (block: TimeBlockOut) => {
     // The server declares a dayPlan effect on the response; this merge just
