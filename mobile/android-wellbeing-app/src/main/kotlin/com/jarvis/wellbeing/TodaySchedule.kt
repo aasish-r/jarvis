@@ -12,10 +12,12 @@ import java.util.Locale
 /**
  * Small, Android-free Today state so the display rules stay unit-testable.
  *
- * Owns parsing of the `/api/planner/device/today` payload and the classification
- * of its slots into the mockup's Now / Upcoming / Tasks-due sections. Nothing
- * here touches Compose or the network; [com.jarvis.wellbeing.TodayApi] only
- * carries bytes.
+ * Owns parsing of the `/api/planner/device/today` and `/api/planner/device/tasks`
+ * payloads and the classification of calendar slots into the mockup's
+ * Now / Upcoming sections. Tasks-due come from their own route (#141), each
+ * carrying a life area, rather than being derived from `block_type == "task"`
+ * slots. Nothing here touches Compose or the network;
+ * [com.jarvis.wellbeing.TodayApi] only carries bytes.
  */
 object TodaySchedule {
     private val LOCAL_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -31,12 +33,24 @@ object TodaySchedule {
         var actionable: Boolean = false,
     )
 
-    /** The day split into the three sections A2 renders. */
+    /**
+     * One task due on the Today tab, read from `/planner/device/tasks` (#141).
+     * [lifeArea] drives the work/personal chip; [id] is the task id, not a slot.
+     */
+    class Task(
+        val id: String,
+        val title: String,
+        val lifeArea: String,
+        val status: String = "confirmed",
+        val priority: Int = 3,
+    )
+
+    /** The day split into the sections A2 renders. */
     class Today(
         val eyebrow: String,
         val now: Slot?,
         val upcoming: List<Slot>,
-        val tasks: List<Slot>,
+        val tasks: List<Task>,
     ) {
         val isEmpty: Boolean get() = now == null && upcoming.isEmpty() && tasks.isEmpty()
     }
@@ -76,23 +90,63 @@ object TodaySchedule {
     }
 
     /**
-     * Split [slots] into Now / Upcoming / Tasks-due at [now].
+     * Parse the device-tasks JSON. Like [parse], a bare array or a `{"tasks":
+     * [...]}` wrapper both work, and unparseable rows are skipped quietly.
+     */
+    fun parseTasks(payload: String): List<Task> {
+        val trimmed = payload.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val array: JSONArray = when {
+            trimmed.startsWith("[") -> JSONArray(trimmed)
+            trimmed.startsWith("{") -> JSONObject(trimmed).optJSONArray("tasks") ?: JSONArray()
+            else -> return emptyList()
+        }
+        val tasks = ArrayList<Task>(array.length())
+        for (i in 0 until array.length()) {
+            val row = array.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            if (id.isEmpty()) continue
+            val lifeArea = row.optString("life_area", "personal").ifEmpty { "personal" }
+            tasks.add(
+                Task(
+                    id = id,
+                    title = row.optString("title"),
+                    lifeArea = lifeArea,
+                    status = row.optString("status", "confirmed"),
+                    priority = row.optInt("priority", 3),
+                ),
+            )
+        }
+        return tasks
+    }
+
+    /**
+     * The calendar-only build kept for callers that only have the device-today
+     * payload (the chat witness block). Tasks are derived from
+     * `block_type == "task"` slots, as before the tasks route existed; the Today
+     * tab uses the three-arg overload with the device tasks route (#143).
+     */
+    fun buildView(slots: List<Slot>, now: OffsetDateTime): Today {
+        val legacyTasks = slots
+            .filter { it.type == "task" && it.status != "done" && it.status != "cancelled" }
+            .map { Task(id = it.id, title = it.title, lifeArea = "personal") }
+        return buildView(slots, legacyTasks, now)
+    }
+
+    /**
+     * Split [slots] into Now / Upcoming at [now] and attach the day's [tasks].
      *
      * The active slot is the in-progress one when the server marks it; otherwise
      * a planned slot whose window contains [now]. Upcoming is every planned slot
-     * that starts later, soonest first. Tasks-due is every unfinished
-     * `block_type == "task"` slot, regardless of its clock time.
+     * that starts later, soonest first. `block_type == "task"` slots are not
+     * calendar blocks; the task list comes from the device tasks route instead.
      */
-    fun buildView(slots: List<Slot>, now: OffsetDateTime): Today {
+    fun buildView(slots: List<Slot>, tasks: List<Task>, now: OffsetDateTime): Today {
         val active = ArrayList<Slot>()
         val upcoming = ArrayList<Slot>()
-        val tasks = ArrayList<Slot>()
         for (slot in slots) {
             if (slot.status == "done" || slot.status == "cancelled") continue
-            if (slot.type == "task") {
-                tasks.add(slot)
-                continue
-            }
+            if (slot.type == "task") continue
             val start = parseInstant(slot.startsAt)
             val end = slot.endsAt?.let { parseInstant(it) }
             when {
@@ -140,6 +194,16 @@ object TodaySchedule {
         } else {
             end?.let { "Ends at ${it.atZoneSameInstant(now.offset).format(RANGE_TIME)}" } ?: "Upcoming"
         }
+    }
+
+    /**
+     * The filter chip label for a tasks-due row: the life area, capitalized.
+     * "personal" -> "Personal"; an unknown value passes through as-is.
+     */
+    fun taskChip(lifeArea: String): String {
+        val normalized = lifeArea.trim()
+        if (normalized.isEmpty()) return "Personal"
+        return normalized.replaceFirstChar { it.uppercaseChar() }
     }
 
     /** "9:00 – 10:30" in the device's zone; a missing end collapses to the start. */

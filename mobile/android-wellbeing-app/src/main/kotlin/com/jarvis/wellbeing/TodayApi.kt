@@ -22,6 +22,11 @@ object TodayApi {
     fun getToday(prefs: SharedPreferences): String =
         request(prefs, "GET", "/api/planner/device/today", null)
 
+    /** Tasks due today, each carrying its life area (#141). */
+    @Throws(IOException::class)
+    fun getTasks(prefs: SharedPreferences): String =
+        request(prefs, "GET", "/api/planner/device/tasks", null)
+
     @Throws(IOException::class)
     fun snooze(prefs: SharedPreferences, slotId: String?): String =
         request(prefs, "POST", "/api/planner/device/slots/$slotId/snooze", "{}")
@@ -31,21 +36,25 @@ object TodayApi {
         request(prefs, "POST", "/api/planner/device/slots/$slotId/cancel", "{}")
 
     /**
-     * Mark a focus/task slot done.
+     * Mark a focus/task slot done via the device route (#141).
      *
-     * A dedicated `/planner/device/slots/{id}/complete` route does not exist yet,
-     * so this reuses the Conversation action invoker, which accepts a device
-     * token (ADR-0029) and routes to the `planner.complete_slot` Capability
-     * through the registered `planner.dayCalendar` View Component allowlist.
+     * Unlike the Conversation action invoker this replaces, the route writes no
+     * Conversation message — completing from Today stays out of the transcript.
      */
     @Throws(IOException::class)
-    fun complete(prefs: SharedPreferences, slotId: String?): String {
-        val body = JSONObject()
-            .put("component_id", "planner.dayCalendar")
-            .put("action_id", "complete")
-            .put("params", JSONObject().put("block_id", slotId))
-        return request(prefs, "POST", "/api/conversation/actions/invoke", body.toString())
-    }
+    fun complete(prefs: SharedPreferences, slotId: String?): String =
+        request(prefs, "POST", "/api/planner/device/slots/$slotId/complete", "{}")
+
+    /**
+     * Create a task from the Today tab's "+ Add task" (#141).
+     *
+     * [body] is the `POST /device/tasks` JSON: at minimum `{"title": "..."}`,
+     * optionally with `life_area`, `due_date`, `priority`, `estimated_minutes`,
+     * or `effort_category`.
+     */
+    @Throws(IOException::class)
+    fun createTask(prefs: SharedPreferences, body: String): String =
+        request(prefs, "POST", "/api/planner/device/tasks", body)
 
     @Throws(IOException::class)
     fun feedback(prefs: SharedPreferences, slotId: String?, body: String): String =

@@ -38,6 +38,32 @@ object FocusCheckin {
     )
 
     /**
+     * Map a session-resolution `block` object onto [Slot]. The `tasks` array is
+     * what the check-in lists (mockup C1, #141); rows without an id or title are
+     * skipped, and a missing array means no tasks rather than a failure.
+     */
+    fun parseBlock(block: org.json.JSONObject): Slot {
+        val tasks = ArrayList<Task>()
+        block.optJSONArray("tasks")?.let { array ->
+            for (i in 0 until array.length()) {
+                val task = array.optJSONObject(i) ?: continue
+                val id = task.optString("id")
+                val title = task.optString("title")
+                if (id.isEmpty() || title.isEmpty()) continue
+                tasks += Task(id = id, title = title)
+            }
+        }
+        return Slot(
+            id = block.optString("id"),
+            title = block.optString("title", "Focus session"),
+            startsAt = block.optString("starts_at").ifEmpty { null },
+            endsAt = block.optString("ends_at").ifEmpty { null },
+            tasks = tasks,
+            suggestion = block.optString("notes").ifEmpty { null },
+        )
+    }
+
+    /**
      * "9:00 – 10:30" for the eyebrow, or the start alone when there is no end.
      * Blank times collapse to an empty range.
      */

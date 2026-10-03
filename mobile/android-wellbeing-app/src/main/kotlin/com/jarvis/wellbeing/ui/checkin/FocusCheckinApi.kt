@@ -73,26 +73,7 @@ class HttpFocusCheckinApi(
     }
 
     /** Map the session-resolution block payload onto the screen's [FocusCheckin.Slot]. */
-    private fun parseBlock(block: JSONObject): FocusCheckin.Slot {
-        val tasks = ArrayList<FocusCheckin.Task>()
-        block.optJSONArray("tasks")?.let { array ->
-            for (i in 0 until array.length()) {
-                val task = array.optJSONObject(i) ?: continue
-                tasks += FocusCheckin.Task(
-                    id = task.optString("id"),
-                    title = task.optString("title"),
-                )
-            }
-        }
-        return FocusCheckin.Slot(
-            id = block.optString("id"),
-            title = block.optString("title", "Focus session"),
-            startsAt = block.optString("starts_at").ifEmpty { null },
-            endsAt = block.optString("ends_at").ifEmpty { null },
-            tasks = tasks,
-            suggestion = block.optString("notes").ifEmpty { null },
-        )
-    }
+    private fun parseBlock(block: JSONObject): FocusCheckin.Slot = FocusCheckin.parseBlock(block)
 
     private fun post(path: String, body: JSONObject): JSONObject {
         val request = authorizedRequest(path)

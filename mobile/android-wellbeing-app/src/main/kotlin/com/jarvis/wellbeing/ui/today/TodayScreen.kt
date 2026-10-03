@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -68,8 +70,9 @@ private sealed interface TodayUiState {
 /**
  * Mockup A2 · Today — the day at a glance, one tab away from chat.
  *
- * Loads `/api/planner/device/today` with the paired device token, splits it into
- * Now / Upcoming / Tasks-due, and refreshes on first show, on resume, and on
+ * Loads `/api/planner/device/today` and `/api/planner/device/tasks` with the
+ * paired device token, splits the calendar into Now / Upcoming, and lists the
+ * day's tasks with their life areas. Refreshes on first show, on resume, and on
  * pull-to-refresh. Every failure renders a quiet line: the tab witnesses the
  * day, it does not shout.
  */
@@ -77,7 +80,6 @@ private sealed interface TodayUiState {
 @Composable
 fun TodayScreen(
     modifier: Modifier = Modifier,
-    onAddTask: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -86,6 +88,7 @@ fun TodayScreen(
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<TodayUiState>(TodayUiState.Loading) }
     var refreshing by remember { mutableStateOf(false) }
+    var addingTask by remember { mutableStateOf(false) }
 
     suspend fun load() {
         state = withContext(Dispatchers.IO) { fetchToday(prefs) }
@@ -108,6 +111,16 @@ fun TodayScreen(
     LifecycleResumeEffect(Unit) {
         scope.launch { load() }
         onPauseOrDispose { }
+    }
+
+    if (addingTask) {
+        AddTaskDialog(
+            onDismiss = { addingTask = false },
+            onConfirm = { title, lifeArea ->
+                addingTask = false
+                scope.launch { act { TodayApi.createTask(prefs, addTaskBody(title, lifeArea)) } }
+            },
+        )
     }
 
     val tokens = LocalJarvisTokens.current
@@ -139,16 +152,28 @@ fun TodayScreen(
                 day = current.day,
                 onSnooze = { slot -> scope.launch { act { TodayApi.snooze(prefs, slot.id) } } },
                 onComplete = { slot -> scope.launch { act { TodayApi.complete(prefs, slot.id) } } },
-                onAddTask = onAddTask,
+                onAddTask = { addingTask = true },
             )
         }
     }
 }
 
+/** The `POST /device/tasks` body for a task entered in the "+ Add task" dialog. */
+internal fun addTaskBody(title: String, lifeArea: String): String =
+    org.json.JSONObject()
+        .put("title", title.trim())
+        .put("life_area", if (lifeArea == "work") "work" else "personal")
+        .toString()
+
 private suspend fun fetchToday(prefs: SharedPreferences): TodayUiState = try {
-    val payload = TodayApi.getToday(prefs)
+    // The calendar and the tasks-due list are independent routes (#141); one
+    // failing (non-auth) must not blank the other, so degrade each to empty.
+    val slots = runCatching { TodaySchedule.parse(TodayApi.getToday(prefs)) }
+        .getOrElse { if (it is TodayApi.HttpStatusException && it.statusCode == 401) throw it else emptyList() }
+    val tasks = runCatching { TodaySchedule.parseTasks(TodayApi.getTasks(prefs)) }
+        .getOrElse { if (it is TodayApi.HttpStatusException && it.statusCode == 401) throw it else emptyList() }
     val now = OffsetDateTime.now(ZoneId.systemDefault())
-    TodayUiState.Ready(TodaySchedule.buildView(TodaySchedule.parse(payload), now))
+    TodayUiState.Ready(TodaySchedule.buildView(slots, tasks, now))
 } catch (e: TodayApi.HttpStatusException) {
     if (e.statusCode == 401) {
         TodayUiState.Quiet("Pair this device to see your day.")
@@ -189,7 +214,7 @@ private fun TodayBody(
     day: TodaySchedule.Today,
     onSnooze: (TodaySchedule.Slot) -> Unit,
     onComplete: (TodaySchedule.Slot) -> Unit,
-    onAddTask: (() -> Unit)?,
+    onAddTask: () -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
     LazyColumn(
@@ -207,7 +232,7 @@ private fun TodayBody(
                 item { NowCard(now, onSnooze = { onSnooze(now) }, onComplete = { onComplete(now) }) }
             }
 
-            day.upcoming.isEmpty() && day.tasks.isEmpty() -> item {
+            day.upcoming.isEmpty() -> item {
                 Text(
                     text = "Nothing on the calendar today.",
                     style = MaterialTheme.typography.headlineSmall,
@@ -222,10 +247,9 @@ private fun TodayBody(
             items(day.upcoming, key = { it.id }) { slot -> BlockCard(slot) }
         }
 
-        if (day.tasks.isNotEmpty()) {
-            item { SectionLabel("Tasks due", first = false) }
-            item { TasksCard(day.tasks, onAddTask) }
-        }
+        // Always reachable: "+ Add task" lives here even on an empty day.
+        item { SectionLabel("Tasks due", first = false) }
+        item { TasksCard(day.tasks, onAddTask) }
 
         item { Spacer(Modifier.height(10.dp)) }
     }
@@ -391,7 +415,7 @@ private fun TypeChip(type: String) {
 }
 
 @Composable
-private fun TasksCard(tasks: List<TodaySchedule.Slot>, onAddTask: (() -> Unit)?) {
+private fun TasksCard(tasks: List<TodaySchedule.Task>, onAddTask: () -> Unit) {
     val tokens = LocalJarvisTokens.current
     val shape = RoundedCornerShape(8.dp)
     Column(
@@ -420,7 +444,7 @@ private fun TasksCard(tasks: List<TodaySchedule.Slot>, onAddTask: (() -> Unit)?)
                     color = tokens.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
-                TypeChip(task.type)
+                LifeAreaChip(task.lifeArea)
             }
             if (index < tasks.lastIndex) {
                 Box(
@@ -432,16 +456,133 @@ private fun TasksCard(tasks: List<TodaySchedule.Slot>, onAddTask: (() -> Unit)?)
             }
         }
         Spacer(Modifier.height(6.dp))
-        val interactive = onAddTask != null
         Text(
             text = "+ Add task",
             style = MaterialTheme.typography.labelLarge,
-            color = if (interactive) tokens.gold else tokens.textDim,
+            color = tokens.gold,
             modifier = Modifier
                 .padding(vertical = 4.dp)
-                .then(if (onAddTask != null) Modifier.clickable(onClick = onAddTask) else Modifier),
+                .testTag("today_add_task")
+                .clickable(onClick = onAddTask),
         )
     }
+}
+
+/** The work/personal chip on a tasks-due row, driven by the device life area. */
+@Composable
+private fun LifeAreaChip(lifeArea: String) {
+    val tokens = LocalJarvisTokens.current
+    val work = lifeArea == "work"
+    val (bg, fg) = if (work) {
+        tokens.lifeWorkBg to tokens.lifeWorkText
+    } else {
+        tokens.lifePersonalBg to tokens.lifePersonalText
+    }
+    Box(
+        modifier = Modifier
+            .clip(JarvisPill)
+            .background(bg)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = TodaySchedule.taskChip(lifeArea).uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+        )
+    }
+}
+
+/**
+ * The "+ Add task" sheet: a title field plus a work/personal picker. Composes
+ * the `POST /device/tasks` body and hands it back; the caller refreshes.
+ */
+@Composable
+private fun AddTaskDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, lifeArea: String) -> Unit,
+) {
+    val tokens = LocalJarvisTokens.current
+    var title by remember { mutableStateOf("") }
+    var lifeArea by remember { mutableStateOf("personal") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = tokens.bgCard,
+        title = {
+            Text(
+                text = "Add a task",
+                style = MaterialTheme.typography.headlineSmall,
+                color = tokens.textPrimary,
+            )
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                    label = { Text("What needs doing?") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_task_title"),
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Life area",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textMuted,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("work", "personal").forEach { area ->
+                        val selected = lifeArea == area
+                        Box(
+                            modifier = Modifier
+                                .clip(JarvisPill)
+                                .background(if (selected) tokens.goldPale else tokens.bgChip)
+                                .border(
+                                    1.dp,
+                                    if (selected) tokens.borderFocus else tokens.borderDefault,
+                                    JarvisPill,
+                                )
+                                .clickable { lifeArea = area }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .testTag("add_task_area_$area"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = area.replaceFirstChar { it.uppercaseChar() },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (selected) tokens.gold else tokens.textMuted,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(title, lifeArea) },
+                enabled = title.isNotBlank(),
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.textPrimary,
+                    contentColor = tokens.bgPage,
+                ),
+            ) {
+                Text("Add task", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textMuted),
+            ) {
+                Text("Cancel", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+    )
 }
 
 @Composable

@@ -1,6 +1,7 @@
 package com.jarvis.wellbeing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,16 +58,75 @@ class TodayScheduleTest {
             slot("past", start = "2026-10-03T09:00:00Z", end = "2026-10-03T09:30:00Z"),
             slot("now", start = "2026-10-03T10:00:00Z", end = "2026-10-03T10:30:00Z"),
             slot("later", start = "2026-10-03T11:00:00Z", end = "2026-10-03T11:30:00Z"),
-            slot("task", start = "2026-10-03T18:00:00Z", end = null, type = "task"),
             slot("done", status = "done"),
             slot("cancelled", start = "2026-10-03T12:00:00Z", status = "cancelled"),
         )
+        val tasks = listOf(
+            TodaySchedule.Task("t1", "Ship the report", "work"),
+            TodaySchedule.Task("t2", "Call mum", "personal"),
+        )
 
-        val view = TodaySchedule.buildView(slots, now)
+        val view = TodaySchedule.buildView(slots, tasks, now)
 
         assertEquals("now", view.now?.id)
         assertEquals(listOf("later"), view.upcoming.map { it.id })
-        assertEquals(listOf("task"), view.tasks.map { it.id })
+        assertEquals(listOf("t1", "t2"), view.tasks.map { it.id })
+    }
+
+    @Test
+    fun buildViewKeepsTaskSlotsOutOfTheCalendar() {
+        // A `task` block_type slot is a tasks-due entry, not a calendar block: it
+        // never lands in Now/Upcoming regardless of its clock time (#143).
+        val view = TodaySchedule.buildView(
+            listOf(slot("task-slot", start = "2026-10-03T18:00:00Z", end = null, type = "task")),
+            emptyList(),
+            now,
+        )
+
+        assertNull(view.now)
+        assertTrue(view.upcoming.isEmpty())
+        assertTrue(view.tasks.isEmpty())
+    }
+
+    @Test
+    fun twoArgBuildViewDerivesLegacyTaskSlots() {
+        // Kept for the chat witness, which only has the device-today payload.
+        val view = TodaySchedule.buildView(
+            listOf(slot("task-slot", start = "2026-10-03T18:00:00Z", end = null, type = "task")),
+            now,
+        )
+        assertEquals(listOf("task-slot"), view.tasks.map { it.id })
+        assertTrue(view.upcoming.isEmpty())
+    }
+
+    @Test
+    fun parseTasksReadsLifeAreaAndDefaults() {
+        val tasks = TodaySchedule.parseTasks(
+            """[{"id":"t1","title":"Ship the report","life_area":"work","priority":1,"status":"confirmed"},""" +
+                """{"id":"t2","title":"Call mum"}]""",
+        )
+        assertEquals(2, tasks.size)
+        assertEquals("work", tasks[0].lifeArea)
+        assertEquals(1, tasks[0].priority)
+        assertEquals("personal", tasks[1].lifeArea)
+        assertEquals("confirmed", tasks[1].status)
+        assertEquals(3, tasks[1].priority)
+    }
+
+    @Test
+    fun parseTasksToleratesWrapperAndGarbage() {
+        val wrapped = TodaySchedule.parseTasks("""{"tasks":[{"id":"t1","title":"x"}]}""")
+        assertEquals(listOf("t1"), wrapped.map { it.id })
+        assertTrue(TodaySchedule.parseTasks("").isEmpty())
+        assertTrue(TodaySchedule.parseTasks("not json").isEmpty())
+        assertTrue(TodaySchedule.parseTasks("""[{"title":"no id"}]""").isEmpty())
+    }
+
+    @Test
+    fun taskChipCapitalizesTheLifeArea() {
+        assertEquals("Work", TodaySchedule.taskChip("work"))
+        assertEquals("Personal", TodaySchedule.taskChip("personal"))
+        assertEquals("Personal", TodaySchedule.taskChip(""))
     }
 
     @Test
@@ -77,7 +137,7 @@ class TodayScheduleTest {
             slot("soon", start = "2026-10-03T10:30:00Z", end = "2026-10-03T11:00:00Z"),
         )
 
-        val view = TodaySchedule.buildView(slots, now)
+        val view = TodaySchedule.buildView(slots, emptyList(), now)
 
         assertEquals("live", view.now?.id)
         assertEquals(listOf("soon", "later"), view.upcoming.map { it.id })
@@ -87,12 +147,24 @@ class TodayScheduleTest {
     fun buildViewHasNothingToShowWhenOnlyPastSlots() {
         val view = TodaySchedule.buildView(
             listOf(slot("past", start = "2026-10-03T08:00:00Z", end = "2026-10-03T08:30:00Z")),
+            emptyList(),
             now,
         )
         assertNull(view.now)
         assertTrue(view.upcoming.isEmpty())
         assertTrue(view.tasks.isEmpty())
         assertTrue(view.isEmpty)
+    }
+
+    @Test
+    fun buildViewIsNotEmptyWhenOnlyTasksRemain() {
+        val view = TodaySchedule.buildView(
+            emptyList(),
+            listOf(TodaySchedule.Task("t1", "Buy milk", "personal")),
+            now,
+        )
+        assertTrue(view.now == null && view.upcoming.isEmpty())
+        assertFalse(view.isEmpty)
     }
 
     @Test
