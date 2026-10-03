@@ -316,6 +316,35 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
     return task
 
 
+async def _apply_status_transition(
+    db: AsyncSession, task: Task, old_status: str, new_status: str | None
+) -> None:
+    """Stamp ``completed_at`` and log the transition when the status moved.
+
+    Shared by ``update_task`` and ``restore_task`` so the inverse of a write
+    records the same transition the write did.
+    """
+    if new_status is not None and new_status != old_status:
+        if old_status == "done":
+            task.completed_at = None
+        if new_status == "done" and task.completed_at is None:
+            task.completed_at = datetime.now(UTC)
+        await log_event(db, task.id, task.user_id, old_status, new_status)
+
+
+async def _finish_task_write(db: AsyncSession, task: Task) -> None:
+    """Run the obligations every task write shares after its fields are set.
+
+    Flush, refresh, resync reminders, and declare the ``tasks`` Effect. Both the
+    forward write and the restore inverse end here, so the two cannot drift.
+    """
+    await db.flush()
+    await db.refresh(task)
+    logger.info("Task updated id=%s user=%s", task.id, task.user_id)
+    await sync_task_notifications(db, task)
+    write_effect(EffectResource.tasks)
+
+
 async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     old_status = task.status
     new_status = data.get("status")
@@ -333,18 +362,25 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     for key, value in data.items():
         setattr(task, key, value)
 
-    if new_status is not None and new_status != old_status:
-        if old_status == "done":
-            task.completed_at = None
-        if new_status == "done" and task.completed_at is None:
-            task.completed_at = datetime.now(UTC)
-        await log_event(db, task.id, task.user_id, old_status, new_status)
+    await _apply_status_transition(db, task, old_status, new_status)
+    await _finish_task_write(db, task)
+    return task
 
-    await db.flush()
-    await db.refresh(task)
-    logger.info("Task updated id=%s user=%s", task.id, task.user_id)
-    await sync_task_notifications(db, task)
-    write_effect(EffectResource.tasks)
+
+async def restore_task(db: AsyncSession, task: Task, data: dict) -> Task:
+    """Put a task back into a previously captured state.
+
+    The inverse of a write, it sets the snapshot's restorable columns directly
+    (the snapshot already carries the exact prior state, including ``sort_rank``
+    and ``completed_at``) and then runs the same obligations as the forward
+    write through ``_apply_status_transition`` / ``_finish_task_write``.
+    """
+    old_status = task.status
+    new_status = data.get("status")
+    for key, value in data.items():
+        setattr(task, key, value)
+    await _apply_status_transition(db, task, old_status, new_status)
+    await _finish_task_write(db, task)
     return task
 
 

@@ -24,7 +24,6 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.serialization import restorable_fields, restore_input_model, snapshot
-from app.core.effects import EffectResource, write_effect
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
@@ -648,10 +647,7 @@ RestoreTaskInput = restore_input_model(
 async def _run_restore(context: CapabilityContext, params: RestoreTaskInput) -> CapabilityResult:
     task = await _load_task(context, params.task_id)
     data = params.model_dump(exclude_unset=True, exclude={"task_id"})
-    for key, value in data.items():
-        setattr(task, key, value)
-    await context.db.flush()
-    await context.db.refresh(task)
+    task = await tasks_service.restore_task(context.db, task, data)
     return CapabilityResult(output=_task_output(task))
 
 
@@ -1042,14 +1038,10 @@ async def _run_restore_batch(
     for item in params.tasks:
         task = await _load_task(context, item.task_id)
         data = item.model_dump(exclude_unset=True, exclude={"task_id"})
-        for key, value in data.items():
-            setattr(task, key, value)
+        # One domain restore per task, so each runs the same obligations
+        # (transition log, reminder resync, ``tasks`` Effect) as its forward write.
+        await tasks_service.restore_task(context.db, task, data)
         restored.append(task.id)
-    if restored:
-        # One declaration for the whole batch; the effect is the same token the
-        # forward write declared.
-        await context.db.flush()
-        write_effect(EffectResource.tasks)
     return CapabilityResult(
         output=RestoreTasksBatchOutput(task_ids=restored).model_dump(mode="json")
     )

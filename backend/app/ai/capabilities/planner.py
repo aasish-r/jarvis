@@ -44,7 +44,6 @@ from app.domains.planner.service import (
     complete_slot,
     create_session_feedback,
     create_slot,
-    delete_session_feedback,
     delete_slot,
     finish_focus_session,
     get_session_feedback,
@@ -52,8 +51,9 @@ from app.domains.planner.service import (
     list_slots_for_day,
     mark_session_done,
     mark_session_missed,
+    restore_session,
+    restore_slot,
     start_focus_session,
-    sync_slot_notifications,
     uncomplete_slot,
     update_session_feedback,
     update_slot,
@@ -570,8 +570,6 @@ delete_slot_capability = Capability(
 )
 
 
-_UNSET = object()
-
 # Internal inverse: put a slot back into a previously captured state. Not
 # offered to the model (hidden); only referenced by a slot write's UndoSpec.
 RestoreSlotInput = restore_input_model(
@@ -589,35 +587,7 @@ async def _run_restore_slot(
 ) -> CapabilityResult:
     block = await _load_slot(context, params.block_id)
     data = params.model_dump(exclude_unset=True, exclude={"block_id"})
-    status = data.pop("status", _UNSET)
-    cancellation_reason = data.pop("cancellation_reason", _UNSET)
-    series_id = data.pop("series_id", _UNSET)
-    # `update_slot` rejects an explicit None ends_at (in-progress slots have
-    # none), so restore that field directly after the field update.
-    ends_at_override = _UNSET
-    if data.get("ends_at", _UNSET) is None:
-        ends_at_override = None
-        data.pop("ends_at", None)
-    # `update_slot` reads an offset-free datetime as user-local, but a snapshot's
-    # naive datetime came from the database and is really UTC.
-    for field in ("starts_at", "ends_at"):
-        value = data.get(field)
-        if isinstance(value, datetime) and value.tzinfo is None:
-            data[field] = value.replace(tzinfo=UTC)
-
-    if data:
-        await update_slot(context.db, context.user_id, block, data)
-    if ends_at_override is not _UNSET:
-        block.ends_at = ends_at_override
-    if status is not _UNSET:
-        block.status = status
-    if cancellation_reason is not _UNSET:
-        block.cancellation_reason = cancellation_reason
-    if series_id is not _UNSET:
-        block.series_id = series_id
-    await context.db.flush()
-    await sync_slot_notifications(context.db, block)
-    await context.db.refresh(block)
+    block = await restore_slot(context.db, context.user_id, block, data)
     return CapabilityResult(
         output=_slot_output(block), views=[day_calendar_view(await _local_day(context, block))]
     )
@@ -660,37 +630,19 @@ async def _run_restore_session(
     context: CapabilityContext, params: RestoreSessionInput
 ) -> CapabilityResult:
     block = await _load_slot(context, params.block_id)
-    block.status = params.status
-
-    feedback = await get_session_feedback(context.db, context.user_id, block.id)
-    if params.had_feedback:
-        if feedback is None:
-            feedback = await create_session_feedback(
-                context.db,
-                context.user_id,
-                block,
-                focus_rating=params.focus_rating,
-                work_rating=params.work_rating,
-                missed_reason=params.missed_reason,
-                note=params.note,
-            )
-        else:
-            feedback = await update_session_feedback(
-                context.db,
-                block,
-                feedback,
-                focus_rating=params.focus_rating,
-                work_rating=params.work_rating,
-                missed_reason=params.missed_reason,
-                note=params.note,
-            )
-    elif feedback is not None:
-        await delete_session_feedback(context.db, feedback)
-        feedback = None
-
-    await context.db.flush()
-    await sync_slot_notifications(context.db, block)
-    await context.db.refresh(block)
+    block, feedback = await restore_session(
+        context.db,
+        context.user_id,
+        block,
+        status=params.status,
+        had_feedback=params.had_feedback,
+        feedback={
+            "focus_rating": params.focus_rating,
+            "work_rating": params.work_rating,
+            "missed_reason": params.missed_reason,
+            "note": params.note,
+        },
+    )
     output = RestoreSessionOutput(block_id=block.id, status=block.status)
     return CapabilityResult(
         output=output.model_dump(mode="json"),

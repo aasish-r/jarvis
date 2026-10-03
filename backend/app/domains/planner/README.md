@@ -22,6 +22,7 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 - Completion is **witness-first**: gold fill + one witness line, momentum on Progress only. No streaks, points, or currency. See `docs/adr/0006-witness-first-momentum.md`.
 - PATCH updates are restricted to `_UPDATABLE_FIELDS` (title, starts_at, ends_at, block_type, effort_category, notes).
 - Day bucketing goes through the user-local clock (`app.core.time`); slot writes declare `dayPlan` / `momentum` / `tasks` effects through `write_effect(EffectResource.*)`; guideline evaluation and learning extraction build their client with `get_llm_client()`.
+- Undo crosses the same domain seam as the forward write: `restore_slot` applies a captured slot snapshot through `update_slot` for its restorable fields (plus status/cancellation/series directly) and then resyncs reminders and declares the day/momentum Effects; `restore_session` restores a session's status + feedback and resyncs reminders and declares day/momentum. The hidden `planner.restore_slot` / `planner.restore_session` capabilities are thin adapters over them.
 - The session-resolution payload (`build_session_resolution_payload`, `app/ai/capabilities/planner.py`) includes each slot's `tasks` (id + title) so the check-in screen can list them (#141).
 
 ## Endpoints (`/api/planner`)
