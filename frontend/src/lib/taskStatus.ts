@@ -59,7 +59,86 @@ export function taskStatusLabel(status: string): string {
   return TASK_STATUS_LABELS[status as BoardStatus] ?? status.replace(/_/g, " ");
 }
 
+/** A legal status move a renderer may offer: the destination and its label. */
+export interface TaskStatusMove {
+  to: BoardStatus;
+  label: string;
+}
+
+/**
+ * The label for an action that moves a task to `to`. Kept beside the transition
+ * table so a move's wording always names the status it actually reaches.
+ */
+export function taskStatusMoveLabel(to: BoardStatus): string {
+  switch (to) {
+    case "confirmed":
+      return "Move to backlog";
+    case "scheduled":
+      return "Move to scheduled";
+    case "in_progress":
+      return "Move to in progress";
+    case "done":
+      return "Mark complete";
+    case "skipped":
+      return "Skip…";
+    case "pending_review":
+      return "Move to pending review";
+  }
+}
+
+/**
+ * The destination and label for reopening a terminal task. `reactivateStatus`
+ * resolves the destination; the label follows it, so the two cannot drift.
+ */
+export function reactivateMove(task: { scheduled_date?: string | null }): {
+  to: "scheduled" | "confirmed";
+  label: string;
+} {
+  const to = reactivateStatus(task);
+  return { to, label: taskStatusMoveLabel(to) };
+}
+
+/**
+ * The status moves the task detail view's "Change status" menu offers, in
+ * display order. Every destination is a legal `TASK_STATUS_TRANSITIONS` edge;
+ * a terminal task's reopen edge collapses `confirmed`/`scheduled` into the one
+ * destination `reactivateStatus` reaches, so a move is never labelled with a
+ * status it does not reach.
+ */
+export function taskStatusMenuMoves(task: {
+  status: BoardStatus;
+  scheduled_date?: string | null;
+}): TaskStatusMove[] {
+  const move = (to: BoardStatus): TaskStatusMove => ({
+    to,
+    label: taskStatusMoveLabel(to),
+  });
+
+  switch (task.status) {
+    case "scheduled":
+      return [move("done"), move("skipped"), move("confirmed")];
+    case "in_progress": {
+      const to = reactivateStatus(task);
+      return [{ to, label: taskStatusMoveLabel(to) }, move("skipped")];
+    }
+    case "confirmed":
+      return [move("done"), move("skipped")];
+    case "done":
+      return [move("in_progress"), reactivateMove(task)];
+    case "skipped": {
+      const reopen = reactivateMove(task);
+      // When reopen already lands in confirmed, a separate "Move to backlog"
+      // would be the same move under a duplicate label.
+      return reopen.to === "confirmed" ? [reopen] : [reopen, move("confirmed")];
+    }
+    case "pending_review":
+      return [move("skipped")];
+    default:
+      return [];
+  }
+}
+
 /** Whether a status ends a task's life: `done` or `skipped`. */
-export function isTerminalStatus(status: string): boolean {
-  return TERMINAL_STATUSES.has(status);
+export function isTerminalStatus(status?: string | null): boolean {
+  return status != null && TERMINAL_STATUSES.has(status);
 }

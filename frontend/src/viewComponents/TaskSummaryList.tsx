@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
-import { taskStatusLabel } from "../lib/taskStatus";
+import { isTerminalStatus, taskStatusLabel } from "../lib/taskStatus";
 import { Button } from "../ui";
 import type { ViewComponentAction } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -79,7 +79,9 @@ export function TaskSummaryList({
           : undefined;
         const state = pendingById[task.id] ? "pending" : appliedAction;
         const isDone =
-          task.status === "done" || state === "complete" || state === "skip";
+          isTerminalStatus(task.status) ||
+          state === "complete" ||
+          state === "skip";
         return (
           <li
             key={task.id}

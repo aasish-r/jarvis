@@ -84,16 +84,16 @@ describe("taskBadges", () => {
   it("shows the priority badge only at the extremes by default", () => {
     expect(taskBadges({ priority: 3 })).toEqual([]);
     expect(taskBadges({ priority: 2 })).toEqual([
-      { id: "priority", label: "P2", variant: "danger" },
+      { id: "priority", label: "P2" },
     ]);
     expect(taskBadges({ priority: 4 })).toEqual([
-      { id: "priority", label: "P4", variant: "danger" },
+      { id: "priority", label: "P4" },
     ]);
   });
 
   it("shows the priority badge at any priority on the board", () => {
     expect(taskBadges({ priority: 3 }, { priority: "always" })).toEqual([
-      { id: "priority", label: "P3", variant: "neutral" },
+      { id: "priority", label: "P3" },
     ]);
   });
 
@@ -109,16 +109,15 @@ describe("taskBadges", () => {
         status: "in_progress",
       }),
     ).toEqual([
-      { id: "goal", label: "↳ goal", variant: "gold" },
-      { id: "effort", label: "high · focus", variant: "neutral" },
-      { id: "estimate", label: "~30m", variant: "neutral" },
+      { id: "goal", label: "↳ goal" },
+      { id: "effort", label: "high · focus" },
+      { id: "estimate", label: "~30m" },
       {
         id: "comments",
         label: "💬 2",
-        variant: "plain",
         ariaLabel: "2 comments",
       },
-      { id: "status", label: "In progress", variant: "neutral" },
+      { id: "status", label: "In progress" },
     ]);
   });
 
@@ -135,8 +134,8 @@ describe("taskBadges", () => {
         { include: ["goal", "status"] },
       ),
     ).toEqual([
-      { id: "goal", label: "↳ goal", variant: "gold" },
-      { id: "status", label: "Confirmed", variant: "neutral" },
+      { id: "goal", label: "↳ goal" },
+      { id: "status", label: "Confirmed" },
     ]);
   });
 });
