@@ -29,9 +29,9 @@ data class ChatMessage(
     /** When the turn was persisted, used for the day divider. Null when unknown. */
     val createdAt: OffsetDateTime? = null,
     /**
-     * A photo attached to this user turn (#137), rendered above the text. Local
-     * and optimistic for now: the Conversation turn API cannot yet carry an
-     * attachment, so the transcript image is not reloaded from the server.
+     * A photo attached to this user turn (#137), rendered above the text. The
+     * turn carries the image inline as base64, but the persisted transcript
+     * does not return it yet, so a reloaded message shows text only.
      */
     val attachment: PendingAttachment? = null,
 ) {
