@@ -710,3 +710,187 @@ async def test_conversation_routes_accept_device_token(client, sample_user):
         json={"slot_id": "missing"},
     )
     assert session.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Pending-suggestion read + resolution over the device token (#142)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_get_conversation_returns_pending_suggestions(client, db, sample_user):
+    from app.domains.goals.models import Goal
+    from app.domains.suggestions.models import Suggestion
+
+    goal = Goal(user_id=sample_user.id, name="Ship Jarvis MVP", category="work", status="active")
+    db.add(goal)
+    await db.flush()
+    pending = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Call amma at 9 pm",
+        parsed_data={"priority": 5},
+        goal_id=goal.id,
+    )
+    resolved = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Already handled",
+        status="dismissed",
+    )
+    db.add_all([pending, resolved])
+    await db.flush()
+
+    response = await client.get("/api/conversation", headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    rows = response.json()["pending_suggestions"]
+    assert [row["id"] for row in rows] == [pending.id]
+    row = rows[0]
+    assert row["type"] == "task"
+    assert row["body_text"] == "Call amma at 9 pm"
+    assert row["parsed_data"]["priority"] == 5
+    assert row["goal_id"] == goal.id
+    assert row["goal_name"] == "Ship Jarvis MVP"
+    assert row["created_at"]
+
+
+@pytest.mark.asyncio
+async def test_get_conversation_pending_suggestions_via_device_token(client, db, sample_user):
+    from app.domains.suggestions.models import Suggestion
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    db.add(
+        Suggestion(
+            user_id=sample_user.id,
+            type="goal_nudge",
+            body_text="Want to activate 'Read more'?",
+            parsed_data={"action": "activate"},
+        )
+    )
+    await db.flush()
+
+    response = await client.get("/api/conversation", headers=_device_headers(token))
+
+    assert response.status_code == 200
+    rows = response.json()["pending_suggestions"]
+    assert [row["type"] for row in rows] == ["goal_nudge"]
+
+
+@pytest.mark.asyncio
+async def test_pending_suggestions_are_scoped_to_the_device_user(client, db, sample_user):
+    from app.core.models import User
+    from app.domains.suggestions.models import Suggestion
+
+    other = User(email="other@e.com", password_hash="x", name="O")
+    db.add(other)
+    await db.flush()
+    db.add(Suggestion(user_id=other.id, type="task", body_text="Not mine", parsed_data={}))
+    await db.flush()
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    response = await client.get("/api/conversation", headers=_device_headers(token))
+
+    assert response.status_code == 200
+    assert response.json()["pending_suggestions"] == []
+
+
+@pytest.mark.asyncio
+async def test_device_token_can_approve_a_pending_suggestion(client, db, sample_user):
+    from app.domains.suggestions.models import Suggestion
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="tomorrow_candidate",
+        body_text="Prepare demo notes tomorrow",
+        parsed_data={"prefer_tomorrow": True},
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    response = await client.post(
+        f"/api/conversation/pending-actions/{suggestion.id}/approve",
+        headers=_device_headers(token),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "approved"
+    await db.refresh(suggestion)
+    assert suggestion.status == "approved"
+
+
+@pytest.mark.asyncio
+async def test_device_token_can_reject_a_pending_suggestion(client, db, sample_user):
+    from app.domains.suggestions.models import Suggestion
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Dismiss me",
+        parsed_data={},
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    response = await client.post(
+        f"/api/conversation/pending-actions/{suggestion.id}/reject",
+        headers=_device_headers(token),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "rejected"
+    await db.refresh(suggestion)
+    assert suggestion.status == "dismissed"
+    assert suggestion.resolved_at is not None
+
+
+@pytest.mark.asyncio
+async def test_resolving_an_already_resolved_suggestion_is_409(client, db, sample_user):
+    from app.domains.suggestions.models import Suggestion
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Done already",
+        parsed_data={},
+        status="approved",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    response = await client.post(
+        f"/api/conversation/pending-actions/{suggestion.id}/approve",
+        headers=_device_headers(token),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "already_resolved"
+
+
+@pytest.mark.asyncio
+async def test_resolving_another_users_suggestion_is_404(client, db, sample_user):
+    from app.core.models import User
+    from app.domains.suggestions.models import Suggestion
+
+    other = User(email="other2@e.com", password_hash="x", name="O")
+    db.add(other)
+    await db.flush()
+    suggestion = Suggestion(
+        user_id=other.id,
+        type="task",
+        body_text="Not mine",
+        parsed_data={},
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    token, _device_id = await _pair_device(client, sample_user.id)
+    response = await client.post(
+        f"/api/conversation/pending-actions/{suggestion.id}/reject",
+        headers=_device_headers(token),
+    )
+
+    assert response.status_code == 404

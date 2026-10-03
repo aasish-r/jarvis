@@ -27,6 +27,12 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 - `POST /{id}/dismiss` — mark dismissed.
 - `POST /bulk` — approve/dismiss in one call; invalid entries are skipped.
 
+These are JWT-only. The Android bell reaches the same pending list and the same
+approve/dismiss behaviour through the device-token-reachable Conversation API
+(ADR-0029, #142): `GET /api/conversation` embeds the pending list as
+`pending_suggestions`, and `POST /api/conversation/pending-actions/{id}/approve|reject`
+delegates back to `approve_suggestion` / `dismiss_suggestion` here.
+
 ## Behavior and gotchas
 
 - `materialize_or_stage_extracted_item` is the shared staging seam for the Journal, Telegram, and Fitness capture paths.
@@ -45,5 +51,5 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_suggestions.py`, `test_task_action_materializer.py`; `backend/tests/test_suggestion_judge.py`, `test_goal_nudges.py`, `test_goal_nudge_composer.py`.
+- Backend: `backend/tests/domains/test_suggestions.py`, `test_task_action_materializer.py`; `backend/tests/test_suggestion_judge.py`, `test_goal_nudges.py`, `test_goal_nudge_composer.py`. The device-token bell read/resolve lives in `backend/tests/test_conversation.py` (it exercises this domain through the Conversation route).
 - Frontend: `frontend/src/__tests__/SuggestionReviewModal.test.tsx`, `BellCard.test.tsx`, `components/BellDropdown.test.tsx`, `components/HealthSuggestionCard.test.tsx`, `hooks/useApproveSuggestion.test.tsx`.
