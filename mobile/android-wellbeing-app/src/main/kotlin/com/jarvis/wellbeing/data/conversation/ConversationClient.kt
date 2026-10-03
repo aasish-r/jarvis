@@ -9,6 +9,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
@@ -19,6 +20,21 @@ interface ConversationTurnSource {
      * parsed event. Cancelling the calling coroutine aborts the HTTP call.
      */
     suspend fun streamTurn(message: String, onEvent: (ConversationEvent) -> Unit)
+}
+
+/**
+ * The pending-suggestion feed behind the chat bell (mockup C3), read and acted
+ * on over the device-token Conversation API (ADR-0029).
+ */
+interface PendingSuggestionsSource {
+    /** Pending suggestions for the current user, newest first. */
+    suspend fun loadPending(): List<PendingSuggestion>
+
+    /** Apply a suggestion through the backend's pending store. */
+    suspend fun approve(id: String)
+
+    /** Dismiss a suggestion without applying it. */
+    suspend fun reject(id: String)
 }
 
 /**
@@ -34,7 +50,7 @@ class ConversationClient(
     private val deviceToken: String,
     httpClient: OkHttpClient = defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : ConversationTurnSource {
+) : ConversationTurnSource, PendingSuggestionsSource {
     private val client = httpClient
 
     /**
@@ -98,10 +114,82 @@ class ConversationClient(
         failure?.let { throw it }
     }
 
+    /**
+     * Read the pending-suggestion feed over the device token.
+     *
+     * The mobile bell and the web bell share one source: the active Conversation
+     * exposes its pending suggestions alongside the thread, so `GET
+     * /api/conversation` is the single device-token-reachable read (ADR-0029).
+     *
+     * @throws ConversationException when the device is unpaired or the read fails.
+     */
+    override suspend fun loadPending(): List<PendingSuggestion> {
+        requireDeviceToken()
+        val request = Request.Builder()
+            .url("$baseUrl/api/conversation")
+            .header("Authorization", "Bearer $deviceToken")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw ConversationException(
+                        "Loading suggestions failed (${response.code})",
+                    )
+                }
+                val body = response.body?.string().orEmpty()
+                parsePending(JSONObject(body))
+            }
+        }
+    }
+
+    override suspend fun approve(id: String) = resolvePending(id, "approve")
+
+    override suspend fun reject(id: String) = resolvePending(id, "reject")
+
+    private suspend fun resolvePending(id: String, action: String) {
+        requireDeviceToken()
+        val request = Request.Builder()
+            .url("$baseUrl/api/conversation/pending-actions/$id/$action")
+            .header("Authorization", "Bearer $deviceToken")
+            .post(EMPTY_BODY)
+            .build()
+        withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val detail = response.body?.string().orEmpty()
+                    throw ConversationException(
+                        "Could not ${action} suggestion (${response.code}): $detail",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun requireDeviceToken() {
+        if (deviceToken.isBlank()) {
+            throw ConversationException("Pair the device first")
+        }
+    }
+
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder().build()
+
+        /**
+         * Read the pending list out of a `GET /api/conversation` body. The route
+         * returns the thread with `pending_suggestions`; a shell with none, or a
+         * body predating that field, yields an empty list rather than failing.
+         */
+        internal fun parsePending(body: JSONObject): List<PendingSuggestion> {
+            val array = body.optJSONArray("pending_suggestions") ?: JSONArray()
+            return (0 until array.length()).map { index ->
+                PendingSuggestion.fromJson(array.getJSONObject(index))
+            }
+        }
     }
 }
 
