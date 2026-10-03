@@ -38,6 +38,11 @@ export const queryKeys = {
       weekStart ? (["insights", weekStart] as const) : (["insights"] as const),
     board: (filter?: TaskFilter): QueryKey =>
       filter ? (["board", filter] as const) : (["board"] as const),
+    // Completed tasks for one day. A null date is the disabled initial state
+    // (see `ProgressCalendar`); an omitted date is the whole family, used by
+    // the `tasks` effect to invalidate every day at once.
+    completedByDate: (date?: IsoDate | null): QueryKey =>
+      date === undefined ? (["tasks"] as const) : (["tasks", date] as const),
   },
 
   goals: (): QueryKey => ["goals"] as const,
@@ -50,13 +55,27 @@ export const queryKeys = {
   },
 
   progress: {
-    transformationCalendar: (goalId?: string, month?: IsoDate): QueryKey => {
-      if (!goalId) return ["progress", "transformation-calendar"] as const;
+    // `undefined` means "no identity" (the whole family, for effects); a null
+    // goal is the disabled initial state `Progress` renders before goals load,
+    // and must keep its own key so cache identity is unchanged.
+    transformationCalendar: (
+      goalId?: string | null,
+      month?: IsoDate,
+    ): QueryKey => {
+      if (goalId === undefined)
+        return ["progress", "transformation-calendar"] as const;
       if (!month)
         return ["progress", "transformation-calendar", goalId] as const;
       return ["progress", "transformation-calendar", goalId, month] as const;
     },
   },
+
+  // Goal-progress notes: fetched per goal, filtered to a day. Declared stale by
+  // the `progress` resource (see `goals/progress_service.py`), not `goals`.
+  goalProgress: (date?: IsoDate | null, goalIds?: string[]): QueryKey =>
+    date === undefined || goalIds === undefined
+      ? (["goal-progress"] as const)
+      : (["goal-progress", date, goalIds] as const),
 
   fitness: {
     all: (): QueryKey => ["fitness"] as const,
@@ -79,10 +98,12 @@ export const queryKeys = {
   suggestions: {
     list: (): QueryKey => ["suggestions"] as const,
     count: (): QueryKey => ["suggestionsCount"] as const,
-    planning: (journalDate?: IsoDate): QueryKey =>
-      journalDate
-        ? (["planningSuggestions", journalDate] as const)
-        : (["planningSuggestions"] as const),
+    // `undefined` is the whole family (for effects); a null journal date is the
+    // disabled initial state, which keeps its own key.
+    planning: (journalDate?: IsoDate | null): QueryKey =>
+      journalDate === undefined
+        ? (["planningSuggestions"] as const)
+        : (["planningSuggestions", journalDate] as const),
   },
 
   journal: {
@@ -98,6 +119,13 @@ export const queryKeys = {
   },
 
   conversation: (): QueryKey => ["conversation"] as const,
+
+  // Client-owned planner-proposal cache (`stores/proposalStore.ts`): no
+  // fetcher and no server effect resource. The bare key is the whole family.
+  aiPlanProposal: (userId?: string, date?: IsoDate): QueryKey =>
+    userId === undefined || date === undefined
+      ? (["aiPlanProposal"] as const)
+      : (["aiPlanProposal", userId, date] as const),
 
   health: {
     all: (): QueryKey => ["health"] as const,
@@ -139,6 +167,19 @@ export const queryKeys = {
     active: (): QueryKey => ["learnings", "active"] as const,
     detail: (id?: string): QueryKey =>
       id ? (["learning", id] as const) : (["learning"] as const),
+    // Learning evidence logged on one day. A null date is the disabled initial
+    // state; an omitted date is the family (a prefix of `list()`).
+    evidenceByDate: (date?: IsoDate | null): QueryKey =>
+      date === undefined
+        ? (["learnings"] as const)
+        : (["learnings", date] as const),
+  },
+
+  // Food-catalog search. Client-side search cache only; the server's food
+  // writes declare `fitness`, so this family has no effect resource.
+  foods: {
+    search: (query: string, limit: number): QueryKey =>
+      ["foods", "search", query, limit] as const,
   },
 
   guidelines: (): QueryKey => ["guidelines", "active"] as const,

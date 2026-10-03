@@ -19,10 +19,17 @@ import { queryKeys } from "./queryKeys";
 const EXPECTED: Record<string, QueryKey[]> = {
   dayPlan: [["dayPlan"]],
   momentum: [["momentum"]],
-  tasks: [["weekTasks"], ["backlog"], ["openTasks"], ["insights"], ["board"]],
+  tasks: [
+    ["weekTasks"],
+    ["backlog"],
+    ["openTasks"],
+    ["insights"],
+    ["board"],
+    ["tasks"],
+  ],
   goals: [["goals"]],
   notes: [["notes"], ["noteLists"], ["noteTags"]],
-  progress: [["progress", "transformation-calendar"]],
+  progress: [["progress", "transformation-calendar"], ["goal-progress"]],
   fitness: [["fitness"]],
   suggestions: [["suggestions"], ["suggestionsCount"], ["planningSuggestions"]],
   journal: [
