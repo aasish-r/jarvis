@@ -9,6 +9,7 @@ import {
   streamTurn,
 } from "../../api/conversation";
 import { useConversation } from "../../hooks/useConversation";
+import { queryKeys } from "../../lib/queryKeys";
 import type { ConversationEvent, ViewReference } from "../../types/conversation";
 
 vi.mock("../../api/conversation", () => ({
@@ -167,9 +168,11 @@ describe("useConversation", () => {
     });
 
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["dayPlan", "2026-09-16"],
+      queryKey: queryKeys.dayPlan("2026-09-16"),
     });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["backlog"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: queryKeys.tasks.backlog(),
+    });
   });
 
   it("leaves the day plan alone when a turn declares no effects", async () => {
@@ -199,7 +202,9 @@ describe("useConversation", () => {
       await sendPromise;
     });
 
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["dayPlan"] });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: queryKeys.dayPlan(),
+    });
   });
 
   it("retains the Panel Set when a turn emits no views", async () => {

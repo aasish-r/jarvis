@@ -14,6 +14,7 @@ import type { TransformationCalendarResponse, ProgressDay } from "../types/progr
 import { listLearningEvidenceByDate, type LearningEvidenceWithLearning } from "../api/learnings";
 import { listCompletedTasksByDate } from "../api/tasks";
 import { listGoalProgress } from "../api/goals";
+import { queryKeys } from "../lib/queryKeys";
 import { Card } from "../ui/Card";
 import { Text } from "../ui/Text";
 import { format, startOfWeek, addDays, isSameMonth, isToday, parseISO } from "date-fns";
@@ -58,14 +59,14 @@ export function ProgressCalendar({
 
   // Fetch learning evidence for selected date
   const { data: dayLearnings = [], isLoading: isLoadingLearnings } = useQuery<LearningEvidenceWithLearning[]>({
-    queryKey: ['learnings', selectedDate],
+    queryKey: queryKeys.learnings.evidenceByDate(selectedDate),
     queryFn: () => listLearningEvidenceByDate(selectedDate!),
     enabled: !!selectedDate,
   });
 
   // Fetch completed tasks for selected date
   const { data: dayTasks = [], isLoading: isLoadingTasks } = useQuery({
-    queryKey: ['tasks', selectedDate],
+    queryKey: queryKeys.tasks.completedByDate(selectedDate),
     queryFn: () => listCompletedTasksByDate(selectedDate!),
     enabled: !!selectedDate,
   });
@@ -73,7 +74,7 @@ export function ProgressCalendar({
   // Fetch goal progress notes for every goal, then keep the selected day's.
   const goalIds = goals.map((goal) => goal.id);
   const { data: dayGoalProgress = [], isLoading: isLoadingProgress } = useQuery<GoalProgressResponse[]>({
-    queryKey: ['goal-progress', selectedDate, goalIds],
+    queryKey: queryKeys.goalProgress(selectedDate, goalIds),
     queryFn: async () => {
       const results = await Promise.all(goalIds.map((id) => listGoalProgress(id)));
       return results
