@@ -110,6 +110,22 @@ NAMESPACE_ROUTING_KEYWORDS: dict[str, frozenset[str]] = {
             "wishlist",
         }
     ),
+    "journal": frozenset(
+        {
+            "diary",
+            "journal",
+            "journaled",
+            "journaling",
+            "reflect",
+            "reflected",
+            "reflecting",
+            "reflection",
+            "reflections",
+            "reflects",
+            "vent",
+            "vented",
+        }
+    ),
     "settings": frozenset(
         {
             "config",
