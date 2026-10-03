@@ -6,12 +6,17 @@ import type { TaskFilter } from "../types/tasks";
  * Typed query-key factories: the single source of truth for the shape of every
  * React Query key.
  *
- * Each entry mirrors one resource in `lib/effects.ts`, so an effect token and
+ * Most entries mirror one resource in `lib/effects.ts`, so an effect token and
  * the keys it invalidates can never drift apart. A resource that owns a single
  * key family is itself a factory (`queryKeys.dayPlan(date)`); a resource that
  * owns several is a namespace of factories (`queryKeys.tasks.backlog()`).
  * Call a factory without its identity to get the namespace key used for
  * whole-resource invalidation.
+ *
+ * A few entries are not resources in their own right: a sub-family owned by a
+ * resource (`queryKeys.goalProgress`, covered by `progress`) or a client-owned
+ * key with no server resource (`queryKeys.aiPlanProposal`,
+ * `queryKeys.foods.search`).
  *
  * Framework-light on purpose: keys are plain readonly tuples typed as
  * `QueryKey`, so this module can be consumed by effects, hooks, and tests
