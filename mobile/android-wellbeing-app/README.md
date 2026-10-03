@@ -2,7 +2,7 @@
 
 Native Android client for Jarvis wellbeing sync. It pairs with Jarvis, requests Usage Access, reads foreground app events, and posts them to the existing wellbeing API.
 
-The UI is being rebuilt as a **Kotlin + Jetpack Compose** app (ADR-0028). The current shell is the 3-tab foundation (`Chat | Today | More`) with placeholder screens; the richer designs land in #126/#128/#129 and the remaining Java is ported in #135.
+The UI is built as a **Kotlin + Jetpack Compose** app (ADR-0028). The current shell is the 3-tab foundation (`Chat | Today | More`) with placeholder screens; the richer designs land in #126/#128/#129. All app code is Kotlin — the wellbeing sync/Health Connect/FCM integrations were ported in #135.
 
 ## Project layout
 
@@ -11,8 +11,7 @@ Conventional Android source layout, one module:
 ```
 src/main/
   AndroidManifest.xml
-  kotlin/com/jarvis/wellbeing/     # Compose app (MainActivity, shell, theme)
-  java/com/jarvis/wellbeing/       # Java still to port (#135) — sync/Health Connect/FCM
+  kotlin/com/jarvis/wellbeing/     # Compose app + wellbeing sync/Health Connect/FCM
   res/                             # drawables, fonts, values
 src/test/kotlin/                   # JVM unit tests
 src/androidTest/kotlin/            # Compose UI tests
