@@ -1302,3 +1302,32 @@ async def test_save_rejects_bad_device_token(client):
 
     assert res.status_code == 401
     assert res.json()["detail"] == "Invalid token"
+
+
+# ---- append_entry service (backs the Assistant's journal.append Capability) ----
+
+
+async def test_append_entry_joins_with_a_separator_and_creates_missing(db, sample_user):
+    from app.domains.journal import service as journal_service
+
+    entry_date = date(2026, 6, 1)
+
+    created = await journal_service.append_entry(db, sample_user.id, entry_date, "First.")
+    assert created.content == "First."
+
+    extended = await journal_service.append_entry(db, sample_user.id, entry_date, "Second.")
+    assert extended.id == created.id
+    assert extended.content == "First.\n\n---\nSecond."
+
+
+async def test_append_entry_marks_an_extracted_entry_stale(db, sample_user):
+    from app.domains.journal import service as journal_service
+
+    entry_date = date(2026, 6, 1)
+    entry = await journal_service.append_entry(db, sample_user.id, entry_date, "First.")
+    entry.extraction_status = "extracted"
+    await db.flush()
+
+    updated = await journal_service.append_entry(db, sample_user.id, entry_date, "Second.")
+
+    assert updated.extraction_status == "stale"
