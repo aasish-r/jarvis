@@ -469,6 +469,88 @@ async def test_reschedule_task_capability_schedules_and_is_reversible(db, sample
 
 
 @pytest.mark.asyncio
+async def test_undo_of_a_reschedule_resyncs_reminders_and_declares_the_tasks_effect(
+    db, sample_user
+):
+    """The inverse of a task write runs the same obligations as the write.
+
+    A forward reschedule schedules a reminder and declares the ``tasks`` Effect;
+    undoing it must cancel that reminder and declare the same Effect.
+    """
+    from sqlalchemy import select
+
+    from app.core.effects import begin_effects, drain_effects
+    from app.domains.notifications.models import Notification
+
+    task = await create_task(db, sample_user.id, {"title": "Call the bank", "status": "confirmed"})
+
+    result = (
+        await build_default_registry()
+        .get("tasks.reschedule")
+        .run(
+            _context(db, sample_user),
+            RescheduleTaskInput(
+                task_id=task.id,
+                scheduled_date=date.today() + timedelta(days=1),
+                scheduled_time=time(9, 0),
+            ),
+        )
+    )
+    rows = list((await db.execute(select(Notification))).scalars().all())
+    assert [(row.kind, row.status) for row in rows] == [("task_reminder", "pending")]
+
+    begin_effects()
+    await _apply_undo(db, sample_user, result)
+    effects = drain_effects()
+
+    rows = list((await db.execute(select(Notification))).scalars().all())
+    assert [row.status for row in rows] == ["cancelled"]
+    assert "tasks" in effects
+
+
+@pytest.mark.asyncio
+async def test_undo_of_a_bulk_complete_resyncs_reminders(db, sample_user):
+    """The batch inverse also runs the write obligations, not just the effect."""
+    from sqlalchemy import select
+
+    from app.core.effects import begin_effects, drain_effects
+    from app.domains.notifications.models import Notification
+
+    task = await create_task(
+        db,
+        sample_user.id,
+        {
+            "title": "File taxes",
+            "status": "confirmed",
+            "due_date": date.today() + timedelta(days=2),
+        },
+    )
+    rows = list((await db.execute(select(Notification))).scalars().all())
+    assert [row.kind for row in rows] == ["task_due"]
+
+    registry = build_default_registry()
+    result = await registry.get("tasks.bulk_complete").run(
+        _context(db, sample_user), BulkCompleteInput(ids=[task.id])
+    )
+    assert [row.status for row in (await db.execute(select(Notification))).scalars().all()] == [
+        "cancelled"
+    ]
+
+    begin_effects()
+    restore = registry.get("tasks.restore_batch")
+    await restore.run(
+        _context(db, sample_user),
+        RestoreTasksBatchInput(tasks=result.undo.params["tasks"]),
+    )
+
+    assert (await get_task(db, sample_user.id, task.id)).status == "confirmed"
+    rows = list((await db.execute(select(Notification))).scalars().all())
+    assert [row.kind for row in rows] == ["task_due"]
+    assert [row.status for row in rows] == ["pending"]
+    assert "tasks" in drain_effects()
+
+
+@pytest.mark.asyncio
 async def test_complete_task_capability_marks_done_and_is_reversible(db, sample_user):
     task = await create_task(db, sample_user.id, {"title": "Ship it", "status": "confirmed"})
 

@@ -19,6 +19,7 @@ from app.ai.capabilities.contract import (
     PermissionScope,
 )
 from app.ai.capabilities.planner import (
+    CompleteSlotInput,
     CreateSlotInput,
     DeleteSlotInput,
     PlanDayInput,
@@ -349,3 +350,57 @@ async def test_resolve_session_capability_undo_restores_status_and_feedback(db, 
     restored = await get_slot(db, sample_user.id, block_id)
     assert restored.status == "planned"
     assert await get_session_feedback(db, sample_user.id, block_id) is None
+
+
+@pytest.mark.asyncio
+async def test_undo_of_a_slot_completion_declares_the_day_effect(db, sample_user):
+    """A status-only restore runs the slot write's obligations.
+
+    Completing a slot emits ``dayPlan``/``momentum``; the inverse previously
+    skipped ``update_slot`` and emitted nothing, so the client kept a stale day.
+    """
+    from app.core.effects import begin_effects, drain_effects
+
+    created = await _create_slot(db, sample_user)
+    block_id = created.output["block_id"]
+    result = (
+        await _registry()
+        .get("planner.complete_slot")
+        .run(_context(db, sample_user), CompleteSlotInput(block_id=block_id))
+    )
+
+    begin_effects()
+    await _apply_undo(db, sample_user, result)
+    effects = drain_effects()
+
+    restored = await get_slot(db, sample_user.id, block_id)
+    assert restored.status == "planned"
+    assert any(token.startswith("dayPlan:") for token in effects)
+
+
+@pytest.mark.asyncio
+async def test_undo_of_a_session_resolution_declares_day_and_momentum_effects(db, sample_user):
+    """Resolving a session emits momentum; its inverse must too."""
+    from app.core.effects import begin_effects, drain_effects
+
+    created = await _create_slot(db, sample_user)
+    block_id = created.output["block_id"]
+    result = (
+        await _registry()
+        .get("planner.resolve_session")
+        .run(
+            _context(db, sample_user),
+            ResolveSessionInput(
+                block_id=block_id, outcome="done", focus_rating=4, work_rating=3, note="Solid"
+            ),
+        )
+    )
+
+    begin_effects()
+    await _apply_undo(db, sample_user, result)
+    effects = drain_effects()
+
+    restored = await get_slot(db, sample_user.id, block_id)
+    assert restored.status == "planned"
+    assert any(token.startswith("dayPlan:") for token in effects)
+    assert any(token.startswith("momentum:") for token in effects)
