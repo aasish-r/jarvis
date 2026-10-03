@@ -70,6 +70,8 @@ fun ChatScreen(
         onRejectPlanBlock = viewModel::rejectPlanBlock,
         onApproveConfirmation = viewModel::approveConfirmation,
         onCancelConfirmation = viewModel::rejectConfirmation,
+        onAcceptJournalFallback = viewModel::acceptJournalFallback,
+        onDismissJournalFallback = viewModel::dismissJournalFallback,
         onOpenWebApp = openWebApp,
         modifier = modifier,
     )

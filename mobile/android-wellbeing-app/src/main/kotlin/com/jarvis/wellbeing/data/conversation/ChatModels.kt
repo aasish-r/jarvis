@@ -76,6 +76,12 @@ data class ChatUiState(
      * reject is in flight and, once resolved, that it was handled.
      */
     val confirmations: Map<String, ConfirmationState> = emptyMap(),
+    /**
+     * The no-loss journal fallback for a turn that applied no Capability (#138):
+     * the preserved user text plus its offer/dismiss/save state. Null when the
+     * last turn was actionable or has not completed.
+     */
+    val journalFallback: JournalFallback? = null,
 ) {
     val canSend: Boolean get() = !isStreaming && draft.isNotBlank()
 

@@ -96,6 +96,8 @@ fun ChatScreen(
     onRejectPlanBlock: (messageId: String, index: Int) -> Unit = { _, _ -> },
     onApproveConfirmation: (String) -> Unit = {},
     onCancelConfirmation: (String) -> Unit = {},
+    onAcceptJournalFallback: () -> Unit = {},
+    onDismissJournalFallback: () -> Unit = {},
     onOpenWebApp: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -175,6 +177,16 @@ fun ChatScreen(
                 message = message,
                 canRetry = uiState.retryMessage != null,
                 onRetry = onRetry,
+            )
+        }
+
+        // The no-loss fallback (#138): after a turn that matched no Capability,
+        // preserve the input and offer to save it as a journal entry.
+        uiState.journalFallback?.takeIf { it.isVisible }?.let { fallback ->
+            JournalFallbackCard(
+                fallback = fallback,
+                onAccept = onAcceptJournalFallback,
+                onDismiss = onDismissJournalFallback,
             )
         }
 
