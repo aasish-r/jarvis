@@ -1,0 +1,51 @@
+package com.jarvis.wellbeing.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.jarvis.wellbeing.ui.chat.ChatScreen
+import com.jarvis.wellbeing.ui.more.MoreScreen
+import com.jarvis.wellbeing.ui.nav.JarvisBottomBar
+import com.jarvis.wellbeing.ui.nav.JarvisTab
+import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
+import com.jarvis.wellbeing.ui.today.TodayScreen
+
+/**
+ * The 3-tab shell. Tab state is saved across rotation; #131 can swap the
+ * `when` for a NavHost without touching [JarvisBottomBar].
+ */
+@Composable
+fun JarvisApp() {
+    val tokens = LocalJarvisTokens.current
+    var selectedIndex by rememberSaveable { mutableIntStateOf(JarvisTab.Chat.ordinal) }
+    val selected = JarvisTab.entries[selectedIndex]
+
+    Scaffold(
+        containerColor = tokens.bgPage,
+        bottomBar = {
+            JarvisBottomBar(
+                selected = selected,
+                onSelect = { selectedIndex = it.ordinal },
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (selected) {
+                JarvisTab.Chat -> ChatScreen()
+                JarvisTab.Today -> TodayScreen()
+                JarvisTab.More -> MoreScreen()
+            }
+        }
+    }
+}
