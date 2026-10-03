@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.jarvis.wellbeing.TodaySchedule
+import com.jarvis.wellbeing.data.cache.ConnectivityMonitor
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -12,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -39,6 +41,12 @@ class ChatViewModel(
     private val now: () -> OffsetDateTime = { OffsetDateTime.now(ZoneId.systemDefault()) },
     private val today: () -> LocalDate = { LocalDate.now(ZoneId.systemDefault()) },
     private val displayName: String? = null,
+    /**
+     * Read-only offline cache signal (ADR-0031). When present, the ViewModel
+     * gates sending on connectivity and re-fetches on reconnect. Null keeps the
+     * original always-online behaviour for tests and hosts without the monitor.
+     */
+    private val connectivity: ConnectivityMonitor? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -62,6 +70,30 @@ class ChatViewModel(
         refreshPending()
         loadThread()
         loadOpening()
+        observeConnectivity()
+    }
+
+    /**
+     * Track connectivity (ADR-0031): reflect the offline flag in the UI, and on
+     * a reconnect refresh the cache from the network so a device that left
+     * airplane mode sees current data without a manual pull.
+     */
+    private fun observeConnectivity() {
+        val monitor = connectivity ?: return
+        _state.update { it.copy(offline = !monitor.isOnline()) }
+        viewModelScope.launch {
+            var wasOffline = !monitor.isOnline()
+            monitor.onlineFlow().distinctUntilChanged().collect { online ->
+                _state.update { it.copy(offline = !online) }
+                if (online && wasOffline) {
+                    // Reconnected: revalidate the cached slices.
+                    loadThread()
+                    refreshPending()
+                    loadOpening()
+                }
+                wasOffline = !online
+            }
+        }
     }
 
     /** True from send until the stream finishes or is stopped. */
@@ -229,6 +261,7 @@ class ChatViewModel(
 
     /** Send the current draft (mockup A1/B2: send flips to stop while streaming). */
     fun send() {
+        if (_state.value.offline) return
         val draft = _state.value.draft
         val selected = (_state.value.attachment as? AttachmentSlot.Selected)?.attachment
         if ((draft.isBlank() && selected == null) || _state.value.isStreaming) return
@@ -255,7 +288,7 @@ class ChatViewModel(
 
     /** Send a quick-action prompt chip as a message (mockup C2). */
     fun sendPrompt(prompt: String) {
-        if (_state.value.isStreaming) return
+        if (_state.value.isStreaming || _state.value.offline) return
         _state.update { it.copy(draft = prompt) }
         send()
     }
@@ -665,14 +698,18 @@ class ChatViewModel(
             client: ConversationTurnSource,
             daySource: DaySource? = null,
             displayName: String? = null,
+            connectivity: ConnectivityMonitor? = null,
+            threadSource: ConversationThreadSource? = client as? ConversationThreadSource,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return ChatViewModel(
                         client = client,
+                        threadSource = threadSource,
                         daySource = daySource,
                         displayName = displayName,
+                        connectivity = connectivity,
                     ) as T
                 }
             }

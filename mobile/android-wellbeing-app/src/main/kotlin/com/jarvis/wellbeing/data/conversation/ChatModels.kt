@@ -92,8 +92,15 @@ data class ChatUiState(
      * last turn was actionable or has not completed.
      */
     val journalFallback: JournalFallback? = null,
+    /**
+     * True when the device has no validated network (ADR-0031). The transcript
+     * shown is then the read-only cache, and sending is disabled with a quiet
+     * inline notice rather than a hard error — every new action needs network.
+     */
+    val offline: Boolean = false,
 ) {
-    val canSend: Boolean get() = !isStreaming && (draft.isNotBlank() || hasAttachment)
+    val canSend: Boolean
+        get() = !offline && !isStreaming && (draft.isNotBlank() || hasAttachment)
 
     /** True when a picked photo is waiting to be sent (#137). */
     val hasAttachment: Boolean get() = attachment is AttachmentSlot.Selected
