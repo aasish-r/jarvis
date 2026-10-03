@@ -30,6 +30,7 @@ from app.ai.capabilities.guidelines import (
     list_guidelines_capability,
     update_guideline_capability,
 )
+from app.ai.capabilities.journal import journal_append_capability
 from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.mental import (
     delete_mental_log_capability,
@@ -210,6 +211,7 @@ def build_default_registry() -> CapabilityRegistry:
         log_mental_session_capability,
         mood_capability,
         delete_mental_log_capability,
+        journal_append_capability,
     ]
     return CapabilityRegistry(with_route_tokens(capabilities))
 
