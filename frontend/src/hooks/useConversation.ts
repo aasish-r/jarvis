@@ -10,8 +10,9 @@ import {
   streamTurn,
   undoAction as undoActionRequest,
 } from "../api/conversation";
-import type { ViewReference } from "../types/conversation";
 import { applyEffects } from "../lib/effects";
+import { queryKeys } from "../lib/queryKeys";
+import type { ViewReference } from "../types/conversation";
 
 /**
  * Idle Panel Set seam. When the Side Panel is idle it renders the re-surfaced
@@ -35,7 +36,7 @@ function dedupeByComponent(views: ViewReference[]): ViewReference[] {
 export function useConversation() {
   const queryClient = useQueryClient();
   const { data: conversation = null, isLoading: loading } = useQuery({
-    queryKey: ["conversation"],
+    queryKey: queryKeys.conversation(),
     queryFn: getConversation,
   });
 
@@ -66,7 +67,8 @@ export function useConversation() {
   const panelSet = livePanelSet ?? persistedPanelSet;
 
   const refreshConversation = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ["conversation"] }),
+    () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.conversation() }),
     [queryClient],
   );
 
@@ -170,7 +172,7 @@ export function useConversation() {
   const clear = useCallback(async () => {
     const fresh = await clearConversation();
     setLivePanelSet(null);
-    queryClient.setQueryData(["conversation"], fresh);
+    queryClient.setQueryData(queryKeys.conversation(), fresh);
   }, [queryClient]);
 
   // A session notification is a conversation starter: seed the assistant turn

@@ -8,9 +8,10 @@ import {
   listLearnings,
   updateLearning,
 } from "../api/learnings";
+import { queryKeys } from "../lib/queryKeys";
 import type { Learning, LearningCreate, LearningDetail, LearningEvidenceCreate, LearningPatch } from "../types/learnings";
 
-const LIST_KEY = ["learnings", "active"] as const;
+const LIST_KEY = queryKeys.learnings.active();
 
 export function useLearnings() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export function useLearnings() {
   );
 
   const detailQuery = useQuery({
-    queryKey: ["learning", effectiveSelectedId],
+    queryKey: queryKeys.learnings.detail(effectiveSelectedId ?? undefined),
     queryFn: () => getLearning(effectiveSelectedId as string),
     enabled: Boolean(effectiveSelectedId),
   });

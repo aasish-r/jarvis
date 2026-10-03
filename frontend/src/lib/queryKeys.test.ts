@@ -53,9 +53,9 @@ describe("queryKeys", () => {
 
   it("keeps note list filters in the key", () => {
     expect(queryKeys.notes.list()).toEqual(["notes"]);
-    expect(queryKeys.notes.list({ archived: false })).toEqual([
+    expect(queryKeys.notes.list({ favourites_only: false })).toEqual([
       "notes",
-      { archived: false },
+      { favourites_only: false },
     ]);
     expect(queryKeys.notes.lists()).toEqual(["noteLists"]);
     expect(queryKeys.notes.tags()).toEqual(["noteTags"]);
@@ -74,6 +74,60 @@ describe("queryKeys", () => {
     expect(
       queryKeys.progress.transformationCalendar("g1", "2026-09"),
     ).toEqual(["progress", "transformation-calendar", "g1", "2026-09"]);
+    // The disabled initial state keeps its own key: null is an identity, only
+    // an omitted argument is the namespace.
+    expect(
+      queryKeys.progress.transformationCalendar(null, "2026-09"),
+    ).toEqual(["progress", "transformation-calendar", null, "2026-09"]);
+  });
+
+  it("covers the ProgressCalendar per-date families", () => {
+    // Learning evidence for a day (the `learnings` resource owns the family).
+    expect(queryKeys.learnings.evidenceByDate()).toEqual(["learnings"]);
+    expect(queryKeys.learnings.evidenceByDate("2026-09-16")).toEqual([
+      "learnings",
+      "2026-09-16",
+    ]);
+    expect(queryKeys.learnings.evidenceByDate(null)).toEqual([
+      "learnings",
+      null,
+    ]);
+
+    // Completed tasks for a day (the `tasks` resource owns the family).
+    expect(queryKeys.tasks.completedByDate()).toEqual(["tasks"]);
+    expect(queryKeys.tasks.completedByDate("2026-09-16")).toEqual([
+      "tasks",
+      "2026-09-16",
+    ]);
+    expect(queryKeys.tasks.completedByDate(null)).toEqual(["tasks", null]);
+
+    // Goal-progress notes for a day (the `progress` resource owns the family).
+    expect(queryKeys.goalProgress()).toEqual(["goal-progress"]);
+    expect(queryKeys.goalProgress("2026-09-16", ["g1", "g2"])).toEqual([
+      "goal-progress",
+      "2026-09-16",
+      ["g1", "g2"],
+    ]);
+    expect(queryKeys.goalProgress(null, [])).toEqual([
+      "goal-progress",
+      null,
+      [],
+    ]);
+  });
+
+  it("covers the foods search and client-owned proposal keys", () => {
+    expect(queryKeys.foods.search("oats", 10)).toEqual([
+      "foods",
+      "search",
+      "oats",
+      10,
+    ]);
+    expect(queryKeys.aiPlanProposal()).toEqual(["aiPlanProposal"]);
+    expect(queryKeys.aiPlanProposal("u1", "2026-09-16")).toEqual([
+      "aiPlanProposal",
+      "u1",
+      "2026-09-16",
+    ]);
   });
 
   it("covers the fitness sub-keys", () => {
@@ -120,6 +174,11 @@ describe("queryKeys", () => {
     expect(queryKeys.suggestions.planning("2026-09-16")).toEqual([
       "planningSuggestions",
       "2026-09-16",
+    ]);
+    // A null journal date is the disabled initial state, not the namespace.
+    expect(queryKeys.suggestions.planning(null)).toEqual([
+      "planningSuggestions",
+      null,
     ]);
   });
 
