@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jarvis on Android — Chat-First Mockups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ============================================================
+     Jarvis design tokens — copied verbatim from frontend/src/index.css
+     Nothing new invented; mobile reuses the web system.
+     ============================================================ */
+  :root {
+    --bg-page: #faf7f2;
+    --bg-rail: #f6f2ea;
+    --bg-card: #ffffff;
+    --bg-chip: #f0ebe2;
+    --bg-button-primary: #2d2a26;
+    --bg-button-primary-hover: #3d3a34;
+    --bg-edit: #fffdf9;
+    --border-default: #e4ddd1;
+    --border-subtle: #f0ebe2;
+    --border-focus: #c89b63;
+    --text-primary: #2d2a26;
+    --text-secondary: #4a453d;
+    --text-muted: #6b655c;
+    --text-dim: #8a8379;
+    --text-disabled: #c4beb4;
+    --text-oncard-dark: #faf7f2;
+    --accent-gold: #c89b63;
+    --accent-gold-soft: #d9b889;
+    --accent-gold-pale: #ece0cc;
+    --accent-gold-dark: #b3874f;
+    --accent-red: #c25a3e;
+    --accent-red-dark: #a94b33;
+    --danger-bg: #fdf0ec;
+    --scrim: rgba(45, 42, 38, 0.35);
+    --life-work-bg: #ece0cc;
+    --life-work-text: #c89b63;
+    --life-personal-bg: #eef3ea;
+    --life-personal-text: #5e7056;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    --radius-pill: 14px;
+    --shadow-floating: 0 6px 20px rgba(45, 42, 38, 0.08);
+    --transition-fast: 120ms ease-out;
+    --font-serif: "Fraunces", Georgia, serif;
+    --font-sans: "Inter", system-ui, sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg-page);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 56px 40px 80px; }
+
+  /* ---------- Page chrome ---------- */
+  .page-eyebrow {
+    font-size: 10px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--text-dim);
+  }
+  h1 {
+    font-family: var(--font-serif); font-weight: 400;
+    font-size: 38px; letter-spacing: -0.02em; line-height: 1.15;
+    margin: 10px 0 16px;
+  }
+  .lede {
+    font-family: var(--font-serif); font-size: 15px; line-height: 1.7;
+    color: var(--text-secondary); max-width: 640px;
+  }
+  .hr { border: none; border-top: 1px solid var(--border-default); margin: 56px 0; }
+  .section-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 28px; }
+  .section-head h2 {
+    font-family: var(--font-serif); font-weight: 400; font-size: 26px;
+    letter-spacing: -0.015em;
+  }
+  .section-head .num { font-size: 11px; color: var(--accent-gold); letter-spacing: 0.1em; font-weight: 500; }
+
+  .decision-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .dchip {
+    background: var(--bg-chip); color: var(--text-muted);
+    border-radius: var(--radius-pill); padding: 4px 12px;
+    font-size: 11px; font-weight: 500;
+  }
+  .dchip strong { color: var(--text-primary); font-weight: 600; }
+
+  /* ---------- Token board ---------- */
+  .tokenboard { display: flex; gap: 48px; flex-wrap: wrap; }
+  .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+  .swatch { width: 96px; }
+  .swatch .box { height: 44px; border-radius: var(--radius-md); border: 1px solid var(--border-default); }
+  .swatch .nm { font-size: 10px; font-weight: 500; margin-top: 6px; color: var(--text-muted); }
+  .swatch .hx { font-size: 9px; color: var(--text-dim); }
+  .type-spec { max-width: 420px; }
+  .type-spec .row { padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
+  .type-spec .lbl { font-size: 9px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); margin-bottom: 4px; }
+
+  /* ---------- Nav comparison wireframes ---------- */
+  .wfs { display: flex; gap: 24px; flex-wrap: wrap; }
+  .wf { width: 190px; }
+  .wf-frame {
+    height: 300px; border: 1px solid var(--border-default); border-radius: 18px;
+    background: var(--bg-card); position: relative; overflow: hidden;
+  }
+  .wf-frame.dimmed { opacity: 0.55; }
+  .wf-band { position: absolute; left: 12px; right: 12px; height: 26px; background: var(--bg-chip); border-radius: var(--radius-sm); }
+  .wf-nav {
+    position: absolute; bottom: 10px; left: 12px; right: 12px; height: 34px;
+    background: var(--bg-chip); border-radius: var(--radius-md);
+    display: flex; align-items: center; justify-content: space-around;
+  }
+  .wf-nav i { width: 26px; height: 4px; border-radius: 2px; background: var(--text-disabled); }
+  .wf-nav i.on { background: var(--accent-gold); }
+  .wf-overlay {
+    position: absolute; top: 46px; right: 12px; width: 86px; height: 130px;
+    background: var(--bg-edit); border: 1px dashed var(--border-focus); border-radius: var(--radius-md);
+  }
+  .wf-caption { font-size: 11px; color: var(--text-muted); margin-top: 10px; line-height: 1.5; }
+  .wf-caption .t { color: var(--text-primary); font-weight: 600; display: block; }
+
+  /* ---------- Mockup units ---------- */
+  .gallery { display: flex; flex-wrap: wrap; gap: 56px; row-gap: 48px; }
+  .mockup { display: flex; gap: 22px; align-items: flex-start; }
+  .notes { width: 254px; padding-top: 8px; }
+  .notes .uid {
+    font-size: 9px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--accent-gold);
+  }
+  .notes h4 { font-family: var(--font-serif); font-weight: 400; font-size: 17px; letter-spacing: -0.01em; margin: 4px 0 12px; }
+  .notes ul { list-style: none; }
+  .notes li {
+    font-size: 11.5px; color: var(--text-secondary); line-height: 1.55;
+    padding-left: 14px; position: relative; margin-bottom: 9px;
+  }
+  .notes li::before {
+    content: ''; position: absolute; left: 0; top: 6px;
+    width: 5px; height: 5px; border-radius: 50%; background: var(--accent-gold);
+  }
+  .notes li b { color: var(--text-primary); font-weight: 600; }
+
+  /* ---------- Phone ---------- */
+  .phone {
+    width: 382px; height: 912px; flex: none;
+    background: #1c1a17; border-radius: 42px; padding: 9px;
+    box-shadow: 0 8px 24px rgba(45, 42, 38, 0.12), 0 0 0 1px rgba(45,42,38,0.08);
+    position: relative;
+  }
+  .screen {
+    width: 100%; height: 100%;
+    background: var(--bg-page);
+    border-radius: 33px; overflow: hidden;
+    display: flex; flex-direction: column; position: relative;
+  }
+
+  .statusbar {
+    height: 42px; flex: none; display: flex; align-items: center;
+    justify-content: space-between; padding: 14px 26px 0; color: var(--text-primary);
+  }
+  .sb-time { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+  .sb-icons { display: flex; gap: 6px; align-items: center; }
+
+  .app-header {
+    flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 22px 10px;
+  }
+  .app-title { font-family: var(--font-serif); font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
+  .bell { position: relative; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+  .bell .badge {
+    position: absolute; top: 2px; right: 2px; width: 15px; height: 15px;
+    background: var(--accent-red); color: #fff; border-radius: 50%;
+    font-size: 9px; font-weight: 600; display: flex; align-items: center; justify-content: center;
+  }
+
+  /* ---------- Chat ---------- */
+  .chatstack { flex: 1; min-height: 0; overflow: hidden; padding: 4px 16px 10px; display: flex; flex-direction: column; gap: 8px; }
+
+  .chat-intro { margin: 8px 6px 6px; }
+  .eyebrow {
+    font-size: 9px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--text-dim);
+  }
+  .greeting { font-family: var(--font-serif); font-size: 23px; font-weight: 400; letter-spacing: -0.015em; margin-top: 7px; }
+  .narration { font-family: var(--font-serif); font-size: 13.5px; line-height: 1.7; color: var(--text-secondary); margin-top: 8px; }
+  .affirmation { font-family: var(--font-serif); font-style: italic; font-size: 13px; color: var(--text-muted); margin-top: 7px; }
+
+  .daydiv { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
+  .daydiv::before, .daydiv::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
+  .daydiv span { font-size: 8.5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); }
+
+  .msg-user {
+    align-self: flex-end; max-width: 80%;
+    background: var(--bg-button-primary); color: var(--text-oncard-dark);
+    border-radius: 14px 14px var(--radius-sm) 14px;
+    padding: 9px 14px; font-size: 13px; line-height: 1.5;
+  }
+  .msg-ai-wrap { align-self: flex-start; max-width: 88%; display: flex; flex-direction: column; gap: 8px; }
+  .msg-ai {
+    background: var(--bg-card); border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    border-radius: 14px 14px 14px var(--radius-sm);
+    padding: 9px 14px; font-size: 13px; line-height: 1.55;
+  }
+  .thinking { font-family: var(--font-sans); font-style: italic; font-size: 12px; color: var(--text-dim); }
+  .caret {
+    display: inline-block; width: 2px; height: 13px; background: var(--accent-gold);
+    margin-left: 3px; vertical-align: -2px; animation: blink 1s step-end infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .actionrow { display: flex; align-items: center; gap: 10px; padding-left: 4px; }
+  .appliednote { font-size: 10.5px; color: var(--text-dim); }
+
+  .vc-card {
+    background: var(--bg-card); border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg); padding: 12px 14px;
+  }
+  .vc-card.ai { background: var(--bg-edit); border-left: 3px solid var(--accent-gold); }
+  .vc-card.high { border-left: 3px solid var(--accent-red); }
+  .vc-title { font-size: 13px; font-weight: 600; margin-top: 6px; }
+  .vc-note { font-size: 12px; color: var(--text-muted); line-height: 1.5; margin-top: 5px; }
+  .cardfoot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+  .goldlink { color: var(--accent-gold); font-size: 12px; font-weight: 500; }
+
+  .taskrow { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border-subtle); }
+  .taskrow.last { border-bottom: none; }
+  .taskbox { width: 15px; height: 15px; border: 1.5px solid var(--border-default); border-radius: var(--radius-sm); flex: none; }
+  .taskrow.done .taskbox { background: var(--accent-gold); border-color: var(--accent-gold); }
+  .tasktext { font-size: 12.5px; flex: 1; color: var(--text-primary); }
+  .taskrow.done .tasktext { color: var(--text-dim); text-decoration: line-through; }
+  .taskmore { font-size: 11px; color: var(--text-dim); padding: 7px 0 2px 25px; }
+
+  .chip {
+    background: var(--bg-chip); color: var(--text-muted);
+    font-size: 8.5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em;
+    padding: 2.5px 8px; border-radius: var(--radius-pill); flex: none;
+  }
+  .chip-work { background: var(--life-work-bg); color: var(--life-work-text); }
+  .chip-personal { background: var(--life-personal-bg); color: var(--life-personal-text); }
+
+  .confirm-list { margin: 8px 0 2px; }
+  .confirm-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); padding: 4px 0; }
+  .confirm-item svg { flex: none; color: var(--accent-gold); }
+  .confirm-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+  .emptystate {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-serif); font-style: italic; font-size: 14px; color: var(--text-dim);
+  }
+
+  /* ---------- Composer ---------- */
+  .prompt-row {
+    flex: none; display: flex; gap: 8px; padding: 8px 14px 0;
+    background: var(--bg-card); overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+  }
+  .prompt-chip {
+    background: var(--bg-card); border: 1px solid var(--border-default);
+    border-radius: var(--radius-pill); padding: 6px 13px;
+    font-size: 11px; color: var(--text-muted); white-space: nowrap; flex: none;
+  }
+  .prompt-chip.on { border-color: var(--border-focus); background: var(--accent-gold-pale); color: var(--accent-gold-dark); }
+
+  .composer {
+    flex: none; display: flex; gap: 8px; align-items: center;
+    padding: 9px 14px 11px; background: var(--bg-card);
+    border-top: 1px solid var(--border-subtle);
+  }
+  .composer-field {
+    flex: 1; background: var(--bg-page); border: 1px solid var(--border-default);
+    border-radius: var(--radius-pill); padding: 10px 16px;
+    font-size: 13px; color: var(--text-dim);
+  }
+  .iconbtn {
+    width: 38px; height: 38px; border-radius: 50%; flex: none;
+    display: flex; align-items: center; justify-content: center; color: var(--text-muted);
+  }
+  .iconbtn.send { background: var(--bg-button-primary); color: var(--text-oncard-dark); }
+  .iconbtn.send.dim { background: var(--bg-chip); color: var(--text-disabled); }
+  .iconbtn.stop { background: var(--bg-button-primary); color: var(--text-oncard-dark); }
+  .iconbtn.bordered { border: 1px solid var(--border-default); }
+
+  /* ---------- Bottom nav ---------- */
+  .bottomnav {
+    flex: none; background: var(--bg-card); border-top: 1px solid var(--border-subtle);
+    display: flex; padding: 7px 10px 3px;
+  }
+  .navitem {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    color: var(--text-dim); font-size: 10px; font-weight: 500; padding-top: 3px;
+  }
+  .navitem .navicon {
+    width: 58px; height: 29px; border-radius: var(--radius-pill);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .navitem.active { color: var(--text-primary); }
+  .navitem.active .navicon { background: var(--accent-gold-pale); }
+  .gesture {
+    flex: none; height: 17px; background: var(--bg-card);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .gesture::after { content: ''; width: 118px; height: 4px; border-radius: 2px; background: var(--text-disabled); }
+
+  /* ---------- Today / More pages ---------- */
+  .pagehead { flex: none; padding: 6px 22px 4px; }
+  .pagesub { font-family: var(--font-serif); font-size: 24px; font-weight: 400; letter-spacing: -0.015em; margin-top: 6px; }
+  .pagebody { flex: 1; min-height: 0; overflow: hidden; padding: 2px 16px 10px; }
+  .section-label {
+    font-size: 9px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--text-dim); margin: 14px 2px 8px;
+  }
+  .block-card {
+    background: var(--bg-card); border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg); padding: 13px 15px; margin-bottom: 9px;
+  }
+  .block-card.now { border-left: 3px solid var(--accent-gold); }
+  .block-toprow { display: flex; align-items: center; justify-content: space-between; }
+  .block-time { font-size: 10.5px; font-weight: 500; color: var(--text-dim); letter-spacing: 0.04em; }
+  .nowbadge { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 500; color: var(--text-muted); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gold); display: inline-block; flex: none; }
+  .block-title { font-size: 14px; font-weight: 600; color: var(--text-primary); margin-top: 5px; }
+  .block-place { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
+  .blockactions { display: flex; gap: 8px; margin-top: 11px; }
+
+  .setrow { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
+  .setrow.last { border-bottom: none; padding-bottom: 4px; }
+  .setname { font-size: 12.5px; color: var(--text-primary); }
+  .setval { font-size: 11.5px; color: var(--text-dim); display: flex; align-items: center; gap: 6px; }
+  .setval.ok { color: var(--text-muted); }
+  .toggle { width: 40px; height: 23px; border-radius: 12px; background: var(--bg-chip); border: 1px solid var(--border-default); position: relative; flex: none; }
+  .toggle i { position: absolute; left: 3px; top: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg-card); border: 1px solid var(--border-default); }
+  .toggle.on { background: var(--accent-gold); border-color: var(--accent-gold); }
+  .toggle.on i { left: auto; right: 3px; background: #fff; border-color: var(--accent-gold); }
+  .checkgold { color: var(--accent-gold); }
+
+  /* ---------- Check-in screen ---------- */
+  .checkin { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 26px; position: relative; }
+  .closebtn { position: absolute; top: 50px; right: 18px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: var(--text-dim); }
+  .checkin-title { font-family: var(--font-serif); font-size: 24px; font-weight: 400; letter-spacing: -0.015em; margin-top: 8px; line-height: 1.2; }
+  .checklist { margin: 14px 0 4px; }
+  .checkli { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-secondary); padding: 5px 0; }
+  .checkli .dot { width: 5px; height: 5px; }
+  .question { font-family: var(--font-serif); font-size: 14.5px; color: var(--text-primary); margin-top: 22px; }
+  .moodrow { display: flex; gap: 8px; margin-top: 12px; }
+  .mood-chip {
+    font-family: var(--font-serif); font-style: italic; font-size: 13px; color: var(--text-muted);
+    background: var(--bg-card); border: 1px solid var(--border-default);
+    border-radius: var(--radius-pill); padding: 7px 15px;
+  }
+  .mood-chip.on { border-color: var(--border-focus); background: var(--accent-gold-pale); color: var(--accent-gold-dark); }
+  .checkin-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 26px; }
+
+  /* ---------- Bell sheet ---------- */
+  .scrim-layer { position: absolute; inset: 0; background: var(--scrim); z-index: 5; }
+  .sheet {
+    position: absolute; left: 7px; right: 7px; bottom: 7px; z-index: 6;
+    background: var(--bg-card); border-radius: var(--radius-pill) var(--radius-pill) 8px 8px;
+    padding: 6px 16px 16px; box-shadow: var(--shadow-floating);
+  }
+  .sheethandle { width: 34px; height: 4px; border-radius: 2px; background: var(--text-disabled); margin: 4px auto 10px; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 4px; }
+  .sheet-title { font-family: var(--font-serif); font-size: 15px; }
+  .sheet-count { font-size: 10px; color: var(--text-dim); }
+  .bellcard { padding: 11px 2px; border-bottom: 1px solid var(--border-subtle); }
+  .bellcard.last { border-bottom: none; }
+  .bellcard.highcard { border-left: 3px solid var(--accent-red); padding-left: 10px; margin-left: -12px; background: var(--bg-card); }
+  .bellmeta { font-size: 8.5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); }
+  .bellmeta .highlabel { color: var(--accent-red); }
+  .bellbody { font-size: 13.5px; color: var(--text-primary); margin-top: 4px; }
+  .belllink { font-size: 11px; color: var(--accent-gold); margin-top: 3px; }
+  .bellactions { display: flex; gap: 8px; align-items: center; margin-top: 9px; }
+
+  /* ---------- Buttons ---------- */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-family: var(--font-sans); font-size: 12px; font-weight: 500;
+    border-radius: var(--radius-md); padding: 8px 15px; border: none;
+    transition: background var(--transition-fast); white-space: nowrap;
+  }
+  .btn-primary { background: var(--bg-button-primary); color: var(--text-oncard-dark); }
+  .btn-ghost { background: transparent; color: var(--text-muted); border: 1px solid var(--border-default); }
+  .btn-danger { background: var(--accent-red); color: var(--text-oncard-dark); }
+  .btn-sm { font-size: 11px; padding: 6px 12px; }
+  .btn-block { width: 100%; }
+
+  /* ---------- Footer ---------- */
+  .openq { max-width: 720px; }
+  .openq li { font-size: 13px; color: var(--text-secondary); margin: 8px 0 8px 16px; line-height: 1.6; }
+  .fine { font-size: 11px; color: var(--text-dim); margin-top: 40px; line-height: 1.6; }
+  .fine code { font-family: ui-monospace, monospace; font-size: 10.5px; background: var(--bg-chip); padding: 1px 5px; border-radius: var(--radius-sm); color: var(--text-muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ============ HERO ============ -->
+  <div class="page-eyebrow">Android · Chat-first redesign · Oct 2026</div>
+  <h1>Jarvis in your pocket, conversation first.</h1>
+  <p class="lede">
+    The Android app becomes what Telegram used to be: a chat home that answers small questions,
+    runs commands, and keeps Today one tap away. Every color, typeface, radius, and card below is
+    the web app's design system, reused — nothing new was invented for mobile.
+  </p>
+  <div class="decision-chips">
+    <span class="dchip"><strong>Kotlin + Compose</strong> rewrite</span>
+    <span class="dchip"><strong>3-tab</strong> bottom nav</span>
+    <span class="dchip"><strong>Device-token</strong> auth on Conversation API</span>
+    <span class="dchip"><strong>Informal</strong> small-questions (AI adapts)</span>
+    <span class="dchip"><strong>Core</strong> view components: Tasks · Planner · Confirmations</span>
+    <span class="dchip"><strong>Read-only</strong> offline cache</span>
+    <span class="dchip"><strong>Chunked</strong> streaming (~100 ms batches)</span>
+    <span class="dchip"><strong>Phased</strong> Telegram retirement</span>
+  </div>
+
+  <hr class="hr">
+
+  <!-- ============ DESIGN LANGUAGE ============ -->
+  <div class="section-head"><span class="num">00</span><h2>Same design language, smaller canvas</h2></div>
+  <div class="tokenboard">
+    <div>
+      <div class="page-eyebrow" style="margin-bottom:14px;">Tokens — from frontend/src/index.css</div>
+      <div class="swatches">
+        <div class="swatch"><div class="box" style="background:#faf7f2;"></div><div class="nm">bg.page</div><div class="hx">#faf7f2</div></div>
+        <div class="swatch"><div class="box" style="background:#ffffff;"></div><div class="nm">bg.card</div><div class="hx">#ffffff</div></div>
+        <div class="swatch"><div class="box" style="background:#f0ebe2;"></div><div class="nm">bg.chip</div><div class="hx">#f0ebe2</div></div>
+        <div class="swatch"><div class="box" style="background:#fffdf9;"></div><div class="nm">bg.edit / AI card</div><div class="hx">#fffdf9</div></div>
+        <div class="swatch"><div class="box" style="background:#2d2a26;"></div><div class="nm">button.primary</div><div class="hx">#2d2a26</div></div>
+        <div class="swatch"><div class="box" style="background:#e4ddd1;"></div><div class="nm">border.default</div><div class="hx">#e4ddd1</div></div>
+        <div class="swatch"><div class="box" style="background:#2d2a26;"></div><div class="nm">text.primary</div><div class="hx">#2d2a26</div></div>
+        <div class="swatch"><div class="box" style="background:#6b655c;"></div><div class="nm">text.muted</div><div class="hx">#6b655c</div></div>
+        <div class="swatch"><div class="box" style="background:#8a8379;"></div><div class="nm">text.dim</div><div class="hx">#8a8379</div></div>
+        <div class="swatch"><div class="box" style="background:#c89b63;"></div><div class="nm">accent.gold</div><div class="hx">#c89b63</div></div>
+        <div class="swatch"><div class="box" style="background:#ece0cc;"></div><div class="nm">gold.pale</div><div class="hx">#ece0cc</div></div>
+        <div class="swatch"><div class="box" style="background:#c25a3e;"></div><div class="nm">accent.red</div><div class="hx">#c25a3e</div></div>
+      </div>
+      <div style="margin-top:18px;" class="page-eyebrow">Navigation — why 3 tabs won</div>
+      <div class="wfs" style="margin-top:14px;">
+        <div class="wf">
+          <div class="wf-frame">
+            <div class="wf-band" style="top:14px;"></div>
+            <div class="wf-band" style="top:48px; height:60px;"></div>
+            <div class="wf-band" style="top:116px; height:60px;"></div>
+            <div class="wf-nav"><i class="on"></i><i></i><i></i></div>
+          </div>
+          <div class="wf-caption"><span class="t">Chosen — bottom nav</span>Chat is home, Today is one thumb-tap away, Settings lives in More. Standard Android pattern.</div>
+        </div>
+        <div class="wf">
+          <div class="wf-frame dimmed">
+            <div class="wf-band" style="top:14px;"></div>
+            <div class="wf-band" style="top:48px; height:60px;"></div>
+            <div class="wf-band" style="top:116px; height:60px;"></div>
+            <div class="wf-overlay"></div>
+          </div>
+          <div class="wf-caption"><span class="t">Rejected — overlay panel</span>Today hidden behind a tap-in; modal feel; two mental models for the same information.</div>
+        </div>
+        <div class="wf">
+          <div class="wf-frame dimmed">
+            <div class="wf-band" style="top:14px;"></div>
+            <div class="wf-band" style="top:48px; height:130px;"></div>
+            <div class="wf-nav" style="background:transparent; border:none;"></div>
+          </div>
+          <div class="wf-caption"><span class="t">Rejected — drawer</span>Maximum chat space, but Today and Settings become invisible. Discovery problem.</div>
+        </div>
+      </div>
+    </div>
+    <div class="type-spec">
+      <div class="page-eyebrow" style="margin-bottom:10px;">Type — Fraunces for feeling, Inter for operations</div>
+      <div class="row">
+        <div class="lbl">Greeting · Fraunces 23 / -0.015em</div>
+        <div class="greeting" style="margin-top:0;">Good evening, Aasish.</div>
+      </div>
+      <div class="row">
+        <div class="lbl">Narration · Fraunces 13.5 / 1.7</div>
+        <div class="narration" style="margin-top:0;">You moved 4 kilometres. You finished the auth work you started yesterday.</div>
+      </div>
+      <div class="row">
+        <div class="lbl">Affirmation · Fraunces italic 13</div>
+        <div class="affirmation" style="margin-top:0;">That's a good amount of day.</div>
+      </div>
+      <div class="row">
+        <div class="lbl">Operational · Inter 12.5</div>
+        <div style="font-size:12.5px;">Team standup · 11:00 – 12:00 · Zoom</div>
+      </div>
+      <div class="row" style="border-bottom:none;">
+        <div class="lbl">Micro label · Inter 9 / +0.1em</div>
+        <div class="eyebrow" style="margin-top:0;">Tasks · 5 due today</div>
+      </div>
+      <div style="margin-top:16px; font-size:11.5px; color:var(--text-muted); line-height:1.6;">
+        Radius: 4 / 6 / 8 / 14 px · Shadow: one floating shadow only · Motion: 120 ms ease-out ·
+        No blues, purples, cool grays, or green success. The only red is destructive.
+      </div>
+    </div>
+  </div>
+
+  <hr class="hr">
+
+  <!-- ============ SECTION A — THE SHELL ============ -->
+  <div class="section-head"><span class="num">01</span><h2>The shell — three tabs, chat is home</h2></div>
+  <div class="gallery">
+
+    <!-- ============ A1: CHAT HOME ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">6:42</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </div>
+        </div>
+        <div class="chatstack">
+          <div class="chat-intro">
+            <div class="eyebrow">Saturday · October 3</div>
+            <div class="greeting">Good evening, Aasish.</div>
+            <p class="narration">You moved 4 kilometres. You finished the auth work you started yesterday. You slept a little short last night.</p>
+            <p class="affirmation">That's a good amount of day.</p>
+          </div>
+          <div class="daydiv"><span>Today · 6:42 pm</span></div>
+          <div class="msg-user">What's on my plate today?</div>
+          <div class="msg-ai-wrap">
+            <div class="msg-ai">Five things due. Your next focus block is at 2 — deep work on the API redesign.</div>
+            <div class="vc-card ai">
+              <div class="eyebrow">Tasks · 5 due today</div>
+              <div class="taskrow"><div class="taskbox"></div><div class="tasktext">Review PR #123</div><span class="chip chip-work">Work</span></div>
+              <div class="taskrow"><div class="taskbox"></div><div class="tasktext">Call amma</div><span class="chip chip-personal">Personal</span></div>
+              <div class="taskmore">+ 3 more</div>
+              <div class="cardfoot"><span class="goldlink">View in Today →</span></div>
+            </div>
+          </div>
+          <div class="msg-user">Log a glass of water</div>
+          <div class="msg-ai-wrap">
+            <div class="msg-ai">Logged — that's 4 glasses today.</div>
+            <div class="actionrow">
+              <button class="btn btn-ghost btn-sm">Undo logged water</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">Message Jarvis…</div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </div>
+          <div class="iconbtn send dim">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="19" y2="5"/><path d="m5 12 7-7 7 7"/></svg>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">A1 · Chat — home</div>
+        <h4>The conversation opens the day</h4>
+        <ul>
+          <li><b>The narration block is the web Today page</b>, moved into chat. Same witness framing: effort language, an affirmation, no grades.</li>
+          <li><b>Bubbles match the web transcript exactly</b> — dark for you, white card for Jarvis. Only new shape: chat corners (14 px pill + 4 px tail), both existing tokens.</li>
+          <li><b>The task card is the web AI card</b>: 3 px gold left border on #fffdf9 paper, same rows, same life-area chips.</li>
+          <li><b>Answer first, card second.</b> The sentence answers the question; the card is the receipt — that's the small-questions strategy in one frame.</li>
+          <li><b>"Undo logged water"</b> mirrors the web action list, word for word.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ A2: TODAY ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">6:42</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="pagehead">
+          <div class="eyebrow">Saturday · October 3</div>
+          <div class="pagesub">Today</div>
+        </div>
+        <div class="pagebody">
+          <div class="section-label" style="margin-top:4px;">Now</div>
+          <div class="block-card now">
+            <div class="block-toprow">
+              <span class="block-time">9:00 – 10:30</span>
+              <span class="nowbadge"><i class="dot"></i>In progress · 30 min left</span>
+            </div>
+            <div class="block-title">Deep work — API redesign</div>
+            <div class="blockactions">
+              <button class="btn btn-ghost btn-sm">Snooze 10 min</button>
+              <button class="btn btn-primary btn-sm">Complete</button>
+            </div>
+          </div>
+          <div class="section-label">Upcoming</div>
+          <div class="block-card">
+            <div class="block-toprow"><span class="block-time">11:00 – 12:00</span><span class="chip chip-work">Work</span></div>
+            <div class="block-title">Team standup</div>
+            <div class="block-place">Zoom</div>
+          </div>
+          <div class="block-card">
+            <div class="block-toprow"><span class="block-time">2:00 – 3:30</span><span class="chip chip-work">Work</span></div>
+            <div class="block-title">Focus — code review &amp; testing</div>
+          </div>
+          <div class="block-card">
+            <div class="block-toprow"><span class="block-time">7:30 – 8:45</span><span class="chip chip-personal">Personal</span></div>
+            <div class="block-title">Dinner with Sarah</div>
+            <div class="block-place">Rocco's</div>
+          </div>
+          <div class="section-label">Tasks due</div>
+          <div class="vc-card" style="padding:4px 14px 10px;">
+            <div class="taskrow"><div class="taskbox"></div><div class="tasktext">Review PR #123</div><span class="chip chip-work">Work</span></div>
+            <div class="taskrow"><div class="taskbox"></div><div class="tasktext">Call amma</div><span class="chip chip-personal">Personal</span></div>
+            <div class="taskrow last"><div class="taskbox"></div><div class="tasktext">Pay the electricity bill</div><span class="chip">Home</span></div>
+            <div class="cardfoot"><span class="goldlink">+ Add task</span><span style="font-size:10.5px;color:var(--text-dim);">+ 2 more</span></div>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">A2 · Today</div>
+        <h4>The day at a glance, one tap away</h4>
+        <ul>
+          <li><b>Same card anatomy as web</b>: 1 px border, 8 px radius, 14–16 px padding. No new components.</li>
+          <li><b>"Now" borrows the AI card's gold left border</b> — one accent meaning "alive", reused.</li>
+          <li><b>Status is narrated</b> ("In progress · 30 min left"), never colored red. Absences would render as quiet lines.</li>
+          <li><b>Tasks due</b> uses the exact task-row pattern from chat — one component, two homes.</li>
+          <li><b>Chat is the tab bar away</b>, not a header button — the nav hierarchy says it out loud.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ A3: MORE ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">6:42</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="pagehead">
+          <div class="eyebrow">Jarvis for Android</div>
+          <div class="pagesub">More</div>
+        </div>
+        <div class="pagebody">
+          <div class="section-label" style="margin-top:2px;">Connection</div>
+          <div class="vc-card">
+            <div class="setrow"><span class="setname">Server</span><span class="setval">jarvis.assist</span></div>
+            <div class="setrow"><span class="setname">Device</span><span class="setval">Pixel 8 · paired Oct 1</span></div>
+            <div class="setrow last"><span class="setname">Status</span><span class="setval ok"><i class="dot"></i>Paired</span></div>
+            <div class="cardfoot" style="justify-content:flex-end;"><span style="font-size:11px;color:var(--accent-red);font-weight:500;">Unpair</span></div>
+          </div>
+          <div class="section-label">Health Connect</div>
+          <div class="vc-card">
+            <div class="setrow"><span class="setname">Sync</span><span class="setval ok"><i class="dot"></i>Syncing · 2 min ago</span></div>
+            <div class="setrow"><span class="setname">Sleep</span><span class="checkgold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+            <div class="setrow"><span class="setname">Steps</span><span class="checkgold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+            <div class="setrow"><span class="setname">Heart rate</span><span class="checkgold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+            <div class="setrow last"><span class="setname">Nutrition</span><span class="checkgold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+            <div class="cardfoot" style="justify-content:flex-end;"><button class="btn btn-ghost btn-sm">Sync now</button></div>
+          </div>
+          <div class="section-label">Notifications</div>
+          <div class="vc-card">
+            <div class="setrow"><span class="setname">Push notifications</span><span class="toggle on"><i></i></span></div>
+            <div class="setrow"><span class="setname">Focus reminders</span><span class="toggle on"><i></i></span></div>
+            <div class="setrow last"><span class="setname">Task due alerts</span><span class="toggle"><i></i></span></div>
+          </div>
+          <div class="section-label">About</div>
+          <div class="vc-card">
+            <div class="setrow last"><span class="setname">Version</span><span class="setval">2.0.0</span></div>
+            <div class="cardfoot" style="justify-content:flex-end;"><span class="goldlink">What's new →</span></div>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">A3 · More</div>
+        <h4>Settings absorb the machinery</h4>
+        <ul>
+          <li><b>Pairing + Health Connect move here</b>, per the plan — the chat home stays clean.</li>
+          <li><b>Toggles turn gold, not green</b> — witness framing all the way down to switches.</li>
+          <li><b>Checks are gold; absences stay quiet</b> — a disconnected data type would read "—", never amber.</li>
+          <li><b>The only red on the page is "Unpair"</b> — destructive actions stay quiet until asked for.</li>
+          <li><b>Sync now</b> is a ghost button — secondary actions never compete with the thread.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <hr class="hr">
+
+  <!-- ============ SECTION B — CHAT STATES ============ -->
+  <div class="section-head"><span class="num">02</span><h2>Chat states — how every kind of answer lands</h2></div>
+  <div class="gallery">
+
+    <!-- ============ B1: EMPTY ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">6:42</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </div>
+        </div>
+        <div class="chatstack">
+          <div class="chat-intro">
+            <div class="eyebrow">Saturday · October 3</div>
+            <div class="greeting">Good evening, Aasish.</div>
+          </div>
+          <div class="emptystate">Ask me anything.</div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">Message Jarvis…</div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </div>
+          <div class="iconbtn send dim">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="19" y2="5"/><path d="m5 12 7-7 7 7"/></svg>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">B1 · Empty state</div>
+        <h4>Jarvis speaks first</h4>
+        <ul>
+          <li><b>"Ask me anything."</b> — the web EmptyState, word for word. Dim, italic, no illustration.</li>
+          <li><b>The greeting still lands</b> even with nothing to report — the app is a companion before it's a tool.</li>
+          <li><b>No onboarding tour, no sample chat</b> — the narration block returns once there's a day to witness.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ B2: STREAMING ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">9:12</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </div>
+        </div>
+        <div class="chatstack" style="justify-content:flex-end;">
+          <div class="daydiv"><span>Today · 9:12 pm</span></div>
+          <div class="msg-user">How did I sleep last night?</div>
+          <div class="msg-ai">You slept 6 h 40 m — a little short, but you were in bed before midnight for the first time this week<span class="caret"></span></div>
+          <div class="msg-user" style="margin-top:26px;">What's next?</div>
+          <div class="msg-ai"><span class="thinking">Thinking…</span></div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">Message Jarvis…</div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </div>
+          <div class="iconbtn stop">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">B2 · Streaming</div>
+        <h4>Two states, no flicker</h4>
+        <ul>
+          <li><b>"Thinking…"</b> before the first token — the web's exact pre-stream state.</li>
+          <li><b>Text lands in ~100 ms batches</b> with a gold caret (decision 10). No token-by-token flicker, kinder to battery and cellular.</li>
+          <li><b>Send flips to stop</b> while streaming; the draft underneath is preserved.</li>
+          <li><b>The tone stays witness-true mid-stream</b>: "a little short, but…" — effort language, even half-typed.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ B3: SMALL QUESTIONS ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">8:05</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </div>
+        </div>
+        <div class="chatstack" style="justify-content:flex-end;">
+          <div class="daydiv"><span>Today · 8:05 pm</span></div>
+          <div class="msg-user">What's next?</div>
+          <div class="msg-ai">Team standup at 11, then your 2 pm focus block — code review and testing.</div>
+          <div class="msg-user" style="margin-top:22px;">Add a task — renew my passport before the trip</div>
+          <div class="msg-ai-wrap">
+            <div class="msg-ai">Added. Renew passport, due November 12, linked to the Japan trip.</div>
+            <div class="actionrow">
+              <button class="btn btn-ghost btn-sm">Undo</button>
+              <span class="appliednote">Task added</span>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">Message Jarvis…</div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </div>
+          <div class="iconbtn send dim">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="19" y2="5"/><path d="m5 12 7-7 7 7"/></svg>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">B3 · Small questions</div>
+        <h4>Answers in one breath</h4>
+        <ul>
+          <li><b>Pure text answers</b> — no card when none is needed. This is decision 5 (informal): the AI adapts its answer to the question, not to a format registry.</li>
+          <li><b>Logging is one message + one undo chip</b>. Nothing to open, nothing to navigate — the whole interaction fits in a glance.</li>
+          <li><b>"Task added · Undo"</b> mirrors the web action list — applied status quiet, undo affordance explicit.</li>
+          <li><b>Freeform parsing</b>: "renew my passport before the trip" became a due date and a goal link — no form, no fields.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ B4: DESTRUCTIVE CONFIRM ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">8:40</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </div>
+        </div>
+        <div class="chatstack" style="justify-content:flex-end;">
+          <div class="daydiv"><span>Today · 8:40 pm</span></div>
+          <div class="msg-user">Delete my completed tasks</div>
+          <div class="msg-ai-wrap" style="max-width:94%;">
+            <div class="vc-card high">
+              <div class="eyebrow" style="color:var(--accent-red);">Confirm</div>
+              <div class="vc-title">Delete 3 completed tasks?</div>
+              <div class="confirm-list">
+                <div class="confirm-item"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Pay the electricity bill</div>
+                <div class="confirm-item"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Call amma</div>
+                <div class="confirm-item"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Buy groceries</div>
+              </div>
+              <div class="confirm-actions">
+                <button class="btn btn-ghost btn-sm">Cancel</button>
+                <button class="btn btn-danger btn-sm">Delete</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">Message Jarvis…</div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </div>
+          <div class="iconbtn send dim">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="19" y2="5"/><path d="m5 12 7-7 7 7"/></svg>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">B4 · Destructive confirm</div>
+        <h4>The check stays in the thread</h4>
+        <ul>
+          <li><b>Confirmations render inline</b>, not as a modal — the mobile shift from the web's dialog. Your question stays visible above the card.</li>
+          <li><b>High-card language from web</b>: 3 px red left border. The only red in the whole conversation.</li>
+          <li><b>What will be deleted is spelled out</b>, item by item, with their completed checks — no "Are you sure?" theatre.</li>
+          <li><b>Cancel is a ghost button</b> (the safe default); Delete is the sole red action on screen.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ B5: COMPONENT FALLBACK ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">9:30</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </div>
+        </div>
+        <div class="chatstack" style="justify-content:flex-end;">
+          <div class="daydiv"><span>Today · 9:30 pm</span></div>
+          <div class="msg-user">How's my weight trending?</div>
+          <div class="msg-ai-wrap" style="max-width:94%;">
+            <div class="msg-ai">Down 1.4 kg over the last four weeks — steady, unhurried.</div>
+            <div class="vc-card">
+              <div class="eyebrow">Weight · 4 weeks</div>
+              <div class="vc-note">The full chart lives on the web app for now.</div>
+              <div class="cardfoot" style="justify-content:flex-start;">
+                <button class="btn btn-ghost btn-sm">Open web app</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-field">Message Jarvis…</div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </div>
+          <div class="iconbtn send dim">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="19" y2="5"/><path d="m5 12 7-7 7 7"/></svg>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">B5 · Component fallback</div>
+        <h4>Everything answers, not everything renders</h4>
+        <ul>
+          <li><b>Decision 12</b>: Tasks, Planner, and Confirmations render natively. Charts and workspaces answer in text and offer the web app.</li>
+          <li><b>The sentence still answers the question</b> — "down 1.4 kg, steady" — the card is an option, never a gate. No dead ends on mobile.</li>
+          <li><b>A quiet card, not an error</b>: "lives on the web app for now" — phrasing leaves the door open for mobile charts later.</li>
+          <li><b>Later iteration</b>: a compact gold sparkline inside this card once the core components ship.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <hr class="hr">
+
+  <!-- ============ SECTION C — FLOWS ============ -->
+  <div class="section-head"><span class="num">03</span><h2>Flows — notifications, quick actions, the bell</h2></div>
+  <div class="gallery">
+
+    <!-- ============ C1: FOCUS CHECK-IN ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">8:55</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="checkin">
+          <div class="closebtn">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </div>
+          <div class="eyebrow">Focus block · 9:00 – 10:30</div>
+          <div class="checkin-title">Deep work — API redesign</div>
+          <p class="narration" style="margin-top:10px;">Ninety minutes with the pings off. The tasks you lined up:</p>
+          <div class="checklist">
+            <div class="checkli"><i class="dot"></i>Review existing API endpoints</div>
+            <div class="checkli"><i class="dot"></i>Draft the Conversation schema</div>
+            <div class="checkli"><i class="dot"></i>Update the auth flow</div>
+          </div>
+          <p class="question">How are you starting?</p>
+          <div class="moodrow">
+            <span class="mood-chip">Tired</span>
+            <span class="mood-chip on">Steady</span>
+            <span class="mood-chip">Energized</span>
+          </div>
+          <div class="checkin-actions">
+            <button class="btn btn-primary btn-block">Start focus</button>
+            <button class="btn btn-ghost btn-block">Snooze 10 min</button>
+          </div>
+        </div>
+        <div class="gesture" style="background:var(--bg-page);"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">C1 · Focus check-in</div>
+        <h4>The notification is a question, not an alarm</h4>
+        <ul>
+          <li><b>Deep-links from the focus notification</b> land here directly — no tab chrome, one purpose, close at hand.</li>
+          <li><b>"How are you starting?"</b> — a question, not an instruction (web principle 1.1, carried to mobile).</li>
+          <li><b>Mood options are Fraunces italic</b> — emotional copy keeps its typeface, even in a chip.</li>
+          <li><b>Answers post into the same conversation</b> — the chat transcript stays the single record of your day.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ C2: QUICK ACTIONS ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">7:10</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </div>
+        </div>
+        <div class="chatstack" style="justify-content:flex-end;">
+          <div class="chat-intro" style="margin-top:0;">
+            <div class="eyebrow">Sunday · October 4</div>
+            <div class="greeting" style="font-size:21px;">Good morning, Aasish.</div>
+            <p class="narration">A quiet Sunday so far. Your journal from last night is saved.</p>
+          </div>
+        </div>
+        <div class="prompt-row">
+          <span class="prompt-chip on">Plan my day</span>
+          <span class="prompt-chip">What's next?</span>
+          <span class="prompt-chip">Log water</span>
+          <span class="prompt-chip">How did I sleep?</span>
+        </div>
+        <div class="composer" style="border-top:none;">
+          <div class="composer-field">Message Jarvis…</div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </div>
+          <div class="iconbtn send dim">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="19" y2="5"/><path d="m5 12 7-7 7 7"/></svg>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <div class="navitem active"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div><div>Chat</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div>Today</div></div>
+          <div class="navitem"><div class="navicon"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></div><div>More</div></div>
+        </div>
+        <div class="gesture"></div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">C2 · Quick actions</div>
+        <h4>The morning questions, one tap each</h4>
+        <ul>
+          <li><b>Prompt-chip pattern from the web spec</b> (§13.4): same pill, same press-to-gold behavior.</li>
+          <li><b>Ordered by what you actually ask</b> — Telegram usage analytics seed the order until retirement, then the app's own telemetry takes over.</li>
+          <li><b>They scroll horizontally with a fade</b>, never wrap — the composer's height never jumps.</li>
+          <li><b>They learn from the time of day</b> — "Plan my day" leads on Sunday morning; "What's next?" leads at 1 pm.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ C3: BELL SHEET ============ -->
+    <div class="mockup">
+      <div class="phone"><div class="screen">
+        <div class="statusbar">
+          <span class="sb-time">6:42</span>
+          <span class="sb-icons">
+            <svg width="16" height="11" viewBox="0 0 17 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="6" width="3" height="6" rx="1"/><rect x="9" y="3.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="1" width="3" height="11" rx="1"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a10 10 0 0 1 13 0"/><path d="M4 7a6.5 6.5 0 0 1 8 0"/><path d="M6.7 9.4a3 3 0 0 1 2.6 0"/></svg>
+            <svg width="21" height="11" viewBox="0 0 22 12" fill="none"><rect x="0.5" y="0.5" width="18" height="11" rx="3" stroke="currentColor" opacity="0.35"/><rect x="2" y="2" width="12" height="8" rx="1.5" fill="currentColor"/><path d="M20 4v4a2 2 0 0 0 0-4" fill="currentColor" opacity="0.35"/></svg>
+          </span>
+        </div>
+        <div class="app-header">
+          <div class="app-title">Jarvis</div>
+          <div class="bell">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span class="badge">3</span>
+          </div>
+        </div>
+        <div class="chatstack">
+          <div class="chat-intro">
+            <div class="eyebrow">Saturday · October 3</div>
+            <div class="greeting">Good evening, Aasish.</div>
+            <p class="narration">You moved 4 kilometres. You finished the auth work you started yesterday. You slept a little short last night.</p>
+            <p class="affirmation">That's a good amount of day.</p>
+          </div>
+          <div class="daydiv"><span>Today · 6:42 pm</span></div>
+          <div class="msg-user">What's on my plate today?</div>
+        </div>
+        <div class="scrim-layer"></div>
+        <div class="sheet">
+          <div class="sheethandle"></div>
+          <div class="sheet-head">
+            <span class="sheet-title">Pending suggestions</span>
+            <span class="sheet-count">3</span>
+          </div>
+          <div class="bellcard">
+            <div class="bellmeta">Task · from journal · 2 m ago</div>
+            <div class="bellbody">Call amma at 9 pm</div>
+            <div class="bellactions">
+              <button class="btn btn-primary btn-sm">Approve</button>
+              <button class="btn btn-ghost btn-sm" style="padding:6px 10px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="bellcard highcard">
+            <div class="bellmeta"><span class="highlabel">High priority</span> · 5 m ago</div>
+            <div class="bellbody">Pay rent before Friday</div>
+            <div class="bellactions">
+              <button class="btn btn-primary btn-sm">Approve</button>
+              <button class="btn btn-ghost btn-sm" style="padding:6px 10px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="bellcard last">
+            <div class="bellmeta">Task · 8 m ago</div>
+            <div class="bellbody">Draft the retro doc for Tuesday sync</div>
+            <div class="belllink">↳ linked to Ship Jarvis MVP</div>
+            <div class="bellactions">
+              <button class="btn btn-primary btn-sm">Approve</button>
+              <button class="btn btn-ghost btn-sm" style="padding:6px 10px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div></div>
+      <div class="notes">
+        <div class="uid">C3 · Bell sheet</div>
+        <h4>AI suggestions, same anatomy, new home</h4>
+        <ul>
+          <li><b>The web bell dropdown becomes a bottom sheet</b> — same cards, same count, same Approve / dismiss, over the dimmed thread.</li>
+          <li><b>High priority keeps its red label + left border</b>; goal links stay gold ("↳ linked to…").</li>
+          <li><b>FCM delivers the ping</b>; the sheet is the quiet in-app home for anything you cleared or missed.</li>
+          <li><b>Text is the task</b> — no icons, no illustrations; the sentence carries the card (web §5.4).</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <hr class="hr">
+
+  <!-- ============ FOOTER ============ -->
+  <div class="section-head"><span class="num">04</span><h2>Still open</h2></div>
+  <div class="openq">
+    <ul style="list-style:none;">
+      <li>· <b>Voice input</b> — native speech-to-text first (fast, offline) with Whisper as a later upgrade, or Whisper from day one?</li>
+      <li>· <b>Tablet layout</b> — the web app's two-column chat + side panel maps naturally to tablets; worth designing once phones are approved.</li>
+      <li>· <b>Message history scope</b> — how far back the cached transcript goes (currently proposing last 50 in Room, full history on demand).</li>
+      <li>· <b>Quick-action ordering</b> — seeded from Telegram analytics until retirement, then from the app's own usage telemetry.</li>
+    </ul>
+    <p class="fine">
+      Wayfinder map: <code>GitHub issue #120</code> · Decision tickets: 12, all recommended and ready to lock ·
+      Every visual above reuses tokens from <code>frontend/src/index.css</code> and patterns from
+      <code>docs/design-system.md</code> — the mobile app inherits the web app's language rather than inventing its own.
+    </p>
+  </div>
+
+</div>
+</body>
+</html>
