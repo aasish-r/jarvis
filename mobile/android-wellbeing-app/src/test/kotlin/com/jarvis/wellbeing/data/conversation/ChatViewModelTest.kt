@@ -131,6 +131,7 @@ class ChatViewModelTest {
         val failing = object : ConversationTurnSource {
             override suspend fun streamTurn(
                 message: String,
+                attachment: PendingAttachment?,
                 onEvent: (ConversationEvent) -> Unit,
             ) {
                 throw ConversationException("Could not reach Jarvis")
@@ -433,6 +434,110 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun attachedPhotoRidesTheTurnAndRendersInTheTranscript() = runTest(dispatcher) {
+        val source = RecordingSource(listOf(ConversationEvent.Token("Got it.")))
+        val vm = viewModel(source)
+        val photo = PendingAttachment(uri = "content://photo/1", contentType = "image/jpeg")
+
+        vm.onAttachmentPicked(photo)
+        vm.onDraftChange("What is this?")
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // The attachment travelled with the turn and is on the user message.
+        assertEquals(photo, source.attachments.single())
+        assertEquals(photo, vm.state.value.messages.first().attachment)
+        // The composer's attachment clears once the turn is sent.
+        assertEquals(AttachmentSlot.Empty, vm.state.value.attachment)
+    }
+
+    @Test
+    fun photoOnlyTurnSendsWhenTheDraftIsBlank() = runTest(dispatcher) {
+        val source = RecordingSource(listOf(ConversationEvent.Token("Nice.")))
+        val vm = viewModel(source)
+
+        vm.onAttachmentPicked(PendingAttachment(uri = "content://photo/2"))
+        assertTrue(vm.state.value.canSend)
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(ChatViewModel.ATTACHMENT_ONLY_MESSAGE, source.messages.single())
+        assertNotNull(vm.state.value.messages.first().attachment)
+    }
+
+    @Test
+    fun clearedAttachmentDoesNotSend() = runTest(dispatcher) {
+        val source = RecordingSource(emptyList())
+        val vm = viewModel(source)
+
+        vm.onAttachmentPicked(PendingAttachment(uri = "content://photo/3"))
+        vm.onAttachmentCleared()
+        assertFalse(vm.state.value.canSend)
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(source.messages.isEmpty())
+    }
+
+    @Test
+    fun failedTurnPreservesTheAttachmentForRetry() = runTest(dispatcher) {
+        val failing = object : ConversationTurnSource {
+            override suspend fun streamTurn(
+                message: String,
+                attachment: PendingAttachment?,
+                onEvent: (ConversationEvent) -> Unit,
+            ) {
+                throw ConversationException("Could not reach Jarvis")
+            }
+        }
+        val vm = viewModel(failing)
+        val photo = PendingAttachment(uri = "content://photo/4")
+
+        vm.onAttachmentPicked(photo)
+        vm.onDraftChange("Look")
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // Recoverable: the retry payload and the composer both keep the photo.
+        assertEquals(photo, vm.state.value.retryAttachment)
+        assertEquals(AttachmentSlot.Selected(photo), vm.state.value.attachment)
+    }
+
+    @Test
+    fun attachmentFailureIsRecoverableAndShown() = runTest(dispatcher) {
+        val vm = viewModel(RecordingSource(emptyList()))
+        val photo = PendingAttachment(uri = "content://photo/5")
+
+        vm.onAttachmentFailed(photo, "Couldn't use that photo — try another")
+
+        val slot = vm.state.value.attachment
+        assertTrue(slot is AttachmentSlot.Failed)
+        assertEquals(photo, (slot as AttachmentSlot.Failed).attachment)
+        assertFalse(vm.state.value.canSend)
+    }
+
+    @Test
+    fun pickedAttachmentJoinsTheRetryTextTurn() = runTest(dispatcher) {
+        // Fails the first turn, then records what the retry carries.
+        val source = FlakySource(failFirst = true)
+        val vm = viewModel(source)
+        val photo = PendingAttachment(uri = "content://photo/6")
+
+        vm.onDraftChange("Hello")
+        vm.send()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Hello", vm.state.value.retryMessage)
+
+        // Pick a photo before retrying: the retry resends the text with it.
+        vm.onAttachmentPicked(photo)
+        vm.retry()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Hello", source.messages.last())
+        assertEquals(photo, source.attachments.last())
+    }
+
+    @Test
     fun viewEventCommitsItsComponentWithTheReply() = runTest(dispatcher) {
         val component = ViewComponent("tasks.list", "Task list", emptyMap())
         val source = ScriptedSource(
@@ -652,6 +757,45 @@ class ChatViewModelTest {
         }
     }
 
+    /** Records what the turn carried, so attachment flow is observable (#137). */
+    private class RecordingSource(
+        private val events: List<ConversationEvent>,
+    ) : ConversationTurnSource {
+        val messages = mutableListOf<String>()
+        val attachments = mutableListOf<PendingAttachment?>()
+
+        override suspend fun streamTurn(
+            message: String,
+            attachment: PendingAttachment?,
+            onEvent: (ConversationEvent) -> Unit,
+        ) {
+            messages += message
+            attachments += attachment
+            events.forEach(onEvent)
+        }
+    }
+
+    /** Fails the first turn, then records what the retry carried (#137). */
+    private class FlakySource(private val failFirst: Boolean) : ConversationTurnSource {
+        val messages = mutableListOf<String>()
+        val attachments = mutableListOf<PendingAttachment?>()
+        private var calls = 0
+
+        override suspend fun streamTurn(
+            message: String,
+            attachment: PendingAttachment?,
+            onEvent: (ConversationEvent) -> Unit,
+        ) {
+            calls++
+            if (failFirst && calls == 1) {
+                throw ConversationException("Could not reach Jarvis")
+            }
+            messages += message
+            attachments += attachment
+            onEvent(ConversationEvent.Token("Recovered"))
+        }
+    }
+
     /** Emits a fixed script, optionally suspending after [suspendAfter] events. */
     private class ScriptedSource(
         private val events: List<ConversationEvent>,
@@ -659,6 +803,7 @@ class ChatViewModelTest {
     ) : ConversationTurnSource {
         override suspend fun streamTurn(
             message: String,
+            attachment: PendingAttachment?,
             onEvent: (ConversationEvent) -> Unit,
         ) {
             events.forEachIndexed { index, event ->
@@ -672,6 +817,7 @@ class ChatViewModelTest {
     private class SuspendingSource(private val first: ConversationEvent) : ConversationTurnSource {
         override suspend fun streamTurn(
             message: String,
+            attachment: PendingAttachment?,
             onEvent: (ConversationEvent) -> Unit,
         ) {
             onEvent(first)
