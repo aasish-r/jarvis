@@ -17,6 +17,16 @@ export interface GoalResponse {
   updated_at: string;
 }
 
+export interface GoalProgressResponse {
+  id: string;
+  goal_id: string;
+  note: string;
+  sentiment: number;
+  status: string;
+  date: string;
+  created_at: string;
+}
+
 export interface GoalSummary {
   id: string;
   name: string;

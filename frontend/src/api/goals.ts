@@ -1,4 +1,9 @@
-import type { GoalCreate, GoalResponse, GoalUpdate } from "../types/goals";
+import type {
+  GoalCreate,
+  GoalProgressResponse,
+  GoalResponse,
+  GoalUpdate,
+} from "../types/goals";
 import api from "./client";
 
 export async function listGoals(): Promise<GoalResponse[]> {
@@ -23,6 +28,13 @@ export async function updateGoal(id: string, data: GoalUpdate): Promise<GoalResp
 
 export async function deleteGoal(id: string): Promise<void> {
   await api.delete(`/goals/${id}`);
+}
+
+export async function listGoalProgress(
+  goalId: string,
+): Promise<GoalProgressResponse[]> {
+  const res = await api.get<GoalProgressResponse[]>(`/goals/${goalId}/progress`);
+  return res.data;
 }
 
 export async function logGoalProgress(
