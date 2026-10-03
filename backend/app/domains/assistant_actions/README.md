@@ -10,6 +10,7 @@ Owns the persisted record of what the Assistant did on the user's behalf: destru
 ## Model and invariants
 
 - `PendingAction` stores `capability_name` + typed `params`, a human `summary`, optional `conversation_id`, and an `expires_at` deadline.
+- `PendingAction.items` carries the affected records as `[{"id", "label"}]` for the confirmation card's itemized list (mockup B4), defaulting to `[]`; a preview that names no items stages and renders exactly as before.
 - TTL defaults to 3600s (`PENDING_ACTION_TTL_SECONDS`). `get_active_pending` treats a naive `expires_at` as UTC and returns `None` once expired.
 - `consume_pending` is the atomic gate: `PendingAction` is bound to the shared `PendingStore` (`app/core/pending.py`), whose `consume` deletes and returns the row only if active, and exactly one caller wins — `None` on a race or expiry.
 - `AssistantAction` stores `capability_name` + `params`, optional `undo_capability_name` / `undo_params`, and `status` (`applied | undone`). `message_id` optionally links it to the Conversation marker that lets the user undo it.

@@ -25,6 +25,12 @@ class PendingAction(Base):
     capability_name: Mapped[str] = mapped_column(String(100), nullable=False)
     params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    items: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    """The affected records (``[{"id", "label"}]``) the confirmation card lists.
+
+    Additive and defaulted to ``[]`` so a preview that names no items still
+    stages and renders as before.
+    """
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC), nullable=False
