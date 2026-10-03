@@ -16,12 +16,12 @@ from app.ai.assistant import (
 )
 from app.ai.capabilities import get_capability_registry, get_view_component_spec
 from app.ai.capabilities.planner import session_resolution_view
-from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.effects import drain_effects
 from app.core.models import User
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
+from app.domains.conversation.auth import get_conversation_user
 from app.domains.conversation.models import Conversation
 from app.domains.conversation.schemas import (
     ActionOut,
@@ -80,7 +80,7 @@ async def _conversation_out(db: AsyncSession, conversation: Conversation | None)
 
 @router.get("", response_model=ConversationOut)
 async def get_conversation_route(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
 ):
     # A read must not create a Conversation: doing so races an immediate "clear"
@@ -91,7 +91,7 @@ async def get_conversation_route(
 
 @router.post("/clear", response_model=ConversationOut)
 async def clear_conversation_route(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
 ):
     conversation = await clear_conversation(db, current_user.id)
@@ -116,7 +116,7 @@ def _format_sse(event: AssistantEvent) -> str:
 @router.post("/turn")
 async def turn_route(
     req: TurnRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
     llm=Depends(get_assistant_llm),
     registry=Depends(get_capability_registry),
@@ -146,7 +146,7 @@ async def turn_route(
 @router.post("/session-resolution", response_model=InvokeActionResponse)
 async def seed_session_resolution_route(
     req: SessionResolutionSeedRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Seed an assistant turn that renders the session-resolution Pane.
@@ -208,7 +208,7 @@ def _unknown_params(input_schema, params: dict) -> list[str]:
 @router.post("/actions/invoke", response_model=InvokeActionResponse)
 async def invoke_action_route(
     req: InvokeActionRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
     registry=Depends(get_capability_registry),
 ):
@@ -372,7 +372,7 @@ async def _execute_pending(
 @router.post("/pending-actions/{pending_id}/approve")
 async def approve_pending_action_route(
     pending_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
     registry=Depends(get_capability_registry),
 ):
@@ -382,7 +382,7 @@ async def approve_pending_action_route(
 @router.post("/pending-actions/{pending_id}/reject")
 async def reject_pending_action_route(
     pending_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
     registry=Depends(get_capability_registry),
 ):
@@ -392,7 +392,7 @@ async def reject_pending_action_route(
 @router.post("/actions/{action_id}/undo")
 async def undo_action_route(
     action_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
     registry=Depends(get_capability_registry),
 ):

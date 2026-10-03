@@ -6,7 +6,7 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 
 - `models.py` — `WellbeingDevice`, `WellbeingLinkToken`, `WellbeingEvent`, `WellbeingDailyRollup`, `WellbeingTrackedDomain`.
 - `schemas.py` — ingest/event validation, tracked-domain upsert, summary response models.
-- `auth.py` — device-token auth (`device_id.secret`, bcrypt against `token_hash`; revoked devices fail).
+- `auth.py` — device-token auth (`device_id.secret`, bcrypt against `token_hash`; revoked devices fail). `authenticate_device` is the single non-raising verifier; `get_device_from_token` maps its `DeviceAuthError` to the wellbeing 401s and Conversation's `get_conversation_user` reuses it (ADR-0029).
 - `linking.py` — pairing-code lifecycle; seeds the default web and Android allowlists on first exchange.
 - `ingest.py` — validates against the user's allowlist, drops titles when `capture_titles=False`, persists events.
 - `rollups.py` — idempotent per-`(user, date)` recompute; web and Android active-seconds pairing.
@@ -36,6 +36,7 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 - `summary()` reads `wellbeing_daily_rollups`; `by_hour` is recomputed from raw events because rollups carry no hour granularity; `group_by` is accepted but output always includes every grouping. Its UTC instant windows come from `app.core.time.day_bounds` for the requested local dates.
 - Web active-seconds pair `tab_focused` with the next terminator, clamp each session to 1800s, and use a 30s grace when no terminator arrives. Android pairs `app_focused` → `app_blurred`.
 - `POST /events` devices also enroll for FCM through notifications' `/device/enroll`, which reuses `get_device_from_token`.
+- Device tokens now also authenticate **all** Conversation routes (`/api/conversation/*`) via the shared `authenticate_device` verifier (ADR-0029). This is a deliberately accepted blast radius: a device token (including the Chrome extension's) is a full-user bearer credential with no expiry or platform scope, so a revoked device immediately loses Conversation access. Device-scoping/audience is a follow-up, not part of this change.
 - Emits the `wellbeing` effect on ingest, tracked-domain upsert/delete, device revoke, link generation/exchange, and wipe.
 
 ## Frontend

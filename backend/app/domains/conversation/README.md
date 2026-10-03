@@ -7,6 +7,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `models.py` — `Conversation`, `Message`.
 - `schemas.py` — wire models (`ConversationOut`, `MessageOut`, `ActionOut`, turn/invoke requests).
 - `service.py` — active-Conversation lifecycle and message persistence.
+- `auth.py` — `get_conversation_user`: accepts a user JWT or a paired wellbeing device token (ADR-0029).
 - `router.py` — HTTP surface mounted at `/api/conversation`.
 
 ## Model and invariants
@@ -26,6 +27,13 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
 - `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action.
 - `POST /actions/{action_id}/undo` — reverse an applied action.
+
+## Auth (ADR-0029)
+
+- Every route below accepts **either** a user JWT **or** a paired wellbeing device token (`{device_id}.{secret}`), via `auth.py::get_conversation_user`.
+- The JWT path is tried first and **never falls back**: a well-formed, unexpired JWT with a deleted user or a password changed after `iat` keeps its specific `"User not found"` / `"Password changed, please log in again"` error rather than being masked as a device failure.
+- Only a non-JWT credential (wrong signature, expired, or `device_id.secret`) is verified as a device token; the resolved `device.user_id` supplies the `User`. Device failures return the generic `"Invalid token"` and their reason is logged server-side.
+- An absent or non-bearer `Authorization` header still yields `401 {"detail":"Not authenticated"}` with `WWW-Authenticate` (core `HTTPBearer`), unchanged.
 
 ## Behavior and gotchas
 
