@@ -99,12 +99,13 @@ adb install -r build/jarvis-wellbeing.apk
 ## Pair
 
 1. Open Jarvis Settings and generate a wellbeing pairing code.
-2. Open the app and enter:
+2. Open the app's **More** tab and enter:
    - your Jarvis base URL, for example `https://jarvis-assist.help`
    - the 6-character pairing code
 3. Tap Pair.
 
-The app stores the returned device token locally.
+The app stores the returned device token locally. The **More** tab shows the server URL and
+pairing status; **Unpair** clears the stored token (already-imported Jarvis history remains).
 
 ## Grant Usage Access
 
@@ -118,7 +119,14 @@ Once paired, the app also schedules an automatic sync every 15 minutes while And
 
 ## Health Connect
 
-After pairing, the Health Connect card can connect and sync periods, steps, workouts, and active calories. It does not request or import nutrition data. Health Connect active calories are combined with workouts logged only in Jarvis; imported Health Connect workouts are not added again. A manual sync runs after permission is granted. When the device supports it, connecting also requests the separate background-read permission; until it is granted the card shows `Automatic sync is off. Allow background access.`, and the `Allow background access` action reopens the Health Connect permission screen. Once granted, the automatic sync starts importing without opening the app. Disconnect stops later uploads on this device while already imported Jarvis history remains.
+The **More** tab's Health Connect card shows the sync status, the data types being read, and
+actions to connect, sync, disconnect, and grant background access. After pairing, the card can
+connect and sync periods, steps, workouts, and active calories. It does not request or import nutrition data. Health Connect active calories are combined with workouts logged only in Jarvis; imported Health Connect workouts are not added again. A manual sync runs after permission is granted. When the device supports it, connecting also requests the separate background-read permission; until it is granted the card shows `Automatic sync is off. Allow background access.`, and the `Allow background access` action reopens the Health Connect permission screen. Once granted, the automatic sync starts importing without opening the app. Disconnect stops later uploads on this device while already imported Jarvis history remains.
+
+## Notifications
+
+The **More** tab has local toggles for push notifications, focus reminders, and task due
+alerts. They persist in the app's shared preferences and need no network or pairing.
 
 ## QA
 
