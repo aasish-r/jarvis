@@ -41,6 +41,11 @@ class Message(Base):
     # View References surfaced by Capabilities during this turn, so the transcript
     # survives a reload. Stored as opaque JSON: the registry owns the shape.
     view_references: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
+    # Attachments the user sent with this turn (#147): opaque JSON rows
+    # (``{"media_type": ..., "data": <base64>}``) persisted so the transcript
+    # renders them on reload. Empty for every assistant message and every
+    # text-only user turn.
+    attachments: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
     # Explicit Python default (microsecond resolution) rather than server_default: message
     # ordering is part of the contract, and SQLite's CURRENT_TIMESTAMP only resolves to the
     # second, which would let a user turn and its reply tie.
