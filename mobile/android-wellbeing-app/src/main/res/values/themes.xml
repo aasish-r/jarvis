@@ -1,0 +1,11 @@
+<resources>
+    <!-- Warm Jarvis shell theme. Compose owns the real theming; this only sets
+         the launch window so there is no white flash or Material default. -->
+    <style name="Theme.Jarvis" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg_page</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
