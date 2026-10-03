@@ -1,3 +1,5 @@
+> **Historical (2026-04-29).** Superseded by `frontend/src/ui/README.md` and `frontend/src/index.css`, which are the live source of truth.
+
 # Jarvis UI Design System
 
 > Date: 2026-04-29
