@@ -64,8 +64,29 @@ class ChatViewModel(
         loadOpening()
     }
 
+    /** True from send until the stream finishes or is stopped. */
+    private var lastSentAttachment: PendingAttachment? = null
+
     fun onDraftChange(value: String) {
         _state.update { it.copy(draft = value) }
+    }
+
+    /**
+     * Record a picked photo (#137). A selected attachment joins the draft on the
+     * next send; it is never auto-sent, so the user still confirms with send.
+     */
+    fun onAttachmentPicked(attachment: PendingAttachment) {
+        _state.update { it.copy(attachment = AttachmentSlot.Selected(attachment), error = null) }
+    }
+
+    /** Clear the composer's pending attachment without sending it (#137). */
+    fun onAttachmentCleared() {
+        _state.update { it.copy(attachment = AttachmentSlot.Empty) }
+    }
+
+    /** Keep a picked photo after a downscale failure so the user can retry (#137). */
+    fun onAttachmentFailed(attachment: PendingAttachment, message: String) {
+        _state.update { it.copy(attachment = AttachmentSlot.Failed(attachment, message)) }
     }
 
     /**
@@ -209,11 +230,19 @@ class ChatViewModel(
     /** Send the current draft (mockup A1/B2: send flips to stop while streaming). */
     fun send() {
         val draft = _state.value.draft
-        if (draft.isBlank() || _state.value.isStreaming) return
+        val selected = (_state.value.attachment as? AttachmentSlot.Selected)?.attachment
+        if ((draft.isBlank() && selected == null) || _state.value.isStreaming) return
+        val text = draft.trim().ifEmpty { ATTACHMENT_ONLY_MESSAGE }
         _state.update {
             it.copy(
-                messages = it.messages + ChatMessage(newId(), ChatMessage.Role.User, draft.trim()),
+                messages = it.messages + ChatMessage(
+                    newId(),
+                    ChatMessage.Role.User,
+                    text,
+                    attachment = selected,
+                ),
                 draft = "",
+                attachment = AttachmentSlot.Empty,
                 streamingText = "",
                 thinking = true,
                 isStreaming = true,
@@ -221,7 +250,7 @@ class ChatViewModel(
                 retryMessage = null,
             )
         }
-        runTurn(draft.trim())
+        runTurn(text, selected)
     }
 
     /** Send a quick-action prompt chip as a message (mockup C2). */
@@ -231,9 +260,19 @@ class ChatViewModel(
         send()
     }
 
-    /** Retry after a recoverable failure, resending the preserved message. */
+    /**
+     * Retry after a recoverable failure, resending the preserved message and its
+     * attachment (#137). A failed retry keeps them so the user can try again.
+     */
     fun retry() {
-        val message = _state.value.retryMessage ?: return
+        val draft = _state.value.draft
+        // Prefer the attachment from the failed turn; otherwise any photo picked
+        // since the failure joins the retry (#137).
+        val attachment = _state.value.retryAttachment
+            ?: (_state.value.attachment as? AttachmentSlot.Selected)?.attachment
+        val text = _state.value.retryMessage
+            ?: draft.trim().takeIf { it.isNotEmpty() }
+            ?: return
         if (_state.value.isStreaming) return
         _state.update {
             it.copy(
@@ -242,9 +281,15 @@ class ChatViewModel(
                 isStreaming = true,
                 error = null,
                 retryMessage = null,
+                retryAttachment = null,
+                attachment = if (attachment != null) {
+                    AttachmentSlot.Selected(attachment)
+                } else {
+                    it.attachment
+                },
             )
         }
-        runTurn(message)
+        runTurn(text, attachment)
     }
 
     /** Stop the in-flight turn, keeping whatever text already arrived. */
@@ -254,13 +299,13 @@ class ChatViewModel(
         finishStream()
     }
 
-    private fun runTurn(message: String) {
+    private fun runTurn(message: String, attachment: PendingAttachment? = null) {
         turnJob = viewModelScope.launch {
             accumulator = ChunkAccumulator()
             turnMessage = message
             turnHadView = false
             try {
-                client.streamTurn(message) { event ->
+                client.streamTurn(message, attachment) { event ->
                     // Called inline from the stream read; keep state updates
                     // synchronous so batches land in arrival order.
                     handleEvent(event)
@@ -282,6 +327,14 @@ class ChatViewModel(
                         streamingText = null,
                         error = t.message ?: "Something went wrong",
                         retryMessage = message,
+                        retryAttachment = attachment,
+                        // Keep the picked photo visible so a retry has it, unless
+                        // the failed turn was text-only.
+                        attachment = if (attachment != null) {
+                            AttachmentSlot.Selected(attachment)
+                        } else {
+                            it.attachment
+                        },
                     )
                 }
             }
@@ -598,6 +651,12 @@ class ChatViewModel(
     private fun newId(): String = UUID.randomUUID().toString()
 
     companion object {
+        /**
+         * The text a photo-only turn sends (#137): the transcript bubble reads
+         * "Photo" instead of rendering an empty user bubble.
+         */
+        const val ATTACHMENT_ONLY_MESSAGE = "Photo"
+
         /**
          * Build a factory that wires a [ConversationClient] from the paired
          * device token, read exactly like `TodayApi.java` does.

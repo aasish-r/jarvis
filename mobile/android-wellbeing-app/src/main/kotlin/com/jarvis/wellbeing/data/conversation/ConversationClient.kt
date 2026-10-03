@@ -17,10 +17,19 @@ import kotlin.coroutines.coroutineContext
 /** A source of streamed Conversation turns, so the UI can be tested off-network. */
 interface ConversationTurnSource {
     /**
-     * Send [message] and consume the reply stream, invoking [onEvent] for every
-     * parsed event. Cancelling the calling coroutine aborts the HTTP call.
+     * Send [message], optionally with an [attachment] image (#137), and consume
+     * the reply stream, invoking [onEvent] for every parsed event. Cancelling
+     * the calling coroutine aborts the HTTP call.
+     *
+     * The turn API does not yet accept attachments server-side, so a client
+     * implementation must degrade to a text-only turn when one is present
+     * rather than dropping the send.
      */
-    suspend fun streamTurn(message: String, onEvent: (ConversationEvent) -> Unit)
+    suspend fun streamTurn(
+        message: String,
+        attachment: PendingAttachment? = null,
+        onEvent: (ConversationEvent) -> Unit,
+    )
 }
 
 /**
@@ -128,11 +137,16 @@ class ConversationClient(
      */
     override suspend fun streamTurn(
         message: String,
+        attachment: PendingAttachment?,
         onEvent: (ConversationEvent) -> Unit,
     ) {
         if (deviceToken.isBlank()) {
             throw ConversationException("Pair the device first")
         }
+        // #137: the backend turn route accepts only `{message}` today, so an
+        // attached image is carried client-side (rendered optimistically in the
+        // transcript) until the API grows an attachment field. Sending the text
+        // alone keeps the turn usable rather than failing the send.
         val request = Request.Builder()
             .url("$baseUrl/api/conversation/turn")
             .header("Authorization", "Bearer $deviceToken")

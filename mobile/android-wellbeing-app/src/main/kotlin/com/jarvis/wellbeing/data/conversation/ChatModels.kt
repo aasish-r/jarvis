@@ -28,6 +28,12 @@ data class ChatMessage(
     val viewComponents: List<ViewComponent> = emptyList(),
     /** When the turn was persisted, used for the day divider. Null when unknown. */
     val createdAt: OffsetDateTime? = null,
+    /**
+     * A photo attached to this user turn (#137), rendered above the text. Local
+     * and optimistic for now: the Conversation turn API cannot yet carry an
+     * attachment, so the transcript image is not reloaded from the server.
+     */
+    val attachment: PendingAttachment? = null,
 ) {
     enum class Role { User, Assistant }
 }
@@ -48,6 +54,10 @@ data class ChatUiState(
     val error: String? = null,
     /** The message text to resend after a failure. */
     val retryMessage: String? = null,
+    /** The attachment to resend after a failure (#137); null for text-only turns. */
+    val retryAttachment: PendingAttachment? = null,
+    /** The attachment state of the composer (#137). */
+    val attachment: AttachmentSlot = AttachmentSlot.Empty,
     /** Pending suggestions shown by the bell (mockup C3). */
     val pendingSuggestions: List<PendingSuggestion> = emptyList(),
     /** True while the bottom sheet is over the dimmed thread. */
@@ -83,7 +93,10 @@ data class ChatUiState(
      */
     val journalFallback: JournalFallback? = null,
 ) {
-    val canSend: Boolean get() = !isStreaming && draft.isNotBlank()
+    val canSend: Boolean get() = !isStreaming && (draft.isNotBlank() || hasAttachment)
+
+    /** True when a picked photo is waiting to be sent (#137). */
+    val hasAttachment: Boolean get() = attachment is AttachmentSlot.Selected
 
     val pendingCount: Int get() = pendingSuggestions.size
 
