@@ -710,6 +710,7 @@ class ChatViewModelTest {
 
         override suspend fun streamTurn(
             message: String,
+            attachment: PendingAttachment?,
             onEvent: (ConversationEvent) -> Unit,
         ) {
             onEvent(ConversationEvent.Token("Noted."))
