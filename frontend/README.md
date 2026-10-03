@@ -1,73 +1,59 @@
-# React + TypeScript + Vite
+# Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + TypeScript + Vite single-page app. The Assistant conversation is the
+primary interface; the route pages are the secondary workspaces it drives.
 
-Currently, two official plugins are available:
+This file is the layer map. Read it before adding code so you put a file in the
+right layer instead of guessing.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Layers (`frontend/src/`)
 
-## React Compiler
+| Layer | Purpose |
+| --- | --- |
+| `pages/` | Route screens, one component per URL, wired in `App.tsx`. |
+| `viewComponents/` | Components the Assistant renders from structured output, plus `registry.ts` (id → component) and the per-component action allowlist. |
+| `components/` | Shared feature components composed from `ui/` primitives and domain hooks. |
+| `ui/` | **Design-system primitives** — the only place styling lives. See [`frontend/src/ui/README.md`](src/ui/README.md). |
+| `hooks/` | Feature and data hooks (React Query queries/mutations, page state). |
+| `api/` | API client modules, one per domain (e.g. `goals.ts`). |
+| `types/` | TypeScript types, one module per domain (e.g. `goals.ts`). |
+| `contexts/` | React context providers for cross-tree state. |
+| `lib/` | Framework-free helpers and pure utilities (dates, formatting, query keys, SSE). |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Also present: `stores/` (small client stores, e.g. `proposalStore.ts`),
+`__tests__/` (shared test suites), `assets/`, and the entry points `main.tsx`
+and `App.tsx`.
 
-## Expanding the ESLint configuration
+## Where to put a new file
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+- **New route screen** → `frontend/src/pages/<Name>.tsx`, then add a `<Route>`
+  in `frontend/src/App.tsx`. Pages import data via `hooks/` and `api/`, and UI
+  via `ui/` and `components/`.
+- **New shared feature component** → `frontend/src/components/<Name>.tsx`. Use
+  it when more than one page needs the same feature UI.
+- **New design-system primitive** → `frontend/src/ui/<Name>.tsx`, exported from
+  `frontend/src/ui/index.ts` (with a test in `frontend/src/__tests__/`).
+- **New API call or type** → add to the matching per-domain module in
+  `frontend/src/api/<domain>.ts` and `frontend/src/types/<domain>.ts`. `api/`
+  and `types/` are one module per domain.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Design-system primitives live in `ui/`, not `components/ui/`
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+Design-system primitives live in **`frontend/src/ui/`** and nowhere else. There
+is **no** `components/ui/` directory — do not create one, and do not drop
+primitives into `components/`. `components/` holds feature components that are
+built *from* primitives.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+Every new component, button, input, chip, and overlay must be built from the
+primitives documented in [`frontend/src/ui/README.md`](src/ui/README.md).
+`npm run lint` enforces the design system across all of `frontend/src` via
+`design-system/no-off-system-utilities`.
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Commands
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+| Task | Command |
+| --- | --- |
+| Dev server | `npm run dev` |
+| Tests | `npm test -- --run` |
+| Lint + typecheck | `npm run lint && npm run typecheck` |
+| Format | `npm run format` |
