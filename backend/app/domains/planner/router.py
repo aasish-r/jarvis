@@ -57,7 +57,8 @@ from app.domains.planner.service import (
     update_session_feedback,
     update_slot,
 )
-from app.domains.tasks.service import create_task
+from app.domains.tasks.actions import apply_task_action
+from app.domains.tasks.service import get_task
 from app.domains.wellbeing.auth import get_device_from_token
 from app.domains.wellbeing.models import WellbeingDevice
 
@@ -352,15 +353,19 @@ async def device_create_task_route(
     device: WellbeingDevice = Depends(get_device_from_token),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a task from the Today tab's "+ Add task" (#141)."""
+    """Create a task from the Today tab's "+ Add task" (#141).
+
+    Mirrors the JWT create route: the tasks dispatcher owns the status default,
+    so this route only scopes the write to the device's user.
+    """
     data = req.model_dump()
-    # Mirror the JWT route's default: task creation from the UI is actionable,
-    # not staged for review.
-    data.setdefault("status", "scheduled" if data.get("scheduled_date") else "confirmed")
     try:
-        task = await create_task(db, device.user_id, data)
+        detail = await apply_task_action(
+            db, device.user_id, action="create", payload=data, record_audit=False
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    task = await get_task(db, device.user_id, detail["task_id"])
     await db.commit()
     return DeviceTaskOut.model_validate(task)
 

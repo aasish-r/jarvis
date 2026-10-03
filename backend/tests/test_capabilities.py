@@ -328,6 +328,24 @@ async def test_create_task_capability_persists_the_task_and_offers_an_undo(db, s
 
 
 @pytest.mark.asyncio
+async def test_create_task_capability_uses_the_dispatcher_status_default(db, sample_user):
+    """The Capability no longer falls back to the model's ``pending_review``:
+    it inherits the create dispatcher's ``confirmed``/``scheduled`` default."""
+    capability = build_default_registry().get("tasks.create")
+    context = CapabilityContext(db=db, user_id=sample_user.id, today=date.today())
+
+    unscheduled = await capability.run(context, CreateTaskInput(title="Unscheduled"))
+    unscheduled_task = await get_task(db, sample_user.id, unscheduled.output["task_id"])
+    assert unscheduled_task.status == "confirmed"
+
+    scheduled = await capability.run(
+        context, CreateTaskInput(title="Scheduled", scheduled_date=date(2026, 5, 3))
+    )
+    scheduled_task = await get_task(db, sample_user.id, scheduled.output["task_id"])
+    assert scheduled_task.status == "scheduled"
+
+
+@pytest.mark.asyncio
 async def test_delete_task_capability_removes_the_task(db, sample_user):
     task = Task(user_id=sample_user.id, title="Delete me", status="confirmed")
     db.add(task)

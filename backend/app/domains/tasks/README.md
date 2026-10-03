@@ -8,7 +8,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 - `schemas.py` — `TaskFilter` (the one declarative task predicate every read consumes), `TaskCreate`, `TaskUpdate`, `TaskResponse`, and the board/parse/plan-week/insight payloads.
 - `service.py` — lifecycle, ranking/reorder, backlog/board/week queries, reminder sync, Effects.
 - `events_models.py` / `events_service.py` — `TaskEvent` status-transition log and deferral stats.
-- `actions.py` — the single `apply_task_action` dispatcher every task write path (REST, Capability) goes through; it owns date coercion and the create/update/start/complete/skip/defer/schedule/reorder/comment/delete handlers, and writes an `AiAuditLog` row for AI callers.
+- `actions.py` — the single `apply_task_action` dispatcher every task write path (REST/JWT, device, Capability, suggestion materializer) goes through; it owns the writable-field allowlist, date coercion, the create status default, the done-stamp, and the create/update/start/complete/skip/defer/schedule/reorder/comment/delete handlers, and writes an `AiAuditLog` row for AI callers.
 - `service.py` also exposes the bulk seam the Capabilities call: `list_matching_tasks` / `count_matching_tasks` resolve a `TaskFilter` to rows, and `complete_tasks` / `update_tasks` / `reschedule_tasks` / `defer_tasks` / `delete_tasks` apply the single-task service function to each row in one transaction.
 - `service.py::restore_task` is the inverse write: it sets a captured snapshot and then runs the same obligations as `update_task` (status-transition log, `sync_task_notifications`, the `tasks` Effect). The hidden `tasks.restore` / `tasks.restore_batch` capabilities are thin adapters over it.
 - `router.py` — HTTP surface, mounted at `/api/tasks`.
@@ -20,7 +20,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 - `sort_rank` orders tasks within a `(user_id, priority)` band; new tasks append at the bottom (`RANK_STRIDE = 1024`).
 - `life_area` is inferred from an owned `goal_id` when not supplied; a supplied `goal_id` is validated as owned by the user.
 - `source_id` (FK to `input_sources`) traces the task to its originating input — legacy extraction provenance.
-- Create defaults `status` to `scheduled` when `scheduled_date` is set, else `confirmed`. `pending_review` still exists for staged/legacy rows.
+- Create defaults `status` to `scheduled` when `scheduled_date` is set, else `confirmed`. The create dispatcher (`apply_task_action` → `_handle_create`) owns this default, so REST/JWT, device, Capability, and suggestion-materializer creates agree; `pending_review` still exists for staged/legacy rows.
 - Reminders: `scheduled_date` + `scheduled_time` yields one `task_reminder`; otherwise `due_date` yields `task_due` at 09:00 local. `done`, `skipped`, `pending_review` never remind.
 - Entering `done` sets `completed_at`; leaving it clears it. Deferring increments `deferred_count`.
 
@@ -37,7 +37,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 - `GET /{task_id}/events` — transition history.
 - `POST /parse`, `POST /plan-week`, `GET /insights` — AI parsing, week planning, and insights. `/parse` and `/filter/parse` go through `get_llm_client()`; only `/filter/parse` writes an `AiAuditLog` (`task_filter_parse`).
 - `POST /filter/parse` — `{ "text": str }` → the shared `TaskFilter` (ADR-0024); the deterministic post-pass resolves owned goal names, drops hallucinated ids, and anchors relative dates to the user-local clock (`app.core.time`). An uninterpretable sentence falls back to `query=text`.
-- The Android Today tab reaches a small task slice through the planner's device surface (`/api/planner/device/tasks`, ADR-0029 + #141): `GET` lists open tasks due for the day, `POST` creates one via this domain's `create_task`. Both are authenticated by device token and scoped to `device.user_id`; they do not use the JWT-only routes above.
+- The Android Today tab reaches a small task slice through the planner's device surface (`/api/planner/device/tasks`, ADR-0029 + #141): `GET` lists open tasks due for the day, `POST` creates one through this domain's `apply_task_action` create seam. Both are authenticated by device token and scoped to `device.user_id`; they do not use the JWT-only routes above.
 
 ## Behavior and gotchas
 
@@ -47,7 +47,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 - Deletion is soft (ADR-0023): `delete_task` stamps `deleted_at` and cancels reminders instead of removing the row. The exclusion lives in the base `_tasks_query` (and `get_task`), never in `_apply_task_filter`, so no filter value can resurrect a deleted task. The hidden `tasks.restore_deleted` capability clears `deleted_at` on a batch of owned ids and reschedules reminders; `tasks.delete`'s and `tasks.bulk_delete`'s `UndoSpec`s point at it. `purge_deleted_tasks` hard-deletes rows whose `deleted_at` is more than 30 days old, delegating the foreign-key-ordered child deletes to the core-owned retention seam (`app.core.purge`, ADR-0025); the `purge_deleted_tasks` scheduler job runs it daily at 04:15 process-local time (the scheduler sets no timezone).
 - Bulk Capabilities take the same `TaskFilter`: `tasks.bulk_delete` (destructive; stages one `PendingAction` whose summary carries the match count and criteria, and reports an empty match instead of staging) and the auto-applied `tasks.bulk_complete` / `tasks.bulk_update` / `tasks.bulk_reschedule` / `tasks.bulk_defer`, each returning one batch undo to the hidden `tasks.restore_batch` (which restores a list of captured snapshots via `app.ai.serialization`). The View Components pass their selection as `{"ids": [...]}`. `tasks.bulk_update` takes explicit `set_*` target fields (`set_priority`, `set_life_area`, `set_due_date`, `set_title`, `set_description`, `set_estimated_minutes`) plus `clear_fields`; every inherited `TaskFilter` field remains a pure match predicate, so "set every priority-1 task to personal" matches priority 1 rather than the value written.
 - `create_task`/`update_task`/`restore_task` call `sync_task_notifications`: pending reminders are cancelled and rescheduled to exactly match current state. Because `restore_task` shares `update_task`'s obligations, undoing an update resyncs reminders and declares the same `tasks` Effect as the forward write.
-- `actions.py` accepts only `_WRITE_FIELDS` on create/update; unknown keys are dropped so payloads are reusable across callers.
+- `actions.py` accepts only `_WRITE_FIELDS` on create/update; unknown keys are dropped so payloads are reusable across callers. `_handle_create` is the one create seam: it applies the status default and derives `completed_at` for a `done` create through `service.completed_at_for_status`, the same rule `update_task`/`restore_task` use.
 - `has_committed_block` is defined but currently has no callers in `backend/app`.
 - `TaskEvent` is distinct from the `events` domain's `GenericEvent`; do not confuse the two.
 

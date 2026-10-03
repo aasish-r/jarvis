@@ -38,7 +38,7 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 - Device-scoped (`/device/*`) endpoints for the wellbeing app, authenticated with `get_device_from_token` and scoped to `device.user_id`:
   - `GET /device/today` — today's slots (with `life_area` and attached `tasks`).
   - `GET /device/tasks` — open tasks due for the Today tab, each carrying its life area (`list_due_tasks`).
-  - `POST /device/tasks` — create a task from the Today tab's "+ Add task"; defaults `status` to `confirmed` (or `scheduled` when a `scheduled_date` is given), mirroring the JWT create route.
+  - `POST /device/tasks` — create a task from the Today tab's "+ Add task" through the tasks domain's `apply_task_action` create seam; the dispatcher owns the `confirmed`/`scheduled` status default, so this route mirrors the JWT create route.
   - `POST /device/slots/{id}/complete` — mark a slot done with the same completion summary as the JWT route, **without appending a Conversation message**.
   - `POST /device/slots/{id}/snooze|cancel|feedback` — the notification/chat action endpoints.
 
