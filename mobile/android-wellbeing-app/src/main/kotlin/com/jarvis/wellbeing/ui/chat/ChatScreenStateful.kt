@@ -1,0 +1,44 @@
+package com.jarvis.wellbeing.ui.chat
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.jarvis.wellbeing.data.conversation.ChatViewModel
+import com.jarvis.wellbeing.data.conversation.ConversationClient
+
+/**
+ * Stateful chat entry point: wires a [ChatViewModel] to the paired device token
+ * read from `SharedPreferences("jarvis_wellbeing")`, exactly like
+ * `TodayApi.java` reads it. The ViewModel survives configuration changes, so a
+ * streaming turn keeps running across rotation.
+ */
+@Composable
+fun ChatScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val client = remember(context) { buildConversationClient(context) }
+    val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(client))
+    val state by viewModel.state.collectAsState()
+
+    ChatScreen(
+        uiState = state,
+        onDraftChange = viewModel::onDraftChange,
+        onSend = viewModel::send,
+        onStop = viewModel::stop,
+        onRetry = viewModel::retry,
+        modifier = modifier,
+    )
+}
+
+private fun buildConversationClient(context: Context): ConversationClient {
+    // Same SharedPreferences file and keys TodayApi.java reads; the pairing
+    // screen (#126) writes them.
+    val prefs = context.getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE)
+    val serverUrl = prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
+    val token = prefs.getString("device_token", "").orEmpty()
+    return ConversationClient(baseUrl = serverUrl, deviceToken = token)
+}
