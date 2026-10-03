@@ -23,6 +23,16 @@ data class ChatUiState(
     val error: String? = null,
     /** The message text to resend after a failure. */
     val retryMessage: String? = null,
+    /** Pending suggestions shown by the bell (mockup C3). */
+    val pendingSuggestions: List<PendingSuggestion> = emptyList(),
+    /** True while the bottom sheet is over the dimmed thread. */
+    val bellOpen: Boolean = false,
+    /** Ids currently being approved/dismissed, so their cards can dim. */
+    val resolving: Set<String> = emptySet(),
 ) {
     val canSend: Boolean get() = !isStreaming && draft.isNotBlank()
+
+    val pendingCount: Int get() = pendingSuggestions.size
+
+    val badge: String? get() = badgeLabel(pendingCount)
 }
