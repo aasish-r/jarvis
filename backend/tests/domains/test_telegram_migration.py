@@ -12,7 +12,7 @@ TELEGRAM_TABLES = {
     "task_outbound_messages",
     "pending_telegram_actions",
 }
-PARENT_REVISION = "2026_10_03_pending_action_items"
+PARENT_REVISION = "2026_10_03_message_attachments"
 
 
 def _config(tmp_path: Path) -> tuple[Config, str]:
@@ -43,6 +43,9 @@ def test_telegram_drop_migration_removes_and_restores_tables(tmp_path):
     assert TELEGRAM_TABLES.isdisjoint(tables_after_upgrade)
     # ...but the shared extraction table the journal depends on survives.
     assert "input_sources" in tables_after_upgrade
+    assert "telegram_chat_id" not in {
+        c["name"] for c in inspect(engine).get_columns("user_settings")
+    }
 
     # Downgrading recreates the Telegram schema.
     command.downgrade(config, PARENT_REVISION)
@@ -56,3 +59,4 @@ def test_telegram_drop_migration_removes_and_restores_tables(tmp_path):
         c["name"] for c in inspector.get_columns("pending_telegram_actions")
     }
     assert "token" in {c["name"] for c in inspector.get_columns("telegram_link_tokens")}
+    assert "telegram_chat_id" in {c["name"] for c in inspector.get_columns("user_settings")}
