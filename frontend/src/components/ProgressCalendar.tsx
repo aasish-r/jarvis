@@ -128,7 +128,14 @@ export function ProgressCalendar({
   // Build calendar data
   const daysWithActivity = new Set(
     (response?.days || [])
-      .filter((d: ProgressDay) => d.wins.length > 0 || d.caption)
+      .filter(
+        (d: ProgressDay) =>
+          d.wins.length > 0 ||
+          d.caption ||
+          d.quality.goal_evidence ||
+          d.quality.plan_integrity ||
+          d.quality.focus_depth
+      )
       .map((d: ProgressDay) => d.date)
   );
 
@@ -257,7 +264,7 @@ export function ProgressCalendar({
           <div className="mt-4 pt-4 border-t border-border-default flex items-center gap-4">
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 rounded bg-accent-gold" />
-              <Text className="text-xs text-text-muted">Activity logged</Text>
+              <Text className="text-xs text-text-muted">Evidence logged</Text>
             </div>
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 rounded bg-bg-pale" />
@@ -421,6 +428,46 @@ export function ProgressCalendar({
                 </div>
               )}
 
+              {/* Focus/recovery evidence: shown when the day has no other
+                  loggable content but still carries focus proof, so the
+                  sidebar matches the calendar's gold dot. */}
+              {!isLoadingLearnings &&
+                !isLoadingTasks &&
+                !isLoadingProgress &&
+                dayLearnings.length === 0 &&
+                dayTasks.length === 0 &&
+                dayGoalProgress.length === 0 &&
+                dayWins.length === 0 &&
+                (selectedDay?.quality.goal_evidence ||
+                  selectedDay?.quality.plan_integrity ||
+                  selectedDay?.quality.focus_depth ||
+                  selectedDay?.caption) && (
+                  <div>
+                    <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
+                      <span className="text-lg">🎯</span>
+                      Focus session
+                    </h4>
+                    <ul className="space-y-2">
+                      <li className="flex gap-3 items-start p-3 rounded-lg bg-bg-pale">
+                        <span className="text-accent-gold">✓</span>
+                        <div className="flex-1">
+                          <Text className="font-medium">
+                            {selectedDay?.caption
+                              ? `Distraction noted: ${selectedDay.caption}`
+                              : "Focused work completed"}
+                          </Text>
+                          {selectedDay?.challenge &&
+                            selectedDay.challenge !== selectedDay.caption && (
+                              <Text as="div" className="text-xs text-text-muted mt-1">
+                                Challenge: {selectedDay.challenge}
+                              </Text>
+                            )}
+                        </div>
+                      </li>
+                    </ul>
+                  </div>
+                )}
+
               {/* Empty state */}
               {!isLoadingLearnings &&
                 !isLoadingTasks &&
@@ -428,7 +475,11 @@ export function ProgressCalendar({
                 dayLearnings.length === 0 &&
                 dayTasks.length === 0 &&
                 dayGoalProgress.length === 0 &&
-                dayWins.length === 0 && (
+                dayWins.length === 0 &&
+                !selectedDay?.quality.goal_evidence &&
+                !selectedDay?.quality.plan_integrity &&
+                !selectedDay?.quality.focus_depth &&
+                !selectedDay?.caption && (
                   <div className="text-center py-8">
                     <Text as="div" className="text-text-muted mb-2">
                       No activity recorded for {format(parseISO(selectedDate), "MMMM d")}
