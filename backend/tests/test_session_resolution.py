@@ -91,6 +91,30 @@ async def test_resolve_capability_marks_done_and_records_feedback(db, sample_use
 
 
 @pytest.mark.asyncio
+async def test_session_resolution_payload_lists_the_slot_tasks(db, sample_user):
+    """The check-in screen lists the slot's attached tasks (#141, mockup C1)."""
+    from app.ai.capabilities.planner import build_session_resolution_payload
+    from app.domains.tasks.models import Task
+
+    block = _block(sample_user.id, block_type="task")
+    task = Task(
+        user_id=sample_user.id,
+        title="Draft the outline",
+        reference_number=1001,
+        priority=2,
+        life_area="work",
+        status="confirmed",
+    )
+    block.tasks.append(task)
+    db.add(block)
+    await db.flush()
+
+    payload = build_session_resolution_payload(block, None)
+
+    assert payload["block"]["tasks"] == [{"id": task.id, "title": "Draft the outline"}]
+
+
+@pytest.mark.asyncio
 async def test_resolve_capability_marks_missed_with_reason(db, sample_user):
     block = _block(sample_user.id, block_type="task")
     db.add(block)

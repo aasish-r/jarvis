@@ -243,8 +243,53 @@ class DeviceTodaySlotOut(BaseModel):
     ends_at: datetime | None
     block_type: Literal["task", "focus", "break", "personal", "meeting"]
     status: SessionStatus
+    life_area: LifeArea
+    tasks: list["DeviceTaskRefOut"] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DeviceTaskRefOut(BaseModel):
+    """A task attached to a slot, as the check-in screen lists it (#141)."""
+
+    id: str
+    title: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DeviceTaskOut(BaseModel):
+    """A task due for the Today tab, carrying the life-area chip (#141)."""
+
+    id: str
+    title: str
+    priority: int
+    life_area: LifeArea
+    status: str
+    due_date: date | None
+    scheduled_date: date | None
+    estimated_minutes: int | None
+    effort_category: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DeviceTaskCreateRequest(BaseModel):
+    """The minimal task shape the Today tab's "+ Add task" needs (#141).
+
+    Deliberately smaller than ``tasks.TaskCreate``: the device surface only
+    collects a title plus the optional life-area/due/effort fields, and the
+    tasks domain fills the rest (priority 3, status defaults, sort rank).
+    """
+
+    title: str = Field(min_length=1, max_length=500)
+    life_area: LifeArea = "personal"
+    due_date: date | None = None
+    priority: int = Field(default=3, ge=1, le=5)
+    estimated_minutes: int | None = None
+    effort_category: (
+        Literal["deep_work", "errand", "admin", "creative", "social", "exercise"] | None
+    ) = None
 
 
 # --- Guideline progress schemas (consumed by compute_day in Plan 02) ---

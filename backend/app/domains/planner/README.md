@@ -22,18 +22,24 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 - Completion is **witness-first**: gold fill + one witness line, momentum on Progress only. No streaks, points, or currency. See `docs/adr/0006-witness-first-momentum.md`.
 - PATCH updates are restricted to `_UPDATABLE_FIELDS` (title, starts_at, ends_at, block_type, effort_category, notes).
 - Day bucketing goes through the user-local clock (`app.core.time`); slot writes declare `dayPlan` / `momentum` / `tasks` effects through `write_effect(EffectResource.*)`; guideline evaluation and learning extraction build their client with `get_llm_client()`.
+- The session-resolution payload (`build_session_resolution_payload`, `app/ai/capabilities/planner.py`) includes each slot's `tasks` (id + title) so the check-in screen can list them (#141).
 
 ## Endpoints (`/api/planner`)
 
 - `GET /day` — full `DayPlan` for a date (defaults to the user's today).
 - `POST/PATCH/DELETE /slots[/{id}]` — create, update, cancel a committed slot. `DELETE` takes `scope`.
-- `POST /slots/{id}/complete` and `/uncomplete` — completion lifecycle; returns summary, today's counts, milestone.
+- `POST/REST /slots/{id}/complete` and `/uncomplete` — completion lifecycle; returns summary, today's counts, milestone.
 - `POST /slots/{id}/snooze` and `/cancel` — action endpoints used by notifications and chat.
 - `GET /momentum` — Progress-page momentum.
 - `POST /focus-sessions/start` and `/focus-sessions/{id}/finish` — focus sessions (409 if one is already running).
 - `POST /sessions/{id}/done|missed|feedback`, `PATCH/DELETE /sessions/{id}/feedback`, `GET /sessions/{id}/feedback`.
 - `POST /ai-plan` and `/ai-plan/feedback` — AI day-plan generation (returns 200 even on generation failure) and accept/reject/modify logging. **Committed blocks go through the slot endpoints, separate from the AI proposal accept/reject flow.**
-- Device-scoped (`/device/*`) endpoints for the wellbeing app.
+- Device-scoped (`/device/*`) endpoints for the wellbeing app, authenticated with `get_device_from_token` and scoped to `device.user_id`:
+  - `GET /device/today` — today's slots (with `life_area` and attached `tasks`).
+  - `GET /device/tasks` — open tasks due for the Today tab, each carrying its life area (`list_due_tasks`).
+  - `POST /device/tasks` — create a task from the Today tab's "+ Add task"; defaults `status` to `confirmed` (or `scheduled` when a `scheduled_date` is given), mirroring the JWT create route.
+  - `POST /device/slots/{id}/complete` — mark a slot done with the same completion summary as the JWT route, **without appending a Conversation message**.
+  - `POST /device/slots/{id}/snooze|cancel|feedback` — the notification/chat action endpoints.
 
 ## Frontend
 

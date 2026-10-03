@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from datetime import date as date_type
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -754,6 +754,35 @@ async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> 
         )
         .order_by(TimeBlock.starts_at)
     )
+    return list(result.scalars().all())
+
+
+async def list_due_tasks(db: AsyncSession, user_id: str) -> list[Task]:
+    """Open tasks the Today tab lists as due, oldest due first (#141).
+
+    Mirrors the planner's plannable-task query (``compute_day``): unscheduled
+    confirmed/pending-review tasks plus anything whose due or scheduled date has
+    reached the user's local today. Completed and soft-deleted rows are excluded.
+    Kept in the planner domain so the device surface does not need the JWT-only
+    tasks read path.
+    """
+    today_d = await today(db, user_id)
+    stmt = (
+        select(Task)
+        .where(
+            Task.user_id == user_id,
+            Task.deleted_at.is_(None),
+            Task.completed_at.is_(None),
+            or_(
+                (Task.scheduled_date.is_(None))
+                & (Task.status.in_(["pending_review", "confirmed"])),
+                Task.due_date <= today_d,
+                Task.scheduled_date <= today_d,
+            ),
+        )
+        .order_by(Task.priority.asc(), Task.due_date.asc().nulls_last())
+    )
+    result = await db.execute(stmt)
     return list(result.scalars().all())
 
 

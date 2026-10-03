@@ -20,6 +20,8 @@ from app.domains.planner.compute_day import compute_day
 from app.domains.planner.schemas import (
     CompletionOut,
     DayPlan,
+    DeviceTaskCreateRequest,
+    DeviceTaskOut,
     DeviceTodaySlotOut,
     MomentumOut,
     SessionFeedbackCreate,
@@ -44,6 +46,7 @@ from app.domains.planner.service import (
     finish_focus_session,
     get_session_feedback,
     get_slot,
+    list_due_tasks,
     list_slots_for_day,
     mark_session_done,
     mark_session_missed,
@@ -54,6 +57,7 @@ from app.domains.planner.service import (
     update_session_feedback,
     update_slot,
 )
+from app.domains.tasks.service import create_task
 from app.domains.wellbeing.auth import get_device_from_token
 from app.domains.wellbeing.models import WellbeingDevice
 
@@ -330,6 +334,63 @@ async def device_today_route(
 ):
     blocks = await list_slots_for_day(db, device.user_id, await today(db, device.user_id))
     return [DeviceTodaySlotOut.model_validate(block) for block in blocks]
+
+
+@router.get("/device/tasks", response_model=list[DeviceTaskOut])
+async def device_tasks_route(
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """Tasks due for the Today tab, each carrying its life area (#141)."""
+    tasks = await list_due_tasks(db, device.user_id)
+    return [DeviceTaskOut.model_validate(task) for task in tasks]
+
+
+@router.post("/device/tasks", response_model=DeviceTaskOut, status_code=status.HTTP_201_CREATED)
+async def device_create_task_route(
+    req: DeviceTaskCreateRequest,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a task from the Today tab's "+ Add task" (#141)."""
+    data = req.model_dump()
+    # Mirror the JWT route's default: task creation from the UI is actionable,
+    # not staged for review.
+    data.setdefault("status", "scheduled" if data.get("scheduled_date") else "confirmed")
+    try:
+        task = await create_task(db, device.user_id, data)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
+    return DeviceTaskOut.model_validate(task)
+
+
+@router.post("/device/slots/{slot_id}/complete", response_model=CompletionOut)
+async def device_complete_route(
+    slot_id: str,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """Mark a slot done without appending a Conversation message (#141).
+
+    Mirrors the JWT ``/slots/{id}/complete`` lifecycle, but scoped to the
+    device's user and returning the same completion summary.
+    """
+    block = await get_slot(db, device.user_id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        result = await complete_slot(db, device.user_id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await db.commit()
+    return CompletionOut(
+        slot=await _slot_out(db, device.user_id, result.slot),
+        summary=result.summary,
+        done_today=result.done_today,
+        planned_today=result.planned_today,
+        milestone=result.milestone,
+    )
 
 
 @router.post("/device/slots/{slot_id}/snooze", response_model=SnoozeOut)
