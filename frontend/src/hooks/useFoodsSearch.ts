@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { searchFoods } from "../api/foods";
+import { queryKeys } from "../lib/queryKeys";
 
 export function useFoodsSearch(query: string, limit = 10) {
   const [debounced, setDebounced] = useState("");
@@ -11,7 +12,7 @@ export function useFoodsSearch(query: string, limit = 10) {
 
   const enabled = debounced.trim().length > 0;
   return useQuery({
-    queryKey: ["foods", "search", debounced, limit],
+    queryKey: queryKeys.foods.search(debounced, limit),
     queryFn: () => searchFoods(debounced, limit),
     enabled,
     staleTime: 30_000,

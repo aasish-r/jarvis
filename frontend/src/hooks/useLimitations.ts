@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { closeLimitation, listLimitations } from "../api/limitations";
+import { queryKeys } from "../lib/queryKeys";
 
-const LIST_KEY = ["limitations", "open"] as const;
+const LIST_KEY = queryKeys.limitations();
 
 export function useLimitations() {
   const listQuery = useQuery({

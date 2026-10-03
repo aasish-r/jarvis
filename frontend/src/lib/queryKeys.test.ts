@@ -53,9 +53,9 @@ describe("queryKeys", () => {
 
   it("keeps note list filters in the key", () => {
     expect(queryKeys.notes.list()).toEqual(["notes"]);
-    expect(queryKeys.notes.list({ archived: false })).toEqual([
+    expect(queryKeys.notes.list({ favourites_only: false })).toEqual([
       "notes",
-      { archived: false },
+      { favourites_only: false },
     ]);
     expect(queryKeys.notes.lists()).toEqual(["noteLists"]);
     expect(queryKeys.notes.tags()).toEqual(["noteTags"]);

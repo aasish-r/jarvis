@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext, useState } from "react";
+import { queryKeys } from "../lib/queryKeys";
 import { ToastContext } from "../ui/useToast";
 import { useViewActions } from "../viewComponents";
 import type {
@@ -59,7 +60,7 @@ export function useSlotCompletion({
           }
           const output = (result.output ?? {}) as Partial<CompletionOut>;
           await queryClient.invalidateQueries({
-            queryKey: ["dayPlan", selectedDate],
+            queryKey: queryKeys.dayPlan(selectedDate),
           });
           const summary =
             typeof output.summary === "string"
@@ -76,7 +77,7 @@ export function useSlotCompletion({
         if (!completeSlotAsync) return;
         const completion = await completeSlotAsync(blockId);
         await queryClient.invalidateQueries({
-          queryKey: ["dayPlan", selectedDate],
+          queryKey: queryKeys.dayPlan(selectedDate),
         });
         showToast?.({
           message: completion.milestone
