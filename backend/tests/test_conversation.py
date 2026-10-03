@@ -894,3 +894,157 @@ async def test_resolving_another_users_suggestion_is_404(client, db, sample_user
     )
 
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Image attachments on a turn (#147)
+# ---------------------------------------------------------------------------
+
+# A 1x1 transparent PNG, base64 (no data-URL prefix) — small, valid image bytes.
+_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+
+@pytest.mark.asyncio
+async def test_turn_persists_an_attachment_on_the_user_message(db, sample_user):
+    llm = FakeLLM(["Nice photo!"])
+
+    await run_turn(
+        db,
+        sample_user.id,
+        "what is this?",
+        llm,
+        attachment={"media_type": "image/png", "data": _PNG_B64},
+    )
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert [m.role for m in messages] == ["user", "assistant"]
+    assert messages[0].attachments == [{"media_type": "image/png", "data": _PNG_B64}]
+    # The assistant reply carries no attachment.
+    assert messages[1].attachments == []
+
+
+@pytest.mark.asyncio
+async def test_turn_without_attachment_leaves_it_empty(db, sample_user):
+    llm = FakeLLM(["hello"])
+
+    await run_turn(db, sample_user.id, "just text", llm)
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert messages[0].attachments == []
+
+
+@pytest.mark.asyncio
+async def test_turn_sends_the_attachment_to_the_model_as_an_image_url(db, sample_user):
+    llm = FakeLLM(["ok"])
+
+    await run_turn(
+        db,
+        sample_user.id,
+        "what is this?",
+        llm,
+        attachment={"media_type": "image/png", "data": _PNG_B64},
+    )
+
+    user_message = llm.calls[-1]["messages"][0]
+    assert user_message["role"] == "user"
+    content = user_message["content"]
+    assert isinstance(content, list)
+    assert content[0] == {"type": "text", "text": "what is this?"}
+    assert content[1]["type"] == "image_url"
+    assert content[1]["image_url"]["url"] == f"data:image/png;base64,{_PNG_B64}"
+
+
+@pytest.mark.asyncio
+async def test_text_only_turn_sends_plain_string_content_to_the_model(db, sample_user):
+    llm = FakeLLM(["hi"])
+
+    await run_turn(db, sample_user.id, "just text", llm)
+
+    assert llm.calls[-1]["messages"][0] == {"role": "user", "content": "just text"}
+
+
+@pytest.mark.asyncio
+async def test_turn_route_accepts_an_attachment_and_returns_it_in_the_thread(
+    client, db, sample_user
+):
+    from app.main import app
+
+    app.dependency_overrides[get_assistant_llm] = lambda: FakeLLM(["I see a dot."])
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_headers(sample_user.id),
+        json={
+            "message": "what is this?",
+            "attachment": {"media_type": "image/png", "data": _PNG_B64},
+        },
+    )
+    assert response.status_code == 200
+    assert "event: done" in response.text
+
+    thread = await client.get("/api/conversation", headers=_headers(sample_user.id))
+    assert thread.status_code == 200
+    messages = thread.json()["messages"]
+    assert messages[0]["role"] == "user"
+    assert messages[0]["attachments"] == [{"media_type": "image/png", "data": _PNG_B64}]
+    # A text-only message still renders `attachments` as an empty list, so the
+    # client can rely on the field being present.
+    assert messages[1]["attachments"] == []
+
+
+@pytest.mark.asyncio
+async def test_turn_route_text_only_body_is_unchanged(client, db, sample_user):
+    from app.main import app
+
+    app.dependency_overrides[get_assistant_llm] = lambda: FakeLLM(["hi"])
+
+    response = await client.post(
+        "/api/conversation/turn",
+        headers=_headers(sample_user.id),
+        json={"message": "hello"},
+    )
+    assert response.status_code == 200
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert [(m.role, m.content, m.attachments) for m in messages] == [
+        ("user", "hello", []),
+        ("assistant", "hi", []),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_attachment_is_scoped_to_the_sending_user(client, db, sample_user):
+    from app.core.models import User
+    from app.main import app
+
+    app.dependency_overrides[get_assistant_llm] = lambda: FakeLLM(["ok"])
+    other = User(email="other3@e.com", password_hash="x", name="O")
+    db.add(other)
+    await db.flush()
+
+    await client.post(
+        "/api/conversation/turn",
+        headers=_headers(sample_user.id),
+        json={
+            "message": "mine only",
+            "attachment": {"media_type": "image/png", "data": _PNG_B64},
+        },
+    )
+
+    # The other user's thread has no messages (and no attachment).
+    other_thread = await client.get("/api/conversation", headers=_headers(other.id))
+    assert other_thread.status_code == 200
+    assert other_thread.json()["messages"] == []
+
+    # The sender's conversation is the only one holding the attachment.
+    from app.domains.conversation.models import Conversation
+
+    other_conversations = (
+        (await db.execute(select(Conversation).where(Conversation.user_id == other.id)))
+        .scalars()
+        .all()
+    )
+    assert other_conversations == []

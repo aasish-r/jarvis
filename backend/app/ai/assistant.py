@@ -167,7 +167,37 @@ class AssistantEvent:
 
 
 def _to_chat_messages(messages: list[Message]) -> list[dict]:
-    return [{"role": m.role, "content": m.content} for m in messages]
+    """Turn persisted Messages into model chat messages.
+
+    A message carrying an attachment (#147) is sent as multimodal content — a
+    text part plus an ``image_url`` part holding a base64 data URL — so a
+    vision-capable model can use the image. Everything else stays a plain string
+    so a text-only turn's payload is byte-for-byte what it was before.
+    """
+    chat_messages: list[dict] = []
+    for message in messages:
+        if message.role == "user" and message.attachments:
+            chat_messages.append(
+                {
+                    "role": "user",
+                    "content": [
+                        *([{"type": "text", "text": message.content}] if message.content else []),
+                        *[
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:{att['media_type']};base64,{att['data']}"
+                                },
+                            }
+                            for att in message.attachments
+                            if att.get("data")
+                        ],
+                    ],
+                }
+            )
+        else:
+            chat_messages.append({"role": message.role, "content": message.content})
+    return chat_messages
 
 
 def _assistant_tool_call_message(text: str, tool_calls: list[ToolCall]) -> dict:
@@ -312,11 +342,20 @@ async def stream_turn(
     llm,
     registry: CapabilityRegistry | None = None,
     router: CapabilityRouter | None = None,
+    attachment: dict | None = None,
 ) -> AsyncIterator[AssistantEvent]:
     registry = registry or build_default_registry()
     router = router or CapabilityRouter()
     conversation = await get_or_create_active(db, user_id)
-    await append_message(db, conversation.id, "user", message)
+    # The image rides on the persisted user message (#147): it renders in the
+    # transcript and `_to_chat_messages` re-attaches it to the model payload.
+    await append_message(
+        db,
+        conversation.id,
+        "user",
+        message,
+        attachments=[attachment] if attachment else None,
+    )
     yield AssistantEvent("thinking")
 
     history = await list_messages(db, conversation.id)
@@ -464,10 +503,13 @@ async def run_turn(
     llm,
     registry: CapabilityRegistry | None = None,
     router: CapabilityRouter | None = None,
+    attachment: dict | None = None,
 ) -> Message | None:
     """Run a full turn and return the persisted assistant message."""
     assistant_message: Message | None = None
-    async for event in stream_turn(db, user_id, message, llm, registry, router):
+    async for event in stream_turn(
+        db, user_id, message, llm, registry, router, attachment=attachment
+    ):
         if event.type == "done":
             assistant_message = event.message
     return assistant_message
