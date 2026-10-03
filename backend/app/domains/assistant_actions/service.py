@@ -29,6 +29,7 @@ async def create_pending(
     capability_name: str,
     params: dict,
     summary: str,
+    items: list[dict] | None = None,
     ttl_seconds: int = PENDING_ACTION_TTL_SECONDS,
 ) -> PendingAction:
     pending = await _pending_store.create(
@@ -39,6 +40,7 @@ async def create_pending(
         capability_name=capability_name,
         params=params,
         summary=summary,
+        items=items or [],
     )
     logger.info("Pending action staged user=%s capability=%s", user_id, capability_name)
     return pending
