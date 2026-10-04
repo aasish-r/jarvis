@@ -448,18 +448,7 @@ class ConversationClient(
             val actions = ArrayList<ConversationAction>(array.length())
             for (i in 0 until array.length()) {
                 val row = array.optJSONObject(i) ?: continue
-                val id = row.optString("id")
-                if (id.isEmpty()) continue
-                actions.add(
-                    ConversationAction(
-                        id = id,
-                        label = row.optString("label").ifEmpty {
-                            row.optString("capability_name").replace(".", " ")
-                        },
-                        status = row.optString("status", "applied"),
-                        undoable = row.optBoolean("undoable", false),
-                    ),
-                )
+                ConversationAction.fromJson(row)?.let(actions::add)
             }
             return actions
         }
