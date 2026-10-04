@@ -1,6 +1,7 @@
 package com.jarvis.wellbeing.data.conversation
 
 import java.time.OffsetDateTime
+import org.json.JSONObject
 
 /**
  * An action the assistant applied during a turn, with its undo state
@@ -12,7 +13,40 @@ data class ConversationAction(
     val label: String,
     val status: String,
     val undoable: Boolean,
-)
+) {
+    /** The action's wire shape, so the offline cache re-reads what the wire sent. */
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("label", label)
+        .put("status", status)
+        .put("undoable", undoable)
+
+    companion object {
+        /**
+         * Parse one action row (`ActionOut` on the backend). A row missing an id
+         * is not an action we can undo or key, so it yields null and the caller
+         * skips it. A missing [label] falls back to the capability name with its
+         * dots opened to spaces (`tasks.create` -> `tasks create`) — the quiet
+         * label the live parser has always shown; a row with neither yields an
+         * empty label rather than failing.
+         *
+         * The live thread parser and the offline cache reader both go through
+         * this one factory, so their fallback can never drift apart.
+         */
+        fun fromJson(json: JSONObject): ConversationAction? {
+            val id = json.optString("id")
+            if (id.isEmpty()) return null
+            return ConversationAction(
+                id = id,
+                label = json.optString("label").ifEmpty {
+                    json.optString("capability_name").replace(".", " ")
+                },
+                status = json.optString("status", "applied"),
+                undoable = json.optBoolean("undoable", false),
+            )
+        }
+    }
+}
 
 /** A message shown in the chat transcript. `id` is stable for list keys. */
 data class ChatMessage(
