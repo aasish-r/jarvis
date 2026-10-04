@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
+from typing import NamedTuple
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,80 +77,125 @@ async def _category_overrides(db: AsyncSession, user_id: str) -> dict[str, str]:
     return overrides
 
 
-def _compute_active_seconds(events: list[WellbeingEvent], day_end: datetime) -> int:
-    """Pair tab_focused with subsequent terminator; clamp each session.
+class SessionWindow(NamedTuple):
+    """A paired active session: focus at ``start``, close at ``end``.
+
+    ``end`` already carries the ``UNTERMINATED_GRACE_SECONDS`` fallback and the
+    ``MAX_SESSION_SECONDS`` clamp, so ``seconds`` is exactly the active seconds
+    a rollup counts.
+    """
+
+    start: datetime
+    end: datetime
+
+    @property
+    def seconds(self) -> int:
+        return int((self.end - self.start).total_seconds())
+
+
+def _clamp_session_end(start: datetime, end: datetime) -> datetime:
+    """Cap a session at ``MAX_SESSION_SECONDS`` and never before it starts."""
+    return max(start, min(end, start + timedelta(seconds=MAX_SESSION_SECONDS)))
+
+
+def _iter_web_sessions(events: list[WellbeingEvent], day_end: datetime) -> Iterator[SessionWindow]:
+    """Pair ``tab_focused`` with the next terminator, tracking scroll activity.
 
     ``events`` must be sorted by ``occurred_at`` ascending and scoped to a
-    single (user, device, domain) — the caller groups them.
+    single (user, device, domain).
 
     For unterminated sessions (no blur/idle/close — typically because Chrome's
-    MV3 service worker was suspended before emitting), we close at
-    ``last_activity + UNTERMINATED_GRACE_SECONDS`` instead of end-of-day.
+    MV3 service worker was suspended before emitting), the session closes at
+    ``last_activity + UNTERMINATED_GRACE_SECONDS``, where ``last_activity`` is
+    the latest ``scroll_burst`` in the session (or the focus event itself).
     """
-    total = 0
     open_at: datetime | None = None
     last_activity: datetime | None = None
     for ev in events:
         ts = _ensure_utc(ev.occurred_at)
         if ev.event_type == "tab_focused":
             if open_at is not None:
-                end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-                end_ts = min(end_ts, ts)
-                seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
-                total += seconds
+                grace_end = (last_activity or open_at) + timedelta(
+                    seconds=UNTERMINATED_GRACE_SECONDS
+                )
+                yield SessionWindow(open_at, _clamp_session_end(open_at, min(grace_end, ts)))
             open_at = ts
             last_activity = ts
         elif ev.event_type in TERMINATOR_EVENTS and open_at is not None:
-            seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
-            total += seconds
+            yield SessionWindow(open_at, _clamp_session_end(open_at, ts))
             open_at = None
             last_activity = None
         elif ev.event_type in ACTIVITY_EVENTS and open_at is not None:
             last_activity = ts
     if open_at is not None:
-        end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-        end_ts = min(end_ts, day_end)
-        seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
-        total += seconds
-    return total
+        grace_end = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
+        yield SessionWindow(open_at, _clamp_session_end(open_at, min(grace_end, day_end)))
 
 
-def _compute_android_active_seconds(events: list[WellbeingEvent], day_end: datetime) -> int:
-    """Pair app_focused → app_blurred for Android usage sessions.
+def _iter_android_sessions(
+    events: list[WellbeingEvent], day_end: datetime
+) -> Iterator[SessionWindow]:
+    """Pair ``app_focused`` → ``app_blurred`` for Android usage sessions.
 
-    Android's UsageStatsManager guarantees focus/blur pairs, so the logic is
-    simpler than the web counterpart. Still clamps each session to
-    ``MAX_SESSION_SECONDS`` as a safety net. If an ``app_focused`` has no
-    matching ``app_blurred`` (edge case: batch boundary), falls back to
-    ``UNTERMINATED_GRACE_SECONDS`` grace.
-
-    ``events`` must be sorted by ``occurred_at`` ascending and scoped to a
-    single (user, device, app_package).
+    Android's UsageStatsManager guarantees focus/blur pairs, so grace is only a
+    batch-boundary fallback. ``events`` must be sorted by ``occurred_at``
+    ascending and scoped to a single (user, device, app_package).
     """
-    total = 0
     open_at: datetime | None = None
     for ev in events:
         ts = _ensure_utc(ev.occurred_at)
         if ev.event_type == ANDROID_FOCUS_EVENT:
-            # If we already have an open session (shouldn't happen with Android
-            # guaranteed pairs, but guard against it), close it with grace.
+            # A focus while already open shouldn't happen with Android's
+            # guaranteed pairs, but guard against it with grace.
             if open_at is not None:
-                end_ts = open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-                end_ts = min(end_ts, ts)
-                seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
-                total += seconds
+                grace_end = min(open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS), ts)
+                yield SessionWindow(open_at, _clamp_session_end(open_at, grace_end))
             open_at = ts
         elif ev.event_type == ANDROID_BLUR_EVENT and open_at is not None:
-            seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
-            total += seconds
+            yield SessionWindow(open_at, _clamp_session_end(open_at, ts))
             open_at = None
-    # Unterminated at end of batch — apply grace
     if open_at is not None:
-        end_ts = open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-        end_ts = min(end_ts, day_end)
-        seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
-        total += seconds
-    return total
+        grace_end = min(open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS), day_end)
+        yield SessionWindow(open_at, _clamp_session_end(open_at, grace_end))
+
+
+def iter_paired_sessions(
+    events: list[WellbeingEvent],
+    day_end: datetime,
+    *,
+    platform: str | None = None,
+) -> Iterator[SessionWindow]:
+    """Yield the active session windows of one (user, device, source) stream.
+
+    This is the single home of the session-pairing rule: which events open and
+    close a session, the ``UNTERMINATED_GRACE_SECONDS`` fallback when no
+    terminator arrives, and the ``MAX_SESSION_SECONDS`` clamp. Web and Android
+    keep distinct semantics — web tracks the latest ``scroll_burst`` as
+    ``last_activity``; Android pairs focus/blur.
+
+    ``events`` must be sorted by ``occurred_at`` ascending and scoped to a
+    single source. ``platform`` is inferred from ``app_package`` when omitted.
+    """
+    if platform is None:
+        platform = "android" if events and events[0].app_package else "web"
+    if platform == "android":
+        yield from _iter_android_sessions(events, day_end)
+    else:
+        yield from _iter_web_sessions(events, day_end)
+
+
+def _sum_session_seconds(windows: Iterable[SessionWindow]) -> int:
+    return sum(window.seconds for window in windows)
+
+
+def _compute_active_seconds(events: list[WellbeingEvent], day_end: datetime) -> int:
+    """Active seconds for a web (user, device, domain) stream."""
+    return _sum_session_seconds(iter_paired_sessions(events, day_end, platform="web"))
+
+
+def _compute_android_active_seconds(events: list[WellbeingEvent], day_end: datetime) -> int:
+    """Active seconds for an Android (user, device, app_package) stream."""
+    return _sum_session_seconds(iter_paired_sessions(events, day_end, platform="android"))
 
 
 async def recompute_rollups_for_dates(
