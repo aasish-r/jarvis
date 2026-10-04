@@ -9,6 +9,7 @@ import java.time.OffsetDateTime
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,6 +62,44 @@ class OfflineCacheMappingTest {
         // The View Component params come back as the same JSON structure.
         val task = back.viewComponents.single().params["tasks"] as JSONArray
         assertEquals("t1", task.getJSONObject(0).optString("id"))
+    }
+
+    @Test
+    fun cachedActionWithoutLabelFallsBackToTheCapabilityName() {
+        // A corrupt or legacy row can predate the cache writing `label`. The
+        // reader must use the same fallback as the live wire parser — the
+        // capability name with its dots opened to spaces — rather than a blank
+        // chip, so the two decoders can never drift.
+        val row = CachedMessageEntity(
+            id = "m1",
+            role = "assistant",
+            text = "Done.",
+            actionsJson = """[{"id":"a1","capability_name":"tasks.create","status":"applied","undoable":false}]""",
+            viewsJson = "[]",
+            createdAt = null,
+            position = 0,
+        )
+
+        val action = OfflineCacheMapping.toMessages(listOf(row)).single().actions.single()
+
+        assertEquals("tasks create", action.label)
+        assertEquals("applied", action.status)
+        assertFalse(action.undoable)
+    }
+
+    @Test
+    fun cachedActionWithNeitherLabelNorCapabilityYieldsAnEmptyLabel() {
+        val row = CachedMessageEntity(
+            id = "m1",
+            role = "assistant",
+            text = "Done.",
+            actionsJson = """[{"id":"a1","status":"applied"}]""",
+            viewsJson = "[]",
+            createdAt = null,
+            position = 0,
+        )
+
+        assertEquals("", OfflineCacheMapping.toMessages(listOf(row)).single().actions.single().label)
     }
 
     @Test
