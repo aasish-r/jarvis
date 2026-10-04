@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 LifeArea = Literal["work", "personal"]
 
@@ -24,7 +24,19 @@ class TaskFilter(BaseModel):
     scheduled_after: date | None = None
     scheduled_before: date | None = None
     unscheduled: bool | None = None
-    query: str | None = None
+    query: str | None = Field(
+        default=None,
+        alias="q",
+        validation_alias=AliasChoices("query", "q"),
+        serialization_alias="query",
+    )
+    """Free text matched against the title and description.
+
+    The field (and the Assistant's tool argument) is ``query``; the HTTP query
+    param is ``q``. ``validation_alias`` accepts both, the primary ``alias``
+    keeps the GET routes documenting ``q``, and ``serialization_alias`` keeps
+    every dump (including the ``/filter/parse`` response) on ``query``.
+    """
     ids: list[str] | None = None
     """When set, match only these task ids (composed with the other predicates).
 

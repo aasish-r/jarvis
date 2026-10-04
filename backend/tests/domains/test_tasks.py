@@ -876,6 +876,101 @@ async def test_week_response_filters_by_text_query(client, auth_headers):
     assert [t["title"] for t in res.json()] == ["Retro prep"]
 
 
+def test_task_filter_binds_q_and_query():
+    """The HTTP param is ``q``; the field and capability name is ``query``."""
+    assert TaskFilter.model_validate({"q": "retro"}).query == "retro"
+    assert TaskFilter.model_validate({"query": "retro"}).query == "retro"
+
+
+def test_get_reads_document_the_shared_query_params():
+    """The GET routes derive their params from ``TaskFilter`` without drift."""
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    shared = {
+        "priority",
+        "life_area",
+        "goal_id",
+        "due_after",
+        "due_before",
+        "created_after",
+        "created_before",
+        "scheduled_after",
+        "scheduled_before",
+        "unscheduled",
+        "q",
+    }
+
+    def names(path: str) -> set[str]:
+        return {p["name"] for p in paths[path]["get"]["parameters"]}
+
+    # Only the list read exposes `status`; the others narrow without it.
+    assert names("/api/tasks") == shared | {"status", "completed_on"}
+    assert names("/api/tasks/week") == shared | {"date"}
+    assert names("/api/tasks/backlog") == shared
+    assert names("/api/tasks/board") == shared
+
+
+def test_capability_filter_schema_keeps_the_query_field_name():
+    """Adding the ``q`` alias must not leak into the Assistant's tool schema."""
+    from app.ai.capabilities.tasks import BulkUpdateInput
+
+    props = BulkUpdateInput.model_json_schema()["properties"]
+    assert "query" in props
+    assert "q" not in props
+
+
+async def test_every_task_view_accepts_the_shared_narrowing_params(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Shared params"})
+
+    narrowing = (
+        "priority=2&life_area=work&goal_id=missing"
+        "&due_after=2020-01-01&due_before=2030-01-01"
+        "&created_after=2020-01-01&created_before=2030-01-01"
+        "&scheduled_after=2020-01-01&scheduled_before=2030-01-01"
+        "&unscheduled=true&q=shared"
+    )
+    for url in (
+        f"/api/tasks?{narrowing}",
+        f"/api/tasks/week?date=2026-05-04&{narrowing}",
+        f"/api/tasks/backlog?{narrowing}",
+        f"/api/tasks/board?{narrowing}",
+    ):
+        res = await client.get(url, headers=auth_headers)
+        assert res.status_code == 200, (url, res.text)
+
+
+async def test_status_only_narrows_the_list_view(client, auth_headers):
+    # A confirmed task (backlog/board) and a future-scheduled task (week), neither done.
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Backlog item"})
+    await client.post(
+        "/api/tasks",
+        headers=auth_headers,
+        json={"title": "Week item", "scheduled_date": "2030-05-05"},
+    )
+
+    # `status` is a list-only param: the other three ignore it instead of
+    # narrowing to done (which would empty the view).
+    week = await client.get("/api/tasks/week?date=2030-05-04&status=done", headers=auth_headers)
+    assert [t["title"] for t in week.json()] == ["Week item"]
+
+    backlog = await client.get("/api/tasks/backlog?status=done", headers=auth_headers)
+    assert [t["title"] for t in backlog.json()] == ["Backlog item"]
+
+    board = await client.get("/api/tasks/board?status=done", headers=auth_headers)
+    assert [t["title"] for t in board.json()["confirmed"]] == ["Backlog item"]
+    assert [t["title"] for t in board.json()["scheduled"]] == ["Week item"]
+
+
+async def test_ids_is_not_a_query_param_on_the_list_read(client, auth_headers):
+    first = await client.post("/api/tasks", headers=auth_headers, json={"title": "First"})
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Second"})
+
+    res = await client.get(f"/api/tasks?ids={first.json()['id']}", headers=auth_headers)
+
+    assert {t["title"] for t in res.json()} == {"First", "Second"}
+
+
 async def test_board_response_filters_by_life_area(client, auth_headers):
     await client.post(
         "/api/tasks", headers=auth_headers, json={"title": "Work item", "life_area": "work"}
