@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy import func as sa_func
@@ -30,15 +30,13 @@ from app.domains.wellbeing.models import (
     WellbeingTrackedDomain,
 )
 from app.domains.wellbeing.rollups import (
-    ACTIVITY_EVENTS,
     ANDROID_BLUR_EVENT,
     ANDROID_FOCUS_EVENT,
-    MAX_SESSION_SECONDS,
     TERMINATOR_EVENTS,
-    UNTERMINATED_GRACE_SECONDS,
     _compute_active_seconds,
     _compute_android_active_seconds,
     _ensure_utc,
+    iter_paired_sessions,
 )
 from app.domains.wellbeing.schemas import TrackedDomainUpsert
 
@@ -110,47 +108,16 @@ def _segment_overlaps_focus(
 
 
 def _segment_window(events: list[WellbeingEvent], day_end: datetime) -> tuple[datetime, datetime]:
-    start_dt = _ensure_utc(events[0].occurred_at)
-    if events[0].app_package:
-        open_at: datetime | None = None
-        end_dt = start_dt
-        for event in events:
-            ts = _ensure_utc(event.occurred_at)
-            if event.event_type == ANDROID_FOCUS_EVENT:
-                if open_at is not None:
-                    end_ts = min(open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS), ts)
-                    end_dt = max(end_dt, end_ts)
-                open_at = ts
-            elif event.event_type == ANDROID_BLUR_EVENT and open_at is not None:
-                end_dt = ts
-                open_at = None
-        if open_at is not None:
-            end_dt = min(open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS), day_end)
-            return start_dt, max(start_dt, end_dt)
-        return start_dt, max(start_dt, end_dt)
+    """Span of a source's sessions: its first event to its last session end.
 
-    open_at = None
-    last_activity: datetime | None = None
+    Session ends come from ``iter_paired_sessions``, so the ``MAX_SESSION_SECONDS``
+    clamp applies here exactly as it does in the rollup — a forgotten-tab
+    session is drawn no longer than it is counted.
+    """
+    start_dt = _ensure_utc(events[0].occurred_at)
     end_dt = start_dt
-    for event in events:
-        ts = _ensure_utc(event.occurred_at)
-        if event.event_type == "tab_focused":
-            if open_at is not None:
-                end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-                end_ts = min(end_ts, ts)
-                end_dt = max(end_dt, end_ts)
-            open_at = ts
-            last_activity = ts
-        elif event.event_type in TERMINATOR_EVENTS and open_at is not None:
-            end_dt = max(end_dt, ts)
-            open_at = None
-            last_activity = None
-        elif event.event_type in ACTIVITY_EVENTS and open_at is not None:
-            last_activity = ts
-    if open_at is not None:
-        end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-        end_ts = min(end_ts, day_end)
-        end_dt = max(end_dt, end_ts)
+    for window in iter_paired_sessions(events, day_end):
+        end_dt = max(end_dt, window.end)
     return start_dt, end_dt
 
 
@@ -298,62 +265,15 @@ async def _by_hour_from_events(
         elif ev.domain:
             web_by_key[(ev.device_id, ev.domain.lower())].append(ev)
 
-    # --- Web session pairing (existing logic) ---
     for evs in web_by_key.values():
         evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
-        open_at: datetime | None = None
-        last_activity: datetime | None = None
-        for ev in evs:
-            ts = _ensure_utc(ev.occurred_at)
-            if ev.event_type == "tab_focused":
-                if open_at is not None:
-                    end_ts = (last_activity or open_at) + timedelta(
-                        seconds=UNTERMINATED_GRACE_SECONDS
-                    )
-                    end_ts = min(end_ts, ts)
-                    seconds = min(
-                        MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds()))
-                    )
-                    sessions_by_hour[open_at.hour] += seconds
-                open_at = ts
-                last_activity = ts
-            elif ev.event_type in TERMINATOR_EVENTS and open_at is not None:
-                seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
-                sessions_by_hour[open_at.hour] += seconds
-                open_at = None
-                last_activity = None
-            elif ev.event_type in ACTIVITY_EVENTS and open_at is not None:
-                last_activity = ts
-        if open_at is not None:
-            end_ts = (last_activity or open_at) + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-            end_ts = min(end_ts, end_dt)
-            seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
-            sessions_by_hour[open_at.hour] += seconds
+        for window in iter_paired_sessions(evs, end_dt, platform="web"):
+            sessions_by_hour[window.start.hour] += window.seconds
 
-    # --- Android session pairing (app_focused → app_blurred) ---
     for evs in android_by_key.values():
         evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
-        open_at = None
-        for ev in evs:
-            ts = _ensure_utc(ev.occurred_at)
-            if ev.event_type == ANDROID_FOCUS_EVENT:
-                if open_at is not None:
-                    end_ts = open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-                    end_ts = min(end_ts, ts)
-                    seconds = min(
-                        MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds()))
-                    )
-                    sessions_by_hour[open_at.hour] += seconds
-                open_at = ts
-            elif ev.event_type == ANDROID_BLUR_EVENT and open_at is not None:
-                seconds = min(MAX_SESSION_SECONDS, max(0, int((ts - open_at).total_seconds())))
-                sessions_by_hour[open_at.hour] += seconds
-                open_at = None
-        if open_at is not None:
-            end_ts = open_at + timedelta(seconds=UNTERMINATED_GRACE_SECONDS)
-            end_ts = min(end_ts, end_dt)
-            seconds = min(MAX_SESSION_SECONDS, max(0, int((end_ts - open_at).total_seconds())))
-            sessions_by_hour[open_at.hour] += seconds
+        for window in iter_paired_sessions(evs, end_dt, platform="android"):
+            sessions_by_hour[window.start.hour] += window.seconds
 
     return [{"hour": h, "active_seconds": sessions_by_hour.get(h, 0)} for h in range(24)]
 
@@ -407,15 +327,9 @@ async def _focus_block_compliance(
                 }
             )
             continue
-        by_key: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
-        for ev in events:
-            label = _source_label_for_event(ev)
-            if label is None:
-                continue
-            by_key[(ev.device_id, label)].append(ev)
+        by_key = _group_session_events(events)
         seconds_by_domain: dict[str, int] = defaultdict(int)
         for (_, dom), evs in by_key.items():
-            evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
             if evs[0].app_package:
                 seconds_by_domain[dom] += _compute_android_active_seconds(evs, be)
             else:
