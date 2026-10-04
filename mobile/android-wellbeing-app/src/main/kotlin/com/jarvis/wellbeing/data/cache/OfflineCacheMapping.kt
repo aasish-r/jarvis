@@ -132,15 +132,7 @@ object OfflineCacheMapping {
 
     private fun actionsToJson(actions: List<ConversationAction>): JSONArray {
         val array = JSONArray()
-        for (action in actions) {
-            array.put(
-                JSONObject()
-                    .put("id", action.id)
-                    .put("label", action.label)
-                    .put("status", action.status)
-                    .put("undoable", action.undoable),
-            )
-        }
+        for (action in actions) array.put(action.toJson())
         return array
     }
 
@@ -149,16 +141,7 @@ object OfflineCacheMapping {
         val out = ArrayList<ConversationAction>(array.length())
         for (i in 0 until array.length()) {
             val row = array.optJSONObject(i) ?: continue
-            val id = row.optString("id")
-            if (id.isEmpty()) continue
-            out.add(
-                ConversationAction(
-                    id = id,
-                    label = row.optString("label"),
-                    status = row.optString("status", "applied"),
-                    undoable = row.optBoolean("undoable", false),
-                ),
-            )
+            ConversationAction.fromJson(row)?.let(out::add)
         }
         return out
     }
