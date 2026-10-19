@@ -46,7 +46,9 @@ jobs:
               - 'docker-compose.yml'
               - 'docker-compose.prod.yml'
               - 'pyproject.toml'
-              - '.github/workflows/deploy.yml'
+              - '.github/workflows/deploy-staging.yml'
+              - '.github/workflows/deploy-prod.yml'
+              - '.github/workflows/_deploy-env.yml'
               - 'deploy/**'
               - 'Caddyfile'
 

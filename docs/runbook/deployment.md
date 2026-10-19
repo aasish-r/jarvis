@@ -14,7 +14,10 @@ Ship Jarvis to a production URL that the owner can reach from any device, at the
 - Multi-tenant support
 - Zero-downtime deploys (a 3-second restart is fine)
 - Observability stack (logs via `journalctl` are sufficient)
-- Separate staging environment (deploy straight to prod; local dev is the "staging")
+- Separate infrastructure for staging — superseded 2026-10-19: staging now runs
+  as a second Docker Compose project on the production VM. See
+  `docs/adr/0033-staging-environment-on-the-production-vm.md` and the
+  "Deploy flow" section below.
 
 ## Architecture
 
@@ -173,18 +176,24 @@ jarvis/
 | `make secret-set KEY=LLM_API_KEY VALUE=sk-...` | Update secret + restart VM |
 | `make secret-rotate-jwt` | Generate new JWT, update, restart (invalidates sessions) |
 
-## Deploy flow (push to main)
+## Deploy flow (push to main → staging; tag → production)
 
-1. GitHub Actions `ci.yml` runs: ruff, pytest, vitest. Must pass.
-2. `deploy.yml` triggers on `push: main` **after** `ci.yml` succeeds (uses `workflow_run`).
-3. Workflow authenticates to GCP via WIF (no stored JSON key).
-4. `docker buildx build --platform linux/amd64 -t $AR/jarvis:$SHA -t $AR/jarvis:latest .`
-5. `docker push` both tags to Artifact Registry.
-6. `gcloud compute ssh jarvis-vm -- 'sudo systemctl restart jarvis.service'`.
-7. VM systemd unit's `ExecStartPre` pulls `:latest`; container starts, runs `alembic upgrade head`, then uvicorn.
-8. Workflow curls `https://<sub>.duckdns.org/healthz` (if the endpoint exists; falls back to `/` if not — see Open Questions).
+1. GitHub Actions `ci.yml` runs on `main`: ruff, pytest, vitest. Must pass.
+2. `deploy-staging.yml` triggers on CI success (via `workflow_run`) or manual dispatch.
+3. Workflow authenticates to GCP via the branch WIF provider (no stored JSON key).
+4. It builds `sha-<full-sha>` + `staging` tags and pushes to Artifact Registry.
+5. It pins `sha-<full-sha>` in `/etc/jarvis-staging/image.env`, pre-pulls, restarts
+   `jarvis-staging.service`, then smoke-tests `https://staging.jarvis-assist.help/api/health`.
+6. Docs-only pushes still build the image (so a later tag can promote it) but skip
+   the VM restart, using the same deploy-path filter as before.
+7. A `web-v*` tag push runs `deploy-prod.yml`: it authenticates with the **tag-only**
+   WIF provider, verifies the `sha-<full-sha>` image exists (i.e. CI + staging passed),
+   pins it in `/etc/jarvis/image.env`, pre-pulls, restarts `jarvis.service`, smoke-tests
+   `https://jarvis-assist.help/api/health`, then prunes unused images.
+8. Production never rebuilds from source: it promotes the image staging already built.
 
-Deploy takes ~2–3 minutes end-to-end. No deployment lock (solo user, concurrent deploys unlikely).
+Both workflows share the `deploy` concurrency group because they share one VM and
+one Docker daemon. Deployment takes ~2–3 minutes end-to-end.
 
 ## VM first-boot (cloud-init)
 

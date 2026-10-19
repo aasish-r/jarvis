@@ -120,9 +120,11 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 ## Deployment and CI/CD
 
 - **Target:** a GCP `e2-micro` VM running a Docker container under **systemd** (`deploy/vm/jarvis.service`), reverse-proxied by **Caddy** with automatic TLS (`deploy/vm/Caddyfile.tmpl`, `jarvis-assist.help`). SQLite lives on a separate persistent disk (`/data/jarvis.db`), backed up daily to GCS; secrets are held in GCP Secret Manager.
+- **Staging:** a second Docker Compose project on the same VM (`jarvis-staging.service`, port 8001, `staging.jarvis-assist.help`, SQLite at `/mnt/data/staging/jarvis.db`), with a derived `JWT_SECRET` and a 480 MB memory cap. It shares the VM to keep the environment at $0/month — see `docs/adr/0033-staging-environment-on-the-production-vm.md`.
 - **Image:** multi-stage `Dockerfile` — build the frontend to `static/`, run Python 3.12, `alembic upgrade head && uvicorn`.
 - **CI:** `.github/workflows/ci.yml` — path-filtered backend ruff + pytest and frontend lint + test + build.
-- **Deploy:** `.github/workflows/deploy.yml` — on main-CI success, build and push to Artifact Registry, restart the VM service over IAP SSH, smoke-test `/api/health`, then prune.
+- **Deploy (staging):** `.github/workflows/deploy-staging.yml` — on main-CI success, build and push `sha-<sha>` + `staging`, restart the staging unit over IAP SSH, smoke-test `/api/health`, then prune.
+- **Deploy (production):** `.github/workflows/deploy-prod.yml` — on `web-v*` tag pushes only, promote the image staging already built (no rebuild), restart `jarvis.service`, smoke-test, then prune. A tag-only WIF provider makes branch-triggered production deploys impossible at the credential layer.
 - **Infra:** Terraform under `deploy/terraform/`. Local operations run through `make` targets and `deploy/scripts/`.
 - See `docs/runbook/deployment.md` for the operational detail.
 

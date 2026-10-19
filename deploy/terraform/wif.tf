@@ -30,3 +30,25 @@ resource "google_service_account_iam_member" "wif_binding" {
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_owner}/${var.github_repo}"
 }
+
+# Release-tag provider: used by the production deploy workflow (and tag-based
+# Android releases). It refuses branch refs, so a workflow triggered from main
+# cannot mint credentials for production even if its YAML were misconfigured.
+resource "google_iam_workload_identity_pool_provider" "github_tags" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github-tags"
+  display_name                       = "GitHub Provider (release tags)"
+
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.actor"      = "assertion.actor"
+    "attribute.repository" = "assertion.repository"
+    "attribute.ref"        = "assertion.ref"
+  }
+
+  attribute_condition = "attribute.repository == \"${var.github_owner}/${var.github_repo}\" && attribute.ref.startsWith(\"refs/tags/\")"
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}

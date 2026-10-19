@@ -15,6 +15,7 @@ resource "google_compute_disk" "data" {
 locals {
   cloud_init = templatefile("${path.module}/../vm/cloud-init.yaml", {
     image_url         = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.jarvis.repository_id}/jarvis:latest"
+    staging_image_url = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.jarvis.repository_id}/jarvis:staging"
     artifact_registry = "${var.region}-docker.pkg.dev"
     backup_bucket     = google_storage_bucket.backups.name
     caddyfile         = file("${path.module}/../vm/Caddyfile.tmpl")
@@ -27,6 +28,11 @@ locals {
     backup_script     = file("${path.module}/../vm/backup.sh")
     load_env_script   = file("${path.module}/../vm/load-env.sh")
     duckdns_script    = file("${path.module}/../vm/duckdns-update.sh")
+
+    # Staging shares this VM as a second docker-compose project (port 8001).
+    staging_compose_file    = file("${path.module}/../vm/docker-compose.staging.yml")
+    staging_service         = file("${path.module}/../vm/jarvis-staging.service")
+    staging_load_env_script = file("${path.module}/../vm/load-env-staging.sh")
   })
 }
 
