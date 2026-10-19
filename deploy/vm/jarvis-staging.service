@@ -1,0 +1,20 @@
+[Unit]
+Description=Jarvis staging (docker-compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/jarvis-staging
+EnvironmentFile=/etc/jarvis-staging/image.env
+ExecStartPre=/opt/jarvis-staging/load-env.sh
+# The image is pulled by the deploy pipeline (CI or `make deploy`) before this
+# unit restarts, so `up -d` here only ever uses the already-local image.
+ExecStart=/usr/bin/docker compose -p jarvis-staging -f docker-compose.staging.yml up -d
+ExecStop=/usr/bin/docker compose -p jarvis-staging -f docker-compose.staging.yml down
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target
