@@ -11,7 +11,7 @@ Do not use this for a one-line factual question, a production incident (`/produc
 
 ## 1. Sharpen the idea — `/grill-with-docs`
 
-Run the interview one focused question at a time, and let it record vocabulary and decisions in `CONTEXT.md` and `docs/adr/`. Jarvis deltas: read `docs/product/project/PROJECT.md`, the owning `backend/app/domains/<domain>/README.md`, and the contracts you'll touch. Identify missing user value, bad assumptions, scope creep, alternatives, and success criteria. Offer 2–3 approaches and recommend the smallest that meets the intent.
+Run the interview one focused question at a time, and let it record vocabulary and decisions in `GLOSSARY.md` and `docs/adr/`. Jarvis deltas: read `docs/product/project/PROJECT.md`, the owning `backend/app/domains/<domain>/README.md`, and the contracts you'll touch. Identify missing user value, bad assumptions, scope creep, alternatives, and success criteria. Offer 2–3 approaches and recommend the smallest that meets the intent.
 
 Do not implement until the user approves the design.
 

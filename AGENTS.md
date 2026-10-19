@@ -1,6 +1,6 @@
 # Jarvis
 
-Personal life-management product. A conversation with an assistant is the primary interface: it answers questions and performs actions across every module. Domain vocabulary lives in `CONTEXT.md`; architecture in `docs/architecture.md`.
+Personal life-management product. A conversation with an assistant is the primary interface: it answers questions and performs actions across every module. Domain vocabulary lives in `GLOSSARY.md`; architecture in `docs/architecture.md`.
 
 ## Commands
 
@@ -65,7 +65,7 @@ Five canonical triage roles map to same-named labels: `needs-triage`, `needs-inf
 
 ### Domain docs
 
-Living behavior records are the per-domain READMEs (`backend/app/domains/<domain>/README.md`); durable decisions are `CONTEXT.md` + `docs/adr/`. See `docs/agents/domain.md`.
+Living behavior records are the per-domain READMEs (`backend/app/domains/<domain>/README.md`); durable decisions are `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ### Routing
 

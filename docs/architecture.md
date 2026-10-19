@@ -1,6 +1,6 @@
 # Jarvis — Architecture
 
-Jarvis is a personal life-management product whose primary surface is a **Conversation** with a single Assistant that both answers questions and performs actions across every module. Domain vocabulary lives in [`CONTEXT.md`](../CONTEXT.md); durable decisions are recorded in [`docs/adr/`](./adr/).
+Jarvis is a personal life-management product whose primary surface is a **Conversation** with a single Assistant that both answers questions and performs actions across every module. Domain vocabulary lives in [`GLOSSARY.md`](../GLOSSARY.md); durable decisions are recorded in [`docs/adr/`](./adr/).
 
 ## System overview
 
@@ -48,7 +48,7 @@ The Conversation **bypasses the extraction pipeline** (ADR-0004): it calls typed
 - The shell (`frontend/src/components/AppShell.tsx`) is a persistent left Conversation plus a right zone. A module route renders the **Workspace** (expanded); the root route renders the **Panel Set**. Opening a Workspace collapses the Conversation to a slim rail but never dismisses it.
 - **View Components** are registered by id in `frontend/src/viewComponents/index.ts` against the registry in `viewComponents/registry.ts` (14 components: `tasks.list/board/backlog/today`, `planner.dayPlan/dayCalendar/sessionResolution`, `goals.list`, `guidelines.list`, `notes.list`, `assistant.confirmation`, `fitness.weight_trend/deficit`, `nutrition.log`). Each declares whether it renders as a Pane, a Workspace, or both, and an action allowlist naming the Capabilities it may invoke. The backend keeps the renderable surface in `backend/app/ai/capabilities/views.py` (`VIEW_COMPONENTS`, `view.show`), cross-checked against capability metadata at import time (ADR-0012).
 - **One host, both forms** — `viewComponents/ViewComponentHost.tsx` resolves a component id and renders it, injecting the id, its action allowlist, and (Workspace only) the optional affordances (`onOpenDetail`, `onEdit`, `nested`, `onActionComplete`). `hooks/useViewActionInvoker.ts` owns the shared busy/pending/result action state. Pane and Workspace therefore present one interface rather than per-form prop types (ADR-0013).
-- A turn that renders a View Component replaces the Panel Set; a turn that renders none leaves it in place. See `CONTEXT.md` for the Pane/Workspace/Panel Set vocabulary.
+- A turn that renders a View Component replaces the Panel Set; a turn that renders none leaves it in place. See `GLOSSARY.md` for the Pane/Workspace/Panel Set vocabulary.
 
 ## Server-declared cache effects (ADR-0005)
 

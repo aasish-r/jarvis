@@ -4,7 +4,7 @@ Entry point for "where is the doc for X". Trust the sources below as canonical.
 
 | Source | Purpose |
 | --- | --- |
-| `CONTEXT.md` | Domain vocabulary — the ubiquitous language used across code and docs. |
+| `GLOSSARY.md` | Domain vocabulary — the ubiquitous language used across code and docs. |
 | `docs/architecture.md` | How the system is put together: backend, frontend, Assistant, data. |
 | `docs/adr/` | Durable architecture decisions, one numbered ADR per decision. |
 | `docs/design-system.md` | Design-system reference; the live source is `frontend/src/ui/README.md` (tokens in `frontend/src/index.css`). |
