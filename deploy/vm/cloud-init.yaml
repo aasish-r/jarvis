@@ -29,6 +29,26 @@ write_files:
       ${indent(6, compose_file)}
     permissions: "0644"
 
+  # ── staging (same VM, second compose project, port 8001) ──────────
+  - path: /opt/jarvis-staging/docker-compose.staging.yml
+    content: |
+      ${indent(6, staging_compose_file)}
+    permissions: "0644"
+
+  - path: /opt/jarvis-staging/load-env.sh
+    content: |
+      ${indent(6, staging_load_env_script)}
+    permissions: "0755"
+
+  - path: /etc/jarvis-staging/image.env
+    content: "IMAGE=${staging_image_url}\n"
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-staging.service
+    content: |
+      ${indent(6, staging_service)}
+    permissions: "0644"
+
   # Caddyfile
   - path: /etc/caddy/Caddyfile
     content: |
@@ -116,8 +136,23 @@ runcmd:
   - grep -q "^$DISK" /etc/fstab || echo "$DISK /mnt/data ext4 defaults,nofail 0 2" >> /etc/fstab
   - mount -a
 
-  # ── 5. Populate /etc/jarvis/.env from Secret Manager ──────────────
+  # ── 4b. Staging data dir + swap headroom ──────────────────────────
+  # Staging shares this 1 GB e2-micro with production. Its container is
+  # capped at 480 MB (see docker-compose.staging.yml); a 1 GB swapfile on
+  # the data disk (not the root disk) keeps staging from OOM-killing prod.
+  - mkdir -p /mnt/data/staging
+  - |
+    if [ ! -f /mnt/data/swapfile ]; then
+      fallocate -l 1G /mnt/data/swapfile
+      chmod 600 /mnt/data/swapfile
+      mkswap /mnt/data/swapfile
+    fi
+    grep -q '/mnt/data/swapfile' /etc/fstab || echo '/mnt/data/swapfile none swap sw,nofail 0 0' >> /etc/fstab
+    swapon /mnt/data/swapfile || true
+
+  # ── 5. Populate env files from Secret Manager ─────────────────────
   - /opt/jarvis/load-env.sh
+  - /opt/jarvis-staging/load-env.sh
 
   # ── 6. Enable and start services ──────────────────────────────────
   - systemctl daemon-reload
@@ -125,6 +160,9 @@ runcmd:
   - systemctl enable --now jarvis.service
   - systemctl enable --now jarvis-backup.timer
   - systemctl enable --now duckdns-update.timer
+  # Staging is enabled but not started: the first staging deploy pulls the
+  # `staging` image tag, then restarts the unit.
+  - systemctl enable jarvis-staging.service
 
   # ── 7. Seed the DuckDNS record once, immediately ──────────────────
   - systemctl start duckdns-update.service

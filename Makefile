@@ -64,7 +64,11 @@ clean:
 # ─────────────────────────── deploy ────────────────────────────
 # Deployment targets.
 
-.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-tag caddy-deploy unit-deploy ssh logs logs-cloud status url db-backup db-restore db-pull secret-set secret-rotate-jwt prune-dry prune
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-prod deploy-tag staging-setup staging-logs caddy-deploy unit-deploy ssh logs logs-cloud status url staging-url db-backup db-restore db-pull secret-set secret-rotate-jwt prune-dry prune
+
+# Which environment `make deploy` targets. Staging is the safe default; use
+# `make deploy-prod` (or ENV=prod) for production.
+ENV ?= staging
 
 gcp-bootstrap:
 	@[ -n "$(PROJECT_ID)" ] || (echo "Usage: make gcp-bootstrap PROJECT_ID=your-project-id"; exit 1)
@@ -92,11 +96,23 @@ else
 	cd $(TFDIR) && terraform destroy -target=google_compute_instance.jarvis
 endif
 deploy:
-	deploy/scripts/deploy.sh
+	ENV=$(ENV) deploy/scripts/deploy.sh
 
+# Explicit production deploy from the current main checkout (emergencies).
+deploy-prod:
+	ENV=prod deploy/scripts/deploy.sh
+
+# Redeploy an image that was already built and pushed (rollback path).
 deploy-tag:
-	@[ -n "$(TAG)" ] || (echo "Usage: make deploy-tag TAG=<sha>"; exit 1)
-	ALLOW_DIRTY=1 ALLOW_BRANCH=1 TAG=$(TAG) deploy/scripts/deploy.sh
+	@[ -n "$(TAG)" ] || (echo "Usage: make deploy-tag TAG=<sha-or-tag>"; exit 1)
+	ALLOW_DIRTY=1 ALLOW_BRANCH=1 ENV=prod PROMOTE_ONLY=1 TAG=$(TAG) deploy/scripts/deploy.sh
+
+# Install/refresh the staging service on the production VM (idempotent).
+staging-setup:
+	deploy/scripts/staging-setup.sh
+
+staging-logs:
+	deploy/scripts/ssh.sh --command='sudo journalctl -u jarvis-staging -f --no-pager'
 
 # Push deploy/vm/Caddyfile.tmpl to the live VM and reload Caddy gracefully.
 # cloud-init only runs on first boot, so Caddyfile changes need this target to take effect.
@@ -129,10 +145,13 @@ logs-cloud:
 	  --format='value(timestamp,jsonPayload.message)' --order=asc
 
 status:
-	deploy/scripts/ssh.sh --command='systemctl status caddy jarvis jarvis-backup.timer duckdns-update.timer --no-pager'
+	deploy/scripts/ssh.sh --command='systemctl status caddy jarvis jarvis-staging jarvis-backup.timer duckdns-update.timer --no-pager'
 
 url:
 	@cd deploy/terraform && terraform output -raw url && echo
+
+staging-url:
+	@cd deploy/terraform && terraform output -raw staging_url && echo
 
 db-backup:
 	deploy/scripts/ssh.sh --command='sudo systemctl start jarvis-backup.service && echo OK'

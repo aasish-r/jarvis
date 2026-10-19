@@ -1,0 +1,158 @@
+name: Deploy Environment
+
+# Shared deploy path for both the staging container and the production
+# container. Called by deploy-staging.yml (build from main) and
+# deploy-prod.yml (promote an image that staging already built).
+#
+# All environment-specific values come from GitHub Environment variables
+# (staging / production), so the same steps target either service.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 'GitHub Environment holding the GCP/URL variables'
+        required: true
+        type: string
+      mode:
+        description: 'build = build from source; promote = use the existing sha image'
+        required: true
+        type: string
+      sha:
+        description: 'Commit SHA to deploy'
+        required: true
+        type: string
+      service:
+        description: 'systemd unit to restart'
+        required: true
+        type: string
+      workdir:
+        description: 'compose project directory on the VM'
+        required: true
+        type: string
+      compose_file:
+        description: 'compose file name inside workdir'
+        required: true
+        type: string
+      image_env:
+        description: 'path to the IMAGE=... env file on the VM'
+        required: true
+        type: string
+      project:
+        description: 'docker compose project name'
+        required: true
+        type: string
+      env_tag:
+        description: 'mutable tag for this environment (staging / latest)'
+        required: true
+        type: string
+      deploy_to_vm:
+        description: 'false = build/push only, leave the VM untouched'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      IMAGE_BASE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis
+      VM_NAME: ${{ vars.GCP_VM_NAME }}
+      VM_ZONE: ${{ vars.GCP_VM_ZONE }}
+      SMOKE_URL: ${{ vars.JARVIS_URL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+
+      - name: Authenticate to GCP via WIF
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_GHA_SA }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud --quiet auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Resolve image
+        id: image
+        run: |
+          echo "pinned=${IMAGE_BASE}:sha-${{ inputs.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify promoted image exists
+        if: inputs.mode == 'promote'
+        run: |
+          if ! gcloud artifacts docker images describe "${{ steps.image.outputs.pinned }}" >/dev/null 2>&1; then
+            echo "No image for commit ${{ inputs.sha }} in Artifact Registry." >&2
+            echo "Production only promotes images that already passed CI and were deployed to staging." >&2
+            echo "Push this commit to main (or cut the tag from a commit that has a staging image)." >&2
+            exit 1
+          fi
+          echo "Found staging-built image for ${{ inputs.sha }}; promoting it."
+
+      - name: Build and push
+        if: inputs.mode == 'build'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.image.outputs.pinned }}
+            ${{ env.IMAGE_BASE }}:${{ inputs.env_tag }}
+          cache-from: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache,mode=max
+
+      - name: Pin image on VM
+        if: inputs.deploy_to_vm
+        run: |
+          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+            --command="sudo bash -c 'printf \"IMAGE=%s\\n\" ${{ steps.image.outputs.pinned }} > ${{ inputs.image_env }}'"
+
+      # Pre-pull the new image on the VM BEFORE touching the running container.
+      # If a slow/stalled pull happens, this step fails loudly and the old
+      # container keeps serving traffic.
+      - name: Pre-pull image on VM
+        if: inputs.deploy_to_vm
+        run: |
+          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+            --command="sudo bash -c 'set -a; . ${{ inputs.image_env }}; set +a; cd ${{ inputs.workdir }} && timeout 600 docker compose -p ${{ inputs.project }} -f ${{ inputs.compose_file }} pull'"
+
+      - name: Restart service
+        if: inputs.deploy_to_vm
+        run: |
+          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+            --command="sudo systemctl restart ${{ inputs.service }} && sleep 3 && sudo systemctl status ${{ inputs.service }} --no-pager"
+
+      - name: Smoke test
+        if: inputs.deploy_to_vm
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsS "${SMOKE_URL}/api/health"; then
+              echo "Healthy."
+              exit 0
+            fi
+            echo "Attempt $i failed, retrying in 10s"
+            sleep 10
+          done
+          exit 1
+
+      # Reclaim disk by deleting images not in use by a running container.
+      # Both the prod and staging containers are running, so both images stay.
+      # Only runs on smoke-test success — failed deploys keep images for forensics.
+      - name: Post-deploy prune
+        if: inputs.deploy_to_vm && success()
+        run: |
+          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+            --command='sudo docker image prune -af && sudo docker system df'
