@@ -1,0 +1,26 @@
+services:
+  jarvis:
+    image: ${IMAGE}
+    restart: unless-stopped
+    ports:
+      # Staging runs on the same VM as production (no second VM). It is only
+      # reachable through Caddy's staging site block, never directly.
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - /mnt/data/staging:/data
+    env_file:
+      - /etc/jarvis-staging/.env
+    environment:
+      # Four slashes → absolute path /data/jarvis.db inside the container.
+      - DATABASE_URL=sqlite+aiosqlite:////data/jarvis.db
+    # Hard caps so a staging regression can never starve the production
+    # container (the VM has ~1 GB RAM; staging is allowed to spill to the
+    # swapfile created on the data disk).
+    mem_limit: 480m
+    memswap_limit: 1g
+    labels:
+      service: "jarvis-staging"
+    logging:
+      driver: gcplogs
+      options:
+        labels: "service"

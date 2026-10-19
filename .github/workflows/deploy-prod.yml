@@ -1,0 +1,41 @@
+name: Deploy Production
+
+# Production deploys ONLY on release-tag pushes. The tag-only WIF provider
+# (github-tags) refuses credentials for branch refs, so a workflow triggered
+# from main cannot deploy production even if this file were misconfigured.
+#
+# Release flow:
+#   1. merge to main and confirm staging is healthy
+#   2. git tag web-v1.2.0 && git push origin web-v1.2.0
+#
+# Rollback / hotfix: re-run this workflow on an older tag ref, or from a
+# checkout run `make deploy-tag TAG=web-v1.1.0`. It promotes an image that is
+# already in Artifact Registry; it never rebuilds from source.
+on:
+  push:
+    tags:
+      - 'web-v*'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy-env.yml
+    with:
+      environment: production
+      mode: promote
+      sha: ${{ github.sha }}
+      service: jarvis.service
+      workdir: /opt/jarvis
+      compose_file: docker-compose.prod.yml
+      image_env: /etc/jarvis/image.env
+      project: jarvis
+      env_tag: latest
+      deploy_to_vm: true

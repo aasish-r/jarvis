@@ -51,7 +51,7 @@ resource "google_storage_bucket" "comments_attachments" {
   # storage.googleapis.com. Without this, the signed URL is valid but the
   # browser blocks the upload before the request leaves the page.
   cors {
-    origin          = ["https://${var.duckdns_subdomain}.duckdns.org", "https://jarvis-assist.help", "http://localhost:5173"]
+    origin          = ["https://${var.duckdns_subdomain}.duckdns.org", "https://jarvis-assist.help", "https://staging.jarvis-assist.help", "http://localhost:5173"]
     method          = ["GET", "PUT", "HEAD", "OPTIONS"]
     response_header = ["Content-Type", "Content-Length", "Content-MD5", "x-goog-resumable"]
     max_age_seconds = 3600
