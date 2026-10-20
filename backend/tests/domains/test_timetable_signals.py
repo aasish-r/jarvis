@@ -168,7 +168,9 @@ async def test_gap_signal_is_selected_from_real_data(db, sample_user):
 
 
 def test_the_timetable_read_is_on_the_seam():
-    assert [read.__name__ for read in SIGNAL_READS] == ["timetable_gap_read"]
+    # Other detectors register on the same seam (#178's reason mix); this pins
+    # that the timetable adapter is in the declared tuple.
+    assert "timetable_gap_read" in [read.__name__ for read in SIGNAL_READS]
 
 
 async def test_signal_is_not_raised_without_a_timetable(db, sample_user):

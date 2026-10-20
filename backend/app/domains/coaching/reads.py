@@ -4,15 +4,20 @@ This is deliberately not a registry. A domain that grows a detector appends one
 function to ``SIGNAL_READS``; the framework runs the tuple in order and keeps
 the deterministic selection rule in ``coaching/service.py``.
 
-``timetable_gap_read`` is the first real member (#195): the declared-vs-inferred
-sleep shape gap. It is a thin adapter over
-``app.domains.timetable.signals.declared_vs_inferred_gap`` so the timetable
-domain never imports coaching (the edge runs ``coaching -> timetable`` only).
+Two real members are registered:
+
+- ``timetable_gap_read`` (#195) — the declared-vs-inferred sleep shape gap. It
+  is a thin adapter over ``app.domains.timetable.signals.declared_vs_inferred_gap``
+  so the timetable domain never imports coaching (the edge runs
+  ``coaching -> timetable`` only).
+- ``read_missed_reason_mix`` (#178) — the dominant reason across the last
+  classified misses, from planner session feedback; the detector lives in
+  ``coaching/reasons.py`` and never uses a calendar window.
+
 Planned members, each landing with its own issue:
 
 - due commitments — #176
 - fresh journal observation — #181
-- reason-mix / missed-by-weekday patterns — #178
 - free blocks — #197
 - sleep deviation — #198 (should reuse the timetable observation rather than
   register a second sleep-gap detector)
@@ -26,6 +31,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 
 from app.domains.coaching.context import CoachContext
+from app.domains.coaching.reasons import read_missed_reason_mix
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
 from app.domains.timetable.signals import declared_vs_inferred_gap
 
@@ -56,6 +62,6 @@ async def timetable_gap_read(ctx: CoachContext) -> Sequence[Signal]:
     )
 
 
-SIGNAL_READS: tuple[SignalRead, ...] = (timetable_gap_read,)
+SIGNAL_READS: tuple[SignalRead, ...] = (timetable_gap_read, read_missed_reason_mix)
 
 __all__ = ["SIGNAL_READS", "SignalRead", "timetable_gap_read"]

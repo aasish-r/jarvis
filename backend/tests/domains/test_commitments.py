@@ -295,8 +295,10 @@ def test_legacy_missed_reasons_map_at_the_boundary():
     assert commitment_reason_from_legacy("interrupted") is CommitmentReason.context_changed
     assert commitment_reason_from_legacy("avoiding") is CommitmentReason.avoidance
     assert commitment_reason_from_legacy("unclear_what_to_do") is CommitmentReason.unclear
-    # #178 owns this one; it must not be defaulted silently.
-    assert commitment_reason_from_legacy("chose_something_else") is None
+    # Decided on #178: legacy rows never captured a replacement.
+    assert (
+        commitment_reason_from_legacy("chose_something_else") is CommitmentReason.no_longer_matters
+    )
     assert commitment_reason_from_legacy("unknown") is None
     assert commitment_reason_from_legacy(None) is None
 
