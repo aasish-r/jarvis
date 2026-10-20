@@ -135,7 +135,13 @@ read_settings_capability = Capability(
 
 class UpdateSettingsInput(BaseModel):
     push_level: int | None = Field(
-        default=None, ge=1, le=5, description="Notification push level 1-5."
+        default=None,
+        ge=1,
+        le=5,
+        description=(
+            "Global coach push level 1-5: how often and how directly the coach "
+            "initiates unprompted contact."
+        ),
     )
     enabled_widgets: list[str] | None = Field(
         default=None, description="Widget ids enabled in the Companion Rail."

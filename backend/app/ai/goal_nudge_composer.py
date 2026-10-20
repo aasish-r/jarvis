@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from app.ai.llm import LLMClient
 from app.ai.runner import LLMTask, Prompt
+from app.domains.settings.push import directness_guide
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,8 @@ def _render_nudge(payload: _NudgeInput) -> Prompt:
         f"{why_line}\n"
         f"trigger: {payload.trigger}\n"
         f"{last_line}\n"
-        f"push_level: {payload.push_level}/5"
+        f"push_level: {payload.push_level}/5\n\n"
+        f"{directness_guide(payload.push_level)}"
     )
     return Prompt(system=COMPOSE_SYSTEM, user=user_msg)
 

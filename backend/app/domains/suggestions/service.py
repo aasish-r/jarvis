@@ -38,6 +38,8 @@ from app.domains.learnings.models import Learning
 from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
 from app.domains.mental.schemas import MentalFitnessLogCreate
 from app.domains.nutrition.schemas import MealIngredientItem, NutritionCreate, NutritionSkipCreate
+from app.domains.settings.push import Initiation, allows_initiation
+from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
@@ -1121,9 +1123,21 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
 
 
 async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestion]:
+    """Stage unprompted goal nudges for goals that are inactive or slipping.
+
+    This is coach-initiated contact, so the user's global push level gates it
+    (#170): below ``Initiation.GOAL_NUDGE`` the coach says nothing and no
+    suggestion rows are staged. The composer is told the user's real level.
+    """
     nudges: list[Suggestion] = []
     today = await user_today(db, user_id)
     slippage_cutoff = today - timedelta(days=settings.goal_slippage_window_days)
+
+    user_settings = await get_user_settings(db, user_id)
+    push_level = user_settings.push_level
+    if not allows_initiation(push_level, Initiation.GOAL_NUDGE):
+        logger.info("Goal nudges suppressed by push level=%s user=%s", push_level, user_id)
+        return nudges
 
     llm = get_llm_client(settings.simple_model)
     composer = GoalNudgeComposer(llm)
@@ -1142,7 +1156,7 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
                 why=why,
                 trigger=trigger,
                 last_progress_date=last_progress_date,
-                push_level=3,
+                push_level=push_level,
             )
             return result.body_text
         except Exception:
