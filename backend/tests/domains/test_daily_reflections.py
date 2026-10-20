@@ -8,6 +8,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from app.ai.coaching_digest import generate_daily_with_digest
+from app.ai.schemas import DailyReflectionResult
+from app.domains.coaching.digest_models import CoachingDigestItem
 from app.domains.daily_reflections.models import DailyReflection
 from app.domains.daily_reflections.service import generate_if_missing
 from app.domains.notifications.models import Notification
@@ -26,14 +29,33 @@ async def auth_headers(client):
     return {"Authorization": f"Bearer {response.json()['token']}"}
 
 
-def make_reflection(user_id: str, reflection_date: date) -> DailyReflection:
+def make_reflection(
+    user_id: str, reflection_date: date, *, digest_items: list[dict] | None = None
+) -> DailyReflection:
     return DailyReflection(
         user_id=user_id,
         date=reflection_date,
         narrative="A concise reflection.",
         reflection_question="What would help tomorrow?",
         push_level_used=2,
+        digest_items=digest_items or [],
     )
+
+
+class _StubLLM:
+    """Capture the prompt a daily summary would send and return a valid result."""
+
+    def __init__(self) -> None:
+        self.system_prompt: str | None = None
+        self.user_message: str | None = None
+
+    async def complete(self, prompt, response_model=None, system_prompt=None, temperature=None):
+        self.user_message = prompt
+        self.system_prompt = system_prompt
+        return DailyReflectionResult(
+            narrative="A grounded day.",
+            reflection_question="What would help tomorrow?",
+        )
 
 
 async def test_daily_reflection_is_unique_per_user_and_date(db, sample_user):
@@ -129,3 +151,80 @@ def test_daily_reflections_migration_deduplicates_notifications(tmp_path):
         ).all()
 
     assert rows == [("pending", "pending")]
+
+
+async def test_daily_reflection_persists_digest_items(db, sample_user):
+    digest_items = [
+        {
+            "id": "item-1",
+            "kind": "missed_reason_mix",
+            "statement": "4 of your last 8 misses say the week was too heavy.",
+            "question": "Want to shrink next week?",
+            "status": "pending",
+            "carried_from": None,
+            "answer_reason": None,
+        }
+    ]
+
+    reflection = await generate_if_missing(
+        db,
+        sample_user.id,
+        date(2026, 8, 3),
+        sample_user.name,
+        digest_items=digest_items,
+        llm=_StubLLM(),
+    )
+
+    assert reflection.digest_items == digest_items
+
+
+async def test_daily_reflection_route_serializes_digest_items(client, auth_headers, db):
+    from app.core.auth.service import decode_token
+
+    user_id = decode_token(auth_headers["Authorization"].removeprefix("Bearer "))["sub"]
+    digest_items = [
+        {
+            "id": "item-1",
+            "kind": "missed_reason_mix",
+            "statement": "4 of your last 8 misses say the week was too heavy.",
+            "question": "Want to shrink next week?",
+            "status": "answered",
+            "carried_from": "2026-08-02",
+            "answer_reason": "capacity",
+        }
+    ]
+    db.add(make_reflection(user_id, date(2026, 8, 3), digest_items=digest_items))
+    await db.flush()
+
+    response = await client.get("/api/daily-reflections?date=2026-08-03", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json()["digest_items"] == digest_items
+
+
+async def test_daily_summary_prompt_receives_the_digest_and_forbids_inventing(db, sample_user):
+    day = date(2026, 8, 3)
+    item = CoachingDigestItem(
+        user_id=sample_user.id,
+        day=day,
+        kind="missed_reason_mix",
+        ref_type="",
+        ref_id="",
+        statement="4 of your last 8 misses say the week was too heavy.",
+        question="Want to shrink next week?",
+        status="pending",
+    )
+    db.add(item)
+    await db.flush()
+    llm = _StubLLM()
+
+    reflection = await generate_daily_with_digest(
+        db, sample_user.id, day, sample_user.name, llm=llm
+    )
+
+    assert llm.user_message is not None
+    assert llm.system_prompt is not None
+    assert item.statement in llm.user_message
+    assert "must never invent" in llm.system_prompt
+    assert "you promised" in llm.system_prompt.lower()
+    assert [entry["statement"] for entry in reflection.digest_items] == [item.statement]

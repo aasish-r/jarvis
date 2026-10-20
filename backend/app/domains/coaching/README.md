@@ -16,17 +16,19 @@ edge never reverses.
 **Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
 delivery policy, #178 reason taxonomy, #180 first observation) with real
 detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read,
-#178's missed-reason mix and #182's unclosed day). The commitment object and its
-two model-callable Capabilities (`coaching.commit`, `coaching.resolve`, both
-`always_available`) ship in #176. The first coaching contact ships in #180: a
-grounded planner observation staged as a bell `coaching_offer` by the
-suggestions domain. #183 adds the delivery half of Slice 1: a due promise is
-staged as a `coaching_check_back` bell item by the suggestions domain, opening
-it seeds the conversation, and `coaching_delivery_events` records
-sent/opened/answered/changed/ignored. The day loop ships in #182: dispositions
-with reasons, the plan-vs-actual read and three routing-scoped Capabilities,
-plus #199's server-composed day line and its `GET /api/coaching/day-line`
-route. No push and no prompt are wired here. The remaining detectors land with
+#178's missed-reason mix, #182's unclosed day and #186's digest batch). The
+commitment object and its two model-callable Capabilities (`coaching.commit`,
+`coaching.resolve`, both `always_available`) ship in #176. The first coaching
+contact ships in #180: a grounded planner observation staged as a bell
+`coaching_offer` by the suggestions domain. #183 adds the delivery half of
+Slice 1: a due promise is staged as a `coaching_check_back` bell item by the
+suggestions domain, opening it seeds the conversation, and
+`coaching_delivery_events` records sent/opened/answered/changed/ignored. The day
+loop ships in #182: dispositions with reasons, the plan-vs-actual read and three
+routing-scoped Capabilities, plus #199's server-composed day line and its
+`GET /api/coaching/day-line` route. #186 adds the daily digest: digest-tier
+signals are batched into the 22:00-local daily summary and answerable one tap at
+a time. No push and no prompt are wired here. The remaining detectors land with
 #181/#197/#198.
 
 ## Files
@@ -49,6 +51,13 @@ route. No push and no prompt are wired here. The remaining detectors land with
 - `delivery.py` — delivery policy (#177): `DeliveryTier` (`instant | digest |
   quiet`), `DeliverySurface` (`priority_bell | digest | bell`), the instant
   allowlist, `compute_delivery`/`delivery_for`, and the no-interrupt seam.
+- `digest.py` — the daily digest (#186): `build_digest`, `pending_digest`,
+  `answer_digest_item`, the `DIGEST_CAP = 3` rule, and the carry-once assembly.
+- `digest_models.py` — `CoachingDigestItem`, the persisted snapshot of one
+  answerable observation in a day's digest.
+- `digest_router.py` — `GET /api/coaching/digest` and
+  `POST /api/coaching/digest/{item_id}/answer` (mounted by the Lead in
+  `app/main.py`).
 - `first_run.py` — the first-observation detector (#180): planner plan fidelity
   over the seven completed user-local days, with the consent/push gates, the
   evidence-bearing deterministic wording and the one-shot signal kind.
@@ -170,8 +179,51 @@ choose or promote one.
 - **No conversation surface exists** and `may_prepend_to_reply()` is always
   `False`: a reply answers what was asked; the coach's agenda waits in a parking
   surface.
-- Surfaces are wired elsewhere: bell items #179, seeded conversations #183,
-  digest #186. `digest`-tier signals have no user-visible surface in wave 2.
+- Surfaces are wired elsewhere: bell items #179, seeded conversations #183.
+  `digest`-tier signals are batched by the daily digest (#186, below). No
+  delivery tier writes a notification in this wave (bell-only directive).
+
+## Daily digest (#186)
+
+Ruling 20, tier 2: the default home for an observation is the evening journal
+moment, not an interruption. `coaching/digest.py` assembles the day's digest and
+the daily summary (`daily_reflections`) persists and narrates it.
+
+- **Only digest-tier signals.** A candidate enters the digest when
+  `compute_delivery(signal, state).tier is DeliveryTier.DIGEST`. An `instant`
+  signal (`commitment_due`, `schedule_collision`, `safety`) never appears — it
+  belongs in the priority bell — and an `ignored`-demoted signal waits in the
+  quiet bell. Check-backs are therefore absent by construction, not filtered
+  twice.
+- **Same eligibility as selection.** The digest reuses the framework's
+  sample-size, due-date, dedupe, cooldown and suppression rules; it only changes
+  the final cut from "the single best" to "all digest-tier candidates".
+- **Cap and carry-over.** At most `DIGEST_CAP = 3` items per user-local day.
+  An unanswered pending item is copied to the next day with `carried_from` set
+  and expires on its original day; a copied item is never copied again. Carried
+  items consume the cap before fresh signals. A fresh item stamps
+  `record_signal_raised`, so its cooldown applies; a carried copy is not
+  re-raised.
+- **Idempotent.** A day with rows is returned unchanged; the unique
+  `(user_id, day, kind, ref_type, ref_id)` key is the last line of defence.
+- **Answers teach the framework.** `answer_digest_item` accepts a
+  `done | moved | dropped` disposition and one of the eight reasons, stores the
+  item as `answered` with `answer_reason`, and records the matching signal
+  outcome (`done → kept`, `moved`, `dropped`). A reason is required; a bad
+  status or reason is a `ValueError` (HTTP 400).
+- **HTTP.** `GET /api/coaching/digest?date=YYYY-MM-DD` returns
+  `{date, items, cap}` and assembles the day if it is missing;
+  `POST /api/coaching/digest/{item_id}/answer` takes `{status, reason}` and
+  returns the item. Another user's item is indistinguishable from a missing one
+  (404).
+- **Orchestration.** `app/ai/coaching_digest.py` is the only module that imports
+  both domains: `generate_daily_with_digest` builds the digest, then calls the
+  existing daily-reflection generator with a frozen payload, so the narrative
+  and the answerable list cannot drift. No notification rows are written.
+
+Writes declare the `coaching` Effect; the daily-reflection write declares
+`journal` as before. Schema: table `coaching_digest_items` plus
+`daily_reflections.digest_items` (JSON); the Lead owns the migration.
 
 ## Check-back delivery (#183)
 
@@ -291,6 +343,9 @@ write, and it hides entirely when there is nothing true to say.
   events for sent/answered/changed/ignored).
 - `backend/tests/test_conversation_coaching_seed.py` (the `opened` event on the
   seed route, plus the #179 seed contract).
+- `backend/tests/domains/test_coaching_digest.py` (cap, digest tier only,
+  idempotence, carry-once, eight reasons, owner scoping, no notifications).
+- `backend/tests/test_coaching_digest_routes.py` (GET/POST, 400/404).
 - `backend/tests/domains/test_coaching_reasons.py` (closed enum, legacy mapping,
   mix thresholds, consent, framework integration).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
@@ -316,8 +371,8 @@ write, and it hides entirely when there is nothing true to say.
 ## References
 
 - Issues #173 (framework), #176 (commitments), #177 (delivery policy), #178
-  (reason taxonomy), #180 (first observation), #183 (check-back delivery);
-  epic #164.
+  (reason taxonomy), #180 (first observation), #183 (check-back delivery), #185
+  (daily summary), #186 (daily digest); epic #164.
 - Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §12 B2/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
 

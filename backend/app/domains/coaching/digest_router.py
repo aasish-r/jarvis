@@ -1,0 +1,94 @@
+"""HTTP surface for the daily digest (#186).
+
+Two routes, both owner-scoped: read the day's digest (assembling it if this is
+the first request for the day) and answer one item. The router is a thin
+transport over ``coaching.digest`` — it never selects signals or words copy. It
+is intentionally separate from ``daily_reflections.router`` because the digest
+is answerable and the summary is immutable.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth.dependencies import get_current_user
+from app.core.db import get_db
+from app.core.models import User
+from app.core.time import today as user_today
+from app.domains.coaching.digest import (
+    DIGEST_CAP,
+    DigestItemNotFoundError,
+    answer_digest_item,
+    pending_digest,
+)
+
+router = APIRouter(prefix="/api/coaching/digest", tags=["coaching"])
+
+
+class DigestItemResponse(BaseModel):
+    id: str
+    kind: str
+    statement: str
+    question: str
+    status: str
+    carried_from: date | None
+    answer_reason: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DigestResponse(BaseModel):
+    date: date
+    items: list[DigestItemResponse]
+    cap: int = DIGEST_CAP
+
+
+class DigestAnswerRequest(BaseModel):
+    status: str
+    reason: str
+
+
+@router.get("", response_model=DigestResponse)
+async def get_digest(
+    date_: date | None = Query(None, alias="date"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    day = date_ or await user_today(db, current_user.id)
+    items = await pending_digest(db, current_user.id, today=day)
+    return DigestResponse(
+        date=day,
+        items=[DigestItemResponse.model_validate(item) for item in items],
+        cap=DIGEST_CAP,
+    )
+
+
+@router.post("/{item_id}/answer", response_model=DigestItemResponse)
+async def answer_item(
+    item_id: str,
+    body: DigestAnswerRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        item = await answer_digest_item(
+            db,
+            current_user.id,
+            item_id,
+            status=body.status,
+            reason=body.reason,
+        )
+    except DigestItemNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Digest item not found"
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return DigestItemResponse.model_validate(item)
+
+
+__all__ = ["DigestAnswerRequest", "DigestItemResponse", "DigestResponse", "router"]
