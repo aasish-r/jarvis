@@ -50,6 +50,7 @@ class EffectResource(enum.StrEnum):
     sleep = "sleep"
     suggestions = "suggestions"
     tasks = "tasks"
+    timetable = "timetable"
     wellbeing = "wellbeing"
 
 

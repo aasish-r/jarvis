@@ -303,8 +303,11 @@ async def test_a_failing_read_does_not_block_the_others(db, sample_user):
     assert selected is not None and selected.id == good.id
 
 
-async def test_declared_reads_are_the_extension_point_and_start_empty(db, sample_user):
-    assert SIGNAL_READS == ()
+async def test_declared_reads_include_the_timetable_gap_detector(db, sample_user):
+    """#195 registers the first real read on the seam (the timetable gap)."""
+    assert [read.__name__ for read in SIGNAL_READS] == ["timetable_gap_read"]
+    # With no declared timetable and no inferred sleep the real read has nothing
+    # to say, so the framework still selects nothing.
     assert await select_signal(_ctx(db, sample_user), now=NOW) is None
 
 

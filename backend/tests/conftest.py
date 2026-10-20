@@ -33,6 +33,7 @@ import app.domains.sleep.models  # noqa: F401
 import app.domains.suggestions.models  # noqa: F401
 import app.domains.tasks.events_models  # noqa: F401
 import app.domains.tasks.models  # noqa: F401
+import app.domains.timetable.models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
 import app.domains.wellbeing.models  # noqa: F401
 from app.core.db import get_db
