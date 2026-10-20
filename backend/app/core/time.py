@@ -1,12 +1,13 @@
 """The user-local clock contract (ADR-0008).
 
-Resolve the user's day and instants through these five entries and nothing
-else: ``today``, ``now``, ``day_bounds``, ``week_bounds``, ``user_tz``.
-Server-local ``date.today()`` and UTC ``datetime.now(UTC).date()`` are not the
-user's day and must never bucket data. Auth tokens and audit timestamps stay
-UTC. ``user_tz`` is public because turning a local wall-clock into a UTC instant
-(or back) needs the zone, not just the day; callers that genuinely convert
-between local and UTC reach for it rather than duplicating the read.
+Resolve the user's day and instants through these entries and nothing else:
+``today``, ``now``, ``day_bounds``, ``week_bounds``, ``user_tz``, and
+``to_local``. Server-local ``date.today()`` and UTC ``datetime.now(UTC).date()``
+are not the user's day and must never bucket data. Auth tokens and audit
+timestamps stay UTC. ``user_tz`` is public because turning a local wall-clock
+into a UTC instant (or back) needs the zone, not just the day. ``to_local`` is
+the read-side counterpart: any read that asks which local hour, weekday or date
+a stored instant falls in converts here first.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -17,13 +18,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import User
 
-__all__ = ["day_bounds", "now", "today", "user_tz", "week_bounds"]
+__all__ = ["day_bounds", "now", "today", "to_local", "user_tz", "week_bounds"]
 
 
 async def user_tz(db: AsyncSession, user_id: str) -> ZoneInfo:
     """Read the user's IANA tz from the database on every call (no caching, per D-06)."""
     tz_name = (await db.execute(select(User.timezone).where(User.id == user_id))).scalar_one()
     return ZoneInfo(tz_name)
+
+
+def to_local(dt: datetime, tz: ZoneInfo) -> datetime:
+    """Convert a stored instant to the user's local wall clock (read boundary).
+
+    Stored timestamps are UTC and the database dialect hands them back
+    timezone-less on SQLite and Postgres, so a naive value is already UTC and
+    only needs the zone attached. Anything that asks "which local hour,
+    weekday or date is this?" converts here first, then reads the field.
+    """
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC).astimezone(tz)
+    return dt.astimezone(tz)
 
 
 def _local_window(tz: ZoneInfo, start: date, days: int) -> tuple[datetime, datetime]:

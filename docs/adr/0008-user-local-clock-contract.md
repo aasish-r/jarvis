@@ -7,3 +7,9 @@
 The seam has a fifth public entry, `user_tz`, alongside `today`, `now`, `day_bounds`, and `week_bounds`. Callers that convert between a local wall-clock and a UTC instant (task and planner scheduling, Telegram inbound, and the planner capabilities) need the zone itself, not just the day, so `_user_tz` is exported rather than duplicated or faked away. Read the zone through `user_tz`; never re-derive it.
 
 `CapabilityContext.today` is a required field, populated once per capability execution by the trust seam (`app.ai.trust.run_capability`), which every execution path funnels through — the assistant turn, direct invocation, approval of a staged action, and undo. Capabilities read `context.today` and must never call `Date.today()`/`date.today()`; `user_tz` remains available when a capability genuinely needs the zone.
+
+## Amendment: `to_local` is the read-side conversion entry
+
+The seam has a sixth public entry, `to_local(dt, tz)`: the one place that turns a stored UTC instant into the user's local wall clock. Reads that ask "which local hour, weekday or date is this?" — time-of-day bucketing, weekday patterns, per-hour rollups, calendar-day grouping — convert through it and then read the field, rather than calling `astimezone` ad hoc at each call site. Stored timestamps are UTC and the dialect returns them timezone-less, so a naive value is treated as UTC; `to_local` also handles the aware case and DST through `zoneinfo`.
+
+The window helpers (`today`, `day_bounds`, `week_bounds`) remain the entries for query bounds. `to_local` is the entry for interpreting a value that has already been read. Together they are the whole contract: `user_tz` is still public because some callers genuinely need the zone itself (constructing a local wall-clock instant), but a read boundary that only needs to classify a stored instant uses `to_local`.
