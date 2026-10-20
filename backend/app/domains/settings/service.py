@@ -4,6 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
+from app.domains.settings.consent import (
+    ConsentFamily,
+    allows_read,
+    normalize_coach_sources,
+)
 from app.domains.settings.models import UserSettings
 from app.domains.settings.push import Initiation, allows_initiation
 
@@ -35,9 +40,30 @@ async def may_initiate(db: AsyncSession, user_id: str, initiation: Initiation) -
     return allows_initiation(await get_push_level(db, user_id), initiation)
 
 
+async def get_coach_sources(db: AsyncSession, user_id: str) -> dict[str, bool]:
+    """The user's normalized consent map (missing/unknown keys resolved to defaults)."""
+    return normalize_coach_sources((await get_or_create(db, user_id)).coach_sources)
+
+
+async def may_read(db: AsyncSession, user_id: str, family: ConsentFamily) -> bool:
+    """Whether the user has consented to the coach reading this family.
+
+    The one enforcement helper every coach-context read must call (#171).
+    Switching a family off stops new reads and signals; stored data is kept.
+    """
+    return allows_read((await get_or_create(db, user_id)).coach_sources, family)
+
+
 async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) -> UserSettings:
+    coach_sources = data.get("coach_sources")
     for key, value in data.items():
+        if key == "coach_sources":
+            continue
         setattr(settings, key, value)
+    if coach_sources is not None:
+        merged = normalize_coach_sources(settings.coach_sources)
+        merged.update({key: value for key, value in coach_sources.items() if value is not None})
+        settings.coach_sources = merged
     await db.flush()
     write_effect(EffectResource.settings)
     logger.info("UserSettings updated user=%s", settings.user_id)
