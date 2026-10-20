@@ -30,6 +30,7 @@ def test_commitment_sentence_finds_the_first_person_future_claim():
 def test_commitment_sentence_ignores_questions_wishes_and_third_parties():
     assert commitment_sentence("Will I run Tuesday?") is None
     assert commitment_sentence("I should probably get back into running") is None
+    assert commitment_sentence("Maybe I'll run Tuesday") is None
     assert commitment_sentence("She'll run Tuesday") is None
     assert commitment_sentence("Is that a plan?") is None
     assert commitment_sentence("") is None

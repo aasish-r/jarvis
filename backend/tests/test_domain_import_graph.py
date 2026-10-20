@@ -36,7 +36,15 @@ KNOWN_CYCLE_GROUPS = (
     # imports `conversation.service`; `conversation` already reads the bell and
     # resolves suggestions (ADR-0029). Deliberate, reviewed with #179 — not a
     # transitive accident.
-    frozenset({"conversation", "suggestions"}),
+    #
+    # #181: journal mining lives in `coaching.journal_mining` because coaching
+    # owns promise extraction, and it stages an ambiguous sentence through the
+    # bell's `suggestions.coaching.create_coaching_candidate`. That makes the
+    # existing `suggestions -> coaching` edge (candidate approval creates the
+    # commitment) bidirectional, so coaching joins this group. Reviewed with
+    # #181: the candidate is a `Suggestion`, and the bell adapter is the only
+    # code allowed to create one.
+    frozenset({"coaching", "conversation", "suggestions"}),
 )
 
 
