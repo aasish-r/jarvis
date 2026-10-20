@@ -303,8 +303,8 @@ async def test_a_failing_read_does_not_block_the_others(db, sample_user):
     assert selected is not None and selected.id == good.id
 
 
-async def test_declared_reads_include_both_installed_detectors(db, sample_user):
-    """#195's gap, #178's reason mix and #182's unclosed day are the reads."""
+async def test_declared_reads_include_the_installed_detectors(db, sample_user):
+    """The registered reads are the detectors that have shipped so far."""
     from app.domains.coaching.day_loop import unclosed_day_read
     from app.domains.coaching.reasons import read_missed_reason_mix
 
@@ -312,6 +312,8 @@ async def test_declared_reads_include_both_installed_detectors(db, sample_user):
         "timetable_gap_read",
         "read_missed_reason_mix",
         "unclosed_day_read",
+        "free_block_read",
+        "sleep_deviation_read",
     ]
     assert SIGNAL_READS[1] is read_missed_reason_mix
     assert SIGNAL_READS[2] is unclosed_day_read

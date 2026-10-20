@@ -16,7 +16,8 @@ edge never reverses.
 **Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
 delivery policy, #178 reason taxonomy, #180 first observation) with real
 detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read,
-#178's missed-reason mix, #182's unclosed day and #186's digest batch). The
+#178's missed-reason mix, #182's unclosed day, #186's digest batch, #197's
+free-block offer and #198's sleep deviation). The
 commitment object and its two model-callable Capabilities (`coaching.commit`,
 `coaching.resolve`, both `always_available`) ship in #176. The first coaching
 contact ships in #180: a grounded planner observation staged as a bell
@@ -29,8 +30,7 @@ routing-scoped Capabilities, plus #199's server-composed day line and its
 `GET /api/coaching/day-line` route. Journal mining (#181) and the method
 contract (#184) ship here too. #186 adds the daily digest: digest-tier signals
 are batched into the 22:00-local daily summary and answerable one tap at a time.
-No push and no prompt are wired here. The remaining detectors land with
-#197/#198.
+No push and no prompt are wired here.
 
 ## Files
 
@@ -40,9 +40,11 @@ No push and no prompt are wired here. The remaining detectors land with
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
-  (the explicit extension point, no registry), and the three registered
-  detectors: #195's `timetable_gap_read` adapter, #178's
-  `read_missed_reason_mix` and #182's `unclosed_day_read`.
+  (the explicit extension point, no registry), and the five registered
+  detectors: #195's `timetable_gap_read`, #178's `read_missed_reason_mix`,
+  #182's `unclosed_day_read`, #197's `free_block_read` and #198's
+  `sleep_deviation_read` (which injects the declared sleep windows from
+  `timetable.service` so the sleep domain never imports the timetable domain).
 - `reasons.py` — the single reason vocabulary: `CommitmentStatus`, the closed
   eight-value `CommitmentReason`/`Reason`, `commitment_reason_from_legacy` (the
   boundary onto the planner's five stored missed reasons), the §5.11
@@ -425,8 +427,10 @@ write, and it hides entirely when there is nothing true to say.
 - A due signal whose `sample_size` fell below its detector minimum stops being
   raised without any cleanup — reads recompute from data every turn.
 - Consent is enforced inside each read with `settings.service.may_read`; the
-  reason-mix read uses the `calendar_timetable` family (planner structure and
-  the day plan). Switching a family off stops new reads and deletes nothing.
+  reason-mix and free-block reads use the `calendar_timetable` family (planner
+  structure, the timetable and the day plan) and the sleep-deviation read needs
+  **both** `activity_health` (off by default) and `calendar_timetable`.
+  Switching a family off stops new reads and deletes nothing.
 
 ## Tests
 
@@ -444,6 +448,10 @@ write, and it hides entirely when there is nothing true to say.
 - `backend/tests/test_coaching_digest_routes.py` (GET/POST, 400/404).
 - `backend/tests/domains/test_coaching_reasons.py` (closed enum, legacy mapping,
   mix thresholds, consent, framework integration).
+- `backend/tests/domains/test_coaching_free_block_signal.py` (#197: declared
+  free time only, local window wording, degraded calendar silence, consent).
+- `backend/tests/domains/test_coaching_sleep_deviation.py` (#198: 3-of-5
+  threshold, both consent families, missing declared window, framework).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
   consent/push gates, local-time evidence).
 - `backend/tests/domains/test_first_run_bell.py` (one-time staging, bell seams,
