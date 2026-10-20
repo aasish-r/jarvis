@@ -20,6 +20,7 @@ from app.ai import trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
 from app.ai.capabilities.routing import CapabilityRouter
+from app.ai.commitment_capture import CommitmentCapture
 from app.ai.llm import LiteLLMClient, ToolCall
 from app.config import settings
 from app.core.time import now as local_now
@@ -221,6 +222,7 @@ async def _execute_capability(
     user_id: str,
     conversation_id: str,
     call: ToolCall,
+    message_id: str | None = None,
 ):
     """Route one tool call through the trust spine.
 
@@ -239,6 +241,7 @@ async def _execute_capability(
             conversation_id=conversation_id,
             capability=capability,
             params=params,
+            message_id=message_id,
         )
         return outcome, None
     except Exception as exc:
@@ -349,7 +352,7 @@ async def stream_turn(
     conversation = await get_or_create_active(db, user_id)
     # The image rides on the persisted user message (#147): it renders in the
     # transcript and `_to_chat_messages` re-attaches it to the model payload.
-    await append_message(
+    user_message = await append_message(
         db,
         conversation.id,
         "user",
@@ -360,7 +363,8 @@ async def stream_turn(
 
     history = await list_messages(db, conversation.id)
     chat_messages = _to_chat_messages(history)
-    system_prompt = _system_prompt_for(await local_now(db, user_id))
+    now_local = await local_now(db, user_id)
+    system_prompt = _system_prompt_for(now_local)
     # Route the turn to the Capability namespaces the message is about and expose
     # only their tools, so the active tool set stays small as the catalog grows.
     decision = router.route(message, registry)
@@ -368,6 +372,7 @@ async def stream_turn(
 
     claim_correction = ClaimCorrection()
     limitations = LimitationCapture()
+    commitment_capture = CommitmentCapture()
     views = ViewDedup()
     text_parts: list[str] = []
     applied_actions: list[AssistantAction] = []
@@ -417,6 +422,7 @@ async def stream_turn(
                     user_id,
                     conversation.id,
                     call,
+                    message_id=user_message.id,
                 )
                 if error is not None:
                     if registry.resolve_tool(call.name) is None:
@@ -433,6 +439,11 @@ async def stream_turn(
                         }
                     )
                     continue
+
+                if call.name == "coaching.commit":
+                    # The model stored the promise itself; the turn policy must
+                    # never add a second one for the same message.
+                    commitment_capture.record_explicit_commit()
 
                 if outcome.outcome is trust.TrustOutcome.noop:
                     # Nothing matched, so there is no confirmation to show; the
@@ -489,6 +500,18 @@ async def stream_turn(
         logger.exception("Assistant turn failed user=%s", user_id)
         yield AssistantEvent("error", text="Sorry, something went wrong. Please try again.")
         return
+
+    try:
+        await commitment_capture.capture_if_needed(
+            db,
+            user_id,
+            message_id=user_message.id,
+            text=message,
+            today=now_local.date(),
+        )
+    except Exception:
+        # Capture is a side effect; a failure must never cost the user's reply.
+        logger.exception("Commitment capture failed user=%s", user_id)
 
     assistant_message = await persist_turn(
         db, conversation.id, text_parts, views.references, applied_actions

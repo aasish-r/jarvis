@@ -14,6 +14,7 @@ offer a one-click undo (ADR-0001, ADR-0002). `planner.delete_slot` is
 destructive and stages a `PendingAction` for confirmation.
 """
 
+import logging
 from datetime import UTC, datetime
 from datetime import date as date_type
 from typing import Any, Literal
@@ -35,6 +36,7 @@ from app.ai.llm import LiteLLMClient
 from app.ai.serialization import jsonable, restore_input_model, snapshot
 from app.config import settings
 from app.core.time import user_tz
+from app.domains.coaching import commitments as commitments_service
 from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.models import SessionFeedback, TimeBlock
@@ -58,6 +60,8 @@ from app.domains.planner.service import (
     update_session_feedback,
     update_slot,
 )
+
+logger = logging.getLogger(__name__)
 
 PLAN_DAY_COMPONENT_ID = "planner.dayPlan"
 SESSION_RESOLUTION_COMPONENT_ID = "planner.sessionResolution"
@@ -426,6 +430,20 @@ class CreateSlotInput(BaseModel):
 async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) -> CapabilityResult:
     block = await create_slot(context.db, context.user_id, params.model_dump())
     day = await _local_day(context, block)
+    if block.series_id:
+        # A recurring slot series created in planning is a promise (I1: the
+        # capture lives here in the capability layer, never in planner).
+        try:
+            await commitments_service.capture_from_series(
+                context.db,
+                context.user_id,
+                series_id=block.series_id,
+                what=block.title or block.block_type,
+                due_at=day,
+                source_message_id=context.message_id,
+            )
+        except Exception:
+            logger.exception("Could not capture commitment for series=%s", block.series_id)
     return CapabilityResult(
         output=_slot_output(block),
         views=[day_calendar_view(day)],
@@ -754,6 +772,12 @@ async def _run_complete_slot(
 ) -> CapabilityResult:
     block = await _load_slot(context, params.block_id)
     result = await complete_slot(context.db, context.user_id, block)
+    try:
+        await commitments_service.resolve_from_ref(
+            context.db, context.user_id, ref_type="slot", ref_id=result.slot.id
+        )
+    except Exception:
+        logger.exception("Could not resolve commitment for slot=%s", result.slot.id)
     output = CompletionOut(
         slot=TimeBlockOut.model_validate(result.slot),
         summary=result.summary,

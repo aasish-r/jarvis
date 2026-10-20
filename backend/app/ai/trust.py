@@ -97,13 +97,16 @@ async def run_capability(
     conversation_id: str | None,
     capability: Capability,
     params,
+    message_id: str | None = None,
 ) -> CapabilityResult:
     """Run a Capability, bypassing the trust gate, and audit if it mutates.
 
     Used for approved destructive actions and undos, where the user's explicit
     click *is* the confirmation.
     """
-    context = CapabilityContext(db=db, user_id=user_id, today=await today(db, user_id))
+    context = CapabilityContext(
+        db=db, user_id=user_id, today=await today(db, user_id), message_id=message_id
+    )
     result = await capability.run(context, params)
     if capability.output_schema is not None:
         validated = capability.output_schema.model_validate(result.output)
@@ -127,13 +130,16 @@ async def execute(
     conversation_id: str | None,
     capability: Capability,
     params,
+    message_id: str | None = None,
 ) -> TrustResult:
     """Route one Capability invocation through its permission scope."""
     if capability.permission_scope is PermissionScope.destructive:
         summary: str
         items: list[ConfirmationItem] = []
         if capability.preview is not None:
-            context = CapabilityContext(db=db, user_id=user_id, today=await today(db, user_id))
+            context = CapabilityContext(
+                db=db, user_id=user_id, today=await today(db, user_id), message_id=message_id
+            )
             preview = await capability.preview(context, params)
             if not preview.stage:
                 # The predicate matched nothing: report it rather than staging a
@@ -161,6 +167,7 @@ async def execute(
         conversation_id=conversation_id,
         capability=capability,
         params=params,
+        message_id=message_id,
     )
     action = None
     if capability.permission_scope is PermissionScope.write and result.undo is not None:
