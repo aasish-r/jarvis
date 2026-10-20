@@ -399,7 +399,19 @@ def narration_prompt(
     return system, user
 
 
-def daily_reflection_prompt(user_name: str, push_level: int, day_data: dict) -> tuple[str, str]:
+def daily_reflection_prompt(
+    user_name: str,
+    push_level: int,
+    day_data: dict,
+    digest_items: list[dict] | None = None,
+) -> tuple[str, str]:
+    """The coach's end-of-day summary prompt, including the day's digest.
+
+    ``digest_items`` is the coach-selected, already-worded observation list
+    (#186). The prompt may reference at most these items; it must not turn a
+    number in ``day_data`` into a new observation, and it never attributes a
+    promise the user did not make.
+    """
     system = (
         f"{WITNESS_FRAMING}\n\n"
         f"Write an end-of-day reflection for {user_name}. Push level: {push_level}/5.\n\n"
@@ -407,12 +419,25 @@ def daily_reflection_prompt(user_name: str, push_level: int, day_data: dict) -> 
         "Return JSON with:\n"
         "- narrative: 2-4 sentences about the day's data, using effort language and no diagnosis\n"
         "- reflection_question: one gentle question for tomorrow\n\n"
+        "The coach's `digest_items` are the observations it already noticed today, each "
+        "with the question it is asking. The narrative may reference at most those items "
+        "and must never invent an observation of its own, add a pattern they do not "
+        "state, or introduce a new number. If the list is empty, do not manufacture an "
+        "observation from the day's data. Never write 'you promised' or say the user "
+        "promised anything; a promise is only mentioned when it is one of the supplied "
+        "digest items.\n\n"
         "If a `wellbeing` block is present, `digital_entertainment_minutes` means time on "
         "social and entertainment sites or apps. `digital_distraction_minutes` means the "
         "portion overlapping planned focus or task blocks. Use those exact meanings; do not "
         "call either metric focused time or physical activity. Witness, do not warn."
     )
-    return system, f"Day's data:\n{json.dumps(day_data, indent=2, default=str)}"
+    user = f"Day's data:\n{json.dumps(day_data, indent=2, default=str)}"
+    if digest_items:
+        user += (
+            "\n\nCoach digest (the only observations you may reference):\n"
+            f"{json.dumps(digest_items, indent=2, default=str)}"
+        )
+    return system, user
 
 
 def monthly_reflection_prompt(
