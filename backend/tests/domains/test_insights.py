@@ -91,3 +91,49 @@ async def test_empty_backlog_returns_no_insights(client, auth_headers):
     res = await client.get(f"/api/tasks/insights?week_start={today}", headers=auth_headers)
     assert res.status_code == 200
     assert res.json() == []
+
+
+async def test_completion_velocity_window_uses_local_midnight(db, sample_user):
+    """UTC+05:30 regression (#168): a 00:30 IST completion is inside the last 7 local days.
+
+    2026-06-19 19:00 UTC = 2026-06-20 00:30 IST. The old code compared the UTC
+    ``created_at`` datetime against the local ``date`` 2026-06-20, which dropped
+    this completion from the window.
+    """
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock, patch
+
+    from app.ai.insights import compute_insights
+    from app.domains.tasks.events_models import TaskEvent
+    from app.domains.tasks.models import Task
+
+    sample_user.timezone = "Asia/Kolkata"
+    await db.flush()
+    task = Task(
+        user_id=sample_user.id,
+        title="Ship it",
+        status="scheduled",
+        scheduled_date=date(2026, 6, 25),
+    )
+    db.add(task)
+    await db.flush()
+    db.add(
+        TaskEvent(
+            user_id=sample_user.id,
+            task_id=task.id,
+            from_status="scheduled",
+            to_status="done",
+            created_at=datetime(2026, 6, 19, 19, 0, tzinfo=UTC),
+        )
+    )
+    await db.flush()
+
+    with patch(
+        "app.ai.insights.today_helper",
+        new=AsyncMock(return_value=date(2026, 6, 27)),
+    ):
+        insights = await compute_insights(sample_user.id, date(2026, 6, 22), db)
+
+    velocity = [item for item in insights if item.type == "completion_velocity"]
+    assert len(velocity) == 1
+    assert velocity[0].message == "Completed 1 of 1 last 7 days"

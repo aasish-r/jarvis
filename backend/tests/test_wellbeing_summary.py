@@ -113,7 +113,8 @@ async def test_summary_aggregates_across_domains_and_categories(db, sample_user)
 async def test_summary_by_hour_uses_raw_events(db, sample_user):
     device = await _setup(db, sample_user.id)
     d = date(2026, 5, 20)
-    # 9am session — 60s
+    # sample_user is Asia/Kolkata (UTC+05:30): 09:00 UTC = 14:30 IST, 15:00 UTC = 20:30 IST.
+    # 9am UTC session — 60s
     db.add(
         _ev(
             sample_user.id,
@@ -156,10 +157,47 @@ async def test_summary_by_hour_uses_raw_events(db, sample_user):
 
     out = await compute_summary(db, sample_user.id, d, d)
     by_hour = {h["hour"]: h["active_seconds"] for h in out["by_hour"]}
-    assert by_hour[9] == 60
-    assert by_hour[15] == 30
+    assert by_hour[14] == 60
+    assert by_hour[20] == 30
     assert by_hour[0] == 0
     assert sum(by_hour.values()) == 90
+
+
+@pytest.mark.asyncio
+async def test_summary_by_hour_buckets_evening_by_local_hour_for_ist(db, sample_user):
+    """UTC+05:30 regression (#168): an 18:00 IST session is 12:30 UTC.
+
+    The old ``by_hour`` was UTC-indexed, so this session landed in hour 12.
+    """
+    sample_user.timezone = "Asia/Kolkata"
+    await db.flush()
+    device = await _setup(db, sample_user.id)
+    d = date(2026, 5, 20)
+    db.add(
+        _ev(
+            sample_user.id,
+            device.id,
+            "tab_focused",
+            "x.com",
+            datetime(2026, 5, 20, 12, 30, 0, tzinfo=UTC),  # 18:00 IST
+        )
+    )
+    db.add(
+        _ev(
+            sample_user.id,
+            device.id,
+            "tab_blurred",
+            "x.com",
+            datetime(2026, 5, 20, 12, 31, 0, tzinfo=UTC),  # 18:01 IST
+        )
+    )
+    await db.flush()
+    await recompute_rollups_for_dates(db, sample_user.id, {d})
+
+    out = await compute_summary(db, sample_user.id, d, d)
+    by_hour = {h["hour"]: h["active_seconds"] for h in out["by_hour"]}
+    assert by_hour[18] == 60
+    assert by_hour[12] == 0
 
 
 @pytest.mark.asyncio

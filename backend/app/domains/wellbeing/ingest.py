@@ -17,6 +17,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
+from app.core.time import to_local, user_tz
 from app.domains.wellbeing.models import (
     WellbeingDevice,
     WellbeingEvent,
@@ -98,12 +99,15 @@ async def ingest_events(
 
     Returns ``(counts, dates_touched)`` where:
       * ``counts`` is ``{"accepted": N, "skipped": M}``
-      * ``dates_touched`` is the set of UTC dates covered by accepted events
-        — caller passes this to ``rollups.recompute_rollups_for_dates``.
+      * ``dates_touched`` is the set of **user-local** dates covered by accepted
+        events — caller passes this to ``rollups.recompute_rollups_for_dates``,
+        whose contract is local dates. Stored ``occurred_at`` is UTC, so each
+        instant converts through ``to_local`` before its date is read.
     """
     user_id = device.user_id
     is_android = platform == "android"
     effective_platform = platform or "web"
+    tz = await user_tz(db, user_id)
 
     # Load the appropriate allowlist
     tracked_result = await db.execute(
@@ -171,7 +175,7 @@ async def ingest_events(
                     data=ev.data,
                 )
             )
-            dates_touched.add(occurred_at.date())
+            dates_touched.add(to_local(occurred_at, tz).date())
             accepted += 1
         else:
             # Web path: use domain as tracking key (original behavior)
@@ -200,7 +204,7 @@ async def ingest_events(
                     data=ev.data,
                 )
             )
-            dates_touched.add(occurred_at.date())
+            dates_touched.add(to_local(occurred_at, tz).date())
             accepted += 1
 
     device.last_seen_at = datetime.now(UTC)

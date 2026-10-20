@@ -2,8 +2,9 @@
 
 Reads through the ``wellbeing.service.summary()`` boundary — never imports
 ``wellbeing.models``. Returns a 24-element ``by_hour`` array of active_seconds
-indexed by hour (UTC), defaulting missing hours to 0. The frontend renders a
-sparkline + top-3 chips.
+indexed by the user-local hour (ADR-0008: stored times are UTC, read buckets
+are local), defaulting missing hours to 0. The frontend renders a sparkline +
+top-3 chips.
 """
 
 from __future__ import annotations
