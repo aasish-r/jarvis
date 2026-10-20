@@ -8,6 +8,7 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 - `schemas.py` — `SuggestionResponse`, edit and bulk-action payloads.
 - `service.py` — extraction staging, per-type materializers (`REGISTRY`), approve/dismiss/bulk, goal-nudge generation.
 - `coaching.py` — the coaching bell items (#179): type strings, `parsed_data` builders, creators/dedupe/caps, bell ordering and expiry, deterministic copy.
+- `first_run.py` — lazy first-observation staging (#180): `first_run_pending` and the idempotent `ensure_first_observation`, which composes the coaching detector with `create_coaching_offer` and the one-shot signal-state write.
 - `router.py` — HTTP surface, mounted at `/api/suggestions`.
 
 ## Model and invariants
@@ -17,7 +18,7 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 - **Coaching types (#179)** are ordinary `Suggestion` rows, never notification kinds or a second inbox. Their type-specific fields live in `parsed_data`:
   - `coaching_check_back` — `commitment_id`, `what`, `due_at`, `check_back_at`, `expires_at`, `signal_kind="commitment_due"`, `allowed_outcomes`, computed `one_tap_done`, `delivery="priority_bell"`. Raised by the delivery slice (#183); **opened**, never approved (the Conversation seed route). Dismissing hides it without resolving the commitment.
   - `coaching_candidate` — `quote`, `what`, `source_date`, `signal_kind="journal_candidate"`, `expires_at` (14 days). Approving creates one journal-origin commitment through `coaching.create_commitment` (provenance: source id/quote/date); dismissing discards it. Created by #181's journal mining via `coaching.create_coaching_candidate`.
-  - `coaching_offer` — `signal_kind`, optional `ref_type`/`ref_id`, `what`, `proposal`, `expires_at` (7 days). Approving seeds the planner conversation with the coach's wording; dismissing discards it. Created by detectors via `coaching.create_coaching_offer`.
+  - `coaching_offer` — `signal_kind`, optional `ref_type`/`ref_id`, `what`, `proposal`, `expires_at` (7 days). Approving seeds the planner conversation with the coach's wording; dismissing discards it. Created by detectors via `coaching.create_coaching_offer`; #180's first observation is a ref-less `coaching_offer` with `signal_kind="first_observation"`.
 - `confidence >= AUTO_MATERIALIZE_CONFIDENCE` (0.70) with a single resolved target auto-commits; otherwise the item is staged as `pending`.
 - `input_source_id` links back to the originating `input_sources` row; `goal_id` links a goal where relevant.
 - Orphan `goal_progress` suggestions (no goal) are demoted to `type="event"` with `event_type="reflection"`.
@@ -25,7 +26,7 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 
 ## Endpoints (`/api/suggestions`)
 
-- `GET ""`, `GET /count` — pending list and badge count. The list is returned in bell order: `coaching_check_back` → `coaching_candidate` → `coaching_offer` → every other suggestion (newest first within a rank); expired coaching items are hidden from both list and count (server-side expiry, no writes on read).
+- `GET ""`, `GET /count` — pending list and badge count. The list is returned in bell order: `coaching_check_back` → `coaching_candidate` → `coaching_offer` → every other suggestion (newest first within a rank); expired coaching items are hidden from both list and count (server-side expiry, no writes on read, except the one-time first-observation evaluation described below).
 - `GET /planning`, `PATCH /{id}/planning` — journal-scoped `task_update` / `tomorrow_candidate` suggestions for day planning.
 - `PATCH /{id}` — reparse free text through the extraction engine; health-issue types are rejected.
 - `POST /{id}/approve` — materialize into the owning domain (409 if already resolved, 400 on invalid data; a `coaching_check_back` returns `409 {"error":"opened_not_approved"}`).
@@ -47,6 +48,7 @@ delegates back to `approve_suggestion` / `dismiss_suggestion` here.
 - Materializers delegate to owning-domain services and emit that domain's Effects; suggestion writes emit the `suggestions` Effect. The `task` materializer routes through the tasks domain's `apply_task_action` create seam, so the dispatcher owns the status default and the done-stamp rather than restating them here.
 - `generate_goal_nudges` creates `goal_nudge` suggestions for inactive goals and active goals with no recent `GoalProgress`; approval can re-activate a goal, which also declares the `goals` Effect. It is unprompted coach contact, so it is gated by the user's global push level (#170): below `Initiation.GOAL_NUDGE` (level 4) it returns early and stages nothing, and the composer is told the user's real level.
 - Coaching creators are the only path that creates coaching rows; they write the `suggestions` Effect, never commitment signal state (the raise/ignore bookkeeping is #183), and never create a `Notification`. Caps: at most 5 pending coaching items overall (no queue/eviction — a creator returns `None` past the cap), one pending check-back per commitment, candidate dedupe on `(journal source, quote)`, offer dedupe on `(signal_kind, ref_type, ref_id)`.
+- **First run (#180):** `GET /api/suggestions`, `GET /api/suggestions/count` and `GET /api/conversation` evaluate `ensure_first_observation` *before* the pending read. If the user has never received a coach-initiated item (no raised coaching signal state, no coaching suggestion of any type) and the coaching detector finds a grounded planner observation, it stages exactly one `coaching_offer` (`signal_kind="first_observation"`) and marks the raise; the route commits and returns the item. No grounded observation/consent off/push level 1 ⇒ nothing is written and the bell is empty. The observation wins before ordinary coaching deliveries because it is created first in that evaluation path. This is the only write a bell read can perform, and it happens at most once per user.
 - The check-back seed route is `POST /api/conversation/coaching/check-backs/{id}/seed` (conversation domain); it persists the question and leaves the suggestion pending. The `check_back` metadata block and message-metadata column are #183/M6.
 - `tomorrow_candidate` approval materializes nothing — it keeps the reviewed preference on the Journal suggestion for the planner to read.
 
@@ -57,5 +59,5 @@ delegates back to `approve_suggestion` / `dismiss_suggestion` here.
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_suggestions.py`, `test_coaching_suggestions.py`, `test_task_action_materializer.py`; `backend/tests/test_suggestion_judge.py`, `test_goal_nudges.py`, `test_goal_nudge_composer.py`, `test_push_level.py`. The device-token bell read/resolve lives in `backend/tests/test_conversation.py` (it exercises this domain through the Conversation route).
+- Backend: `backend/tests/domains/test_suggestions.py`, `test_coaching_suggestions.py`, `test_first_run_bell.py`, `test_task_action_materializer.py`; `backend/tests/test_suggestion_judge.py`, `test_goal_nudges.py`, `test_goal_nudge_composer.py`, `test_push_level.py`. The device-token bell read/resolve lives in `backend/tests/test_conversation.py` (it exercises this domain through the Conversation route).
 - Frontend: `frontend/src/__tests__/SuggestionReviewModal.test.tsx`, `BellCard.test.tsx`, `components/BellDropdown.test.tsx`, `components/HealthSuggestionCard.test.tsx`, `hooks/useApproveSuggestion.test.tsx`; coaching card ordering/labels/seed-navigation are covered in `BellDropdown.test.tsx`.
