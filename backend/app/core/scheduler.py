@@ -120,7 +120,12 @@ async def _scheduled_reflections_job(now: datetime | None = None) -> None:
                 await extract_journal_for_user(user_id, local_now.date())
                 # Mining runs after extraction and per user-local day, so a
                 # server-time cron never decides which journal day is due (#181).
-                await mine_journal_for_user(user_id)
+                # It is isolated: a mining failure must not cost the user their
+                # next-day reminder.
+                try:
+                    await mine_journal_for_user(user_id)
+                except Exception:
+                    logger.exception("Journal mining step failed user=%s", user_id)
                 await create_next_day_reminder_for_user(
                     user_id, local_now.date() + timedelta(days=1)
                 )
