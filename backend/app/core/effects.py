@@ -24,10 +24,12 @@ class EffectResource(enum.StrEnum):
     The values are the wire tokens: ``resource`` on its own, or the
     ``resource`` half of a ``resource:identity`` token. ``comments``,
     ``events``, ``profiles`` and ``sleep`` were added by the Phase 1 sweep
-    (ADR-0007 amendment) for writes that previously declared nothing.
+    (ADR-0007 amendment) for writes that previously declared nothing;
+    ``coaching`` was added with the coaching signal framework (#173).
     """
 
     comments = "comments"
+    coaching = "coaching"
     day_plan = "dayPlan"
     events = "events"
     fitness = "fitness"
