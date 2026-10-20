@@ -74,9 +74,38 @@ class FreeDayResponse(BaseModel):
     declared_minutes: int
     busy_minutes: int
     free: list[FreeBlockResponse]
+    # The exception kind covering this day, if any (#196). Optional so the
+    # response shape stays backward compatible.
+    exception: str | None = None
 
 
 class FreeBlocksResponse(BaseModel):
     timezone: str
     min_block_minutes: int
     days: list[FreeDayResponse]
+
+
+class TimetableExceptionIn(BaseModel):
+    """One dated range where the declared structure does not apply."""
+
+    starts_on: date
+    ends_on: date
+    kind: Literal["holiday", "travel", "sick", "other"]
+    note: str | None = None
+
+
+class TimetableExceptionPatch(BaseModel):
+    """A partial edit; only the submitted fields change."""
+
+    starts_on: date | None = None
+    ends_on: date | None = None
+    kind: Literal["holiday", "travel", "sick", "other"] | None = None
+    note: str | None = None
+
+
+class TimetableExceptionOut(BaseModel):
+    id: str
+    starts_on: date
+    ends_on: date
+    kind: str
+    note: str | None = None

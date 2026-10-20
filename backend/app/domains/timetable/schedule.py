@@ -40,6 +40,12 @@ MAX_WINDOWS = 64
 DEFAULT_FREE_DAYS = 7
 MAX_FREE_DAYS = 31
 
+# A timetable exception is a dated range, not a second timetable: two months is
+# the longest honest "my week looks different" claim, and anything longer should
+# be a correction of the structure itself (#196).
+EXCEPTION_KINDS: tuple[str, ...] = ("holiday", "travel", "sick", "other")
+MAX_EXCEPTION_DAYS = 60
+
 # Any Monday works for overlap validation: only the weekday cycle matters.
 _REFERENCE_MONDAY = date(2026, 1, 5)
 
@@ -172,6 +178,39 @@ def _minute_intervals_on_day(
     return intervals
 
 
+# --- Exceptions --------------------------------------------------------------
+
+
+def exception_days(starts_on: date, ends_on: date) -> int:
+    """Inclusive length of an exception range (a one-day exception is 1)."""
+    return (ends_on - starts_on).days + 1
+
+
+def validate_exception_range(starts_on: date, ends_on: date, kind: str) -> None:
+    """Reject an exception a user could not have meant.
+
+    Inclusive dates mean ``ends_on == starts_on`` is a single day; a backwards
+    range and a range longer than ``MAX_EXCEPTION_DAYS`` are refused rather than
+    silently normalized, because the user should see what they asked for.
+    """
+    if kind not in EXCEPTION_KINDS:
+        raise ValueError(f"unknown exception kind {kind!r}")
+    if ends_on < starts_on:
+        raise ValueError("exception ends_on must not be before starts_on")
+    if exception_days(starts_on, ends_on) > MAX_EXCEPTION_DAYS:
+        raise ValueError(
+            f"a timetable exception may span at most {MAX_EXCEPTION_DAYS} days; "
+            "change the timetable itself for a longer period"
+        )
+
+
+def ranges_overlap(
+    first_start: date, first_end: date, second_start: date, second_end: date
+) -> bool:
+    """True when two inclusive date ranges share at least one day."""
+    return first_start <= second_end and second_start <= first_end
+
+
 # --- Concrete intervals ------------------------------------------------------
 
 
@@ -273,6 +312,8 @@ def weekday_summary(mask: str) -> str:
 __all__ = [
     "ALL_WEEKDAYS_MASK",
     "DEFAULT_FREE_DAYS",
+    "EXCEPTION_KINDS",
+    "MAX_EXCEPTION_DAYS",
     "MAX_FREE_DAYS",
     "MAX_WINDOWS",
     "MIN_FREE_BLOCK_MINUTES",
@@ -286,12 +327,15 @@ __all__ = [
     "WindowSource",
     "WindowSpec",
     "declared_busy_intervals",
+    "exception_days",
     "free_intervals",
     "local_day_bounds_utc",
     "mask_covers",
     "mask_from_weekdays",
     "mask_is_valid",
     "merge_intervals",
+    "ranges_overlap",
+    "validate_exception_range",
     "validate_windows",
     "weekday_label",
     "weekday_summary",
