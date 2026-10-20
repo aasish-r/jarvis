@@ -41,11 +41,17 @@ async def list_user_timezones() -> list[tuple[str, str, str]]:
 
 
 async def generate_daily_for_user(user_id: str, local_date: date, user_name: str) -> None:
+    """Generate the day's summary with the coach's digest attached (#185/#186).
+
+    The orchestration lives in ``app.ai`` because the digest is a coaching read
+    and the reflection is a persistence record: neither domain may import the
+    other, and this seam composes them without a cycle.
+    """
+    from app.ai.coaching_digest import generate_daily_with_digest
     from app.core.db import async_session
-    from app.domains.daily_reflections.service import generate_if_missing
 
     async with async_session() as db:
-        await generate_if_missing(db, user_id, local_date, user_name)
+        await generate_daily_with_digest(db, user_id, local_date, user_name)
         await db.commit()
 
 
