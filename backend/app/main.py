@@ -40,6 +40,7 @@ from app.domains.settings.router import router as settings_router
 from app.domains.sleep.router import router as sleep_router
 from app.domains.suggestions.router import router as suggestions_router
 from app.domains.tasks.router import router as tasks_router
+from app.domains.timetable.router import router as timetable_router
 from app.domains.weekly_summaries.router import router as weekly_summary_router
 from app.domains.wellbeing.router import router as wellbeing_router
 from app.widgets.router import router as widgets_router
@@ -92,6 +93,7 @@ app.include_router(weekly_summary_router)
 app.include_router(widgets_router)
 app.include_router(planner_router)
 app.include_router(progress_router)
+app.include_router(timetable_router)
 app.include_router(wellbeing_router)
 app.include_router(gcal_router)
 app.include_router(gcal_oauth_router)

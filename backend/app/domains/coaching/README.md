@@ -5,14 +5,18 @@ computed deterministically from data the user already records; the coach decides
 how to say it, never whether it is true. This domain owns the signal framework:
 the value type, the one-signal-per-turn selection rule, the per-signal state row
 that stops the coach repeating itself, and the declared per-domain read tuple.
-It is a **leaf domain**: nothing here imports another domain's service, and no
-other domain imports coaching.
+Detectors live in the owning domain; `reads.py` registers a thin adapter and is
+the only place this domain imports another domain's read (the edge runs
+`coaching -> owning domain`; no domain imports coaching, so the graph stays
+acyclic).
 
 **Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
-delivery policy). `SIGNAL_READS` is empty by design; the commitment object and
-its two model-callable Capabilities (`coaching.commit`, `coaching.resolve`, both
+delivery policy) plus the first real detector (#195's declared-vs-inferred
+timetable gap read on `SIGNAL_READS`). The commitment object and its two
+model-callable Capabilities (`coaching.commit`, `coaching.resolve`, both
 `always_available`) ship in #176. No route, frontend, bell item, notification or
-prompt is wired; delivery surfaces are #179/#183/#186.
+prompt is wired; delivery surfaces are #179/#183/#186. The remaining detectors
+land with #178/#181/#197/#198 and append to the tuple.
 
 ## Files
 
@@ -21,8 +25,9 @@ prompt is wired; delivery surfaces are #179/#183/#186.
   `ref_type`/`ref_id`), the fixed priority families and the proposed cooldowns.
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
-- `reads.py` — `SignalRead` type alias and `SIGNAL_READS: tuple[SignalRead, ...]`,
-  the explicit extension point (no registry).
+- `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
+  (the explicit extension point, no registry), and the `timetable_gap_read`
+  adapter registered in #195.
 - `service.py` — `select_signal`, `record_signal_raised`,
   `record_signal_outcome`.
 - `delivery.py` — delivery policy (#177): `DeliveryTier` (`instant | digest |
