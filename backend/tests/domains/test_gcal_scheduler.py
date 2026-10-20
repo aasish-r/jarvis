@@ -82,6 +82,7 @@ async def test_reflection_job_generates_daily_and_weekly_only_at_sunday_2200(mon
 @pytest.mark.asyncio
 async def test_reflection_job_extracts_current_journal_and_reminds_at_2300(monkeypatch):
     extract = AsyncMock()
+    mine = AsyncMock()
     reminder = AsyncMock()
     monkeypatch.setattr(
         scheduler_module,
@@ -89,6 +90,7 @@ async def test_reflection_job_extracts_current_journal_and_reminds_at_2300(monke
         AsyncMock(return_value=[("ist", "Isha", "Asia/Kolkata")]),
     )
     monkeypatch.setattr(scheduler_module, "extract_journal_for_user", extract, raising=False)
+    monkeypatch.setattr(scheduler_module, "mine_journal_for_user", mine, raising=False)
     monkeypatch.setattr(
         scheduler_module, "create_next_day_reminder_for_user", reminder, raising=False
     )
@@ -96,6 +98,31 @@ async def test_reflection_job_extracts_current_journal_and_reminds_at_2300(monke
     await _scheduled_reflections_job(now=datetime(2026, 8, 1, 17, 30, tzinfo=UTC))
 
     extract.assert_awaited_once_with("ist", date(2026, 8, 1))
+    mine.assert_awaited_once_with("ist")
+    reminder.assert_awaited_once_with("ist", date(2026, 8, 2))
+
+
+@pytest.mark.asyncio
+async def test_a_mining_failure_does_not_cost_the_next_day_reminder(monkeypatch):
+    reminder = AsyncMock()
+    monkeypatch.setattr(
+        scheduler_module,
+        "list_user_timezones",
+        AsyncMock(return_value=[("ist", "Isha", "Asia/Kolkata")]),
+    )
+    monkeypatch.setattr(scheduler_module, "extract_journal_for_user", AsyncMock(), raising=False)
+    monkeypatch.setattr(
+        scheduler_module,
+        "mine_journal_for_user",
+        AsyncMock(side_effect=RuntimeError("mining down")),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        scheduler_module, "create_next_day_reminder_for_user", reminder, raising=False
+    )
+
+    await _scheduled_reflections_job(now=datetime(2026, 8, 1, 17, 30, tzinfo=UTC))
+
     reminder.assert_awaited_once_with("ist", date(2026, 8, 2))
 
 
