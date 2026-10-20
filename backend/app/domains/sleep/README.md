@@ -52,4 +52,4 @@ The inference read seam has **no HTTP route** in wave 1: the coach (#198) and th
 - `backend/tests/domains/test_sleep.py`
 - `backend/tests/domains/test_sleep_inference.py` — pure night bucketing, HC/phone derivation, priority, confidence, gating, manual override, usual window.
 - `backend/tests/domains/test_sleep_evidence.py` — receiver persistence/backward compatibility/validation/retention and the read seam.
-- Migration: M4 (held until the Lead confirms the Alembic head) creates the three evidence tables; no `alembic/versions` file lands with this feature branch.
+- Migration M4 `2026_10_20_sleep_evidence` (chained on `2026_10_20_coaching_signal_state`) creates the three evidence tables; verified up/down on a scratch DB.
