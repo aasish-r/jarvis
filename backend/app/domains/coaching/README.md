@@ -21,8 +21,10 @@ two model-callable Capabilities (`coaching.commit`, `coaching.resolve`, both
 `always_available`) ship in #176. The first coaching contact ships in #180: a
 grounded planner observation staged as a bell `coaching_offer` by the
 suggestions domain. The day loop ships in #182: dispositions with reasons, the
-plan-vs-actual read and three routing-scoped Capabilities. Delivery surfaces for
-signals are #179/#183/#186; the remaining detectors land with #181/#197/#198.
+plan-vs-actual read and three routing-scoped Capabilities, plus #199's
+server-composed day line and its `GET /api/coaching/day-line` route. Delivery
+surfaces for signals are #179/#183/#186; the remaining detectors land with
+#181/#197/#198.
 
 ## Files
 
@@ -56,6 +58,10 @@ signals are #179/#183/#186; the remaining detectors land with #181/#197/#198.
   `DayItem` / `PlanVsActual` value types.
 - `day_loop.py` — the `day_unclosed` detector (#182): yesterday's unresolved
   count, gated by consent and the reflection push class.
+- `day_line.py` — the server-composed day line (#199): one quiet sentence, or
+  `None` at zero.
+- `router.py` — `GET /api/coaching/day-line` (#199). The digest route belongs to
+  its own lane.
 - `models.py` — `CoachingSignalState` and `Commitment`.
 - `commitments.py` — the commitment service: `create_commitment` (deduped),
   `capture_from_series`, `capture_from_task`, `resolve_commitment`,
@@ -190,6 +196,11 @@ not a resolution. The day loop is the explicit negotiation on top of it:
 - **The sweep never dispositions.** Unfinished items stay unresolved until the
   user says what happened.
 
+The day-line read (#199) composes one quiet sentence from today's resolutions
+and the timetable's largest free window ("2 done · 1 moved · free 15:00–17:00").
+It is not a signal and not the digest: no question, no advice, no signal-state
+write, and it hides entirely when there is nothing true to say.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does
@@ -219,6 +230,8 @@ not a resolution. The day loop is the explicit negotiation on top of it:
 - `backend/tests/domains/test_coaching_day_loop.py` (dispositions, owner scoping,
   reasons, the eight-value enum, the owning-service writes, the sweep writing no
   disposition, plan-vs-actual arithmetic, the day-loop signal gates).
+- `backend/tests/domains/test_coaching_day_line.py` (counts, free window, hide at
+  zero, no question, the route).
 - `backend/tests/test_capabilities_coaching_day.py` (`coaching.review_day`,
   `coaching.disposition`, `coaching.plan_vs_actual`, routing, the view entry,
   `context.today`).
