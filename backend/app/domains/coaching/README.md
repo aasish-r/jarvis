@@ -50,7 +50,7 @@ no prompt are wired here. The remaining detectors land with #181/#197/#198.
 - `first_run.py` — the first-observation detector (#180): planner plan fidelity
   over the seven completed user-local days, with the consent/push gates, the
   evidence-bearing deterministic wording and the one-shot signal kind.
-- `check_backs.py` — check-back delivery (#183): `stage_due_check_backs` raises
+- Check-back staging lives in `suggestions/check_backs.py` (#183): `stage_due_check_backs` raises
   the user's one due check-back for the local day and marks the signal raised;
   `stage_due_check_backs_for_all_users` is the hourly job body.
 - `delivery_models.py` — `CoachingDeliveryEvent` and `record_delivery_event`: the
@@ -160,7 +160,7 @@ choose or promote one.
 ## Check-back delivery (#183)
 
 Ruling 20: a due promise waits in the bell and seeds a conversation only when
-the user opens it. `check_backs.stage_due_check_backs(db, user_id, *, today=None)
+the user opens it. `suggestions.check_backs.stage_due_check_backs(db, user_id, *, today=None)
 -> Suggestion | None` is the whole staging rule:
 
 1. **Due, open, unresolved.** `commitments.due_commitments` orders candidates by
@@ -195,7 +195,7 @@ overwritten as the row resolves. One row per fact:
 
 | Event | Written by | Meaning |
 | --- | --- | --- |
-| `sent` | `check_backs.stage_due_check_backs` | the check-back was staged |
+| `sent` | `suggestions.check_backs.stage_due_check_backs` | the check-back was staged |
 | `opened` | `POST /api/conversation/coaching/check-backs/{id}/seed` | the user opened it; the question was appended to the conversation |
 | `answered` | `commitments.resolve_commitment` | the promise was resolved (kept/moved/dropped) |
 | `changed` | `commitments.resolve_commitment` | the answer moved or dropped the plan |
