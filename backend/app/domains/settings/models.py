@@ -6,6 +6,7 @@ from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base, TimestampMixin
+from app.domains.settings.consent import DEFAULT_COACH_SOURCES
 
 
 class UserSettings(Base, TimestampMixin):
@@ -21,4 +22,7 @@ class UserSettings(Base, TimestampMixin):
     )
     rail_collapsed_by_page: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     show_planner_setup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    coach_sources: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=lambda: dict(DEFAULT_COACH_SOURCES)
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

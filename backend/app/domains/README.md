@@ -33,7 +33,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [planner](./planner/README.md) | The day plan: scheduled slots, recurring slot series, focus sessions, and session feedback. |
 | [profiles](./profiles/README.md) | The user's body/profile facts (sex at birth, birth year, height, primary goal, weekly cheat limits) used to compute fitness targets. |
 | [progress](./progress/README.md) | Read-only aggregation for the Progress page's Transformation Calendar, cross-reading other domains and writing nothing. |
-| [settings](./settings/README.md) | Per-user preferences: push level, enabled Widgets, and planner setup. |
+| [settings](./settings/README.md) | Per-user preferences: push level, coach consent, enabled Widgets, and planner setup. |
 | [sleep](./sleep/README.md) | Sleep logs: bed/wake times, quality score, naps, and notes. |
 | [suggestions](./suggestions/README.md) | The review queue ("bell") for AI-extracted items, auto-materialized when confident or held `pending` for the user. |
 | [tasks](./tasks/README.md) | The user's tasks: lifecycle, deferral, ordering, reminders, and the per-task transition log. |
