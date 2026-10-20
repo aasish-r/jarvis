@@ -11,15 +11,27 @@ export interface ConsentSources {
   cycle: boolean;
 }
 
+/** The five optional strategies (#184). Core rules are not settings. */
+export type CoachMethodKey =
+  | "anchor_if_then"
+  | "smallest_step"
+  | "obstacle_contrast"
+  | "coping_plan"
+  | "fresh_start";
+
+export type CoachMethods = Record<CoachMethodKey, boolean>;
+
 export interface UserSettings {
   id: string;
   push_level: number;
   show_planner_setup: boolean;
   coach_sources: ConsentSources;
+  coach_methods: CoachMethods;
 }
 
 export interface UserSettingsUpdate {
   push_level?: number;
   show_planner_setup?: boolean;
   coach_sources?: Partial<ConsentSources>;
+  coach_methods?: Partial<CoachMethods>;
 }

@@ -206,6 +206,28 @@ export const queryKeys = {
     focusOverview: (date: IsoDate, weeks = 2): QueryKey =>
       ["mental", "focus-overview", date, weeks] as const,
   },
+
+  // Coaching reads (#182, #186, #188, #199). Every key carries the day or week
+  // it was computed for, so a stale day can never render as today.
+  coaching: {
+    dayLine: (date?: IsoDate): QueryKey =>
+      date ? (["coaching", "day-line", date] as const) : (["coaching", "day-line"] as const),
+    dayReview: (date?: IsoDate): QueryKey =>
+      date ? (["coaching", "day", date] as const) : (["coaching", "day"] as const),
+    planVsActual: (date?: IsoDate): QueryKey =>
+      date
+        ? (["coaching", "plan-vs-actual", date] as const)
+        : (["coaching", "plan-vs-actual"] as const),
+    digest: (date?: IsoDate): QueryKey =>
+      date ? (["coaching", "digest", date] as const) : (["coaching", "digest"] as const),
+    weeklyReview: (weekStart?: IsoDate): QueryKey =>
+      weekStart
+        ? (["coaching", "review", weekStart] as const)
+        : (["coaching", "review"] as const),
+    deviceToday: (): QueryKey => ["coaching", "device-today"] as const,
+    preferences: (): QueryKey => ["coaching", "preferences"] as const,
+    calibration: (): QueryKey => ["coaching", "calibration"] as const,
+  },
 } as const;
 
 export type QueryKeys = typeof queryKeys;

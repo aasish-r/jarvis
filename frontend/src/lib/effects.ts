@@ -65,6 +65,19 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
   guidelines: () => [queryKeys.guidelines()],
   limitations: () => [queryKeys.limitations()],
   mental: () => [queryKeys.mental.all()],
+  // The coach's own reads. A disposition or digest answer declares `coaching`,
+  // which invalidates the day line, the review and the plan-vs-actual together
+  // so no two surfaces can disagree about the same day.
+  coaching: () => [
+    queryKeys.coaching.dayLine(),
+    queryKeys.coaching.dayReview(),
+    queryKeys.coaching.planVsActual(),
+    queryKeys.coaching.digest(),
+    queryKeys.coaching.weeklyReview(),
+    queryKeys.coaching.deviceToday(),
+    queryKeys.coaching.preferences(),
+    queryKeys.coaching.calibration(),
+  ],
 };
 
 /** Split a comma-separated header value into clean tokens. */
