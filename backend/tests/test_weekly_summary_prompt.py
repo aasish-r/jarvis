@@ -19,6 +19,12 @@ def test_weekly_summary_prompt_contains_reinforcement_guidance():
 def test_weekly_summary_prompt_separates_plans_from_wins():
     system, _ = weekly_summary_prompt("A", 3, [], {}, [])
     assert "Plans are not achievements" in system
-    assert "never fold them into a win" in system
+    assert "never an intention" in system
     assert "outrun what was completed" in system
-    assert "not yet done" in system
+
+
+def test_weekly_summary_prompt_does_not_extract_promises():
+    # #189: promises are a view over commitments, never prompt output.
+    system, _ = weekly_summary_prompt("A", 3, [], {}, [])
+    assert "promises:" not in system
+    assert "future self-commitments" not in system
