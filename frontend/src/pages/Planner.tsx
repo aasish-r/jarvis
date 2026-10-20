@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
+import { DayClose } from "../components/DayClose";
 import { FeedbackModal } from "../components/FeedbackModal";
 import { RecurrenceScopeDialog } from "../components/RecurrenceScopeDialog";
 import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
@@ -329,6 +330,8 @@ export function Planner() {
                 ))}
               </div>
             </div>
+
+            {!loading && !error && <DayClose date={selectedDate} />}
 
             {/* Loading state */}
             {loading && (

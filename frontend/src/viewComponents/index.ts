@@ -13,6 +13,10 @@ import {
 import { NoteListView, type NoteListViewPayload } from "./NoteListView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
 import {
+  PlanVsActualView,
+  type PlanVsActualPayload,
+} from "./PlanVsActualView";
+import {
   SessionResolutionView,
   type SessionResolutionPayload,
 } from "./SessionResolutionView";
@@ -41,6 +45,7 @@ export * from "./WorkspaceView";
 export * from "./WeightTrendView";
 export * from "./DeficitView";
 export * from "./NutritionLogView";
+export * from "./PlanVsActualView";
 export * from "./SessionResolutionView";
 
 export const CONFIRMATION_COMPONENT_ID = "assistant.confirmation";
@@ -217,6 +222,15 @@ function registerDefaultViewComponents(): void {
         label: "Resolve session",
       },
     },
+  });
+  // Read-only on purpose: a disposition is written through the day-close
+  // surface, where the reason picker lives (#182). The Pane shows the honest
+  // numbers and never offers an action it cannot carry a reason for.
+  registerViewComponent<PlanVsActualPayload>({
+    id: "coaching.planVsActual",
+    title: "Plan vs actual",
+    form: "pane",
+    component: PlanVsActualView,
   });
 }
 

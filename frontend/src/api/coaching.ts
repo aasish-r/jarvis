@@ -1,0 +1,129 @@
+import type {
+  CalibrationReadout,
+  CoachingReason,
+  DailyDigest,
+  DayLine,
+  DayReview,
+  DeviceToday,
+  DispositionOutcome,
+  DispositionRefType,
+  DispositionResult,
+  PlanVsActual,
+  WeeklyReviewDraft,
+} from "../types/coaching";
+import api from "./client";
+
+/** Treat "no row yet" as an empty read rather than an error. */
+async function getOrNull<T>(path: string, params?: object): Promise<T | null> {
+  try {
+    const res = await api.get<T>(path, { params });
+    return res.data;
+  } catch (error) {
+    const status = (error as { response?: { status?: number } }).response
+      ?.status;
+    if (status === 404) return null;
+    throw error;
+  }
+}
+
+export async function getDayLine(): Promise<DayLine | null> {
+  return getOrNull<DayLine>("/coaching/day-line");
+}
+
+export async function getDeviceToday(): Promise<DeviceToday | null> {
+  return getOrNull<DeviceToday>("/coaching/device/today");
+}
+
+export async function getDayReview(date?: string): Promise<DayReview | null> {
+  return getOrNull<DayReview>("/coaching/day", date ? { date } : undefined);
+}
+
+export async function getPlanVsActual(
+  date?: string,
+): Promise<PlanVsActual | null> {
+  return getOrNull<PlanVsActual>(
+    "/coaching/plan-vs-actual",
+    date ? { date } : undefined,
+  );
+}
+
+export interface DispositionInput {
+  ref_type: DispositionRefType;
+  ref_id: string;
+  outcome: DispositionOutcome;
+  reason?: CoachingReason;
+  note?: string;
+  /** Makes a retry safe: the server dedupes on it. */
+  client_action_id?: string;
+}
+
+export async function createDisposition(
+  input: DispositionInput,
+): Promise<DispositionResult> {
+  const res = await api.post<DispositionResult>("/coaching/dispositions", input);
+  return res.data;
+}
+
+export async function skipCheckBack(
+  suggestionId: string,
+): Promise<{ skipped: boolean; suppressed_until: string }> {
+  const res = await api.post<{ skipped: boolean; suppressed_until: string }>(
+    `/coaching/check-backs/${suggestionId}/skip`,
+  );
+  return res.data;
+}
+
+export async function getDigest(date?: string): Promise<DailyDigest | null> {
+  return getOrNull<DailyDigest>(
+    "/coaching/digest",
+    date ? { date } : undefined,
+  );
+}
+
+export async function answerDigestItem(
+  itemId: string,
+  outcome: DispositionOutcome,
+  reason?: CoachingReason,
+  note?: string,
+): Promise<void> {
+  await api.post(`/coaching/digest/${itemId}/answer`, {
+    status: outcome,
+    reason,
+    note,
+  });
+}
+
+export async function getWeeklyReview(
+  weekStart?: string,
+): Promise<WeeklyReviewDraft | null> {
+  return getOrNull<WeeklyReviewDraft>(
+    "/coaching/review/current",
+    weekStart ? { week_start: weekStart } : undefined,
+  );
+}
+
+export async function startWeeklyReview(
+  weekStart?: string,
+): Promise<WeeklyReviewDraft> {
+  const res = await api.post<WeeklyReviewDraft>("/coaching/review/start", {
+    week_start: weekStart,
+  });
+  return res.data;
+}
+
+export async function answerWeeklyReview(
+  weekStart: string,
+  step: number,
+  answer: Record<string, unknown>,
+): Promise<WeeklyReviewDraft> {
+  const res = await api.post<WeeklyReviewDraft>("/coaching/review/answer", {
+    week_start: weekStart,
+    step,
+    answer,
+  });
+  return res.data;
+}
+
+export async function getCalibration(): Promise<CalibrationReadout | null> {
+  return getOrNull<CalibrationReadout>("/coaching/calibration");
+}

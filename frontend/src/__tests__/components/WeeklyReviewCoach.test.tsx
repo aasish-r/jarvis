@@ -1,0 +1,144 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { answerMock, startMock, useWeeklyReviewMock } = vi.hoisted(() => ({
+  answerMock: vi.fn(),
+  startMock: vi.fn(),
+  useWeeklyReviewMock: vi.fn(),
+}));
+
+vi.mock("../../hooks/useCoaching", () => ({
+  useWeeklyReview: () => useWeeklyReviewMock(),
+  useWeeklyReviewAnswer: () => ({ mutate: answerMock, isPending: false }),
+  useStartWeeklyReview: () => ({ mutate: startMock, isPending: false }),
+}));
+
+import { WeeklyReviewCoach } from "../../components/WeeklyReviewCoach";
+
+const base = {
+  id: "review-1",
+  week_start: "2026-10-12",
+  week_end: "2026-10-18",
+  as_of: "2026-10-20T09:00:00",
+  numbers: { planned: 9, kept: 6, moved: 2, dropped: 1, open: 0 },
+  pattern: { statement: "Thursday: 2 of the last 3 missed.", sample_size: 3 },
+  change: null,
+  behaviour: null,
+  commitment: null,
+};
+
+describe("WeeklyReviewCoach", () => {
+  beforeEach(() => {
+    answerMock.mockReset();
+    startMock.mockReset();
+    useWeeklyReviewMock.mockReturnValue({ data: null });
+  });
+
+  it("offers to start the review at the weekly moment", () => {
+    render(<WeeklyReviewCoach allowStart />);
+    fireEvent.click(screen.getByRole("button", { name: "Start the review" }));
+    expect(startMock).toHaveBeenCalled();
+  });
+
+  it("stays quiet outside the weekly moment", () => {
+    const { container } = render(<WeeklyReviewCoach />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows counts, never a score", () => {
+    useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 1 } });
+    render(<WeeklyReviewCoach />);
+    expect(screen.getByText("What happened")).toBeInTheDocument();
+    expect(screen.getByText("Kept")).toBeInTheDocument();
+    expect(screen.getByText("These are counts, not a score.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(answerMock).toHaveBeenCalledWith({
+      weekStart: "2026-10-12",
+      step: 1,
+      answer: {},
+    });
+  });
+
+  it("states the pattern with its sample size", () => {
+    useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 2 } });
+    render(<WeeklyReviewCoach />);
+    expect(
+      screen.getByText("Thursday: 2 of the last 3 missed."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("3 occurrences")).toBeInTheDocument();
+  });
+
+  it("requires one change before continuing", () => {
+    useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 3 } });
+    render(<WeeklyReviewCoach />);
+    const continueButton = screen.getByRole("button", { name: "Continue" });
+    expect(continueButton).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Move the run to after coffee" },
+    });
+    expect(continueButton).toBeEnabled();
+    fireEvent.click(continueButton);
+    expect(answerMock).toHaveBeenCalledWith({
+      weekStart: "2026-10-12",
+      step: 3,
+      answer: { change: "Move the run to after coffee" },
+    });
+  });
+
+  it("collects behaviour, anchor, bad-day minimum and if–then", async () => {
+    useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 4 } });
+    render(<WeeklyReviewCoach />);
+    fireEvent.change(screen.getByLabelText("The behaviour"), {
+      target: { value: "Run twice" },
+    });
+    fireEvent.change(screen.getByLabelText("Anchor — when and where"), {
+      target: { value: "After coffee" },
+    });
+    fireEvent.change(screen.getByLabelText("Bad-day minimum"), {
+      target: { value: "Ten minutes" },
+    });
+    fireEvent.change(screen.getByLabelText("If–then"), {
+      target: { value: "If it rains, treadmill" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set the week" }));
+    await waitFor(() =>
+      expect(answerMock).toHaveBeenCalledWith({
+        weekStart: "2026-10-12",
+        step: 4,
+        answer: {
+          text: "Run twice",
+          anchor: "After coffee",
+          bad_day_minimum: "Ten minutes",
+          if_then: "If it rains, treadmill",
+        },
+      }),
+    );
+  });
+
+  it("closes with the behaviour and the promise, and says the coach will ask", () => {
+    useWeeklyReviewMock.mockReturnValue({
+      data: {
+        ...base,
+        step: 5,
+        behaviour: {
+          text: "Run twice",
+          anchor: "After coffee",
+          bad_day_minimum: "Ten minutes",
+          if_then: "it rains, treadmill",
+          series_id: "series-1",
+        },
+        commitment: {
+          id: "c-1",
+          what: "Run twice this week",
+          check_back_at: "2026-10-25",
+        },
+      },
+    });
+    render(<WeeklyReviewCoach />);
+    expect(screen.getByText("Run twice")).toBeInTheDocument();
+    expect(screen.getByText("Promise: Run twice this week")).toBeInTheDocument();
+    expect(
+      screen.getByText("The coach will ask about this next week."),
+    ).toBeInTheDocument();
+  });
+});

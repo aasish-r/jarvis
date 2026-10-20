@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   MemoryRouter,
   Route,
@@ -64,20 +65,26 @@ function NavHarness() {
   );
 }
 
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+
 function renderShell(initialEntry: string) {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <NavHarness />
-      <Routes>
-        <Route
-          path="/"
-          element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-        >
-          <Route index element={<div>Home</div>} />
-          <Route path="goals" element={<div>Goals workspace</div>} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <NavHarness />
+        <Routes>
+          <Route
+            path="/"
+            element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+          >
+            <Route index element={<div>Home</div>} />
+            <Route path="goals" element={<div>Goals workspace</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -89,6 +96,7 @@ describe("AppShell", () => {
 
   it("keeps the Conversation present alongside a workspace route", () => {
     render(
+      <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/learnings"]}>
           <Routes>
             <Route
@@ -98,7 +106,8 @@ describe("AppShell", () => {
               <Route path="learnings" element={<div>Learnings page</div>} />
             </Route>
           </Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     expect(screen.getByText("Learnings page")).toBeInTheDocument();
@@ -109,6 +118,7 @@ describe("AppShell", () => {
 
   it("keeps the Conversation present on nested workspace routes", () => {
     render(
+      <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/health/access"]}>
           <Routes>
             <Route
@@ -121,7 +131,8 @@ describe("AppShell", () => {
               />
             </Route>
           </Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     expect(screen.getByText("Health access page")).toBeInTheDocument();
@@ -154,7 +165,9 @@ describe("AppShell", () => {
       screen.getByTestId("confirmation-card"),
     );
     expect(screen.queryByTestId("view-reference")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Close" }),
+    ).not.toBeInTheDocument();
   });
 
   it("lands on the Workspace collapsed when a module route is deep-linked", () => {

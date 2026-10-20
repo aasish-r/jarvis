@@ -49,6 +49,16 @@ const EXPECTED: Record<string, QueryKey[]> = {
   guidelines: [["guidelines", "active"]],
   limitations: [["limitations", "open"]],
   mental: [["mental"]],
+  coaching: [
+    ["coaching", "day-line"],
+    ["coaching", "day"],
+    ["coaching", "plan-vs-actual"],
+    ["coaching", "digest"],
+    ["coaching", "review"],
+    ["coaching", "device-today"],
+    ["coaching", "preferences"],
+    ["coaching", "calibration"],
+  ],
 };
 
 describe("effect -> query key mapping", () => {

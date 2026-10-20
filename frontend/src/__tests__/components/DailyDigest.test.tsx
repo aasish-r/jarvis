@@ -1,0 +1,90 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mutateMock, useDigestMock } = vi.hoisted(() => ({
+  mutateMock: vi.fn(),
+  useDigestMock: vi.fn(),
+}));
+
+vi.mock("../../hooks/useCoaching", () => ({
+  useDigest: () => useDigestMock(),
+  useDigestAnswer: () => ({ mutate: mutateMock, isPending: false }),
+}));
+
+import { DailyDigest } from "../../components/DailyDigest";
+
+const digest = {
+  date: "2026-10-20",
+  cap: 3,
+  items: [
+    {
+      id: "item-1",
+      kind: "day_unclosed",
+      statement: "3 things from yesterday are still open.",
+      question: "Do you want to close the day?",
+      status: "pending" as const,
+      carried_from: null,
+      answer_reason: null,
+    },
+    {
+      id: "item-2",
+      kind: "missed_reason_mix",
+      statement: "5 of the last 8 misses said work got heavy.",
+      question: "Is the plan sized for this month?",
+      status: "pending" as const,
+      carried_from: "2026-10-19",
+      answer_reason: null,
+    },
+  ],
+};
+
+describe("DailyDigest", () => {
+  beforeEach(() => {
+    mutateMock.mockReset();
+    useDigestMock.mockReturnValue({ data: digest });
+  });
+
+  it("renders at most the server's items with their sample-size wording", () => {
+    render(<DailyDigest date="2026-10-20" />);
+    expect(
+      screen.getByText("3 things from yesterday are still open."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("5 of the last 8 misses said work got heavy."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Carried over from 2026-10-19/)).toBeInTheDocument();
+  });
+
+  it("answers Done in one tap without a reason", () => {
+    render(<DailyDigest date="2026-10-20" />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Done" })[0]);
+    expect(mutateMock).toHaveBeenCalledWith({
+      itemId: "item-1",
+      outcome: "done",
+    });
+  });
+
+  it("asks for a reason before Moved or Dropped", async () => {
+    render(<DailyDigest date="2026-10-20" />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Moved" })[0]);
+    fireEvent.click(await screen.findByRole("radio", { name: /Things changed/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mutateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: "item-1",
+          outcome: "moved",
+          reason: "context-changed",
+        }),
+      ),
+    );
+  });
+
+  it("renders nothing when the digest is empty", () => {
+    useDigestMock.mockReturnValue({
+      data: { date: "2026-10-20", cap: 3, items: [] },
+    });
+    const { container } = render(<DailyDigest date="2026-10-20" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

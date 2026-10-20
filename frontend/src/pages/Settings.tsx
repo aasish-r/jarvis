@@ -1,4 +1,5 @@
 import { ConsentPanel } from "../components/ConsentPanel";
+import { CoachMethodsPanel } from "../components/CoachMethodsPanel";
 import { GoogleCalendarPanel } from "../components/GoogleCalendarPanel";
 import { NotificationsPanel } from "../components/NotificationsPanel";
 import { OAuthCallbackToast } from "../components/OAuthCallbackToast";
@@ -12,6 +13,7 @@ export default function Settings() {
       <h1 className="font-serif text-2xl text-text-primary mb-8">Settings</h1>
       <ProfileForm />
       <ConsentPanel />
+      <CoachMethodsPanel />
       <NotificationsPanel />
       <WellbeingPanel />
       <GoogleCalendarPanel />

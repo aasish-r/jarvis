@@ -2,9 +2,12 @@ import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { DailyReflection } from "../components/DailyReflection";
+import { DailyDigest } from "../components/DailyDigest";
+import { DayLine } from "../components/DayLine";
 import { JournalCalendar } from "../components/JournalCalendar";
 import { MonthlyReflection } from "../components/MonthlyReflection";
 import { WeeklyReflection } from "../components/WeeklyReflection";
+import { WeeklyReviewCoach } from "../components/WeeklyReviewCoach";
 import { getDailyReflection, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummary } from "../api/journal";
 import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
 import { useJournal } from "../hooks/useJournal";
@@ -155,6 +158,9 @@ export function Journal() {
 
   return (
     <div className="max-w-[640px] mx-auto">
+      <div className="mb-4">
+        <DayLine date={selectedDate} />
+      </div>
       <JournalCalendar
         selectedDate={selectedDate}
         weeklyDates={weeklyDates}
@@ -200,9 +206,15 @@ export function Journal() {
       {reflections?.daily && (
         <DailyReflection reflection={reflections.daily} />
       )}
+      <div className="mt-8">
+        <DailyDigest date={selectedDate} />
+      </div>
       {reflections?.weekly && (
         <WeeklyReflection reflection={reflections.weekly} />
       )}
+      <div className="mt-8">
+        <WeeklyReviewCoach allowStart={Boolean(reflections?.weekly)} />
+      </div>
       {reflections?.monthly && (
         <MonthlyReflection reflection={reflections.monthly} />
       )}
