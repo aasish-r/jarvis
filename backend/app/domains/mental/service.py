@@ -1,5 +1,5 @@
 import re
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +8,7 @@ from app.core.cross_domain_reads import YOUTUBE_ANDROID, YOUTUBE_WEB, source_lab
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.owner_scoped import OwnerScopedResource
-from app.core.time import today
+from app.core.time import day_bounds, to_local, today, user_tz
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.models import MentalFitnessLog, MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.mental.schemas import (
@@ -372,6 +372,7 @@ async def list_focus_guideline_evidence(
 
 
 async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict:
+    tz = await user_tz(db, user_id)
     slots, wb, manual_focus_minutes, quality = await _focus_day_data(db, user_id, day)
     focus_summary = _focus_summary_from_data(slots, wb, manual_focus_minutes)
     compliance = wb.get("focus_block_compliance", [])
@@ -388,8 +389,9 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
         blocks.append(
             {
                 "id": slot.id,
-                "start_time": slot.starts_at.strftime("%H:%M"),
-                "end_time": slot.ends_at.strftime("%H:%M"),
+                # Stored block times are UTC; the dashboard renders local clock time.
+                "start_time": to_local(slot.starts_at, tz).strftime("%H:%M"),
+                "end_time": to_local(slot.ends_at, tz).strftime("%H:%M"),
                 "title": slot.title,
                 "planned_minutes": planned,
                 "focused_minutes": max(0, planned - slipped),
@@ -442,24 +444,19 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
     }
 
 
-def _start_of_day(day: date) -> datetime:
-    return datetime.combine(day, time.min, tzinfo=UTC)
-
-
-def _end_exclusive(day: date) -> datetime:
-    return _start_of_day(day) + timedelta(days=1)
-
-
 async def compute_follow_through(
     db: AsyncSession, user_id: str, start: date, end: date
 ) -> FocusFollowThrough:
+    # Window dates are user-local; map them to UTC instants before querying.
+    start_utc, _ = await day_bounds(db, user_id, start)
+    _, end_utc = await day_bounds(db, user_id, end)
     rows = await db.execute(
         select(TimeBlock.status, func.count())
         .where(
             TimeBlock.user_id == user_id,
             TimeBlock.block_type.in_(TREND_BLOCK_TYPES),
-            TimeBlock.starts_at >= _start_of_day(start),
-            TimeBlock.starts_at < _end_exclusive(end),
+            TimeBlock.starts_at >= start_utc,
+            TimeBlock.starts_at < end_utc,
             TimeBlock.status.in_(["done", "missed"]),
         )
         .group_by(TimeBlock.status)
@@ -474,6 +471,9 @@ async def compute_follow_through(
 async def _day_ratings(
     db: AsyncSession, user_id: str, start: date, end: date
 ) -> dict[date, tuple[float | None, float | None]]:
+    start_utc, _ = await day_bounds(db, user_id, start)
+    _, end_utc = await day_bounds(db, user_id, end)
+    tz = await user_tz(db, user_id)
     rows = await db.execute(
         select(
             TimeBlock.starts_at,
@@ -483,15 +483,16 @@ async def _day_ratings(
         .join(TimeBlock, TimeBlock.id == SessionFeedback.time_block_id)
         .where(
             SessionFeedback.user_id == user_id,
-            TimeBlock.starts_at >= _start_of_day(start),
-            TimeBlock.starts_at < _end_exclusive(end),
+            TimeBlock.starts_at >= start_utc,
+            TimeBlock.starts_at < end_utc,
         )
     )
     buckets: dict[date, dict[str, list[int]]] = {}
     for starts_at, focus_rating, work_rating in rows.all():
         if focus_rating is None or work_rating is None:
             continue
-        key = starts_at.date()
+        # A stored block start is UTC; the trend is a local-day chart.
+        key = to_local(starts_at, tz).date()
         bucket = buckets.setdefault(key, {"focus": [], "work": []})
         bucket["focus"].append(int(focus_rating))
         bucket["work"].append(int(work_rating))

@@ -1,24 +1,58 @@
-"""Tests for app.core.time helpers — today() and day_bounds()."""
+"""Tests for app.core.time helpers — today(), day_bounds(), and to_local()."""
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from app.core import time as core_time
 
+IST = ZoneInfo("Asia/Kolkata")
 
-def test_only_the_five_clock_entries_are_public():
-    """ADR-0008: the clock contract exposes today/now/day_bounds/week_bounds/user_tz."""
+
+def test_clock_entries_are_public():
+    """ADR-0008: the clock contract exposes today/now/day_bounds/week_bounds/user_tz/to_local."""
     assert set(core_time.__all__) == {
         "today",
         "now",
         "day_bounds",
         "week_bounds",
         "user_tz",
+        "to_local",
     }
+
+
+def test_to_local_converts_naive_utc_to_ist_wall_clock():
+    # Stored timestamps are UTC; the dialect hands them back naive.
+    stored = datetime(2026, 1, 15, 12, 30)
+    assert core_time.to_local(stored, IST) == datetime(2026, 1, 15, 18, 0, tzinfo=IST)
+    assert core_time.to_local(stored, IST).hour == 18
+    assert core_time.to_local(stored, IST).date() == date(2026, 1, 15)
+
+
+def test_to_local_converts_aware_utc_and_handles_local_day_rollover():
+    stored = datetime(2026, 1, 15, 19, 0, tzinfo=UTC)  # 00:30 IST on Jan 16
+    local = core_time.to_local(stored, IST)
+    assert local.hour == 0
+    assert local.minute == 30
+    assert local.date() == date(2026, 1, 16)
+
+
+def test_to_local_is_identity_for_utc_user():
+    stored = datetime(2026, 1, 15, 19, 0, tzinfo=UTC)
+    assert core_time.to_local(stored, ZoneInfo("UTC")) == stored
+    assert core_time.to_local(stored.replace(tzinfo=None), ZoneInfo("UTC")) == stored
+
+
+def test_to_local_respects_dst_offset():
+    london = ZoneInfo("Europe/London")
+    winter = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)  # GMT, +0
+    summer = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)  # BST, +1
+    assert core_time.to_local(winter, london).hour == 12
+    assert core_time.to_local(summer, london).hour == 13
 
 
 class _FrozenDatetime(datetime):
