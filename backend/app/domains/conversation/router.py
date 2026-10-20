@@ -24,6 +24,8 @@ from app.core.time import today as user_today
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
 from app.domains.coaching import commitments as coaching_commitments
+from app.domains.coaching.delivery_models import record_delivery_event
+from app.domains.coaching.signals import COMMITMENT_DUE_SIGNAL_KIND
 from app.domains.conversation.auth import get_conversation_user
 from app.domains.conversation.models import Conversation
 from app.domains.conversation.schemas import (
@@ -182,6 +184,16 @@ async def seed_coaching_check_back_route(
         content=suggestion.body_text,
         seed_kind=suggestion.type,
         seed_id=suggestion.id,
+    )
+    # Opening is the only conversation write in the check-back loop; it is also
+    # the "opened" half of the sent/opened/answered/changed metric (#183).
+    await record_delivery_event(
+        db,
+        current_user.id,
+        kind=COMMITMENT_DUE_SIGNAL_KIND,
+        event="opened",
+        ref_type="commitment",
+        ref_id=commitment.id,
     )
     await db.commit()
     return InvokeActionResponse(status="executed", message_id=message.id, message=message.content)

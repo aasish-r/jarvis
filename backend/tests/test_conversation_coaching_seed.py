@@ -10,9 +10,11 @@ check-back is opened rather than approved.
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app.core.auth.service import create_token
 from app.domains.coaching import commitments as commitments_service
+from app.domains.coaching.delivery_models import CoachingDeliveryEvent
 from app.domains.conversation.service import get_or_create_active, list_messages
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
@@ -77,6 +79,25 @@ async def test_seed_route_persists_the_question_and_keeps_the_item_pending(clien
 
 def message_id_matches(messages, message_id: str) -> bool:
     return any(message.id == message_id for message in messages)
+
+
+@pytest.mark.asyncio
+async def test_seed_route_instruments_the_open(client, db, sample_user):
+    commitment, suggestion = await _check_back(db, sample_user.id)
+
+    response = await client.post(
+        f"/api/conversation/coaching/check-backs/{suggestion.id}/seed",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    result = await db.execute(
+        select(CoachingDeliveryEvent).where(CoachingDeliveryEvent.user_id == sample_user.id)
+    )
+    events = list(result.scalars().all())
+    assert [(row.kind, row.event, row.ref_type, row.ref_id) for row in events] == [
+        ("commitment_due", "opened", "commitment", commitment.id)
+    ]
 
 
 @pytest.mark.asyncio
