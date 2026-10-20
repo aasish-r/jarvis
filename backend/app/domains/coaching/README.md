@@ -8,10 +8,11 @@ that stops the coach repeating itself, and the declared per-domain read tuple.
 It is a **leaf domain**: nothing here imports another domain's service, and no
 other domain imports coaching.
 
-**Status:** foundations only (#173 framework, #177 delivery policy). No route,
-capability, prompt, bell item, notification or frontend is wired. `SIGNAL_READS`
-is empty by design; the real detectors land with #176/#178/#181/#197/#198 and
-append to it. Delivery surfaces are #179/#183/#186.
+**Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
+delivery policy). `SIGNAL_READS` is empty by design; the commitment object and
+its two model-callable Capabilities (`coaching.commit`, `coaching.resolve`, both
+`always_available`) ship in #176. No route, frontend, bell item, notification or
+prompt is wired; delivery surfaces are #179/#183/#186.
 
 ## Files
 
@@ -27,7 +28,13 @@ append to it. Delivery surfaces are #179/#183/#186.
 - `delivery.py` — delivery policy (#177): `DeliveryTier` (`instant | digest |
   quiet`), `DeliverySurface` (`priority_bell | digest | bell`), the instant
   allowlist, `compute_delivery`/`delivery_for`, and the no-interrupt seam.
-- `models.py` — `CoachingSignalState`.
+- `models.py` — `CoachingSignalState` and `Commitment`.
+- `commitments.py` — the commitment service: `create_commitment` (deduped),
+  `capture_from_series`, `capture_from_task`, `resolve_commitment`,
+  `resolve_from_ref`, `due_commitments`.
+- `reasons.py` — `CommitmentStatus`, the eight-value `CommitmentReason`, and
+  `commitment_reason_from_legacy` (the boundary onto the planner's five stored
+  missed reasons; `chose_something_else` stays unresolved for #178).
 
 ## Selection contract
 
@@ -105,9 +112,63 @@ choose or promote one.
 - `backend/tests/domains/test_coaching_signals.py`.
 - `backend/tests/domains/test_coaching_delivery.py` (tiers, decay, no-push,
   no-interrupt, no writes).
+- `backend/tests/domains/test_commitments.py` (object, dedupe, reason matrix,
+  resolver rule, due read).
+- `backend/tests/test_capabilities_coaching.py` (capabilities + routing on
+  "I'll run Tuesday and Thursday").
+- `backend/tests/test_commitment_capture.py` (deterministic turn capture).
+- `backend/tests/test_coaching_capture_hooks.py` (slot-series/task capture and
+  completion resolution).
 
 ## References
 
-- Issue #173 (framework), epic #164.
+- Issues #173 (framework), #176 (commitments), #177 (delivery policy); epic #164.
 - Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §12 B2/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
+
+## Commitment contract (#176)
+
+One row per promise, `coaching_commitments`, captured as a side effect of
+planning — never a form or an extra step.
+
+- `origin` ∈ `conversation | journal | slot | task`; typed `ref_type`/`ref_id`
+  (`task | slot | series | goal`), both-or-neither.
+- `due_at` (when the promise should be true) and `check_back_at` (when the coach
+  may ask) are **separate user-local dates**. Defaults: `check_back_at =
+  due_at + 1 day`, or `today + 1 day` when no date was stated.
+- `status` ∈ `open | kept | moved | dropped`; `reason` is required whenever the
+  status is not `kept`; `replaced_by` records a `replaced` resolution;
+  `confidence` is nullable 1–5 and only set when the user states it.
+- Provenance: `source_message_id` (the persisted user message, via the optional
+  `CapabilityContext.message_id`), plus journal `source_id`/`source_quote`/
+  `source_date`.
+- The signal-state columns (`last_raised_at`, `raised_count`, `last_outcome`,
+  `suppressed_until`) are present from the start; the opener writes them (#183).
+
+Routes into it:
+
+- **Chat, explicit** — the model calls `coaching.commit`; it is
+  `always_available` because "I'll run Tuesday and Thursday" routes to `fitness`
+  via "run" and would otherwise hide the coach's own tools (B3).
+- **Chat, fallback** — `app/ai/commitment_capture.py::CommitmentCapture`, an
+  ADR-0015 turn policy: a deterministic first-person-future sentence in the
+  user's message is committed when the model did not call `coaching.commit` and
+  nothing else captured the same message. No LLM, no prompt edit.
+- **Slot series** — `planner.create_slot` with a repeat rule calls
+  `capture_from_series` (`origin=slot`, `ref_type=series`).
+- **Scheduled task** — `tasks.create`/`tasks.reschedule` with a
+  `scheduled_date` calls `capture_from_task` (`origin=task`, `ref_type=task`).
+
+The hooks live in `app/ai/capabilities/**` (the orchestration layer), so the
+`coaching` domain stays a leaf: no domain imports coaching, and coaching only
+reads planner/task models to answer "is the linked thing already done?".
+
+**One resolver rule.** Completing the linked task (`tasks.complete`) or slot
+(`planner.complete_slot`) calls `resolve_from_ref`, which marks the promise
+`kept`. The disposition reason is copied once Slice 2 stores dispositions
+(#182); `due_commitments` also excludes a done ref defensively, so "a resolved
+ref is never raised" holds even if the hook did not run.
+
+**Dedupe.** Same `source_message_id` → one row; same still-open `(origin,
+ref_type, ref_id)` → the same promise with updated dates; a resolved ref may be
+promised again (new row).

@@ -77,6 +77,13 @@ class CapabilityContext:
     """The user-local date for this turn, resolved once by the trust seam when
     the Capability runs (P0-B2/#67). Capabilities must read this instead of the
     database or server clock."""
+    message_id: str | None = None
+    """The persisted user message this Capability is running under, when known.
+
+    Provenance for writes that claim "the user said this" (the coaching
+    commitment, first): the user's message exists before the turn's tool calls,
+    so the trust seam threads its id through. ``None`` for approved pending
+    actions and undos, whose provenance is the pending/action row (#176 I4)."""
 
 
 @dataclass
