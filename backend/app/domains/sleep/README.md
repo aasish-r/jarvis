@@ -6,6 +6,7 @@ Owns sleep: the user's manual/declared sleep logs (`SleepLog`), the device sleep
 
 - `models.py` — `SleepLog` plus three device-evidence tables: `SleepEvidenceSession`, `SleepActivityWindow`, `SleepDeviceWindow`.
 - `inference.py` — pure sleep/wake inference (night buckets, Health Connect/phone-activity derivation, source priority, confidence, signal gating, manual override, usual sleep window). No DB, no clock beyond the passed `now`.
+- `signals.py` — the sleep-deviation observation (#198): inferred nights versus the declared `sleep` timetable window, with the count and average shift. No coaching dependency; the declared windows are injected so this domain never imports the timetable domain.
 - `schemas.py` — create/update/response models for sleep logs.
 - `service.py` — owns the `sleep_logs` `OwnerScopedResource` (which declares the `sleep` Effect), the capability-facing get/create/delete plus `list_recent_sleep_logs` wrappers, the evidence receiver (`record_sleep_evidence`), and the coach read seam (`read_sleep_inference`).
 - `router.py` — HTTP surface for sleep logs built by `app.core.resource_router.owned_resource_router`, mounted at `/api/sleep`.
@@ -43,6 +44,17 @@ The inference read seam has **no HTTP route** in wave 1: the coach (#198) and th
 - **Signal gating:** only Health Connect/watch windows at medium-or-better confidence, and manual corrections, are `signal_eligible`; phone-activity-only inference is never signal-eligible (no watch/no Health Connect ⇒ no sleep signal). #198 owns the pattern/first-week thresholds.
 - **Manual fallback:** a `SleepLog(date=D)` carrying both `bed_time` and `wake_time` is the night ending on D and overrides inference for that night (source `manual`, confidence `high`); the inferred window is retained alongside it. Partial logs do not override. The usual sleep window is the circular median bed/wake over signal-eligible nights and is what #195 seeds the declared timetable from.
 
+## Sleep-deviation signal (#198)
+
+`signals.sleep_deviation_observation(db, user_id, *, today=None, declared=None)` returns one observation or `None`:
+
+- **Data:** the last `WINDOW_NIGHTS = 5` completed local nights from `read_sleep_inference`, keeping only `signal_eligible` nights (medium-or-better Health Connect/watch evidence, or a manual `SleepLog` correction). Phone-activity-only and low-confidence nights are skipped — #194 already decided they cannot raise a sleep signal.
+- **Benchmark:** the user's declared `sleep` window for that weekday (from `timetable.service.declared_sleep_windows`). The inferred draft is never a benchmark; no declared sleep window means no observation.
+- **Deviation:** a night deviates when its inferred start **or** end is more than `MIN_DEVIATION_MINUTES = 60` from the declared edge. The pattern fires when at least `MIN_DEV_NIGHTS = 3` of the compared nights deviate; two nights are an anecdote.
+- **Wording:** the count is always stated with the average shift and its direction, e.g. "4 of the last 5 nights started about 1h20m later than your declared sleep window." The question is "What's been different?" — notice, then ask why, then let the day adapt. The inference chain (device, source, confidence) is never surfaced.
+- **Seam:** the declared windows are passed in, so the sleep domain never imports the timetable domain (the timetable already reads sleep; the reverse edge would close a cycle). `coaching.reads.sleep_deviation_read` fetches them and gates the signal on **both** `activity_health` (off by default) and `calendar_timetable` consent; `kind="sleep_deviation"`, pattern priority, 14-day cooldown, ref-less so the same week's pattern is one condition rather than one per day.
+- **Duplication to watch:** #195's `timetable.sleep_shape_gap` compares the same evidence against the same declared window (median shape, ≥4 nights, ≥45 min) and sorts ahead of this signal because it is ref-less. Both can describe one week; consolidating them is deliberately left to a later decision rather than silently suppressing one.
+
 ## Frontend
 
 - `frontend/src/api/sleep.ts` (`getSleepLogs`). There is no dedicated sleep page or component.
@@ -52,4 +64,5 @@ The inference read seam has **no HTTP route** in wave 1: the coach (#198) and th
 - `backend/tests/domains/test_sleep.py`
 - `backend/tests/domains/test_sleep_inference.py` — pure night bucketing, HC/phone derivation, priority, confidence, gating, manual override, usual window.
 - `backend/tests/domains/test_sleep_evidence.py` — receiver persistence/backward compatibility/validation/retention and the read seam.
+- `backend/tests/domains/test_coaching_sleep_deviation.py` — 3-of-5 firing, 2-of-5 silence, threshold edge, direction wording, missing declared window/evidence, consent gates, framework selection.
 - Migration M4 `2026_10_20_sleep_evidence` (chained on `2026_10_20_coaching_signal_state`) creates the three evidence tables; verified up/down on a scratch DB.
