@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.schemas import (
     BulkActionRequest,
     PlanningSuggestionEdit,
@@ -136,6 +137,16 @@ async def approve_suggestion_route(
             detail={
                 "error": "already_resolved",
                 "message": f"Suggestion is already {suggestion.status}",
+            },
+        )
+    if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
+        # Opening a check-back seeds the conversation; it is never approved. The
+        # Android bell's generic Approve affordance is replaced in #190.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "opened_not_approved",
+                "message": "Open the check-back to answer it; it is not approved.",
             },
         )
     try:

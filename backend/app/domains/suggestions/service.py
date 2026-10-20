@@ -24,6 +24,8 @@ from app.core.cross_domain_reads import (
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
+from app.domains.coaching import commitments as coaching_commitments
+from app.domains.conversation import service as conversation_service
 from app.domains.events.schemas import GenericEventCreate
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.goals.schemas import GoalProgressCreate
@@ -41,6 +43,7 @@ from app.domains.nutrition.schemas import MealIngredientItem, NutritionCreate, N
 from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.sleep.schemas import SleepLogCreate
+from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 from app.domains.tasks.schemas import TaskCreate, TaskUpdate
@@ -59,6 +62,12 @@ class MaterializationOutcome:
 
 
 async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
+    """The bell's pending list, in canonical order (#179).
+
+    Coaching items lead (check-back > candidate > offer), everything else keeps
+    today's newest-first order; expired coaching items are hidden rather than
+    shown stale. Reads stay read-only — the eventual sweep belongs to #183.
+    """
     result = await db.execute(
         select(Suggestion, Goal.name.label("goal_name"))
         .outerjoin(Goal, Goal.id == Suggestion.goal_id)
@@ -69,8 +78,15 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     for suggestion, goal_name in result.all():
         suggestion.goal_name = goal_name
         suggestions.append(suggestion)
-    logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(suggestions))
-    return suggestions
+    on = await user_today(db, user_id)
+    fresh = [
+        suggestion
+        for suggestion in suggestions
+        if not coaching_suggestions.is_expired(suggestion, on)
+    ]
+    ordered = coaching_suggestions.sort_bell_order(fresh)
+    logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(ordered))
+    return ordered
 
 
 async def list_pending_planning(
@@ -860,6 +876,75 @@ def _validate_health(suggestion: Suggestion, source_date: date) -> None:
     validate_health_extracted_item(suggestion, source_date)
 
 
+# --- Coaching bell items (#179) --------------------------------------------
+#
+# The three coaching types are Suggestion rows, never notification kinds. A
+# candidate's approve materializes the promise; an offer's approve seeds the
+# planning conversation with the coach's own wording; a check-back is opened
+# from the bell (the conversation seed route) and is never "approved".
+
+
+def _validate_coaching_check_back(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not parsed.get("commitment_id"):
+        raise ValueError("A check-back requires a commitment_id")
+    if not parsed.get("check_back_at"):
+        raise ValueError("A check-back requires its check_back_at date")
+
+
+def _validate_coaching_candidate(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not str(parsed.get("what") or "").strip():
+        raise ValueError("A candidate requires the promise it would create")
+    if not str(parsed.get("quote") or "").strip():
+        raise ValueError("A candidate requires the journal quote it came from")
+
+
+def _validate_coaching_offer(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not parsed.get("signal_kind"):
+        raise ValueError("An offer requires the signal kind it came from")
+    if not suggestion.body_text.strip():
+        raise ValueError("An offer requires the coach's wording")
+
+
+async def _materialize_coaching_check_back(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    raise ValueError("A check-back is opened from the bell, not approved")
+
+
+async def _materialize_coaching_candidate(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    parsed = suggestion.parsed_data or {}
+    commitment = await coaching_commitments.create_commitment(
+        db,
+        user_id,
+        what=str(parsed["what"]),
+        origin="journal",
+        due_at=coaching_suggestions.parse_date(parsed.get("due_at")),
+        check_back_at=coaching_suggestions.parse_date(parsed.get("check_back_at")),
+        source_id=suggestion.input_source_id,
+        source_quote=str(parsed.get("quote") or ""),
+        source_date=coaching_suggestions.parse_date(parsed.get("source_date")),
+    )
+    return _created(commitment)
+
+
+async def _materialize_coaching_offer(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    message = await conversation_service.seed_coaching_message(
+        db,
+        user_id,
+        content=suggestion.body_text,
+        seed_kind=suggestion.type,
+        seed_id=suggestion.id,
+    )
+    return MaterializeResult(record=message, record_id=message.id)
+
+
 @dataclass(frozen=True)
 class Materializer:
     """Per-type extraction contract: input schema, validation, materialization.
@@ -922,6 +1007,18 @@ REGISTRY: dict[str, Materializer] = {
     ),
     "mental_health_issue": Materializer(
         "health_occurrences", HealthOccurrenceCreate, _validate_health, _materialize_health
+    ),
+    coaching_suggestions.COACHING_CHECK_BACK: Materializer(
+        "conversation", None, _validate_coaching_check_back, _materialize_coaching_check_back
+    ),
+    coaching_suggestions.COACHING_CANDIDATE: Materializer(
+        "coaching_commitments",
+        None,
+        _validate_coaching_candidate,
+        _materialize_coaching_candidate,
+    ),
+    coaching_suggestions.COACHING_OFFER: Materializer(
+        "messages", None, _validate_coaching_offer, _materialize_coaching_offer
     ),
 }
 
