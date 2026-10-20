@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth.dependencies import get_current_user
+from app.core.auth.dependencies import get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as user_today
@@ -55,7 +55,7 @@ class DigestAnswerRequest(BaseModel):
 @router.get("", response_model=DigestResponse)
 async def get_digest(
     date_: date | None = Query(None, alias="date"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
     day = date_ or await user_today(db, current_user.id)
@@ -71,7 +71,7 @@ async def get_digest(
 async def answer_item(
     item_id: str,
     body: DigestAnswerRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
     try:

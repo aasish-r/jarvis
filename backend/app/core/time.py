@@ -18,7 +18,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import User
 
-__all__ = ["day_bounds", "now", "today", "to_local", "user_tz", "week_bounds"]
+__all__ = [
+    "day_bounds",
+    "local_day_window_utc",
+    "now",
+    "to_local",
+    "to_naive_utc",
+    "today",
+    "user_tz",
+    "week_bounds",
+]
 
 
 async def user_tz(db: AsyncSession, user_id: str) -> ZoneInfo:
@@ -38,6 +47,23 @@ def to_local(dt: datetime, tz: ZoneInfo) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC).astimezone(tz)
     return dt.astimezone(tz)
+
+
+def to_naive_utc(dt: datetime) -> datetime:
+    """Normalize an instant to the naive-UTC shape the schema stores.
+
+    SQLAlchemy hands back timezone-less values on SQLite and Postgres alike, so
+    a naive value is treated as UTC and a tz-aware one is converted first.
+    """
+    if dt.tzinfo is None:
+        return dt
+    return dt.astimezone(UTC).replace(tzinfo=None)
+
+
+def local_day_window_utc(tz: ZoneInfo, d: date) -> tuple[datetime, datetime]:
+    """Half-open ``[start, end)`` naive-UTC instants bracketing local day ``d``."""
+    start, end = _local_window(tz, d, 1)
+    return to_naive_utc(start), to_naive_utc(end)
 
 
 def _local_window(tz: ZoneInfo, start: date, days: int) -> tuple[datetime, datetime]:

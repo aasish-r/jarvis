@@ -24,10 +24,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from app.core import time as clock
 
 # Sync window: a week of history (meeting density / availability) and three
 # weeks forward (an offer may only name a time it knows is free). Bounded so a
@@ -128,22 +130,18 @@ class BusyDay:
 
 
 def to_naive_utc(dt: datetime) -> datetime:
-    """Normalize a datetime to the naive-UTC shape the schema stores."""
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC).replace(tzinfo=None)
+    """Alias of :func:`app.core.time.to_naive_utc` (one clock seam, #168/#201)."""
+    return clock.to_naive_utc(dt)
 
 
 def utc_naive_to_local(dt: datetime, tz: ZoneInfo) -> datetime:
     """Turn a stored naive-UTC instant back into a tz-aware local instant."""
-    return dt.replace(tzinfo=UTC).astimezone(tz)
+    return clock.to_local(dt, tz)
 
 
 def local_day_window_utc(tz: ZoneInfo, d: date) -> tuple[datetime, datetime]:
     """Half-open ``[start, end)`` naive-UTC instants bracketing local day ``d``."""
-    start = datetime.combine(d, time(0, 0, 0), tzinfo=tz)
-    end = datetime.combine(d + timedelta(days=1), time(0, 0, 0), tzinfo=tz)
-    return to_naive_utc(start), to_naive_utc(end)
+    return clock.local_day_window_utc(tz, d)
 
 
 def window_utc(tz: ZoneInfo, first_day: date, last_day: date) -> tuple[datetime, datetime]:

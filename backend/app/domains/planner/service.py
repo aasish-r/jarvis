@@ -15,7 +15,7 @@ from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
-from app.core.time import day_bounds, today, user_tz
+from app.core.time import day_bounds, to_local, today, user_tz
 from app.domains.goals.models import Goal
 from app.domains.learnings.service import create_evidence, create_learning
 from app.domains.notifications.service import cancel_by_ref, schedule
@@ -887,6 +887,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     await db.flush()
     await sync_slot_notifications(db, block)
 
+    tz = await user_tz(db, user_id)
     if tasks:
         # Validate task ownership and insert junction rows.
         for task in tasks:
@@ -895,7 +896,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
             )
             # Date mirror: task belongs to the slot's day (D-14).
             await schedule_task(
-                db, task, scheduled_date=block.starts_at.date(), scheduled_time=None
+                db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
             )
 
     await db.refresh(block)
@@ -906,6 +907,7 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
 
 async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
     """Update a slot's fields and/or task links (D-15)."""
+    tz = await user_tz(db, user_id)
     recurrence_present = data.get("recurrence") is not None
     recurrence = data.pop("recurrence", None)
     scope = data.pop("scope", None)
@@ -963,7 +965,7 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
                 time_block_tasks.insert().values(time_block_id=block.id, task_id=task.id)
             )
             await schedule_task(
-                db, task, scheduled_date=block.starts_at.date(), scheduled_time=None
+                db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
             )
 
         # Resolve goal_id changes
@@ -984,7 +986,7 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
         # starts_at day changed but task list unchanged — mirror new date to existing tasks.
         for task in block.tasks:
             await schedule_task(
-                db, task, scheduled_date=block.starts_at.date(), scheduled_time=None
+                db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
             )
         if requested_goal_id is not _UNSET:
             goal_id = await _resolve_goal_id(
@@ -1449,7 +1451,11 @@ async def extract_and_attach_learning(
         user_id,
         learning.id,
         {
-            "occurred_on": block.starts_at.date() if block.starts_at else date_type.today(),
+            "occurred_on": (
+                to_local(block.starts_at, await user_tz(db, user_id)).date()
+                if block.starts_at
+                else await today(db, user_id)
+            ),
             "polarity": polarity,
             "summary": (feedback.note or "Session reflection").strip()[:500],
             "quote": feedback.note,

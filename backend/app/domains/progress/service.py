@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.time import day_bounds
+from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as today_helper
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.mental.service import get_focus_dashboard
@@ -168,11 +169,12 @@ async def _load_slots(db: AsyncSession, user_id: str, start: date, end: date) ->
     return list(result.scalars().unique().all())
 
 
-def _goal_response(goal: Goal) -> ProgressGoal:
+def _goal_response(goal: Goal, tz: ZoneInfo) -> ProgressGoal:
+    # Stored instants are UTC; the start of a journey is a local date (#201).
     return ProgressGoal(
         id=goal.id,
         name=goal.name,
-        start_date=goal.created_at.date(),
+        start_date=to_local(goal.created_at, tz).date(),
         deadline=goal.deadline,
     )
 
@@ -193,6 +195,7 @@ async def build_transformation_calendar(
     start: date,
     end: date,
 ) -> TransformationCalendarResponse:
+    tz = await user_tz(db, user_id)
     goals = await _load_user_goals(db, user_id)
     fronts = _fronts_for_goal(goals, goal)
     front_ids = {front.id for front in fronts}
@@ -210,11 +213,11 @@ async def build_transformation_calendar(
     for task in completed_tasks:
         if task.completed_at is None:
             continue
-        tasks_by_day[task.completed_at.date()].append(task)
+        tasks_by_day[to_local(task.completed_at, tz).date()].append(task)
 
     slots_by_day: dict[date, list[TimeBlock]] = defaultdict(list)
     for slot in slots:
-        slots_by_day[slot.starts_at.date()].append(slot)
+        slots_by_day[to_local(slot.starts_at, tz).date()].append(slot)
 
     days: list[ProgressDay] = []
     weekly_wins_by_front: dict[str, ProgressWin] = {}
@@ -365,7 +368,7 @@ async def build_transformation_calendar(
         )
 
     return TransformationCalendarResponse(
-        goal=_goal_response(goal),
+        goal=_goal_response(goal, tz),
         fronts=fronts,
         summary=ProgressSummary(
             days_with_proof=days_with_proof,

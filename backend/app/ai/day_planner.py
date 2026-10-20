@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from inspect import isawaitable
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +25,7 @@ from app.ai.audit import log_llm_call
 from app.ai.llm import LLMClient
 from app.ai.runner import LLMTask, Prompt
 from app.ai.schemas import ProposedDayPlan
+from app.core.time import to_local, user_tz
 from app.domains.planner.schemas import (
     DayPlan,
     GuidelineProgressOut,
@@ -290,7 +292,8 @@ class DayPlanner:
           - error=True, violations=[...], attempts=N on failure after retries
         """
         # Assemble context sections
-        user_msg = self._build_prompt(day_plan, day_start, day_end)
+        tz = await user_tz(db, user_id)
+        user_msg = self._build_prompt(day_plan, day_start, day_end, tz)
         learning_match_context = user_msg
         task_life_areas = _collect_task_life_areas(day_plan)
         work_duration_guidelines = _weekday_work_guidelines(day_plan)
@@ -479,7 +482,7 @@ class DayPlanner:
             "attempts": attempts,
         }
 
-    def _build_prompt(self, day_plan: DayPlan, day_start: str, day_end: str) -> str:
+    def _build_prompt(self, day_plan: DayPlan, day_start: str, day_end: str, tz: ZoneInfo) -> str:
         """Assemble the user prompt from day_plan components (D-10)."""
         sections: list[str] = []
 
@@ -495,7 +498,7 @@ class DayPlanner:
 
         # Section 3: Currently scheduled blocks (D-13: moveable context)
         if day_plan.scheduled_blocks:
-            blocks_text = _format_scheduled_blocks(day_plan.scheduled_blocks)
+            blocks_text = _format_scheduled_blocks(day_plan.scheduled_blocks, tz)
             sections.append(
                 "Currently scheduled blocks "
                 "(you may suggest keeping, moving, or replacing):\n"
@@ -572,15 +575,19 @@ def _format_guidelines(guidelines: list[GuidelineProgressOut]) -> str:
     return "\n".join(lines) if lines else "No active guidelines."
 
 
-def _format_scheduled_blocks(blocks: list[TimeBlockOut]) -> str:
-    """Format existing scheduled blocks as JSON (D-13: AI can suggest moving)."""
+def _format_scheduled_blocks(blocks: list[TimeBlockOut], tz: ZoneInfo) -> str:
+    """Format existing scheduled blocks as JSON (D-13: AI can suggest moving).
+
+    Times are rendered on the user's wall clock, not the stored UTC instant, so
+    the model is not asked to plan around a 19:00 that is really 00:30 local (#201).
+    """
     formatted = []
     for block in blocks:
         task_titles = [t.title for t in block.tasks] if block.tasks else []
         entry = {
             "id": block.id,
-            "starts_at": block.starts_at.strftime("%H:%M") if block.starts_at else "",
-            "ends_at": block.ends_at.strftime("%H:%M") if block.ends_at else "",
+            "starts_at": to_local(block.starts_at, tz).strftime("%H:%M") if block.starts_at else "",
+            "ends_at": to_local(block.ends_at, tz).strftime("%H:%M") if block.ends_at else "",
             "block_type": block.block_type,
             "effort_category": block.effort_category,
             "tasks": task_titles,
