@@ -52,11 +52,11 @@ The Conversation **bypasses the extraction pipeline** (ADR-0004): it calls typed
 
 ## Server-declared cache effects (ADR-0005)
 
-Write endpoints declare the resources they made stale through one typed seam: `EffectResource` (22 closed `StrEnum` tokens) plus `write_effect(resource, identity)` in the service layer, collected per request via `backend/app/core/effects.py` (`emit_effect` / `drain_effects`). The wire format stays `resource` or `resource:identity` (ADR-0007). Pure-ASGI `EffectsMiddleware` attaches them as `X-Data-Effects` on non-streaming responses; the streaming `/turn` emits a `data_changed` SSE event after commit instead. The client maps each resource to its React Query keys in `frontend/src/lib/effects.ts` — built from the typed factories in `frontend/src/lib/queryKeys.ts` (ADR-0005 amendment) — and invalidates via the axios interceptor in `frontend/src/api/client.ts`.
+Write endpoints declare the resources they made stale through one typed seam: `EffectResource` (23 closed `StrEnum` tokens) plus `write_effect(resource, identity)` in the service layer, collected per request via `backend/app/core/effects.py` (`emit_effect` / `drain_effects`). The wire format stays `resource` or `resource:identity` (ADR-0007). Pure-ASGI `EffectsMiddleware` attaches them as `X-Data-Effects` on non-streaming responses; the streaming `/turn` emits a `data_changed` SSE event after commit instead. The client maps each resource to its React Query keys in `frontend/src/lib/effects.ts` — built from the typed factories in `frontend/src/lib/queryKeys.ts` (ADR-0005 amendment) — and invalidates via the axios interceptor in `frontend/src/api/client.ts`.
 
 ## Domains and data
 
-The backend is 31 vertical slices under `backend/app/domains/`, each with its own models, service, router, and schemas:
+The backend is 32 vertical slices under `backend/app/domains/`, each with its own models, service, router, and schemas:
 
 `assistant_actions`, `audit`, `comments`, `conversation`, `daily_reflections`, `events`, `fitness`, `foods`, `gcal`, `goals`, `guidelines`, `health`, `health_connect`, `journal`, `learnings`, `limitations`, `mental`, `monthly_reflections`, `notes`, `notifications`, `nutrition`, `planner`, `profiles`, `progress`, `settings`, `sleep`, `suggestions`, `tasks`, `weekly_summaries`, `wellbeing`.
 
@@ -87,7 +87,7 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 
 | Seam | Where | ADR |
 | --- | --- | --- |
-| Effect tokens | `core/effects.py` — `EffectResource` (22 tokens) + `write_effect`; wire format `resource:identity` | 0007 |
+| Effect tokens | `core/effects.py` — `EffectResource` (23 tokens) + `write_effect`; wire format `resource:identity` | 0007 |
 | User-local clock | `core/time.py` — `today` / `now` / `day_bounds` / `week_bounds`; an optional `CapabilityContext.today` carries the turn's user-local date | 0008 |
 | Generated undo snapshots | `ai/serialization.py` — `jsonable`, `snapshot`, `restorable_fields`, `restore_input_model` | 0009 |
 | LLM access | `ai/llm.py` — `LLMClient` protocol (`complete` / `stream` / `stream_chat`), `LiteLLMClient`, `get_llm_client()` | 0010 |

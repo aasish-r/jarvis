@@ -5,3 +5,7 @@ Every write declares the resources it dirtied through one typed seam: `EffectRes
 ## Amendment (2026-09-20)
 
 The Phase 1 sweep found four write paths that declared no effect at all — the `comments`, `events`, `profiles` and `sleep` domains. The closed set grows to 22 tokens with those resources added, so the missing writes can declare staleness through the same seam instead of staying invisible to the client cache. No wire-format change.
+
+## Amendment (2026-10-20)
+
+The coaching signal framework (#173) introduces the `coaching` domain and its signal-state writes. The closed set grows to 23 tokens with `coaching` added, so the deterministic opener path can declare that the coach's state changed through the same seam. This issue wires no surface yet; the token exists for the writes that #176/#177/#179 build on. No wire-format change.
