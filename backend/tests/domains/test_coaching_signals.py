@@ -314,6 +314,7 @@ async def test_declared_reads_include_the_installed_detectors(db, sample_user):
         "unclosed_day_read",
         "free_block_read",
         "sleep_deviation_read",
+        "health_context_read",
     ]
     assert SIGNAL_READS[1] is read_missed_reason_mix
     assert SIGNAL_READS[2] is unclosed_day_read

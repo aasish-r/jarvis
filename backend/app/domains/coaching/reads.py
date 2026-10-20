@@ -4,7 +4,7 @@ This is deliberately not a registry. A domain that grows a detector appends one
 function to ``SIGNAL_READS``; the framework runs the tuple in order and keeps
 the deterministic selection rule in ``coaching/service.py``.
 
-Four real members are registered:
+Six real members are registered:
 
 - ``timetable_gap_read`` (#195) — the declared-vs-inferred sleep shape gap. It
   is a thin adapter over ``app.domains.timetable.signals.declared_vs_inferred_gap``
@@ -20,6 +20,9 @@ Four real members are registered:
 - ``sleep_deviation_read`` (#198) — inferred nights versus the declared sleep
   window. The detector lives in the sleep domain; the declared windows are
   fetched here and injected because the timetable already reads sleep.
+- ``health_context_read`` (#187) — misses overlapping a recorded period or a
+  short-sleep cluster, asked as one question and never applied silently; the
+  detector lives in ``coaching/health_context.py``.
 
 Planned members, each landing with its own issue:
 
@@ -36,6 +39,7 @@ from collections.abc import Awaitable, Callable, Sequence
 
 from app.domains.coaching.context import CoachContext
 from app.domains.coaching.day_loop import unclosed_day_read
+from app.domains.coaching.health_context import health_context_observation
 from app.domains.coaching.reasons import read_missed_reason_mix
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
 from app.domains.settings.consent import ConsentFamily
@@ -137,18 +141,33 @@ async def sleep_deviation_read(ctx: CoachContext) -> Sequence[Signal]:
     )
 
 
+async def health_context_read(ctx: CoachContext) -> Sequence[Signal]:
+    """Misses overlapping a recorded period or a short-sleep cluster (#187).
+
+    Consent lives in the detector: it returns ``None`` without both
+    ``activity_health`` and ``cycle`` (and the planner family the misses come
+    from), *before* any health or sleep query runs. The observation is always a
+    question — Ruling 17 forbids acting on this context silently — so this
+    adapter has no plan-changing side to it.
+    """
+    observation = await health_context_observation(ctx.db, ctx.user_id, today=ctx.today)
+    return () if observation is None else (observation,)
+
+
 SIGNAL_READS: tuple[SignalRead, ...] = (
     timetable_gap_read,
     read_missed_reason_mix,
     unclosed_day_read,
     free_block_read,
     sleep_deviation_read,
+    health_context_read,
 )
 
 __all__ = [
     "SIGNAL_READS",
     "SignalRead",
     "free_block_read",
+    "health_context_read",
     "sleep_deviation_read",
     "timetable_gap_read",
     "unclosed_day_read",
