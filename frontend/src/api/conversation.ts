@@ -60,11 +60,14 @@ export async function invokeAction(
   actionId: string,
   params: Record<string, unknown>,
 ): Promise<InvokeActionResult> {
-  const res = await api.post<InvokeActionResult>("/conversation/actions/invoke", {
-    component_id: componentId,
-    action_id: actionId,
-    params,
-  });
+  const res = await api.post<InvokeActionResult>(
+    "/conversation/actions/invoke",
+    {
+      component_id: componentId,
+      action_id: actionId,
+      params,
+    },
+  );
   return res.data;
 }
 
@@ -76,9 +79,26 @@ export async function invokeAction(
 export async function seedSessionResolution(
   slotId: string,
 ): Promise<InvokeActionResult> {
-  const res = await api.post<InvokeActionResult>("/conversation/session-resolution", {
-    slot_id: slotId,
-  });
+  const res = await api.post<InvokeActionResult>(
+    "/conversation/session-resolution",
+    {
+      slot_id: slotId,
+    },
+  );
+  return res.data;
+}
+
+/**
+ * Open a coaching check-back (#179): the server appends the coach's persisted
+ * question to the active conversation. User-initiated by definition — the bell
+ * only pulls — and idempotent per check-back.
+ */
+export async function seedCoachingCheckBack(
+  suggestionId: string,
+): Promise<PendingActionResolution> {
+  const res = await api.post<PendingActionResolution>(
+    `/conversation/coaching/check-backs/${suggestionId}/seed`,
+  );
   return res.data;
 }
 

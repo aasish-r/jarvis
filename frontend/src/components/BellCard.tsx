@@ -1,4 +1,9 @@
 import { Link } from "react-router-dom";
+import {
+  COACHING_CHECK_BACK,
+  suggestionProvenance,
+  suggestionTypeLabel,
+} from "../lib/coachingBell";
 import type { Suggestion } from "../types/api";
 import { Chip, SectionLabel } from "../ui";
 import { CaloriesChip } from "./CaloriesChip";
@@ -8,13 +13,18 @@ interface Props {
   onOpen: () => void;
 }
 
-export function BellCard({
-  suggestion,
-  onOpen,
-}: Props) {
+export function BellCard({ suggestion, onOpen }: Props) {
   const isHighPriority =
     typeof suggestion.parsed_data["priority"] === "number" &&
     (suggestion.parsed_data["priority"] as number) >= 4;
+  // A check-back is the priority-bell item (#177's instant tier, bell-only), so
+  // it keeps the same red edge as a high-priority extraction.
+  const isPriority = isHighPriority || suggestion.type === COACHING_CHECK_BACK;
+  const typeLabel = suggestionTypeLabel(suggestion.type);
+  const provenance = suggestionProvenance(
+    suggestion.type,
+    suggestion.input_source_id,
+  );
 
   const timeAgo = formatTimeAgo(suggestion.created_at);
   return (
@@ -22,24 +32,26 @@ export function BellCard({
       type="button"
       onClick={onOpen}
       className={`px-4 py-3 border-b border-border-subtle ${
-        isHighPriority ? "border-l-[3px] border-l-accent-red" : ""
+        isPriority ? "border-l-[3px] border-l-accent-red" : ""
       } w-full text-left hover:bg-bg-page`}
-      aria-label={`${suggestion.type}: ${suggestion.body_text}`}
+      aria-label={`${typeLabel}: ${suggestion.body_text}`}
     >
       <div className="flex items-center gap-2">
         <SectionLabel as="span" className="font-sans">
-          {suggestion.type}
+          {typeLabel}
         </SectionLabel>
         {isHighPriority && (
           <SectionLabel as="span" className="text-accent-red">
             High priority
           </SectionLabel>
         )}
-        {suggestion.input_source_id && (
-          <span className="text-micro text-text-dim">· from journal</span>
+        {provenance && (
+          <span className="text-micro text-text-dim">· {provenance}</span>
         )}
         <span className="text-micro text-text-dim">· {timeAgo}</span>
-        <span aria-hidden="true" className="ml-auto text-tiny text-text-dim">›</span>
+        <span aria-hidden="true" className="ml-auto text-tiny text-text-dim">
+          ›
+        </span>
       </div>
 
       <p className="mt-1 text-sm text-text-primary">{suggestion.body_text}</p>
@@ -49,7 +61,6 @@ export function BellCard({
           ↳ linked to {suggestion.goal_name}
         </p>
       )}
-
     </button>
   );
 }

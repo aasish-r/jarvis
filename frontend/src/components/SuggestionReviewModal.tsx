@@ -1,4 +1,11 @@
 import { useState } from "react";
+import {
+  coachingApproveLabel,
+  coachingDismissLabel,
+  coachingReviewTitle,
+  isCoachingType,
+  suggestionTypeLabel,
+} from "../lib/coachingBell";
 import type { Suggestion } from "../types/api";
 import { Button, Modal } from "../ui";
 import { HealthSuggestionCard } from "./HealthSuggestionCard";
@@ -35,33 +42,45 @@ export function SuggestionReviewModal({
   const isHealth =
     suggestion.type === "physical_health_issue" ||
     suggestion.type === "mental_health_issue";
+  const isCoaching = isCoachingType(suggestion.type);
+  const approveLabel = coachingApproveLabel(suggestion.type);
+  const dismissLabel = coachingDismissLabel(suggestion.type);
+  const title = coachingReviewTitle(suggestion.type) ?? "Review suggestion";
 
   return (
     <Modal
       open
       onClose={onClose}
-      eyebrow={`${suggestion.type}${suggestion.input_source_id ? " · from journal" : ""}`}
-      title="Review suggestion"
+      eyebrow={`${suggestionTypeLabel(suggestion.type)}${
+        suggestion.input_source_id ? " · from journal" : ""
+      }`}
+      title={title}
       size="lg"
       ariaLabel={`Review ${suggestion.type} suggestion`}
       footer={
         isHealth ? undefined : (
           <>
-            <Button onClick={onApprove}>✓ Approve</Button>
+            <Button onClick={onApprove}>
+              {approveLabel ? approveLabel : "✓ Approve"}
+            </Button>
             <Button variant="ghost" onClick={onDismiss}>
-              Dismiss
+              {dismissLabel ?? "Dismiss"}
             </Button>
-            <Button
-              variant="text"
-              className="ml-auto"
-              disabled={
-                saving || !bodyText.trim() || bodyText === suggestion.body_text
-              }
-              loading={saving}
-              onClick={save}
-            >
-              Save changes
-            </Button>
+            {!isCoaching && (
+              <Button
+                variant="text"
+                className="ml-auto"
+                disabled={
+                  saving ||
+                  !bodyText.trim() ||
+                  bodyText === suggestion.body_text
+                }
+                loading={saving}
+                onClick={save}
+              >
+                Save changes
+              </Button>
+            )}
           </>
         )
       }
@@ -72,6 +91,10 @@ export function SuggestionReviewModal({
           onDismiss={onDismiss}
           onConfirmed={onClose}
         />
+      ) : isCoaching ? (
+        // Coaching items carry structured data, not editable prose: show what
+        // the coach said and what is at stake, then approve/dismiss.
+        <p className="text-sm text-text-primary">{suggestion.body_text}</p>
       ) : (
         <>
           <label
