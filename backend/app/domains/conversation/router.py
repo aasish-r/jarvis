@@ -47,6 +47,7 @@ from app.domains.conversation.service import (
 from app.domains.planner.service import get_session_feedback, get_slot
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions import service as suggestions_service
+from app.domains.suggestions.first_run import ensure_first_observation
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,10 @@ async def get_conversation_route(
     current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # The device-token bell read is a delivery-evaluation seam: stage the
+    # one-time first observation before ordinary pending suggestions are read.
+    if await ensure_first_observation(db, current_user.id) is not None:
+        await db.commit()
     # A read must not create a Conversation: doing so races an immediate "clear"
     # and trips the one-active-per-user index. Creation happens on the first turn.
     conversation = await get_active(db, current_user.id)
