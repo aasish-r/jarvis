@@ -19,9 +19,13 @@ detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read and
 #178's missed-reason mix). The commitment object and its two model-callable
 Capabilities (`coaching.commit`, `coaching.resolve`, both `always_available`)
 ship in #176. The first coaching contact ships in #180: a grounded planner
-observation staged as a bell `coaching_offer` by the suggestions domain. No
-route, frontend, notification or prompt is wired here; delivery surfaces are
-#179/#183/#186. The remaining detectors land with #181/#197/#198.
+observation staged as a bell `coaching_offer` by the suggestions domain. #183
+adds the delivery half of Slice 1: a due promise is staged as a
+`coaching_check_back` bell item, opening it seeds the conversation, and
+`coaching_delivery_events` records sent/opened/answered/changed/ignored. Register
+the hourly `coaching_check_backs` job in `core/scheduler.py` to make staging
+automatic; this domain does not edit the scheduler. No push, no digest line and
+no prompt are wired here. The remaining detectors land with #181/#197/#198.
 
 ## Files
 
@@ -46,10 +50,15 @@ route, frontend, notification or prompt is wired here; delivery surfaces are
 - `first_run.py` — the first-observation detector (#180): planner plan fidelity
   over the seven completed user-local days, with the consent/push gates, the
   evidence-bearing deterministic wording and the one-shot signal kind.
+- Check-back staging lives in `suggestions/check_backs.py` (#183): `stage_due_check_backs` raises
+  the user's one due check-back for the local day and marks the signal raised;
+  `stage_due_check_backs_for_all_users` is the hourly job body.
+- `delivery_models.py` — `CoachingDeliveryEvent` and `record_delivery_event`: the
+  append-only sent/opened/answered/changed/ignored instrumentation (#183).
 - `models.py` — `CoachingSignalState` and `Commitment`.
 - `commitments.py` — the commitment service: `create_commitment` (deduped),
   `capture_from_series`, `capture_from_task`, `resolve_commitment`,
-  `resolve_from_ref`, `due_commitments`.
+  `resolve_from_ref`, `due_commitments`, `commitment_due_signal`.
 
 ## Reason taxonomy (#178)
 
@@ -148,6 +157,63 @@ choose or promote one.
 - Surfaces are wired elsewhere: bell items #179, seeded conversations #183,
   digest #186. `digest`-tier signals have no user-visible surface in wave 2.
 
+## Check-back delivery (#183)
+
+Ruling 20: a due promise waits in the bell and seeds a conversation only when
+the user opens it. `suggestions.check_backs.stage_due_check_backs(db, user_id, *, today=None)
+-> Suggestion | None` is the whole staging rule:
+
+1. **Due, open, unresolved.** `commitments.due_commitments` orders candidates by
+   `(check_back_at, created_at)` and already excludes a resolved ref; `today`
+   defaults to the user-local clock (ADR-0008).
+2. **One waiting per user.** A pending, unexpired `coaching_check_back` is
+   today's raise, so a second run (the hourly job re-firing, a retry) stages
+   nothing. Expiry is the raise day, so tomorrow the old item is simply stale.
+3. **Only the first eligible promise.** Signals the framework has silenced
+   (`is_eligible`: suppression, or the one-day cooldown after a raise) are
+   skipped, and the oldest remaining promise is raised.
+4. **Bell only, never a push.** `delivery_for` computes the plan: `commitment_due`
+   is in the instant allowlist and the directive is bell-only, so the nominal
+   surface is a priority bell item. An ignored signal is demoted to the digest by
+   the policy, but a check-back has no digest home (#186 does not duplicate one):
+   the demotion costs it its priority, not its place (`check_back_surface`). That
+   is what lets the second ignore happen and the suppression rule mean something.
+5. **Deterministic bookkeeping.** A successful raise calls
+   `record_signal_raised` and appends a `sent` delivery event; the pending
+   coaching cap is the creator's (at most 5 items, no queue/eviction), and a
+   capped run stages nothing and marks nothing.
+
+`stage_due_check_backs_for_all_users(db, *, today=None) -> int` is the job body:
+it iterates users with open commitments, commits per user and swallows/logs a
+per-user failure (the `core/scheduler.py` style), returning the number of
+check-backs newly staged. It is not registered by this domain; see the
+`coaching_check_backs` hourly registration (minute 10) in the scheduler.
+
+**Instrumentation.** `coaching_delivery_events` is append-only — the current
+`Suggestion.status` cannot answer "how often was this ignored", because it is
+overwritten as the row resolves. One row per fact:
+
+| Event | Written by | Meaning |
+| --- | --- | --- |
+| `sent` | `suggestions.check_backs.stage_due_check_backs` | the check-back was staged |
+| `opened` | `POST /api/conversation/coaching/check-backs/{id}/seed` | the user opened it; the question was appended to the conversation |
+| `answered` | `commitments.resolve_commitment` | the promise was resolved (kept/moved/dropped) |
+| `changed` | `commitments.resolve_commitment` | the answer moved or dropped the plan |
+| `ignored` | `suggestions.service.dismiss_suggestion` | the bell item was dismissed while the promise was open |
+
+All rows carry `kind="commitment_due"` and the typed ref
+`ref_type="commitment"`, `ref_id=<commitment id>`, so sent → opened → answered
+is one join per promise. Writes declare the `coaching` effect. Dismissing is
+also fed to the framework (`record_signal_outcome(..., "ignored")`), so two
+ignores set `suppressed_until = now + 30 days` and the next run stages nothing;
+an answer records its terminal status (`kept`/`moved`/`dropped`), which restores
+the signal's nominal tier. Dismissing a check-back whose promise is already
+resolved is not an ignore.
+
+**No interruption by construction.** Staging writes a `Suggestion`, the signal
+state and one event row: zero `Notification` rows and zero conversation
+messages. Opening (the seed route) is the only conversation write in the loop.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does
@@ -166,6 +232,12 @@ choose or promote one.
 - `backend/tests/domains/test_coaching_signals.py`.
 - `backend/tests/domains/test_coaching_delivery.py` (tiers, decay, no-push,
   no-interrupt, no writes).
+- `backend/tests/domains/test_coaching_check_backs.py` (#183: due-only staging,
+  one per day and idempotent across calls, resolved promises ignored, pending
+  cap, two ignores → suppression, no notification/message writes, delivery
+  events for sent/answered/changed/ignored).
+- `backend/tests/test_conversation_coaching_seed.py` (the `opened` event on the
+  seed route, plus the #179 seed contract).
 - `backend/tests/domains/test_coaching_reasons.py` (closed enum, legacy mapping,
   mix thresholds, consent, framework integration).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
@@ -183,7 +255,8 @@ choose or promote one.
 ## References
 
 - Issues #173 (framework), #176 (commitments), #177 (delivery policy), #178
-  (reason taxonomy), #180 (first observation); epic #164.
+  (reason taxonomy), #180 (first observation), #183 (check-back delivery);
+  epic #164.
 - Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §12 B2/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
 
@@ -204,7 +277,8 @@ planning — never a form or an extra step.
   `CapabilityContext.message_id`), plus journal `source_id`/`source_quote`/
   `source_date`.
 - The signal-state columns (`last_raised_at`, `raised_count`, `last_outcome`,
-  `suppressed_until`) are present from the start; the opener writes them (#183).
+  `suppressed_until`) are present from the start; the delivery path (#183)
+  writes them.
 
 Routes into it:
 

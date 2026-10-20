@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
 from app.domains.coaching.models import Commitment
+from app.domains.coaching.signals import COMMITMENT_DUE_SIGNAL_KIND
 from app.domains.suggestions.models import Suggestion
 
 logger = logging.getLogger(__name__)
@@ -58,12 +59,16 @@ _RANKS = {
 }
 
 # The signal kind a check-back is the bell form of (#177's instant allowlist).
-CHECK_BACK_SIGNAL_KIND = "commitment_due"
+CHECK_BACK_SIGNAL_KIND = COMMITMENT_DUE_SIGNAL_KIND
 CANDIDATE_SIGNAL_KIND = "journal_candidate"
 DEFAULT_OFFER_SIGNAL_KIND = "plan_offer"
 
 # A check-back may be answered with any terminal commitment outcome.
 ALLOWED_OUTCOMES: tuple[str, ...] = ("kept", "moved", "dropped")
+
+# The bell form of a check-back: a priority item on its first raise, an ordinary
+# bell item once the signal was ignored (the digest never carries one, #183).
+CHECK_BACK_DELIVERIES: tuple[str, ...] = ("priority_bell", "bell")
 
 # Expiry is a user-local date, inclusive: the item is stale the next day.
 CANDIDATE_TTL_DAYS = 14
@@ -178,18 +183,22 @@ async def create_coaching_check_back(
     commitment: Commitment,
     *,
     today: date | None = None,
+    delivery: str = "priority_bell",
 ) -> Suggestion | None:
     """Raise (or refresh) the check-back for one open commitment.
 
     The delivery slice (#183) calls this on the commitment's check-back date.
     At most one pending check-back exists per commitment; a second call for the
     same commitment-day is idempotent, and a stale pending row is hidden and
-    replaced rather than duplicated.
+    replaced rather than duplicated. ``delivery`` is the computed bell form —
+    priority on the first raise, ordinary after an ignore — never a push.
     """
     if commitment.user_id != user_id:
         raise ValueError("Commitment belongs to another user.")
     if commitment.status != "open":
         raise ValueError("Only an open commitment can raise a check-back.")
+    if delivery not in CHECK_BACK_DELIVERIES:
+        raise ValueError(f"Unknown check-back delivery: {delivery!r}")
     on = today if today is not None else await user_today(db, user_id)
 
     existing = next(
@@ -215,11 +224,14 @@ async def create_coaching_check_back(
         "what": commitment.what,
         "due_at": commitment.due_at.isoformat() if commitment.due_at else None,
         "check_back_at": commitment.check_back_at.isoformat(),
-        "expires_at": commitment.check_back_at.isoformat(),
+        # The item is stale the day after it is raised. A raise that lands late
+        # (the job missed the check-back day) is still visible for that day,
+        # rather than being born expired.
+        "expires_at": max(commitment.check_back_at, on).isoformat(),
         "signal_kind": CHECK_BACK_SIGNAL_KIND,
         "allowed_outcomes": list(ALLOWED_OUTCOMES),
         "one_tap_done": one_tap_done_for(commitment),
-        "delivery": "priority_bell",
+        "delivery": delivery,
     }
     suggestion = Suggestion(
         user_id=user_id,

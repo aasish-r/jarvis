@@ -20,11 +20,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
+from app.domains.coaching.delivery_models import record_delivery_event
 from app.domains.coaching.models import Commitment
 from app.domains.coaching.reasons import (
     CommitmentReason,
     CommitmentStatus,
     validate_reason,
+)
+from app.domains.coaching.service import record_signal_outcome
+from app.domains.coaching.signals import (
+    COMMITMENT_DUE_SIGNAL_KIND,
+    COOLDOWN_DUE_COMMITMENT,
+    PRIORITY_DUE_COMMITMENT,
+    Signal,
 )
 from app.domains.planner.models import TimeBlock
 from app.domains.tasks.models import Task
@@ -42,6 +50,29 @@ async def _resolve_today(db: AsyncSession, user_id: str, today: date | None) -> 
 def _default_check_back(due_at: date | None, today: date) -> date:
     """Ask the day after the promise was due; if it has no date, ask tomorrow."""
     return due_at + timedelta(days=1) if due_at is not None else today + timedelta(days=1)
+
+
+def commitment_due_signal(commitment: Commitment) -> Signal:
+    """The ``commitment_due`` signal for one promise.
+
+    Built from the row rather than a detector read because the commitment *is*
+    the fact: the check-back date is the due date, and the sample is one promise
+    (Ruling 3 — a count you can state). The identity is the commitment id, so
+    raising, ignoring and answering all land on one signal-state row.
+    """
+    return Signal(
+        kind=COMMITMENT_DUE_SIGNAL_KIND,
+        priority=PRIORITY_DUE_COMMITMENT,
+        severity="info",
+        sample_size=1,
+        minimum=1,
+        statement=commitment.what,
+        question="How did it go?",
+        cooldown=COOLDOWN_DUE_COMMITMENT,
+        due_at=commitment.check_back_at,
+        ref_type="commitment",
+        ref_id=commitment.id,
+    )
 
 
 async def get_commitment_by_source_message(
@@ -257,7 +288,39 @@ async def resolve_commitment(
         commitment.replaced_by = replaced_by
     await db.flush()
     write_effect(EffectResource.coaching)
+    await _record_answer(db, user_id, commitment, resolved_status)
     return commitment
+
+
+async def _record_answer(
+    db: AsyncSession, user_id: str, commitment: Commitment, status: CommitmentStatus
+) -> None:
+    """Instrument an answer and feed it back into the signal framework.
+
+    Resolving is the one place an answer exists, so it is the one place the
+    delivery metric and the signal outcome are written. ``changed`` is the
+    subset of answers that altered the plan (``moved``/``dropped``); the
+    framework's outcome is the terminal status itself, so an answered signal
+    restores its nominal delivery tier instead of decaying.
+    """
+    await record_delivery_event(
+        db,
+        user_id,
+        kind=COMMITMENT_DUE_SIGNAL_KIND,
+        event="answered",
+        ref_type="commitment",
+        ref_id=commitment.id,
+    )
+    if status in (CommitmentStatus.moved, CommitmentStatus.dropped):
+        await record_delivery_event(
+            db,
+            user_id,
+            kind=COMMITMENT_DUE_SIGNAL_KIND,
+            event="changed",
+            ref_type="commitment",
+            ref_id=commitment.id,
+        )
+    await record_signal_outcome(db, user_id, commitment_due_signal(commitment), status.value)
 
 
 async def resolve_from_ref(

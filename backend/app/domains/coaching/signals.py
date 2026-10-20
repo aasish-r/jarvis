@@ -32,6 +32,11 @@ TWO_IGNORES_SUPPRESSION = timedelta(days=30)
 
 SIGNAL_OUTCOMES: tuple[str, ...] = ("ignored", "answered", "kept", "moved", "dropped")
 
+#: The signal kind a due commitment raises. Its one delivery form is the bell
+#: check-back (#183); it is on the instant allowlist, and the instant tier is
+#: bell-only in this wave, so the surface is a priority bell item and never a push.
+COMMITMENT_DUE_SIGNAL_KIND = "commitment_due"
+
 
 @dataclass(frozen=True, slots=True)
 class Signal:
@@ -84,6 +89,7 @@ class Signal:
 
 
 __all__ = [
+    "COMMITMENT_DUE_SIGNAL_KIND",
     "COOLDOWN_DUE_COMMITMENT",
     "COOLDOWN_FRESH_JOURNAL",
     "COOLDOWN_PATTERN",
