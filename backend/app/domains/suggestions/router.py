@@ -10,6 +10,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.domains.suggestions import coaching as coaching_suggestions
+from app.domains.suggestions.first_run import ensure_first_observation
 from app.domains.suggestions.schemas import (
     BulkActionRequest,
     PlanningSuggestionEdit,
@@ -38,6 +39,8 @@ async def list_suggestions_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if await ensure_first_observation(db, current_user.id) is not None:
+        await db.commit()
     suggestions = await list_pending(db, current_user.id)
     return [SuggestionResponse.model_validate(s) for s in suggestions]
 
@@ -47,6 +50,8 @@ async def count_suggestions_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if await ensure_first_observation(db, current_user.id) is not None:
+        await db.commit()
     count = await count_pending(db, current_user.id)
     return {"count": count}
 
