@@ -42,7 +42,7 @@ The user's declared weekly structure — "deep work 10–12 and 14–16 on weekd
 - `backend/tests/domains/test_timetable.py` — model/seed/correction/validation/HTTP surface, mask parity with the planner.
 - `backend/tests/domains/test_timetable_free.py` — free-block arithmetic, cross-midnight spill, committed blocks, degraded calendar states, route shape.
 - `backend/tests/domains/test_timetable_signals.py` — gap observation and `SIGNAL_READS` registration/selection.
-- Migration: M6 (held until the Lead confirms the Alembic head after #176's M5) creates `routine_windows`; no `alembic/versions` file lands with this feature branch.
+- Migration M6 `2026_10_20_routine_windows` (chained on `2026_10_20_coaching_commitments`) creates `routine_windows`; verified up/down on a scratch DB and pinned by `test_timetable_migration.py`.
 
 ## References
 
