@@ -445,6 +445,14 @@ private fun CoachingCard(state: MoreState, onManageOnWeb: () -> Unit) {
             )
         } else {
             CoachingPreferencesRows(preferences)
+            if (state.coachingMessage.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = state.coachingMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted,
+                )
+            }
             Spacer(Modifier.height(10.dp))
             GhostButton(
                 label = "Manage on the web",

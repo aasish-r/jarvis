@@ -54,6 +54,11 @@ class BellState(
     var loading by mutableStateOf(false)
         private set
 
+    /** Surface one quiet line (a failed write the shell observed); null clears it. */
+    fun notify(message: String?) {
+        notice = message
+    }
+
     /** The ordered, expiry-filtered agenda the sheet renders. */
     val items: List<PendingSuggestion> get() = bellAgenda(suggestions, today())
 
