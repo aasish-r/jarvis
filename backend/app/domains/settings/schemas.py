@@ -21,6 +21,32 @@ class CoachSourcesUpdate(BaseModel):
     cycle: bool | None = None
 
 
+class CoachMethods(BaseModel):
+    """The optional coaching strategies currently in play (all on by default).
+
+    Core rules — ask don't prescribe, reason-bearing resolution, honest numbers,
+    no shame mechanics — are not fields here because they cannot be switched off.
+    """
+
+    anchor_if_then: bool = True
+    smallest_step: bool = True
+    obstacle_contrast: bool = True
+    coping_plan: bool = True
+    fresh_start: bool = True
+
+
+class CoachMethodsUpdate(BaseModel):
+    """Partial method update: only the methods sent change; unknown keys are 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    anchor_if_then: bool | None = None
+    smallest_step: bool | None = None
+    obstacle_contrast: bool | None = None
+    coping_plan: bool | None = None
+    fresh_start: bool | None = None
+
+
 class UserSettingsResponse(BaseModel):
     id: str
     push_level: int
@@ -28,6 +54,7 @@ class UserSettingsResponse(BaseModel):
     rail_collapsed_by_page: dict
     show_planner_setup: bool = True
     coach_sources: CoachSources = Field(default_factory=CoachSources)
+    coach_methods: CoachMethods = Field(default_factory=CoachMethods)
 
     model_config = {"from_attributes": True}
 
@@ -38,3 +65,4 @@ class UserSettingsUpdate(BaseModel):
     rail_collapsed_by_page: dict | None = None
     show_planner_setup: bool | None = None
     coach_sources: CoachSourcesUpdate | None = None
+    coach_methods: CoachMethodsUpdate | None = None

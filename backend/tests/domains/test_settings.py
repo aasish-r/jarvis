@@ -169,3 +169,68 @@ async def test_consent_rejects_unknown_family(client, auth_headers):
         json={"coach_sources": {"sleep": False}},
     )
     assert res.status_code == 422
+
+
+async def test_coach_methods_default_all_on(client, auth_headers):
+    res = await client.get("/api/settings", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["coach_methods"] == {
+        "anchor_if_then": True,
+        "smallest_step": True,
+        "obstacle_contrast": True,
+        "coping_plan": True,
+        "fresh_start": True,
+    }
+
+
+async def test_coach_methods_partial_update_only_flips_the_sent_method(client, auth_headers):
+    await client.get("/api/settings", headers=auth_headers)
+
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"coach_methods": {"fresh_start": False}},
+    )
+    assert res.status_code == 200
+    assert res.json()["coach_methods"]["fresh_start"] is False
+    assert res.json()["coach_methods"]["anchor_if_then"] is True
+
+    # A later partial update keeps the earlier switch and flips only its own.
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"coach_methods": {"coping_plan": False}},
+    )
+    assert res.json()["coach_methods"]["fresh_start"] is False
+    assert res.json()["coach_methods"]["coping_plan"] is False
+    assert res.json()["coach_methods"]["smallest_step"] is True
+
+
+async def test_coach_methods_survive_a_get(client, auth_headers):
+    await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"coach_methods": {"anchor_if_then": False}},
+    )
+
+    res = await client.get("/api/settings", headers=auth_headers)
+
+    assert res.json()["coach_methods"]["anchor_if_then"] is False
+
+
+async def test_coach_methods_reject_unknown_method(client, auth_headers):
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"coach_methods": {"hypnosis": True}},
+    )
+    assert res.status_code == 422
+
+
+async def test_core_rules_cannot_be_stored_as_a_method_setting(client, auth_headers):
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"coach_methods": {"core_rules": []}},
+    )
+    assert res.status_code == 422

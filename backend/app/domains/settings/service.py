@@ -9,6 +9,7 @@ from app.domains.settings.consent import (
     allows_read,
     normalize_coach_sources,
 )
+from app.domains.settings.methods import normalize_coach_methods
 from app.domains.settings.models import UserSettings
 from app.domains.settings.push import Initiation, allows_initiation
 
@@ -45,6 +46,11 @@ async def get_coach_sources(db: AsyncSession, user_id: str) -> dict[str, bool]:
     return normalize_coach_sources((await get_or_create(db, user_id)).coach_sources)
 
 
+async def get_coach_methods(db: AsyncSession, user_id: str) -> dict[str, bool]:
+    """The user's normalized optional-method map (all five on unless switched off)."""
+    return normalize_coach_methods((await get_or_create(db, user_id)).coach_methods)
+
+
 async def may_read(db: AsyncSession, user_id: str, family: ConsentFamily) -> bool:
     """Whether the user has consented to the coach reading this family.
 
@@ -56,14 +62,21 @@ async def may_read(db: AsyncSession, user_id: str, family: ConsentFamily) -> boo
 
 async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) -> UserSettings:
     coach_sources = data.get("coach_sources")
+    coach_methods = data.get("coach_methods")
     for key, value in data.items():
-        if key == "coach_sources":
+        if key in ("coach_sources", "coach_methods"):
             continue
         setattr(settings, key, value)
     if coach_sources is not None:
         merged = normalize_coach_sources(settings.coach_sources)
         merged.update({key: value for key, value in coach_sources.items() if value is not None})
         settings.coach_sources = merged
+    if coach_methods is not None:
+        merged_methods = normalize_coach_methods(settings.coach_methods)
+        merged_methods.update(
+            {key: value for key, value in coach_methods.items() if value is not None}
+        )
+        settings.coach_methods = merged_methods
     await db.flush()
     write_effect(EffectResource.settings)
     logger.info("UserSettings updated user=%s", settings.user_id)
