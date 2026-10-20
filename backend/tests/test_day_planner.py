@@ -89,6 +89,7 @@ def _make_block(
         is_existing_move=is_existing_move,
     )
 
+
 @pytest.fixture(autouse=True)
 def _local_clock(monkeypatch):
     """The planner prompt renders on the user's wall clock (#201).
@@ -101,7 +102,6 @@ def _local_clock(monkeypatch):
         return ZoneInfo("UTC")
 
     monkeypatch.setattr("app.ai.day_planner.user_tz", _tz)
-
 
 
 class TestValidatorValidPlan:

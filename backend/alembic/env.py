@@ -9,6 +9,7 @@ import app.domains.coaching.delivery_models  # noqa: F401
 import app.domains.coaching.digest_models  # noqa: F401
 import app.domains.coaching.disposition_models  # noqa: F401
 import app.domains.coaching.models  # noqa: F401
+import app.domains.coaching.review_models  # noqa: F401
 import app.domains.comments.models  # noqa: F401
 import app.domains.conversation.models  # noqa: F401
 import app.domains.events.models  # noqa: F401

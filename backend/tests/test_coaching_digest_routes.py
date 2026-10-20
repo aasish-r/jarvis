@@ -114,9 +114,27 @@ async def test_answer_route_resolves_with_a_reason(client, auth_headers, db):
     assert stored.answer_reason == "capacity"
 
 
+async def test_done_needs_no_reason(client, auth_headers, db):
+    """Ruling 1: kept/done is the one reason-free outcome, so it is one tap."""
+    user_id = await _user_id(auth_headers)
+    item = _item(user_id)
+    db.add(item)
+    await db.flush()
+
+    response = await client.post(
+        f"/api/coaching/digest/{item.id}/answer",
+        headers=auth_headers,
+        json={"status": "done"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["answer_reason"] is None
+
+
 @pytest.mark.parametrize(
     "payload",
     [
+        {"status": "moved"},
         {"status": "done", "reason": "not-a-reason"},
         {"status": "shrugged", "reason": "capacity"},
     ],

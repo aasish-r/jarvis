@@ -49,7 +49,8 @@ class DigestResponse(BaseModel):
 
 class DigestAnswerRequest(BaseModel):
     status: str
-    reason: str
+    # ``done`` is reason-free (Ruling 1); moved and dropped must say why.
+    reason: str | None = None
 
 
 @router.get("", response_model=DigestResponse)
