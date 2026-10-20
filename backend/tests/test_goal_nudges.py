@@ -12,12 +12,18 @@ class _FailingComposer:
 
 
 @pytest.fixture
-async def auth_and_user(client):
+async def auth_and_user(client, db):
     res = await client.post(
         "/api/auth/register",
         json={"email": "nudge@example.com", "password": "secret123", "name": "Test"},
     )
-    return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
+    user_id = res.json()["user"]["id"]
+    # Goal nudges are unprompted coach contact, gated to push level 4+ (#170).
+    from app.domains.settings.models import UserSettings
+
+    db.add(UserSettings(user_id=user_id, push_level=4))
+    await db.flush()
+    return {"Authorization": f"Bearer {res.json()['token']}"}, user_id
 
 
 async def test_completed_goal_triggers_activation_nudge(db, auth_and_user, monkeypatch):
@@ -143,7 +149,14 @@ async def test_composer_called_for_slippage_nudge(db, auth_and_user, monkeypatch
             pass
 
         async def compose(self, *, goal_name, why, trigger, last_progress_date, push_level):
-            composed.append({"goal_name": goal_name, "why": why, "trigger": trigger})
+            composed.append(
+                {
+                    "goal_name": goal_name,
+                    "why": why,
+                    "trigger": trigger,
+                    "push_level": push_level,
+                }
+            )
             from app.ai.goal_nudge_composer import NudgeBody
 
             return NudgeBody(body_text=f"COMPOSED:{goal_name}:{why}:{trigger}")
@@ -156,6 +169,8 @@ async def test_composer_called_for_slippage_nudge(db, auth_and_user, monkeypatch
     assert any(n.body_text.startswith("COMPOSED:Practice piano") for n in nudges)
     assert composed[0]["why"] == "my daughter wants to hear me play"
     assert composed[0]["trigger"] == "slippage"
+    # The composer gets the user's real push level, not a hardcoded 3 (#170).
+    assert composed[0]["push_level"] == 4
 
 
 async def test_composer_failure_falls_back_to_template(db, auth_and_user, monkeypatch):

@@ -28,6 +28,8 @@ Owns scheduled notification records, the delivery channels that carry them (Web 
 
 ## Behavior and gotchas
 
+- `create_weekly_ready` and `create_next_day_plan_ready` are coach-initiated contact, so they consult the user's global push level through `settings.service.may_initiate` (#170): below level 2 and 3 respectively they return `None` and write no row. The two in-app inbox kinds are therefore empty for a level-1 user.
+- Task reminders (`task_reminder`, `task_due`), planner reminders (`slot_lead`, `slot_start`) and the focus check-in (`focus_checkin`) are user-configured reminders, not coach agenda, so push level does not gate them.
 - `dispatch_due()` runs every minute (`core/scheduler.py`), selects `pending` with `send_at <= now`, sends to all of the user's channels concurrently, and marks `sent` only if at least one channel succeeded, else `failed`.
 - `create_next_day_plan_ready` hard-deletes the user's earlier `next_day_plan` rows that were never opened (`read_at IS NULL`) when it creates a new day's reminder, so the bell keeps at most one stale reminder — and only if the user opened it. Opened items persist; other kinds are untouched.
 - Web Push 404/410 deletes the stale channel row during dispatch.
@@ -40,6 +42,6 @@ Owns scheduled notification records, the delivery channels that carry them (Web 
 
 ## Tests
 
-- `backend/tests/domains/test_notifications_service.py`, `test_notifications_router.py`, `test_notifications_inbox.py`, `test_notifications_dispatch.py`, `test_notifications_channels.py`.
+- `backend/tests/domains/test_notifications_service.py`, `test_notifications_router.py`, `test_notifications_inbox.py`, `test_notifications_dispatch.py`, `test_notifications_channels.py`; push-level gating: `backend/tests/test_push_level.py`.
 - Producers: `backend/tests/domains/test_planner_slot_notifications.py`, `test_task_notifications.py`.
 - Frontend: `frontend/src/__tests__/hooks/useNotificationInbox.test.tsx`, `__tests__/components/BellDropdown.test.tsx`, `__tests__/BellCard.test.tsx`.

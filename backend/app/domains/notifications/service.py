@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, select, update
@@ -9,6 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.notifications.models import Notification, NotificationChannel
+from app.domains.settings.push import Initiation
+from app.domains.settings.service import may_initiate
+
+logger = logging.getLogger(__name__)
 
 
 def _payload(title: str, body: str) -> dict[str, str]:
@@ -99,7 +104,17 @@ async def send_now(
 
 async def create_weekly_ready(
     db: AsyncSession, user_id: str, week_start: date, summary_id: str
-) -> Notification:
+) -> Notification | None:
+    """Create the weekly "reflection is ready" bell item, if push level allows it.
+
+    Returns None when the user's global push level suppresses this class of
+    unprompted contact (#170). The reflection itself is still generated and
+    readable on the Journal surface.
+    """
+    if not await may_initiate(db, user_id, Initiation.REFLECTION):
+        logger.info("Weekly reflection bell item suppressed by push level user=%s", user_id)
+        return None
+
     notification = await db.scalar(
         select(Notification).where(
             Notification.user_id == user_id,
@@ -125,7 +140,16 @@ async def create_weekly_ready(
 
 async def create_next_day_plan_ready(
     db: AsyncSession, user_id: str, target_date: date
-) -> Notification:
+) -> Notification | None:
+    """Create the evening "Plan tomorrow" bell item, if push level allows it.
+
+    Returns None when the user's global push level suppresses this class of
+    unprompted contact (#170).
+    """
+    if not await may_initiate(db, user_id, Initiation.DAY_AHEAD):
+        logger.info("Next-day plan bell item suppressed by push level user=%s", user_id)
+        return None
+
     notification = await schedule(
         db,
         user_id,
