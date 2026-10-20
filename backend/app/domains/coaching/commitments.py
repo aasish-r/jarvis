@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
@@ -375,6 +375,40 @@ async def _resolved_ref_ids(
         )
         done_slots = {row[0] for row in rows.all()}
     return done_tasks, done_slots
+
+
+async def open_commitments_in_week(
+    db: AsyncSession, user_id: str, week_start: date, week_end: date
+) -> list[Commitment]:
+    """Open promises that belong to one user-local week (#189).
+
+    "Belongs to the week" is the promise's own date: ``due_at`` when it has one,
+    otherwise the ``check_back_at`` the coach would raise it on. Only ``open``
+    rows count — a kept/moved/dropped promise is resolved and must not reappear
+    as if it were still owed. This is the read the weekly summary exposes as
+    ``promises``; the stored JSON column is history, not a second source.
+    """
+    result = await db.execute(
+        select(Commitment)
+        .where(
+            Commitment.user_id == user_id,
+            Commitment.status == CommitmentStatus.open.value,
+            or_(
+                and_(
+                    Commitment.due_at.is_not(None),
+                    Commitment.due_at >= week_start,
+                    Commitment.due_at <= week_end,
+                ),
+                and_(
+                    Commitment.due_at.is_(None),
+                    Commitment.check_back_at >= week_start,
+                    Commitment.check_back_at <= week_end,
+                ),
+            ),
+        )
+        .order_by(Commitment.check_back_at.asc(), Commitment.created_at.asc())
+    )
+    return list(result.scalars().all())
 
 
 async def due_commitments(db: AsyncSession, user_id: str, on: date) -> list[Commitment]:
