@@ -35,6 +35,13 @@ class NotificationAction private constructor(
 
         /** The assistant conversation. */
         CHAT,
+
+        /**
+         * Chat with a seeded coaching check-back (#190). The notification is a
+         * transport for a `coaching_check_back` suggestion; no bell-only build
+         * posts one yet, but the routing contract is wired here.
+         */
+        COACHING_CHECK_BACK,
     }
 
     fun hasActions(): Boolean = type == Type.SLOT && !slotId.isNullOrEmpty()
@@ -53,6 +60,7 @@ class NotificationAction private constructor(
     }
 
     private fun destinationForKindOrUrl(): Destination = when {
+        kind == "coaching_check_back" -> Destination.COACHING_CHECK_BACK
         kind == "task_due" || kind == "task_reminder" -> Destination.TODAY
         urlPath() == "/tasks" -> Destination.TODAY
         urlPath() == "/planner" -> Destination.TODAY

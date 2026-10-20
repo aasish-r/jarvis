@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,11 @@ import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.MoreSettings
 import com.jarvis.wellbeing.Pairing
 import com.jarvis.wellbeing.SleepEvidenceStatus
+import com.jarvis.wellbeing.data.coaching.CoachingPreferences
+import com.jarvis.wellbeing.data.coaching.familyLabel
+import com.jarvis.wellbeing.data.coaching.pushLevelLabel
+import com.jarvis.wellbeing.ui.components.JarvisHeader
+import com.jarvis.wellbeing.ui.openInBrowser
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
@@ -64,6 +70,8 @@ import com.jarvis.wellbeing.ui.theme.TextOncardDark
 fun MoreScreen(
     modifier: Modifier = Modifier,
     state: MoreState = rememberMoreState(),
+    badge: String? = null,
+    onOpenBell: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val permissionIntentLauncher = rememberLauncherForActivityResult(
@@ -84,7 +92,10 @@ fun MoreScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) state.refreshHealthConnect()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                state.refreshHealthConnect()
+                state.refreshCoaching()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -99,19 +110,25 @@ fun MoreScreen(
             .padding(horizontal = 22.dp)
             .testTag("screen_more"),
     ) {
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "JARVIS FOR ANDROID",
-            style = MaterialTheme.typography.labelSmall,
-            color = tokens.textMuted,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "More",
-            style = MaterialTheme.typography.headlineMedium,
-            color = tokens.textPrimary,
-        )
-        Spacer(Modifier.height(12.dp))
+        JarvisHeader(
+            badge = badge,
+            onBellClick = onOpenBell,
+            contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
+        ) {
+            Column {
+                Text(
+                    text = "JARVIS FOR ANDROID",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "More",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = tokens.textPrimary,
+                )
+            }
+        }
 
         SectionLabel("Connection")
         ConnectionCard(state)
@@ -136,6 +153,14 @@ fun MoreScreen(
 
         SectionLabel("Notifications")
         NotificationsCard(state)
+
+        SectionLabel("Coaching")
+        CoachingCard(
+            state = state,
+            onManageOnWeb = {
+                openInBrowser(context, state.serverUrl)
+            },
+        )
 
         SectionLabel("About")
         AboutCard(state.versionName)
@@ -389,6 +414,78 @@ private fun NotificationsCard(state: MoreState) {
                 testTag = "toggle_${setting.prefKey}",
             )
         }
+    }
+}
+
+// --- Coaching (#191) -------------------------------------------------------
+
+/**
+ * The read-only coaching summary: what the coach may read, the push level, and
+ * the method set. Consent is account-level and edited on the web only, so every
+ * row here is a statement, never a control.
+ */
+@Composable
+private fun CoachingCard(state: MoreState, onManageOnWeb: () -> Unit) {
+    val tokens = LocalJarvisTokens.current
+    val preferences = state.coachingPreferences
+    MoreCard(testTag = "card_coaching") {
+        if (!state.paired) {
+            Text(
+                text = "Pair this device to see what the coach may read.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.textMuted,
+            )
+        } else if (preferences == null) {
+            Text(
+                text = state.coachingMessage.ifEmpty {
+                    "Coaching settings aren't available right now."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.textMuted,
+            )
+        } else {
+            CoachingPreferencesRows(preferences)
+            if (state.coachingMessage.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = state.coachingMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            GhostButton(
+                label = "Manage on the web",
+                enabled = true,
+                onClick = onManageOnWeb,
+                testTag = "action_coaching_web",
+            )
+            Text(
+                text = "Editing consent and methods happens in Jarvis settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textDim,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoachingPreferencesRows(preferences: CoachingPreferences) {
+    preferences.families.forEach { family ->
+        SetRow(
+            label = familyLabel(family.key),
+            value = if (family.enabled) "On" else "Off",
+            last = false,
+        )
+    }
+    SetRow(label = "Push level", value = pushLevelLabel(preferences.pushLevel), last = preferences.methods.isEmpty())
+    preferences.methods.forEachIndexed { index, method ->
+        SetRow(
+            label = method.name,
+            value = if (method.enabled) "On" else "Off",
+            last = index == preferences.methods.lastIndex,
+        )
     }
 }
 

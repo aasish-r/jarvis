@@ -1,5 +1,6 @@
 package com.jarvis.wellbeing.data.conversation
 
+import com.jarvis.wellbeing.data.coaching.SeedDispositionCard
 import java.time.OffsetDateTime
 import org.json.JSONObject
 
@@ -132,6 +133,23 @@ data class ChatUiState(
      * inline notice rather than a hard error — every new action needs network.
      */
     val offline: Boolean = false,
+    /**
+     * The native disposition card under a seeded check-back (#190/#191). Null
+     * when no check-back is open; never fabricated from the bell alone.
+     */
+    val seedCard: SeedDispositionCard? = null,
+    /**
+     * A quiet line about the seed: "Opening when this reply finishes" while a
+     * turn streams, or the failure notice when the seed could not be opened.
+     * Never red, never a retry button.
+     */
+    val seedNotice: String? = null,
+    /**
+     * Set when the seed route answered 409: the check-back was resolved or
+     * expired elsewhere. The host refreshes the bell and drops it, then clears
+     * this through [ChatViewModel.acknowledgeSeedRejected].
+     */
+    val seedRejectedId: String? = null,
 ) {
     val canSend: Boolean
         get() = !offline && !isStreaming && (draft.isNotBlank() || hasAttachment)

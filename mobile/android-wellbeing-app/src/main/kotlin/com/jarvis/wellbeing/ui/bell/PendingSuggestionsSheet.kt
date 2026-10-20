@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,15 +25,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.conversation.PendingSuggestion
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import com.jarvis.wellbeing.ui.theme.Scrim
+import java.time.LocalDate
 
 /**
- * The bell's bottom sheet over the dimmed thread (mockup C3): a handle, a
- * "Pending suggestions" header with its count, then one card per suggestion.
- * The scrim and container come from the design tokens, not Material defaults.
+ * The bell is the agenda (#190): a modal sheet over the current tab with the
+ * shell's one ordered list. A check-back's body tap seeds the conversation and
+ * moves to Chat; `Resolve` stays here, `Kept` one tap, `Moved`/`Dropped` hand off
+ * to the shell's reason sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +49,14 @@ fun PendingSuggestionsSheet(
     onDismiss: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    today: LocalDate = LocalDate.now(),
+    notice: String? = null,
+    nextStep: String? = null,
+    onSeed: (PendingSuggestion) -> Unit = {},
+    onResolveCoaching: (PendingSuggestion, DispositionOutcome) -> Unit = { _, _ -> },
+    onNotNow: (PendingSuggestion) -> Unit = {},
+    onTalkItThrough: () -> Unit = {},
+    onLater: () -> Unit = {},
 ) {
     val tokens = LocalJarvisTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -75,6 +88,10 @@ fun PendingSuggestionsSheet(
                 .padding(bottom = 16.dp),
         ) {
             SheetHeader(count = suggestions.size)
+            notice?.let { BellNotice(it) }
+            nextStep?.let {
+                NextStepStrip(text = it, onTalkItThrough = onTalkItThrough, onLater = onLater)
+            }
             if (suggestions.isEmpty()) {
                 PendingSuggestionsEmpty()
             } else {
@@ -84,8 +101,14 @@ fun PendingSuggestionsSheet(
                         nowMillis = nowMillis,
                         resolving = suggestion.id in resolving,
                         isLast = index == suggestions.lastIndex,
+                        today = today,
                         onApprove = { onApprove(suggestion.id) },
                         onDismiss = { onDismiss(suggestion.id) },
+                        onSeed = { onSeed(suggestion) },
+                        onResolveCoaching = { outcome ->
+                            onResolveCoaching(suggestion, outcome)
+                        },
+                        onNotNow = { onNotNow(suggestion) },
                     )
                 }
             }
@@ -94,8 +117,66 @@ fun PendingSuggestionsSheet(
 }
 
 @Composable
-private fun SheetHeader(count: Int) {
+private fun NextStepStrip(
+    text: String,
+    onTalkItThrough: () -> Unit,
+    onLater: () -> Unit,
+) {
     val tokens = LocalJarvisTokens.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .testTag("bell_next_step"),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.textSecondary,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SheetTextAction(
+                label = "Talk it through",
+                onClick = onTalkItThrough,
+                modifier = Modifier.testTag("bell_talk"),
+            )
+            SheetTextAction(
+                label = "Later",
+                onClick = onLater,
+                modifier = Modifier.testTag("bell_later"),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(tokens.borderSubtle),
+        )
+    }
+}
+
+@Composable
+private fun SheetTextAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalJarvisTokens.current
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = tokens.gold,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .selectable(selected = false, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun SheetHeader(count: Int) {    val tokens = LocalJarvisTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -104,7 +185,7 @@ private fun SheetHeader(count: Int) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = "Pending suggestions",
+            text = "Agenda",
             style = MaterialTheme.typography.headlineSmall,
             color = tokens.textPrimary,
         )

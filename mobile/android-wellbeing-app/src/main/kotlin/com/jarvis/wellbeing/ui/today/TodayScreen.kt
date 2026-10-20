@@ -54,11 +54,23 @@ import com.jarvis.wellbeing.data.cache.AndroidConnectivityMonitor
 import com.jarvis.wellbeing.data.cache.CachingTodaySource
 import com.jarvis.wellbeing.data.cache.OfflineCacheProvider
 import com.jarvis.wellbeing.data.cache.TodayLoad
+import com.jarvis.wellbeing.data.coaching.CoachingApiClient
+import com.jarvis.wellbeing.data.coaching.CoachingSnapshotStore
+import com.jarvis.wellbeing.data.coaching.CoachingTodayState
+import com.jarvis.wellbeing.data.coaching.DispositionOutcome
+import com.jarvis.wellbeing.data.coaching.DispositionRequest
+import com.jarvis.wellbeing.data.coaching.todayCoachingState
+import com.jarvis.wellbeing.ui.coaching.CoachingDispositionSheet
+import com.jarvis.wellbeing.ui.coaching.CoachingNextStep
+import com.jarvis.wellbeing.ui.coaching.CoachingReasonTarget
+import com.jarvis.wellbeing.ui.coaching.CoachingTodayBlock
+import com.jarvis.wellbeing.ui.components.JarvisHeader
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -86,6 +98,9 @@ private sealed interface TodayUiState {
 @Composable
 fun TodayScreen(
     modifier: Modifier = Modifier,
+    badge: String? = null,
+    onOpenBell: () -> Unit = {},
+    onOpenChat: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -101,11 +116,38 @@ fun TodayScreen(
             connectivity = connectivity,
         )
     }
+    val coachingClient = remember(prefs) { CoachingApiClient.fromPrefs(prefs) }
+    val coachingStore = remember(prefs) { CoachingSnapshotStore(prefs) }
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<TodayUiState>(TodayUiState.Loading) }
     var refreshing by remember { mutableStateOf(false) }
     var addingTask by remember { mutableStateOf(false) }
     var offline by remember { mutableStateOf(!connectivity.isOnline()) }
+
+    // Coaching (#191/#200) is its own read, with its own quiet failure: the
+    // planner day must render even when the coaching route is unavailable.
+    var coaching by remember { mutableStateOf<CoachingTodayState>(CoachingTodayState.Hidden) }
+    var coachingBusy by remember { mutableStateOf<String?>(null) }
+    var coachingNotice by remember { mutableStateOf<String?>(null) }
+    var coachingNextStep by remember { mutableStateOf<CoachingNextStep?>(null) }
+    var reasonTarget by remember { mutableStateOf<CoachingReasonTarget?>(null) }
+    var reasonSaving by remember { mutableStateOf(false) }
+    var reasonError by remember { mutableStateOf<String?>(null) }
+
+    suspend fun loadCoaching() {
+        val today = LocalDate.now()
+        val remote: Result<com.jarvis.wellbeing.data.coaching.CoachingTodaySnapshot?> =
+            withContext(Dispatchers.IO) { runCatching { coachingClient.loadToday() } }
+        val cached = coachingStore.read()
+        coaching = todayCoachingState(
+            remote = remote,
+            cached = cached,
+            today = today,
+            offline = !connectivity.isOnline(),
+        )
+        // Replace, never merge: a successful read is the whole truth for today.
+        remote.getOrNull()?.let(coachingStore::write)
+    }
 
     suspend fun load() {
         val result = withContext(Dispatchers.IO) {
@@ -134,6 +176,7 @@ fun TodayScreen(
                 }
             },
         )
+        loadCoaching()
     }
 
     suspend fun act(action: suspend () -> Unit) {
@@ -145,6 +188,119 @@ fun TodayScreen(
             }
         }
         load()
+    }
+
+    /** Write one coaching disposition (a day item) or digest answer. */
+    fun disposeCoaching(
+        target: CoachingReasonTarget,
+        reason: com.jarvis.wellbeing.data.coaching.CommitmentReason? = null,
+        note: String? = null,
+    ) {
+        if (reasonSaving) return
+        if (target.outcome.requiresReason && reason == null) return
+        reasonSaving = true
+        reasonError = null
+        coachingBusy = target.key()
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    when (target) {
+                        is CoachingReasonTarget.Item -> coachingClient.dispose(
+                            DispositionRequest.forItem(
+                                refType = target.refType,
+                                refId = target.refId,
+                                outcome = target.outcome,
+                                reason = reason,
+                                note = note,
+                            ),
+                        )
+
+                        is CoachingReasonTarget.Digest -> {
+                            coachingClient.answerDigest(
+                                itemId = target.itemId,
+                                outcome = target.outcome,
+                                reason = reason,
+                                note = note,
+                            )
+                            null
+                        }
+                    }
+                }
+            }
+            reasonSaving = false
+            coachingBusy = null
+            result.fold(
+                onSuccess = { disposed ->
+                    reasonTarget = null
+                    coachingNotice = null
+                    coachingNextStep = disposed?.nextStep
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(::CoachingNextStep)
+                    loadCoaching()
+                },
+                onFailure = {
+                    // Keep the card and the sheet; the day is unchanged.
+                    reasonError = "Couldn't save that. Your day is unchanged."
+                    coachingNotice = "Couldn't save that. Your day is unchanged."
+                },
+            )
+        }
+    }
+
+    val today = LocalDate.now()
+    val coachingBlock: @Composable () -> Unit = {
+        CoachingTodayBlock(
+            state = coaching,
+            today = today,
+            now = OffsetDateTime.now(ZoneId.systemDefault()),
+            busyRef = coachingBusy,
+            notice = coachingNotice,
+            nextStep = coachingNextStep,
+            onKept = { item ->
+                item.refType?.let { refType ->
+                    disposeCoaching(
+                        CoachingReasonTarget.Item(
+                            refType = refType,
+                            refId = item.refId,
+                            outcome = DispositionOutcome.Done,
+                            title = item.title,
+                        ),
+                    )
+                }
+            },
+            onReason = { reasonTarget = it },
+            onDigestKept = { item ->
+                disposeCoaching(
+                    CoachingReasonTarget.Digest(
+                        itemId = item.id,
+                        outcome = DispositionOutcome.Done,
+                        title = item.statement,
+                    ),
+                )
+            },
+            onTalkItThrough = {
+                coachingNextStep = null
+                onOpenChat()
+            },
+            onLater = { coachingNextStep = null },
+        )
+    }
+
+    reasonTarget?.let { target ->
+        CoachingDispositionSheet(
+            title = if (target.outcome == DispositionOutcome.Moved) {
+                "Where did it move to?"
+            } else {
+                "Why is it dropped?"
+            },
+            pending = reasonSaving,
+            error = reasonError,
+            onDismiss = {
+                reasonTarget = null
+                reasonError = null
+            },
+            onSave = { reason, note -> disposeCoaching(target, reason, note) },
+        )
     }
 
     // ADR-0031: the schedule is cached read-only; returning to the tab is the
@@ -188,12 +344,20 @@ fun TodayScreen(
                 CircularProgressIndicator(color = tokens.gold, strokeWidth = 2.dp)
             }
 
-            is TodayUiState.Quiet -> QuietBody(current.line)
+            is TodayUiState.Quiet -> QuietBody(
+                line = current.line,
+                badge = badge,
+                onOpenBell = onOpenBell,
+                coaching = coachingBlock,
+            )
 
             is TodayUiState.Ready -> TodayBody(
                 day = current.day,
                 offline = offline,
                 fromCache = current.fromCache,
+                badge = badge,
+                onOpenBell = onOpenBell,
+                coaching = coachingBlock,
                 onSnooze = { slot -> scope.launch { act { TodayApi.snooze(prefs, slot.id) } } },
                 onComplete = { slot -> scope.launch { act { TodayApi.complete(prefs, slot.id) } } },
                 onAddTask = { if (!offline) addingTask = true },
@@ -226,14 +390,26 @@ private suspend fun fetchDay(
 }
 
 @Composable
-private fun QuietBody(line: String) {
+private fun QuietBody(
+    line: String,
+    badge: String?,
+    onOpenBell: () -> Unit,
+    coaching: @Composable () -> Unit,
+) {
     val tokens = LocalJarvisTokens.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 22.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        PageHead(eyebrow = "", heading = "Today")
+        JarvisHeader(
+            badge = badge,
+            onBellClick = onOpenBell,
+            contentPadding = PaddingValues(end = 6.dp),
+        ) {
+            PageHead(eyebrow = "", heading = "Today")
+        }
+        coaching()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -255,6 +431,9 @@ private fun TodayBody(
     day: TodaySchedule.Today,
     offline: Boolean,
     fromCache: Boolean,
+    badge: String?,
+    onOpenBell: () -> Unit,
+    coaching: @Composable () -> Unit,
     onSnooze: (TodaySchedule.Slot) -> Unit,
     onComplete: (TodaySchedule.Slot) -> Unit,
     onAddTask: () -> Unit,
@@ -266,7 +445,19 @@ private fun TodayBody(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        item { PageHead(eyebrow = day.eyebrow, heading = "Today") }
+        item {
+            JarvisHeader(
+                badge = badge,
+                onBellClick = onOpenBell,
+                contentPadding = PaddingValues(end = 6.dp),
+            ) {
+                PageHead(eyebrow = day.eyebrow, heading = "Today")
+            }
+        }
+
+        // The coaching block sits under PageHead and above Now (#191/#200):
+        // day line, the items needing a decision, then the digest row.
+        item { coaching() }
 
         // ADR-0031: a quiet inline line when the day is served from the cache
         // and no new action can be taken; never a red error.
@@ -681,3 +872,9 @@ private fun PageHead(eyebrow: String, heading: String) {
 
 private fun timeRange(slot: TodaySchedule.Slot): String =
     TodaySchedule.formatRange(slot.startsAt, slot.endsAt, ZoneId.systemDefault())
+
+/** The stable key the day item's busy state is tracked under. */
+private fun CoachingReasonTarget.key(): String = when (this) {
+    is CoachingReasonTarget.Item -> "${refType.wire}:$refId"
+    is CoachingReasonTarget.Digest -> "digest:$itemId"
+}
