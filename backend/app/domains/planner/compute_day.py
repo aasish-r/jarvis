@@ -214,6 +214,7 @@ async def _evaluate_guidelines(
         day_blocks=day_blocks,
         sleep_logs=sleep_log,
         generic_guidelines=active_generic_today,
+        tz=await user_tz(db, user_id),
     )
 
     for guideline in active_generic_today:

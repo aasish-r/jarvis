@@ -89,9 +89,49 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
         for suggestion in suggestions
         if not coaching_suggestions.is_expired(suggestion, on)
     ]
+    # A promise resolved elsewhere (the conversation, another device, the day
+    # loop) must not keep asking: the check-back is only live while its promise
+    # is open. Suggestions may read coaching; the edge is one-way.
+    fresh = await _without_resolved_check_backs(db, user_id, fresh)
     ordered = coaching_suggestions.sort_bell_order(fresh)
     logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(ordered))
     return ordered
+
+
+async def _without_resolved_check_backs(
+    db: AsyncSession, user_id: str, suggestions: list[Suggestion]
+) -> list[Suggestion]:
+    """Drop check-backs whose commitment is no longer waiting for an answer."""
+    from app.domains.coaching.models import Commitment
+    from app.domains.coaching.reasons import CommitmentStatus
+
+    ids = [
+        str((suggestion.parsed_data or {}).get("commitment_id"))
+        for suggestion in suggestions
+        if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK
+        and (suggestion.parsed_data or {}).get("commitment_id")
+    ]
+    if not ids:
+        return suggestions
+    open_ids = set(
+        (
+            await db.execute(
+                select(Commitment.id).where(
+                    Commitment.user_id == user_id,
+                    Commitment.id.in_(ids),
+                    Commitment.status == CommitmentStatus.open.value,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        suggestion
+        for suggestion in suggestions
+        if suggestion.type != coaching_suggestions.COACHING_CHECK_BACK
+        or str((suggestion.parsed_data or {}).get("commitment_id")) in open_ids
+    ]
 
 
 async def list_pending_planning(

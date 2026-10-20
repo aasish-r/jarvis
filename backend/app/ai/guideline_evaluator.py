@@ -1,9 +1,11 @@
 import logging
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
 from app.ai.llm import LiteLLMClient
+from app.core.time import to_local
 from app.domains.planner.schemas import RuleViolation
 
 logger = logging.getLogger(__name__)
@@ -128,6 +130,8 @@ class GuidelineEvaluator:
         day_blocks: list[Any],
         sleep_logs: Any,
         generic_guidelines: list[Any],
+        *,
+        tz: ZoneInfo | None = None,
     ) -> dict[str, dict]:
         """Audit daily reality (day blocks & sleep logs) against generic guidelines."""
         if not generic_guidelines:
@@ -139,10 +143,15 @@ class GuidelineEvaluator:
             # we format them nicely.
             starts_at_str = ""
             ends_at_str = ""
+            # Stored instants are UTC; audit against the user's wall clock (#201).
             if getattr(b, "starts_at", None):
-                starts_at_str = b.starts_at.strftime("%H:%M")
+                starts_at_str = (
+                    to_local(b.starts_at, tz) if tz is not None else b.starts_at
+                ).strftime("%H:%M")
             if getattr(b, "ends_at", None):
-                ends_at_str = b.ends_at.strftime("%H:%M")
+                ends_at_str = (to_local(b.ends_at, tz) if tz is not None else b.ends_at).strftime(
+                    "%H:%M"
+                )
 
             blocks_str += (
                 f"- Block {idx}: {starts_at_str}-{ends_at_str} | "
@@ -236,6 +245,8 @@ async def audit_generic_reality(
     day_blocks: list[Any],
     sleep_logs: Any,
     generic_guidelines: list[Any],
+    *,
+    tz: ZoneInfo | None = None,
 ) -> dict[str, dict]:
     evaluator = GuidelineEvaluator(llm)
-    return await evaluator.audit_generic_reality(day_blocks, sleep_logs, generic_guidelines)
+    return await evaluator.audit_generic_reality(day_blocks, sleep_logs, generic_guidelines, tz=tz)
