@@ -17,7 +17,7 @@ edge never reverses.
 delivery policy, #178 reason taxonomy, #180 first observation) with real
 detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read,
 #178's missed-reason mix, #182's unclosed day, #186's digest batch, #197's
-free-block offer and #198's sleep deviation). The
+free-block offer, #198's sleep deviation and #187's health/period context). The
 commitment object and its two model-callable Capabilities (`coaching.commit`,
 `coaching.resolve`, both `always_available`) ship in #176. The first coaching
 contact ships in #180: a grounded planner observation staged as a bell
@@ -40,11 +40,12 @@ No push and no prompt are wired here.
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
-  (the explicit extension point, no registry), and the five registered
+  (the explicit extension point, no registry), and the six registered
   detectors: #195's `timetable_gap_read`, #178's `read_missed_reason_mix`,
-  #182's `unclosed_day_read`, #197's `free_block_read` and #198's
-  `sleep_deviation_read` (which injects the declared sleep windows from
-  `timetable.service` so the sleep domain never imports the timetable domain).
+  #182's `unclosed_day_read`, #197's `free_block_read`, the domain's own
+  `health_context_read` (#187) and #198's `sleep_deviation_read` (which injects
+  the declared sleep windows from `timetable.service` so the sleep domain never
+  imports the timetable domain).
 - `reasons.py` — the single reason vocabulary: `CommitmentStatus`, the closed
   eight-value `CommitmentReason`/`Reason`, `commitment_reason_from_legacy` (the
   boundary onto the planner's five stored missed reasons), the §5.11
@@ -95,6 +96,12 @@ No push and no prompt are wired here.
 - `commitments.py` — the commitment service: `create_commitment` (deduped),
   `capture_from_series`, `capture_from_task`, `resolve_commitment`,
   `resolve_from_ref`, `due_commitments`, `commitment_due_signal`.
+- `health_context.py` — the `health_context` detector (#187): period overlap and
+  short-sleep clusters among the last misses, asked as one question, gated on
+  both off-by-default health families.
+- `calibration.py` — the two calibration readouts (#193): planned-versus-measured
+  task duration and stated confidence versus outcome, with the exact wrongness
+  rules and no score.
 
 ## Reason taxonomy (#178)
 
@@ -417,6 +424,78 @@ and the timetable's largest free window ("2 done · 1 moved · free 15:00–17:0
 It is not a signal and not the digest: no question, no advice, no signal-state
 write, and it hides entirely when there is nothing true to say.
 
+## Health and period context (#187)
+
+Ruling 17: the coach **may** read health and sleep; it may **never act on that
+context without asking**. `health_context.health_context_observation(db,
+user_id, *, today=None) -> Signal | None` returns at most one `health_context`
+signal at pattern priority, and its only content is an observation plus a
+question. It never proposes a plan change, never states how it knows, and writes
+nothing (no disposition, no plan, no signal state — `select_signal` owns the
+state row, the delivery path owns the raise).
+
+- **Data.** The last `MISS_SAMPLE_SIZE = 5` missed blocks, counted rather than
+  windowed (Ruling 3), converted to user-local dates. Health context comes from
+  the health domain's own reads: `period_overlap` over the miss dates (a day
+  with a recorded period, never a derived cycle phase) and
+  `sleep.read_sleep_inference` (only `signal_eligible` nights — #194 already
+  excluded phone-only and low-confidence inference).
+- **Two observations, one signal, period first.** (1) At least
+  `HEALTH_CONTEXT_MINIMUM = 2` misses landed on a recorded period day
+  ("2 of your last 3 misses landed on a day your period was recorded."). (2) At
+  least two misses followed a signal-eligible night under
+  `SHORT_SLEEP_MINUTES = 360` ("2 of your last 3 misses landed on nights with
+  under 6 hours' sleep."). Both ask "is that the pattern here?" — the user
+  answers, the coach does not conclude. The period observation wins when both
+  are true, because it is the more specific context.
+- **Consent.** Both `activity_health` and `cycle` must be on (both default off);
+  reading the misses also needs `calendar_timetable`, the same family the
+  missed-reason mix uses. The gates run **before** any health, sleep or planner
+  query, so a switched-off family costs one settings read and nothing else.
+  Switching a family off stops the read and deletes nothing.
+- **Signal shape.** Ref-less (`kind="health_context"`), so one 14-day pattern
+  cooldown covers the condition instead of a new identity per miss day; no
+  `due_at`; `sample_size` is the real number of misses examined, so the count in
+  the sentence is always the count that fired.
+- **No capability.** The signal framework is the delivery path; there is
+  deliberately no plan-changing tool for this context.
+
+## Calibration (#193)
+
+Calibration is a **diagnostic**, not a score. `calibration.py` answers "how far
+off was the coach?" for the two forecasts the data already contains, and states
+the sample size and the exact rule beside every number. No target, no kept-rate,
+no accuracy percentage, no streak.
+
+| Read | Prediction | Measurement | Wrong when |
+| --- | --- | --- | --- |
+| `task_duration_forecast(db, user_id, *, since=None)` | `Task.estimated_minutes` | the task's done `TimeBlock` minutes (`starts_at` → `ends_at`) | the measured duration is **more than 50%** above or below the estimate |
+| `confidence_calibration(db, user_id)` | `Commitment.confidence` (1–5, nullable) | terminal status (`kept` / `moved` / `dropped`) | stated 4–5 and not kept, or stated 1–2 and kept |
+
+- **`CalibrationSample`** holds exactly one forecast pair (planned/measured
+  minutes or confidence/kept) and the `wrong` flag computed by the rule, so
+  callers never re-derive it.
+- **`CalibrationReadout`** carries `forecast`, `sample_size`,
+  `median_actual_over_planned` (median of measured/estimated, `None` when there
+  is no ratio or no data), `wrong_count`, the `definition` text and the samples.
+  The confidence readout's median is `None` — a 0 or a sentinel would be a
+  fabricated number.
+- **Sources and exclusions.** Tasks store no measured minutes and no start
+  instant, so the done block is the measurement; multiple single-task done
+  blocks are summed, a block shared by several tasks is excluded rather than
+  split by guesswork, and a task needs both an estimate and a measurement to be
+  a sample. `since` is an inclusive user-local completion date resolved through
+  the clock seam. Confidence samples need a real self-reported value and a
+  terminal status; null confidence and open promises are excluded.
+- **Boundary.** The >50% test is exact fractional arithmetic, so exactly +50%
+  or −50% is **not** wrong. Confidence 3 is never a contradiction.
+- **Delivery.** `coaching.calibration` (`app/ai/capabilities/coaching.py`) is a
+  read capability carrying both readouts, routed on `calibration`, `forecast`,
+  `estimate` and `accuracy`; `GET /api/coaching/calibration?since=YYYY-MM-DD`
+  returns the same two readouts to the web and the phone. Like the day-loop
+  Capabilities, registering it in `build_default_registry` is a Lead merge step.
+- **No migration.** Both reads use existing columns and tables.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does
@@ -429,8 +508,10 @@ write, and it hides entirely when there is nothing true to say.
 - Consent is enforced inside each read with `settings.service.may_read`; the
   reason-mix and free-block reads use the `calendar_timetable` family (planner
   structure, the timetable and the day plan) and the sleep-deviation read needs
-  **both** `activity_health` (off by default) and `calendar_timetable`.
-  Switching a family off stops new reads and deletes nothing.
+  **both** `activity_health` (off by default) and `calendar_timetable`. The
+  health-context read (#187) needs **both** `activity_health` and `cycle` (both
+  off by default) plus `calendar_timetable` for the misses. Switching a family
+  off stops new reads and deletes nothing.
 
 ## Tests
 
@@ -452,6 +533,16 @@ write, and it hides entirely when there is nothing true to say.
   free time only, local window wording, degraded calendar silence, consent).
 - `backend/tests/domains/test_coaching_sleep_deviation.py` (#198: 3-of-5
   threshold, both consent families, missing declared window, framework).
+- `backend/tests/domains/test_coaching_health_context.py` (#187: period overlap
+  and short-sleep clusters, the question shape, no plan/disposition write,
+  consent-off reads nothing, owner scoping, framework selection).
+- `backend/tests/domains/test_coaching_calibration.py` (#193: median arithmetic,
+  the exact ±50% boundary, both confidence contradictions, null confidence,
+  open promises, shared blocks, `since`, honest empty data, owner scoping).
+- `backend/tests/test_capabilities_coaching_calibration.py` (`coaching.calibration`
+  declaration, both readouts, `since`, routing tokens).
+- `backend/tests/test_coaching_api.py` (#193 calibration route: empty data,
+  numbers, device token).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
   consent/push gates, local-time evidence).
 - `backend/tests/domains/test_first_run_bell.py` (one-time staging, bell seams,
@@ -483,9 +574,9 @@ write, and it hides entirely when there is nothing true to say.
 - Issues #173 (framework), #176 (commitments), #177 (delivery policy), #178
   (reason taxonomy), #180 (first observation), #181 (journal mining), #183
   (check-back delivery), #184 (CoachMethod), #185 (daily summary), #186 (daily
-  digest); epic #164.
-- Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §5.13, §16
-  (Rulings 9, 20–22), §12 B2/I8/I12.
+  digest), #187 (health and period context), #193 (calibration); epic #164.
+- Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §5.12, §5.13,
+  §16 (Rulings 1, 3, 9, 17, 20–22), §12 B2/I8/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
 
 ## Commitment contract (#176)
