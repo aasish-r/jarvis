@@ -8,9 +8,10 @@ that stops the coach repeating itself, and the declared per-domain read tuple.
 It is a **leaf domain**: nothing here imports another domain's service, and no
 other domain imports coaching.
 
-**Status:** framework only (issue #173). No route, capability, prompt, bell item,
-notification or frontend is wired. `SIGNAL_READS` is empty by design; the real
-detectors land with #176/#178/#181/#197/#198 and append to it.
+**Status:** foundations only (#173 framework, #177 delivery policy). No route,
+capability, prompt, bell item, notification or frontend is wired. `SIGNAL_READS`
+is empty by design; the real detectors land with #176/#178/#181/#197/#198 and
+append to it. Delivery surfaces are #179/#183/#186.
 
 ## Files
 
@@ -23,6 +24,9 @@ detectors land with #176/#178/#181/#197/#198 and append to it.
   the explicit extension point (no registry).
 - `service.py` — `select_signal`, `record_signal_raised`,
   `record_signal_outcome`.
+- `delivery.py` — delivery policy (#177): `DeliveryTier` (`instant | digest |
+  quiet`), `DeliverySurface` (`priority_bell | digest | bell`), the instant
+  allowlist, `compute_delivery`/`delivery_for`, and the no-interrupt seam.
 - `models.py` — `CoachingSignalState`.
 
 ## Selection contract
@@ -58,12 +62,39 @@ decides that. `record_signal_raised` increments the count and stamps the time;
 `record_signal_outcome` records `ignored | answered | kept | moved | dropped`,
 and two consecutive `ignored` outcomes set `suppressed_until`.
 
+## Delivery policy (#177)
+
+Ruling 20: the coach's agenda never interrupts a conversation. Every signal gets
+a **computed** tier from its kind and its own outcome history; the model cannot
+choose or promote one.
+
+| Tier | Nominal rule | Surface (v1) |
+| --- | --- | --- |
+| `instant` | kind ∈ `INSTANT_ALLOWLIST` (`commitment_due`, `schedule_collision`, `safety`) | `priority_bell` — a priority bell item; **no push** (bell-only directive) |
+| `digest` | default for every other kind | `digest` — batched into the daily summary (#186) |
+| `quiet` | reached by decay from `digest` | `bell` — read/dismiss, no push |
+
+- `compute_delivery(signal, state)` is the deterministic decision;
+  `delivery_for(db, user_id, signal)` loads the state row and returns the plan
+  (read-only — no state writes, no effect token).
+- **Decay with silence:** a signal whose state row records `last_outcome ==
+  "ignored"` is demoted one step (`instant → digest`, `digest → quiet`, `quiet`
+  stays `quiet`). Engagement restores the nominal tier; nothing is ever promoted
+  above nominal. Two consecutive ignores already set `suppressed_until`, so a
+  suppressed signal never reaches delivery.
+- **No conversation surface exists** and `may_prepend_to_reply()` is always
+  `False`: a reply answers what was asked; the coach's agenda waits in a parking
+  surface.
+- Surfaces are wired elsewhere: bell items #179, seeded conversations #183,
+  digest #186. `digest`-tier signals have no user-visible surface in wave 2.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does
   **not** mark the winner raised. Call `record_signal_raised` after delivering.
 - One signal per turn is the invariant; nothing here writes a bell item or a
-  prompt. Delivery tiers are #177/#179/#183.
+  prompt. Delivery tiers are computed in `delivery.py`; their surfaces are
+  #179/#183/#186.
 - A due signal whose `sample_size` fell below its detector minimum stops being
   raised without any cleanup — reads recompute from data every turn.
 - Consent filtering does not exist yet; when the first real read lands (#176+)
@@ -72,6 +103,8 @@ and two consecutive `ignored` outcomes set `suppressed_until`.
 ## Tests
 
 - `backend/tests/domains/test_coaching_signals.py`.
+- `backend/tests/domains/test_coaching_delivery.py` (tiers, decay, no-push,
+  no-interrupt, no writes).
 
 ## References
 
