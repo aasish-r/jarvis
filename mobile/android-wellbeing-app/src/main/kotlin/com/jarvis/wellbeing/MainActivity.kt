@@ -35,6 +35,12 @@ class MainActivity : ComponentActivity() {
     /** The tab the shell should open on, seeded by a notification deep-link. */
     private var initialTab by mutableStateOf<JarvisTab?>(null)
 
+    /**
+     * The check-back a notification tap should open (#190). The seed route takes
+     * the bell suggestion's id, so that is what the extra carries.
+     */
+    private var seedCheckBackId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -53,7 +59,11 @@ class MainActivity : ComponentActivity() {
                         onClose = { focusSlot = null },
                     )
                 } else {
-                    JarvisApp(initialTab = initialTab)
+                    JarvisApp(
+                        initialTab = initialTab,
+                        seedCheckBackId = seedCheckBackId,
+                        onSeedHandled = { seedCheckBackId = null },
+                    )
                 }
             }
         }
@@ -83,6 +93,15 @@ class MainActivity : ComponentActivity() {
                 focusSlot = null
                 initialTab = JarvisTab.Chat
             }
+
+            NotificationAction.Destination.COACHING_CHECK_BACK -> {
+                // One destination only: Chat with the seeded question (#190).
+                focusSlot = null
+                initialTab = JarvisTab.Chat
+                seedCheckBackId = intent
+                    ?.getStringExtra(EXTRA_CHECK_BACK_ID)
+                    ?.takeIf { it.isNotEmpty() }
+            }
         }
     }
 
@@ -102,5 +121,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_NOTIFICATION_TYPE = "notification_type"
+
+        /** The check-back suggestion id a coaching tap should seed (#190). */
+        const val EXTRA_CHECK_BACK_ID = "check_back_id"
     }
 }
