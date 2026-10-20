@@ -29,16 +29,19 @@ starts only when the user opens the item.
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import EffectResource, write_effect
+from app.core.time import day_bounds
 from app.core.time import today as user_today
 from app.domains.coaching import service as coaching_service
 from app.domains.coaching.commitments import (
     commitment_due_signal,
     due_commitments,
+    get_commitment,
 )
 from app.domains.coaching.delivery import DeliveryPlan, delivery_for
 from app.domains.coaching.delivery_models import record_delivery_event
@@ -163,8 +166,49 @@ async def stage_due_check_backs_for_all_users(
     return staged
 
 
+async def skip_check_back(
+    db: AsyncSession,
+    user_id: str,
+    suggestion: Suggestion,
+    *,
+    today: date | None = None,
+) -> str:
+    """Defer a check-back one day without resolving the promise.
+
+    The card disappears on both surfaces until the next local midnight and the
+    commitment stays ``open``. A skip is not an ignore: it writes a ``skipped``
+    delivery event (and no outcome), so the two-ignore silence is still earned
+    only by actually dismissing the item. Returns the ISO instant the signal
+    becomes eligible again.
+    """
+    parsed = suggestion.parsed_data or {}
+    commitment = await get_commitment(db, user_id, str(parsed.get("commitment_id") or ""))
+    if commitment is None:
+        raise ValueError("That check-back has no promise to defer.")
+    on = today if today is not None else await user_today(db, user_id)
+    tomorrow = on + timedelta(days=1)
+    until_utc, _ = await day_bounds(db, user_id, tomorrow)
+    await coaching_service.suppress_signal(
+        db, user_id, commitment_due_signal(commitment), until_utc
+    )
+    suggestion.status = "dismissed"
+    suggestion.resolved_at = datetime.now(UTC)
+    write_effect(EffectResource.suggestions)
+    await record_delivery_event(
+        db,
+        user_id,
+        kind=COMMITMENT_DUE_SIGNAL_KIND,
+        event="skipped",
+        ref_type="commitment",
+        ref_id=commitment.id,
+    )
+    await db.flush()
+    return until_utc.isoformat()
+
+
 __all__ = [
     "check_back_surface",
+    "skip_check_back",
     "stage_due_check_backs",
     "stage_due_check_backs_for_all_users",
 ]

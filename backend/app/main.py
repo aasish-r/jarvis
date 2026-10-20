@@ -13,6 +13,7 @@ from app.core.inputs.router import router as inputs_router
 from app.core.logging import RequestIDMiddleware, configure_logging, get_request_id
 from app.core.scheduler import lifespan as scheduler_lifespan
 from app.domains.audit.router import router as audit_router
+from app.domains.coaching.router import router as coaching_router
 from app.domains.comments.router import router as comments_router
 from app.domains.conversation.router import router as conversation_router
 from app.domains.daily_reflections.router import router as daily_reflections_router
@@ -94,6 +95,7 @@ app.include_router(widgets_router)
 app.include_router(planner_router)
 app.include_router(progress_router)
 app.include_router(timetable_router)
+app.include_router(coaching_router)
 app.include_router(wellbeing_router)
 app.include_router(gcal_router)
 app.include_router(gcal_oauth_router)
