@@ -162,10 +162,16 @@ class MonthlyReflectionResult(BaseModel):
 
 
 class WeeklySummaryResult(BaseModel):
+    """The weekly narrative. Promises are no longer generated here (#189).
+
+    Older model output that still carries a ``promises`` list parses fine:
+    Pydantic ignores unknown fields, so the change is backward compatible on
+    persisted/replayed payloads.
+    """
+
     narrative: str
     patterns: list[dict] = []
     wins: list[str] | None = None
-    promises: list[dict] = []
     reflection_question: str
 
 

@@ -35,6 +35,9 @@ from app.domains.coaching.dispositions import (
     unresolved_day_items,
 )
 from app.domains.coaching.methods import COACH_METHODS, method_is_enabled
+from app.domains.coaching.review import WeeklyReviewDraft
+from app.domains.coaching.review import answer_step as answer_review_step
+from app.domains.coaching.review import current_review as current_weekly_review
 from app.domains.settings.service import (
     get_coach_methods,
     get_coach_sources,
@@ -142,6 +145,112 @@ class CoachPreferencesOut(BaseModel):
     families: dict[str, bool]
     push_level: int
     methods: list[dict[str, object]]
+
+
+class WeeklyReviewNumbersOut(BaseModel):
+    planned: int
+    kept: int
+    moved: int
+    dropped: int
+    open: int
+
+
+class WeeklyReviewPatternOut(BaseModel):
+    statement: str
+    sample_size: int
+
+
+class WeeklyReviewBehaviourOut(BaseModel):
+    text: str
+    anchor: str
+    bad_day_minimum: str
+    if_then: str
+    series_id: str | None
+
+
+class WeeklyReviewCommitmentOut(BaseModel):
+    id: str
+    what: str
+    check_back_at: date | None
+
+
+class WeeklyReviewDraftOut(BaseModel):
+    """Exactly ``WeeklyReviewDraft`` in ``frontend/src/types/coaching.ts``.
+
+    ``step`` 1-4 is the step to answer, 5 means complete. ``numbers`` is a set
+    of counts and is never rendered as a score.
+    """
+
+    id: str | None
+    week_start: date
+    week_end: date
+    step: int
+    numbers: WeeklyReviewNumbersOut | None = None
+    pattern: WeeklyReviewPatternOut | None = None
+    change: str | None = None
+    behaviour: WeeklyReviewBehaviourOut | None = None
+    commitment: WeeklyReviewCommitmentOut | None = None
+    as_of: str
+
+
+class StartWeeklyReviewIn(BaseModel):
+    week_start: date | None = None
+
+
+class AnswerWeeklyReviewIn(BaseModel):
+    week_start: date
+    step: int
+    answer: dict[str, object] = Field(default_factory=dict)
+
+
+def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
+    return WeeklyReviewDraftOut(
+        id=draft.id,
+        week_start=draft.week_start,
+        week_end=draft.week_end,
+        step=draft.step,
+        numbers=(
+            WeeklyReviewNumbersOut(
+                planned=draft.numbers.planned,
+                kept=draft.numbers.kept,
+                moved=draft.numbers.moved,
+                dropped=draft.numbers.dropped,
+                open=draft.numbers.open,
+            )
+            if draft.numbers is not None
+            else None
+        ),
+        pattern=(
+            WeeklyReviewPatternOut(
+                statement=draft.pattern.statement,
+                sample_size=draft.pattern.sample_size,
+            )
+            if draft.pattern is not None
+            else None
+        ),
+        change=draft.change,
+        behaviour=(
+            WeeklyReviewBehaviourOut(
+                text=draft.behaviour.text,
+                anchor=draft.behaviour.anchor,
+                bad_day_minimum=draft.behaviour.bad_day_minimum,
+                if_then=draft.behaviour.if_then,
+                series_id=draft.behaviour.series_id,
+            )
+            if draft.behaviour is not None
+            else None
+        ),
+        commitment=(
+            WeeklyReviewCommitmentOut(
+                id=draft.commitment.id,
+                what=draft.commitment.what,
+                check_back_at=draft.commitment.check_back_at,
+            )
+            if draft.commitment is not None
+            else None
+        ),
+        as_of=draft.as_of.isoformat(),
+    )
 
 
 NEXT_STEP: dict[str, str] = {
@@ -378,6 +487,56 @@ async def get_device_preferences_route(
             for method in COACH_METHODS
         ],
     )
+
+
+@router.get("/review/current", response_model=WeeklyReviewDraftOut)
+async def get_current_review_route(
+    week_start: date | None = Query(default=None),
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> WeeklyReviewDraftOut:
+    """The resumable weekly review (#188), created on first read.
+
+    Defaults to the most recently completed user-local week; a draft is never
+    for a week still in progress, because its numbers would move under it.
+    """
+    draft = await current_weekly_review(db, current_user.id, week_start=week_start)
+    await db.commit()
+    return _weekly_review_out(draft)
+
+
+@router.post("/review/start", response_model=WeeklyReviewDraftOut)
+async def start_review_route(
+    payload: StartWeeklyReviewIn | None = None,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> WeeklyReviewDraftOut:
+    """The on-demand trigger: start (or resume) this week's review."""
+    week_start = payload.week_start if payload is not None else None
+    draft = await current_weekly_review(db, current_user.id, week_start=week_start)
+    await db.commit()
+    return _weekly_review_out(draft)
+
+
+@router.post("/review/answer", response_model=WeeklyReviewDraftOut)
+async def answer_review_route(
+    payload: AnswerWeeklyReviewIn,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> WeeklyReviewDraftOut:
+    """Persist one answered step. Skipping ahead is a 400, never a silent jump."""
+    try:
+        draft = await answer_review_step(
+            db,
+            current_user.id,
+            payload.week_start,
+            payload.step,
+            payload.answer,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return _weekly_review_out(draft)
 
 
 __all__ = ["router"]
