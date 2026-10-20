@@ -25,6 +25,11 @@ from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
 from app.domains.coaching import commitments as coaching_commitments
+from app.domains.coaching import service as coaching_service
+from app.domains.coaching.commitments import commitment_due_signal
+from app.domains.coaching.delivery_models import record_delivery_event
+from app.domains.coaching.reasons import CommitmentStatus
+from app.domains.coaching.signals import COMMITMENT_DUE_SIGNAL_KIND
 from app.domains.conversation import service as conversation_service
 from app.domains.events.schemas import GenericEventCreate
 from app.domains.goals.models import Goal, GoalProgress
@@ -178,11 +183,41 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
 
 
 async def dismiss_suggestion(db: AsyncSession, suggestion: Suggestion) -> None:
+    was_pending = suggestion.status == "pending"
     logger.info("Suggestion dismissed id=%s user=%s", suggestion.id, suggestion.user_id)
     suggestion.status = "dismissed"
     suggestion.resolved_at = datetime.now(UTC)
     await db.flush()
     write_effect(EffectResource.suggestions)
+    if was_pending and suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
+        await _ignore_check_back(db, suggestion)
+
+
+async def _ignore_check_back(db: AsyncSession, suggestion: Suggestion) -> None:
+    """A dismissed check-back is an ignore (#183), not a resolution.
+
+    It is instrumented and fed to the signal framework so the coach uses the
+    channel *less*: the next raise loses its priority, and the second ignore
+    suppresses the promise for 30 days. A promise that is already resolved is
+    not an ignore — dismissing its leftover bell row costs the coach nothing.
+    """
+    commitment_id = str((suggestion.parsed_data or {}).get("commitment_id") or "")
+    if not commitment_id:
+        return
+    commitment = await coaching_commitments.get_commitment(db, suggestion.user_id, commitment_id)
+    if commitment is None or commitment.status != CommitmentStatus.open.value:
+        return
+    await record_delivery_event(
+        db,
+        suggestion.user_id,
+        kind=COMMITMENT_DUE_SIGNAL_KIND,
+        event="ignored",
+        ref_type="commitment",
+        ref_id=commitment_id,
+    )
+    await coaching_service.record_signal_outcome(
+        db, suggestion.user_id, commitment_due_signal(commitment), "ignored"
+    )
 
 
 async def dismiss_by_input_source(db: AsyncSession, user_id: str, input_source_id: str) -> int:
