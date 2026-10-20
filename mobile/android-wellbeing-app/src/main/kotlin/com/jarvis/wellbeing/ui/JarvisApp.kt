@@ -106,7 +106,9 @@ fun JarvisApp(
             val result = bell.dispose(suggestion, outcome, reason, note)
             reasonSaving = false
             if (result == null) {
-                reasonError = "Couldn't save that. The card is still here."
+                val message = "Couldn't save that. The card is still here."
+                reasonError = message
+                bell.notify(message)
                 return@launch
             }
             result.fold(
@@ -114,9 +116,12 @@ fun JarvisApp(
                     nextStep = disposed.nextStep.ifBlank { reason?.nextStep.orEmpty() }
                         .takeIf { it.isNotBlank() }
                     reasonTarget = null
+                    bell.notify(null)
                 },
                 onFailure = {
-                    reasonError = "Couldn't save that. The card is still here."
+                    val message = "Couldn't save that. The card is still here."
+                    reasonError = message
+                    bell.notify(message)
                 },
             )
         }
