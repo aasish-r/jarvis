@@ -270,6 +270,7 @@ class CalibrationOut(BaseModel):
     task_duration: CalibrationReadoutOut
     confidence: CalibrationReadoutOut
 
+
 NEXT_STEP: dict[str, str] = {
     "done": "That counts.",
     "moved": "It moves with a reason, not silently.",

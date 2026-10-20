@@ -504,9 +504,7 @@ class DayPlanner:
 
         # Section 3: Currently scheduled blocks (D-13: moveable context)
         if day_plan.scheduled_blocks:
-            blocks_text = _format_scheduled_blocks(
-                day_plan.scheduled_blocks, tz or ZoneInfo("UTC")
-            )
+            blocks_text = _format_scheduled_blocks(day_plan.scheduled_blocks, tz or ZoneInfo("UTC"))
             sections.append(
                 "Currently scheduled blocks "
                 "(you may suggest keeping, moving, or replacing):\n"

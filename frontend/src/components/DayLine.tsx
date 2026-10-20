@@ -15,7 +15,7 @@ export function DayLineText({ line }: { line: DayLineData | null | undefined }) 
   return (
     <Text
       as="p"
-      variant="micro"
+      variant="muted"
       className="text-text-muted"
       data-testid="coaching-day-line"
     >

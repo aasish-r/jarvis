@@ -84,11 +84,13 @@ export function ReasonSheet({
           );
         })}
       </div>
-      <label className="mt-4 block">
+      <label className="mt-4 block" htmlFor="coaching-reason-note">
         <Text as="span" variant="label">
           Anything else? (optional)
         </Text>
         <Textarea
+          id="coaching-reason-note"
+          name="coaching-reason-note"
           className="mt-1"
           rows={2}
           value={note}
