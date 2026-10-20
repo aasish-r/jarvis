@@ -164,7 +164,9 @@ def test_dinner_statement_routes_to_nutrition_without_the_full_catalog():
     )
 
     assert decision.matched is True
-    assert set(decision.namespaces) == {"assistant", "nutrition"}
+    # Leading namespaces are the matched domain plus the cross-cutting ones
+    # (assistant tools and the always-available coaching capture/resolve pair).
+    assert set(decision.namespaces) == {"assistant", "coaching", "nutrition"}
     assert "nutrition.log_meal" in {capability.name for capability in decision.capabilities}
 
 

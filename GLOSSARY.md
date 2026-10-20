@@ -20,6 +20,10 @@ _Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism
 A deterministic observation about the user's recorded behavior — a missed block, a due promise, a busy journal week — produced by a read and stated with its sample size and one question. The coach decides how to say a signal, never whether it is true; at most one is raised per turn and a cooldown/suppression keeps it quiet afterwards. The framework lives in `backend/app/domains/coaching/` (#173); the notification channel and the tasks insights endpoint are not signals.
 _Avoid_: Alert, push, insight (reserve "insight" for `GET /api/tasks/insights`).
 
+**Commitment**:
+One promise the user made about the future, stored in their own words with its origin (conversation, journal, slot series or scheduled task), an optional typed ref, a due date and a separate check-back date, and a status (`open` / `kept` / `moved` / `dropped`). Every terminal status carries a reason except `kept`; a committed promise is resolved explicitly, never left to lapse. Domain: `backend/app/domains/coaching/` (#176); the Assistant captures it through `coaching.commit`/`coaching.resolve` or deterministic turn capture.
+_Avoid_: Promise (fine in prose, but the stored object is a Commitment), task, goal.
+
 **Effect**:
 A declaration attached to a write naming the resources it made stale (for example `dayPlan:2026-09-16` or `tasks`), so every surface that reads them can reconcile. The write declares consequences through one typed seam (`EffectResource` + `write_effect`); the client owns which query keys each resource covers.
 _Avoid_: Event, signal, notification (reserve those for the notification channel).

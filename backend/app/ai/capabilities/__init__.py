@@ -1,5 +1,9 @@
 """The Capability registry the Assistant resolves tools from."""
 
+from app.ai.capabilities.coaching import (
+    commit_capability,
+    resolve_capability,
+)
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
@@ -194,6 +198,8 @@ def build_default_registry() -> CapabilityRegistry:
         update_settings_capability,
         show_view_capability,
         report_limitation_capability,
+        commit_capability,
+        resolve_capability,
         log_workout_capability,
         weight_trend_capability,
         deficit_capability,
