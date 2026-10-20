@@ -28,7 +28,6 @@ vi.mock("../../api/mental", () => ({
       },
     ],
     progress: { days: [], follow_through: { done: 0, missed: 0, rate: 0 }, top_ruptures: [], plan_vs_reality: { planned_min: 240, focused_min: 200, note: null }, has_history: false },
-    coaching: [],
   })),
   completeFocusHabit: vi.fn(async () => undefined),
   deleteFocusHabitCompletion: vi.fn(async () => undefined),
@@ -57,6 +56,9 @@ describe("MentalFocusDashboard", () => {
     expect(screen.getAllByText("3h 20m").length).toBeGreaterThan(0);
     expect(screen.getByText(/19m distracted/i)).toBeInTheDocument();
     expect(screen.getByText("x.com")).toBeInTheDocument();
+    expect(screen.queryByText("Coaching")).not.toBeInTheDocument();
+    expect(screen.queryByText(/grounded coaching/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Progress")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("checkbox", { name: /10m meditation/i }));
 

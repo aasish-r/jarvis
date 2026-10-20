@@ -135,14 +135,6 @@ class FocusGuidelineEvidence(BaseModel):
     detail: str
 
 
-class FocusSignal(BaseModel):
-    kind: str
-    headline: str
-    body: str
-    evidence: str
-    comparison: dict[str, Any] = {}
-
-
 class FocusTrendDay(BaseModel):
     day: str
     focus_quality: float | None = None
@@ -181,33 +173,6 @@ class FocusTrend(BaseModel):
     has_history: bool = False
 
 
-class FocusCoachTodaySession(BaseModel):
-    block_id: str
-    title: str
-    start: str
-    end: str
-    status: str | None = None
-    feedback: dict[str, Any] | None = None
-
-
-class FocusCoachToday(BaseModel):
-    sessions: list[FocusCoachTodaySession]
-
-
-class FocusSuggestion(BaseModel):
-    kind: str
-    headline: str
-    body: str
-    evidence: str
-    composed: bool = False
-
-
-class FocusCoachResponse(BaseModel):
-    suggestions: list[FocusSuggestion]
-    trend: FocusTrend
-    today: FocusCoachToday
-
-
 class FocusOverviewResponse(BaseModel):
     date: Date
     focus_summary: FocusSummary
@@ -215,4 +180,3 @@ class FocusOverviewResponse(BaseModel):
     guidelines: list[FocusGuidelineEvidence]
     habits: list[FocusHabitCompletionResponse]
     progress: dict[str, Any]
-    coaching: list[FocusSuggestion]
