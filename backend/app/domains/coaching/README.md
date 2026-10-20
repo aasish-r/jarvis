@@ -30,7 +30,9 @@ routing-scoped Capabilities, plus #199's server-composed day line and its
 `GET /api/coaching/day-line` route. Journal mining (#181) and the method
 contract (#184) ship here too. #186 adds the daily digest: digest-tier signals
 are batched into the 22:00-local daily summary and answerable one tap at a time.
-No push and no prompt are wired here.
+#188 adds the weekly review and the behaviour contract (Slice 3), and #189 makes
+the weekly summary's promises a view over open commitments. No push and no
+prompt are wired here.
 
 ## Files
 
@@ -81,6 +83,12 @@ No push and no prompt are wired here.
   count, gated by consent and the reflection push class.
 - `day_line.py` — the server-composed day line (#199): one quiet sentence, or
   `None` at zero.
+- `review.py` — the weekly review (#188): `current_review`, `answer_step`, the
+  draft value types and the step-four write (one series, one behaviour contract,
+  one commitment).
+- `review_models.py` — `CoachWeeklyReview` (the resumable four-step draft) and
+  `CoachBehaviourContract` (anchor / bad-day minimum / if–then, keyed by user,
+  week and behaviour).
 - `router.py` — `GET /api/coaching/day-line` (#199). The digest route belongs to
   its own lane.
 - `journal_mining.py` — journal mining (#181): the deterministic three-way
@@ -417,6 +425,73 @@ and the timetable's largest free window ("2 done · 1 moved · free 15:00–17:0
 It is not a signal and not the digest: no question, no advice, no signal-state
 write, and it hides entirely when there is nothing true to say.
 
+## Weekly review (#188)
+
+Slice 3 is a **rewrite of the weekly surface**, not a second review. The review
+is four steps and stops; step 5 means complete. There is no milestone rung and
+no fifth WOOP turn (Ruling 2).
+
+| Step | What the user sees | What the server does |
+| --- | --- | --- |
+| 1 | planned / kept / moved / dropped / open | counts only — never a score, rate or target |
+| 2 | one pattern, stated with its sample size | computed once from the week's own records |
+| 3 | one change | requires a non-empty sentence |
+| 4 | behaviour + anchor + bad-day minimum + if–then | creates one series, one contract, one promise |
+
+- **Draft and resume.** `CoachWeeklyReview` is one row per user and completed
+  week (`uq_coach_weekly_reviews_user_week`). `current_review` creates it on
+  first read, defaulting to the most recently completed user-local week
+  (ADR-0008); reviewing a week still in progress would move the numbers under
+  the user. `step` is the only progress marker, so every answered step is
+  persisted and the surface can be left and resumed. Re-answering is allowed for
+  the current step and the one immediately before it (retry-safe), never a skip:
+  an unknown or out-of-order step is a `ValueError` (HTTP 400).
+- **Numbers.** `list_day_items` for the week's seven local days, one bucket per
+  item: a disposition wins over the planner's guess (`done → kept`,
+  `moved`, `dropped`), a done block/task or kept promise is kept, everything
+  else is open. `plan_vs_actual`'s done-count and this read agree because both
+  follow `_is_resolved`.
+- **Pattern.** Prefers the closed reason mix among the week's moved/dropped
+  dispositions (≥2 resolved items, dominant ≥2), then the weekday the
+  unfinished items fell on (≥2), then the plain kept-of-planned count. Every
+  branch states its occurrence count; an empty week says "nothing was planned"
+  with sample size 0. No calendar window and no percentage (Ruling 3).
+- **Behaviour is a series.** Step 4 creates an ordinary `SlotSeries` through
+  `planner.create_series` — no second behaviour object — with a weekly Monday
+  09:00 placeholder (the anchor text is the real cue; the user can retime the
+  block), scoped to the week being set (`week_start + 7 … week_start + 13`,
+  source `coaching_review`). Materialization stays the planner's lazy job.
+- **The contract.** `CoachBehaviourContract` stores the three things a
+  recurrence rule cannot: `anchor`, `bad_day_minimum`, `if_then`, plus
+  `series_id` / `commitment_id`, keyed `(user, week, behaviour)`.
+- **Exactly one promise.** Step 4 also calls `commitments.create_commitment`
+  with `origin="slot"`, `ref_type="series"`, `ref_id=<series>`, `due_at` = the
+  behaviour week's Sunday, `check_back_at` = the Monday after it, and
+  `confidence` only when the user stated one. That is exactly when the coach
+  asks about the behaviour.
+- **Idempotent.** A retry of step 4 reuses the same series (title/notes update),
+  the same contract row and the same open commitment. An already-resolved
+  promise is left alone: a correction is not a second promise.
+- **Surfaces.** `GET /api/coaching/review/current`, `POST /api/coaching/review/start`
+  and `POST /api/coaching/review/answer` live in `app/api/coaching.py` and match
+  `frontend/src/types/coaching.ts::WeeklyReviewDraft` exactly. The
+  `coaching.review_week` Capability (`write`, routing-scoped on week / weekly /
+  review / woop / behaviour / anchor) reads the draft and optionally advances one
+  step via `advance`. `frontend/src/components/WeeklyReviewCoach.tsx` answers one
+  step at a time.
+- **Writes** declare `coaching`, and the series writes also declare `dayPlan`.
+
+## Promises view (#189)
+
+`weekly_summaries.promises` stopped being prompt output and became a read over
+open commitments. The dependency runs one way — `weekly_summaries → coaching` —
+and the helper (`commitments.open_commitments_in_week`) lives here so the edge
+never reverses. Weeks from 2026-10-12 on read live commitments (open, with
+`due_at` in the week or, when undated, `check_back_at` in it); older weeks keep
+their frozen JSON. The weekly prompt no longer asks for promises and
+`WeeklySummaryResult` no longer carries them. Full rule:
+`weekly_summaries/README.md`.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does
@@ -463,9 +538,16 @@ write, and it hides entirely when there is nothing true to say.
   disposition, plan-vs-actual arithmetic, the day-loop signal gates).
 - `backend/tests/domains/test_coaching_day_line.py` (counts, free window, hide at
   zero, no question, the route).
+- `backend/tests/domains/test_coaching_weekly_review.py` (#188: counts not a
+  score, pattern sample size, step order, exactly one series/contract/promise,
+  retry idempotence, owner scoping, empty week).
+- `backend/tests/domains/test_weekly_promises_view.py` (#189: open-only
+  per-week view, frozen historical JSON, prompt no longer asks).
 - `backend/tests/test_capabilities_coaching_day.py` (`coaching.review_day`,
   `coaching.disposition`, `coaching.plan_vs_actual`, routing, the view entry,
   `context.today`).
+- `backend/tests/test_capabilities_coaching_review.py` (`coaching.review_week`
+  read/advance, routing, the four-step completion).
 - `backend/tests/domains/test_journal_mining.py` (three-way split, one per entry,
   marker/no-op, edited re-mine, extractor dedupe, batch isolation, consent).
 - `backend/tests/domains/test_coach_methods.py` (catalogue, defaults, switch-off,
@@ -483,9 +565,9 @@ write, and it hides entirely when there is nothing true to say.
 - Issues #173 (framework), #176 (commitments), #177 (delivery policy), #178
   (reason taxonomy), #180 (first observation), #181 (journal mining), #183
   (check-back delivery), #184 (CoachMethod), #185 (daily summary), #186 (daily
-  digest); epic #164.
-- Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §5.13, §16
-  (Rulings 9, 20–22), §12 B2/I8/I12.
+  digest), #188 (weekly review + WOOP), #189 (promises view); epic #164.
+- Design record `.scratch/coaching/HANDOFF.md` §5.5, §5.6, §5.7, §5.8, §5.11,
+  §5.13, §16 (Rulings 2, 3, 9, 20–22), §12 B2/I6/I8/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
 
 ## Commitment contract (#176)
