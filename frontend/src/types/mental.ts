@@ -1,5 +1,3 @@
-import type { SessionMissedReason } from "./planner";
-
 export interface FocusHabit {
   id: string;
   title: string;
@@ -65,7 +63,6 @@ export interface MentalFocusDashboard {
   blocks: MentalFocusBlock[];
   top_distractions: MentalFocusDistraction[];
   habits: MentalFocusHabitState[];
-  today: FocusCoachToday;
 }
 
 export interface MentalFocusOverviewBlock {
@@ -102,15 +99,6 @@ export interface MentalFocusOverview {
   guidelines: MentalFocusGuidelineEvidence[];
   habits: MentalFocusHabitState[];
   progress: FocusTrend & { has_history: boolean };
-  coaching: FocusSuggestion[];
-}
-
-export interface FocusSuggestion {
-  kind: string;
-  headline: string;
-  body: string;
-  evidence: string;
-  composed: boolean;
 }
 
 export interface FocusTrendDay {
@@ -146,28 +134,4 @@ export interface FocusTrend {
   top_ruptures: FocusRupture[];
   plan_vs_reality: FocusPlanVsReality;
   has_history?: boolean;
-}
-
-export interface FocusCoachTodaySession {
-  block_id: string;
-  title: string;
-  start: string;
-  end: string;
-  status: string | null;
-  feedback: {
-    focus_rating: number | null;
-    work_rating: number | null;
-    missed_reason?: SessionMissedReason | null;
-    note: string | null;
-  } | null;
-}
-
-export interface FocusCoachToday {
-  sessions: FocusCoachTodaySession[];
-}
-
-export interface FocusCoachResponse {
-  suggestions: FocusSuggestion[];
-  trend: FocusTrend;
-  today: FocusCoachToday;
 }
