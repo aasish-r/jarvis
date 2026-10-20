@@ -8,15 +8,19 @@ that stops the coach repeating itself, and the declared per-domain read tuple.
 Detectors live in the owning domain; `reads.py` registers a thin adapter and is
 the only place this domain imports another domain's read (the edge runs
 `coaching -> owning domain`; no domain imports coaching, so the graph stays
-acyclic).
+acyclic). No other domain imports coaching; detectors read other domains
+one-way (a `SignalRead` may use their models and consent helpers — e.g.
+timetable sleep evidence, planner session feedback, settings consent), and that
+edge never reverses.
 
 **Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
-delivery policy) plus the first real detector (#195's declared-vs-inferred
-timetable gap read on `SIGNAL_READS`). The commitment object and its two
-model-callable Capabilities (`coaching.commit`, `coaching.resolve`, both
-`always_available`) ship in #176. No route, frontend, bell item, notification or
-prompt is wired; delivery surfaces are #179/#183/#186. The remaining detectors
-land with #178/#181/#197/#198 and append to the tuple.
+delivery policy, #178 reason taxonomy) with two real detectors on
+`SIGNAL_READS` (#195's declared-vs-inferred timetable gap read and #178's
+missed-reason mix). The commitment object and its two model-callable
+Capabilities (`coaching.commit`, `coaching.resolve`, both `always_available`)
+ship in #176. No route, frontend, bell item, notification or prompt is wired;
+delivery surfaces are #179/#183/#186. The remaining detectors land with
+#181/#197/#198 and append to the tuple.
 
 ## Files
 
@@ -26,8 +30,13 @@ land with #178/#181/#197/#198 and append to the tuple.
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
-  (the explicit extension point, no registry), and the `timetable_gap_read`
-  adapter registered in #195.
+  (the explicit extension point, no registry), and the two registered
+  detectors: #195's `timetable_gap_read` adapter and #178's
+  `read_missed_reason_mix`.
+- `reasons.py` — the single reason vocabulary: `CommitmentStatus`, the closed
+  eight-value `CommitmentReason`/`Reason`, `commitment_reason_from_legacy` (the
+  boundary onto the planner's five stored missed reasons), the §5.11
+  meaning/intervention copy, and the `read_missed_reason_mix` `SignalRead`.
 - `service.py` — `select_signal`, `record_signal_raised`,
   `record_signal_outcome`.
 - `delivery.py` — delivery policy (#177): `DeliveryTier` (`instant | digest |
@@ -37,9 +46,23 @@ land with #178/#181/#197/#198 and append to the tuple.
 - `commitments.py` — the commitment service: `create_commitment` (deduped),
   `capture_from_series`, `capture_from_task`, `resolve_commitment`,
   `resolve_from_ref`, `due_commitments`.
-- `reasons.py` — `CommitmentStatus`, the eight-value `CommitmentReason`, and
-  `commitment_reason_from_legacy` (the boundary onto the planner's five stored
-  missed reasons; `chose_something_else` stays unresolved for #178).
+
+## Reason taxonomy (#178)
+
+The closed eight-reason vocabulary is `no-cue`, `capacity`, `too-hard`,
+`unclear`, `avoidance`, `no-longer-matters`, `context-changed`, `replaced`
+(§5.11). The planner's legacy five-value `SessionMissedReason` is translated at
+the read boundary, never migrated: `tired→capacity`,
+`interrupted→context-changed`, `avoiding→avoidance`,
+`unclear_what_to_do→unclear`, `chose_something_else→no-longer-matters` (decided
+on #178: legacy rows captured no replacement, so the honest value is "stopped
+mattering"; a named replacement is the future disposition's `replaced` path).
+
+`read_missed_reason_mix` returns at most one pattern signal: the dominant reason
+across the last 8 classified misses, stated with its occurrence count (Ruling 3
+— no calendar window), fired when at least 5 are classified and the dominant
+reason reaches 60% of them. It reads session feedback under the
+`calendar_timetable` consent family.
 
 ## Selection contract
 
@@ -109,14 +132,17 @@ choose or promote one.
   #179/#183/#186.
 - A due signal whose `sample_size` fell below its detector minimum stops being
   raised without any cleanup — reads recompute from data every turn.
-- Consent filtering does not exist yet; when the first real read lands (#176+)
-  it must read only consented families (#171/#187).
+- Consent is enforced inside each read with `settings.service.may_read`; the
+  reason-mix read uses the `calendar_timetable` family (planner structure and
+  the day plan). Switching a family off stops new reads and deletes nothing.
 
 ## Tests
 
 - `backend/tests/domains/test_coaching_signals.py`.
 - `backend/tests/domains/test_coaching_delivery.py` (tiers, decay, no-push,
   no-interrupt, no writes).
+- `backend/tests/domains/test_coaching_reasons.py` (closed enum, legacy mapping,
+  mix thresholds, consent, framework integration).
 - `backend/tests/domains/test_commitments.py` (object, dedupe, reason matrix,
   resolver rule, due read).
 - `backend/tests/test_capabilities_coaching.py` (capabilities + routing on
@@ -127,8 +153,9 @@ choose or promote one.
 
 ## References
 
-- Issues #173 (framework), #176 (commitments), #177 (delivery policy); epic #164.
-- Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §12 B2/I12.
+- Issues #173 (framework), #176 (commitments), #177 (delivery policy), #178
+  (reason taxonomy); epic #164.
+- Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §12 B2/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
 
 ## Commitment contract (#176)

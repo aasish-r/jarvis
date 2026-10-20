@@ -303,11 +303,17 @@ async def test_a_failing_read_does_not_block_the_others(db, sample_user):
     assert selected is not None and selected.id == good.id
 
 
-async def test_declared_reads_include_the_timetable_gap_detector(db, sample_user):
-    """#195 registers the first real read on the seam (the timetable gap)."""
-    assert [read.__name__ for read in SIGNAL_READS] == ["timetable_gap_read"]
-    # With no declared timetable and no inferred sleep the real read has nothing
-    # to say, so the framework still selects nothing.
+async def test_declared_reads_include_both_installed_detectors(db, sample_user):
+    """#195's timetable gap and #178's reason mix are the registered reads."""
+    from app.domains.coaching.reasons import read_missed_reason_mix
+
+    assert [read.__name__ for read in SIGNAL_READS] == [
+        "timetable_gap_read",
+        "read_missed_reason_mix",
+    ]
+    assert SIGNAL_READS[1] is read_missed_reason_mix
+    # On an empty account neither real read has anything to say, so the
+    # framework still selects nothing.
     assert await select_signal(_ctx(db, sample_user), now=NOW) is None
 
 
