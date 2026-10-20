@@ -20,6 +20,11 @@ class WellbeingSyncJobService : JobService() {
                         prefs.getString("device_token", "").orEmpty(),
                     )
                     Log.i(TAG, health.message)
+                } else {
+                    // No background Health Connect read: still capture the
+                    // activity half of the sleep evidence (#175) so the nightly
+                    // windows exist when a foreground sync can upload them.
+                    SleepEvidenceCapture.captureIfEnabled(applicationContext)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Auto sync failed", e)
