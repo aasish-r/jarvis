@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 import app.core.models  # noqa: F401
 import app.domains.assistant_actions.models  # noqa: F401
 import app.domains.audit.models  # noqa: F401
+import app.domains.coaching.delivery_models  # noqa: F401
 import app.domains.coaching.models  # noqa: F401
 import app.domains.comments.models  # noqa: F401
 import app.domains.conversation.models  # noqa: F401

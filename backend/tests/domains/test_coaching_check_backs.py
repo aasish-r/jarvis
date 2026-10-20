@@ -15,7 +15,6 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import User
-from app.domains.suggestions import check_backs
 from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching.delivery_models import (
     DELIVERY_EVENTS,
@@ -26,6 +25,7 @@ from app.domains.coaching.models import CoachingSignalState
 from app.domains.coaching.reasons import CommitmentReason, CommitmentStatus
 from app.domains.conversation.models import Conversation, Message
 from app.domains.notifications.models import Notification
+from app.domains.suggestions import check_backs
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.service import dismiss_suggestion

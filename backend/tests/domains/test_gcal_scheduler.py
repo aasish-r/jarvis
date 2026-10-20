@@ -42,6 +42,16 @@ def test_gcal_busy_sync_registered_with_cron_and_safety_flags():
     assert job.coalesce is True
 
 
+def test_coaching_check_backs_registered_with_cron_and_safety_flags():
+    """#183: due promises are staged hourly, one run at a time."""
+    register_jobs()
+    job = scheduler.get_job("coaching_check_backs")
+    assert job is not None
+    assert isinstance(job.trigger, CronTrigger)
+    assert job.max_instances == 1
+    assert job.coalesce is True
+
+
 def test_scheduled_reflections_registered_with_cron_and_safety_flags():
     register_jobs()
     job = scheduler.get_job("scheduled_reflections")

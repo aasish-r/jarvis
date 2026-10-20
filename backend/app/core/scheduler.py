@@ -157,6 +157,24 @@ async def _gcal_busy_sync_job() -> None:
         logger.exception("GCal busy sync job failed")
 
 
+async def _coaching_check_backs_job() -> None:
+    """Hourly: stage each user's one due check-back for their local day (#183).
+
+    The staging function commits per user, so one bad row cannot roll back the
+    rest of the run.
+    """
+    try:
+        from app.core.db import async_session
+        from app.domains.suggestions.check_backs import (
+            stage_due_check_backs_for_all_users,
+        )
+
+        async with async_session() as db:
+            await stage_due_check_backs_for_all_users(db)
+    except Exception:
+        logger.exception("Coaching check-back staging job failed")
+
+
 async def _auto_miss_sweep_job() -> None:
     """Hourly auto-miss sweep."""
     try:
@@ -222,6 +240,14 @@ def register_jobs() -> None:
         _auto_miss_sweep_job,
         trigger=CronTrigger.from_crontab("5 * * * *"),
         id="auto_miss_sweep",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _coaching_check_backs_job,
+        trigger=CronTrigger.from_crontab("10 * * * *"),
+        id="coaching_check_backs",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
