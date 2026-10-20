@@ -4,9 +4,10 @@ Per Phase 8 RESEARCH.md Pattern 4 + Pitfall 8: this module uses uvicorn's
 running asyncio loop. **Never use ``BackgroundScheduler`` here** — it runs in a
 separate thread and async DB calls would fail with "no running event loop."
 
-Currently registers exactly one job — ``gcal_ping`` — that runs daily at
-04:00 UTC (= 09:30 IST per the India-only deployment). Future cron jobs land
-in this module and the per-job factory pattern.
+Jobs are registered in :func:`register_jobs`; each one is a thin wrapper that
+lazy-imports its domain service inside the function body (so module load order
+cannot create a cycle) and swallows/logs its own exceptions (Pitfall 10).
+``gcal_busy_sync`` refreshes the cached calendar busy rollup (#169).
 """
 
 from __future__ import annotations
@@ -138,6 +139,24 @@ async def _gcal_ping_job() -> None:
         logger.exception("GCal ping job failed")
 
 
+async def _gcal_busy_sync_job() -> None:
+    """Refresh the cached calendar busy rollup for every active connection.
+
+    Runs more often than the daily ping because a day's cached busy/free state
+    is what the coach reads instead of a live Google call (#169); a stale cache
+    reads as ``stale`` rather than ``ok``, so a missed run degrades honestly.
+    """
+    try:
+        from app.core.db import async_session
+        from app.domains.gcal.service import sync_all_connections
+
+        async with async_session() as db:
+            await sync_all_connections(db)
+            await db.commit()
+    except Exception:
+        logger.exception("GCal busy sync job failed")
+
+
 async def _auto_miss_sweep_job() -> None:
     """Hourly auto-miss sweep."""
     try:
@@ -187,6 +206,14 @@ def register_jobs() -> None:
         _gcal_ping_job,
         trigger=CronTrigger.from_crontab("0 4 * * *"),
         id="gcal_ping",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _gcal_busy_sync_job,
+        trigger=CronTrigger.from_crontab("10 */6 * * *"),
+        id="gcal_busy_sync",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

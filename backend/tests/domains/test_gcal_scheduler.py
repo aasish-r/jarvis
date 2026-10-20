@@ -11,6 +11,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from app.core import scheduler as scheduler_module
 from app.core.scheduler import (
+    _gcal_busy_sync_job,
     _gcal_ping_job,
     _scheduled_reflections_job,
     register_jobs,
@@ -26,6 +27,15 @@ def test_scheduler_module_exposes_scheduler_and_register_jobs():
 def test_gcal_ping_registered_with_cron_and_safety_flags():
     register_jobs()
     job = scheduler.get_job("gcal_ping")
+    assert job is not None
+    assert isinstance(job.trigger, CronTrigger)
+    assert job.max_instances == 1
+    assert job.coalesce is True
+
+
+def test_gcal_busy_sync_registered_with_cron_and_safety_flags():
+    register_jobs()
+    job = scheduler.get_job("gcal_busy_sync")
     assert job is not None
     assert isinstance(job.trigger, CronTrigger)
     assert job.max_instances == 1
@@ -184,6 +194,33 @@ async def test_gcal_ping_job_swallows_errors(monkeypatch):
 
     # Should NOT raise.
     await _gcal_ping_job()
+
+
+@pytest.mark.asyncio
+async def test_gcal_busy_sync_job_invokes_sync_all_connections(monkeypatch):
+    fake_sync = AsyncMock()
+    from app.domains.gcal import service as gcal_service
+
+    monkeypatch.setattr(gcal_service, "sync_all_connections", fake_sync)
+
+    await _gcal_busy_sync_job()
+
+    fake_sync.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_gcal_busy_sync_job_swallows_errors(monkeypatch):
+    """Pitfall 10: a failing job must not crash the scheduler."""
+
+    async def _boom(db):
+        raise RuntimeError("boom")
+
+    from app.domains.gcal import service as gcal_service
+
+    monkeypatch.setattr(gcal_service, "sync_all_connections", _boom)
+
+    # Should NOT raise.
+    await _gcal_busy_sync_job()
 
 
 def test_gcal_router_exports_expected_paths():
