@@ -14,7 +14,7 @@ IST = ZoneInfo("Asia/Kolkata")
 
 
 def test_clock_entries_are_public():
-    """ADR-0008: the clock contract exposes today/now/day_bounds/week_bounds/user_tz/to_local."""
+    """ADR-0008: one seam for the user's day, including the storage shapes."""
     assert set(core_time.__all__) == {
         "today",
         "now",
@@ -22,6 +22,9 @@ def test_clock_entries_are_public():
         "week_bounds",
         "user_tz",
         "to_local",
+        # Added by #201 so the gcal rollup stops carrying its own copies.
+        "to_naive_utc",
+        "local_day_window_utc",
     }
 
 

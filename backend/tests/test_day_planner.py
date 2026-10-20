@@ -9,6 +9,7 @@ Tests cover all four hard constraints from D-06:
 from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -87,6 +88,20 @@ def _make_block(
         reasoning=reasoning,
         is_existing_move=is_existing_move,
     )
+
+@pytest.fixture(autouse=True)
+def _local_clock(monkeypatch):
+    """The planner prompt renders on the user's wall clock (#201).
+
+    These unit tests mock the database, so resolve the zone directly instead of
+    letting ``user_tz`` issue a query.
+    """
+
+    async def _tz(db, user_id):
+        return ZoneInfo("UTC")
+
+    monkeypatch.setattr("app.ai.day_planner.user_tz", _tz)
+
 
 
 class TestValidatorValidPlan:
