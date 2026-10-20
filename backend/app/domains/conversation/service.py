@@ -85,3 +85,38 @@ async def clear_conversation(db: AsyncSession, user_id: str) -> Conversation:
     await db.flush()
     logger.info("Conversation cleared user=%s new=%s", user_id, fresh.id)
     return fresh
+
+
+async def seed_coaching_message(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    content: str,
+    seed_kind: str,
+    seed_id: str,
+) -> Message:
+    """Append the coach's persisted question for a coaching bell item (#179).
+
+    This is the same user-initiated pattern as the session-resolution seed: the
+    bell only pulls, and opening an item starts a conversation the user chose to
+    open. No LLM, no View Component, no notification. Re-seeding the same item
+    (a double tap, a retry) returns the existing message rather than stacking a
+    duplicate: the deterministic question is the idempotency key while it is the
+    last thing in the thread.
+    """
+    text = content.strip()
+    if not text:
+        raise ValueError("A coaching seed needs the coach's question.")
+    conversation = await get_or_create_active(db, user_id)
+    messages = await list_messages(db, conversation.id)
+    if messages and messages[-1].role == "assistant" and messages[-1].content == text:
+        return messages[-1]
+    message = await append_message(db, conversation.id, "assistant", text)
+    logger.info(
+        "Seeded coaching message user=%s kind=%s seed=%s message=%s",
+        user_id,
+        seed_kind,
+        seed_id,
+        message.id,
+    )
+    return message
