@@ -5,10 +5,11 @@ Owns per-user preferences — push level, coach consent, enabled Widgets, planne
 ## Files
 
 - `models.py` — `UserSettings`.
-- `schemas.py` — `UserSettingsResponse`, `UserSettingsUpdate` (partial update), `CoachSources`, `CoachSourcesUpdate`.
-- `service.py` — `get_or_create`, `update_settings`, `get_push_level`, `may_initiate`, `get_coach_sources`, `may_read`.
+- `schemas.py` — `UserSettingsResponse`, `UserSettingsUpdate` (partial update), `CoachSources`, `CoachSourcesUpdate`, `CoachMethods`, `CoachMethodsUpdate`.
+- `service.py` — `get_or_create`, `update_settings`, `get_push_level`, `may_initiate`, `get_coach_sources`, `may_read`, `get_coach_methods`.
 - `push.py` — push-level semantics: `Initiation`, `PUSH_LEVELS`, `semantics`, `allows_initiation`, `directness_guide`. Pure (no DB imports) so copy prompts can use it.
 - `consent.py` — coach-consent semantics: `ConsentFamily`, `CONSENT_FAMILIES`, `DEFAULT_COACH_SOURCES`, `normalize_coach_sources`, `allows_read`, `enabled_families`. Pure.
+- `methods.py` — optional coaching-method storage contract: `COACH_METHOD_KEYS`, `DEFAULT_COACH_METHODS` (all on), `normalize_coach_methods`. Pure; owns the keys so settings never imports coaching.
 - `router.py` — HTTP surface mounted at `/api/settings`.
 
 ## Model and invariants
@@ -16,6 +17,7 @@ Owns per-user preferences — push level, coach consent, enabled Widgets, planne
 - Exactly one `UserSettings` row per user (`user_id` unique); `get_or_create` lazily creates it with defaults.
 - `push_level` defaults to `3` and the update schema constrains it to `1..5`.
 - `coach_sources` is a non-null JSON map of consent family → bool; missing or unknown stored keys fall back to the defaults on read.
+- `coach_methods` is a non-null JSON map of optional coaching method → bool, defaulting to all five on; missing or unknown stored keys normalize to the default on read.
 - `enabled_widgets` defaults to `["yesterday", "open_loops", "body_today", "week_question"]`.
 - `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`.
 
@@ -73,16 +75,41 @@ One global consent map per user (`coach_sources`), four families. The user choos
 - The consent map is read through the settings seam, so a coach-context read made after the setting changes sees the new value; the map itself is logged with each context/audit entry when that layer lands (#173+).
 - The Assistant cannot change consent: the `settings.update` capability does not accept `coach_sources`, so the model cannot widen its own access.
 
+## Coach methods (#184)
+
+The optional coaching strategies are a per-user preference (#184, Ruling 22). The
+catalogue itself lives in `app.domains.coaching.methods`; this domain stores only
+the on/off map:
+
+| Method key | Default |
+| --- | --- |
+| `anchor_if_then` | on |
+| `smallest_step` | on |
+| `obstacle_contrast` | on |
+| `coping_plan` | on |
+| `fresh_start` | on |
+
+- `coach_methods` behaves like `coach_sources`: it is a JSON map, normalized on
+  read, and a partial `PATCH` changes only the methods sent. Unknown keys are
+  `422` because `CoachMethodsUpdate` forbids extras.
+- **Core rules are not here.** Ask don't prescribe, reason-bearing resolution,
+  honest numbers and no shame mechanics are fixed structure, not a preference;
+  they cannot be stored, switched off, or widened by the Assistant.
+- `service.get_coach_methods(db, user_id)` is the read helper; the
+  `coaching.methods` capability and `describe_enabled_methods` consume the same
+  normalized map.
+- v1 has no per-goal overrides: one global set per user.
+
 ## Endpoints (`/api/settings`)
 
-- `GET ""` — current settings (creates a defaults row if none); includes `coach_sources`.
-- `PATCH ""` — partial update from `exclude_unset` fields; `coach_sources` accepts a partial per-family object (unset families keep their stored value, unknown families are `422`). Emits the `settings` Effect.
+- `GET ""` — current settings (creates a defaults row if none); includes `coach_sources` and `coach_methods`.
+- `PATCH ""` — partial update from `exclude_unset` fields; `coach_sources` and `coach_methods` accept a partial object (unset keys keep their stored value, unknown keys are `422`). Emits the `settings` Effect.
 
 ## Behavior and gotchas
 
 - Every `update_settings` write declares the `settings` Effect through `write_effect` (ADR-0007).
-- `get_push_level` / `may_initiate` / `get_coach_sources` / `may_read` create the defaults row on first read, like every other settings read.
-- Existing rows are backfilled with the default map by migration `2026_10_20_coach_sources` (M2, additive).
+- `get_push_level` / `may_initiate` / `get_coach_sources` / `may_read` / `get_coach_methods` create the defaults row on first read, like every other settings read.
+- Existing rows are backfilled with the default map by migration `2026_10_20_coach_sources` (M2, additive). `coach_methods` has **no migration in #184**; the additive column must be added to `user_settings` before deploy (the test harness creates tables with `create_all`).
 
 ## Frontend
 
@@ -91,5 +118,6 @@ One global consent map per user (`coach_sources`), four families. The user choos
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_settings.py`, `backend/tests/test_settings_capabilities.py`, `backend/tests/test_push_level.py` (semantics + gating of notifications, suggestions and reflections), `backend/tests/test_coach_consent.py` (consent defaults, enforcement, no deletion), `backend/tests/domains/test_coach_sources_migration.py` (M2 up/down).
-- Frontend: `frontend/src/__tests__/ui-toggle.test.tsx`, `frontend/src/__tests__/components/ConsentPanel.test.tsx`.
+- Backend: `backend/tests/domains/test_settings.py`, `backend/tests/test_settings_capabilities.py`, `backend/tests/test_push_level.py` (semantics + gating of notifications, suggestions and reflections), `backend/tests/test_coach_consent.py` (consent defaults, enforcement, no deletion), `backend/tests/domains/test_coach_sources_migration.py` (M2 up/down), `backend/tests/domains/test_coach_methods.py` and `backend/tests/test_capabilities_coaching_methods.py` (#184 method set), `backend/tests/domains/test_journal_mining.py` (#181 consent gate).
+- Frontend: `frontend/src/__tests__/ui-toggle.test.tsx`, `frontend/src/__tests__/components/ConsentPanel.test.tsx`. There is no method-set UI yet.
+

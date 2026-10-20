@@ -92,6 +92,16 @@ async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
         await db.commit()
 
 
+async def mine_journal_for_user(user_id: str) -> None:
+    """Mine one user's journal promises after the local extraction pass (#181)."""
+    from app.core.db import async_session
+    from app.domains.suggestions.journal_mining import mine_user_pending_journals
+
+    async with async_session() as db:
+        await mine_user_pending_journals(db, user_id)
+        await db.commit()
+
+
 async def create_next_day_reminder_for_user(user_id: str, target_date: date) -> None:
     from app.core.db import async_session
     from app.domains.notifications.service import create_next_day_plan_ready
@@ -108,6 +118,9 @@ async def _scheduled_reflections_job(now: datetime | None = None) -> None:
             local_now = instant.astimezone(ZoneInfo(timezone_name))
             if local_now.hour == 23 and local_now.minute == 0:
                 await extract_journal_for_user(user_id, local_now.date())
+                # Mining runs after extraction and per user-local day, so a
+                # server-time cron never decides which journal day is due (#181).
+                await mine_journal_for_user(user_id)
                 await create_next_day_reminder_for_user(
                     user_id, local_now.date() + timedelta(days=1)
                 )

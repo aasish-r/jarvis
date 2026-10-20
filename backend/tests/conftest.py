@@ -33,6 +33,7 @@ import app.domains.planner.models  # noqa: F401
 import app.domains.profiles.models  # noqa: F401
 import app.domains.settings.models  # noqa: F401
 import app.domains.sleep.models  # noqa: F401
+import app.domains.suggestions.mining_models  # noqa: F401
 import app.domains.suggestions.models  # noqa: F401
 import app.domains.tasks.events_models  # noqa: F401
 import app.domains.tasks.models  # noqa: F401
