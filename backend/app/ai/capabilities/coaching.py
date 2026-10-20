@@ -36,6 +36,7 @@ from app.ai.capabilities.contract import (
 )
 from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions
+from app.domains.coaching import review as review_service
 from app.domains.coaching.reasons import CommitmentReason
 
 CommitRefType = Literal["task", "slot", "series", "goal"]
@@ -398,4 +399,176 @@ plan_vs_actual_capability = Capability(
     route_tokens=frozenset(
         {"day", "planned", "actual", "away", "calendar", "plan", "missed", "disposition"}
     ),
+)
+
+
+# --- the weekly review (#188) ------------------------------------------------
+
+NEXT_REVIEW_STEP: dict[int, str] = {
+    1: "The numbers are counts, not a score — read them out, then confirm step 2.",
+    2: "State the one pattern with its sample size, then ask for the one change.",
+    3: "Ask what one thing they want to change next week.",
+    4: (
+        "Ask for the smallest behaviour, its anchor, its bad-day minimum and its "
+        "if–then. Step 4 sets the series and the one promise."
+    ),
+    5: "The week is set. The coach asks about this behaviour next week.",
+}
+
+
+class ReviewAdvance(BaseModel):
+    """One answered step. The server validates the order."""
+
+    step: int = Field(ge=1, le=4, description="The step being answered: 1-4.")
+    answer: dict[str, object] = Field(
+        default_factory=dict,
+        description=(
+            "Step answers. Step 3: {change}. Step 4: {text, anchor, "
+            "bad_day_minimum, if_then, confidence?}. Steps 1-2 need no answer."
+        ),
+    )
+
+
+class ReviewWeekInput(BaseModel):
+    week_start: date_type | None = Field(
+        default=None,
+        description=(
+            "Monday of the completed week to review as YYYY-MM-DD. Defaults to the "
+            "most recently completed user-local week."
+        ),
+    )
+    advance: ReviewAdvance | None = Field(
+        default=None,
+        description=(
+            "Optional: answer the current step and move the review one step forward. "
+            "Omit to read the current draft."
+        ),
+    )
+
+
+class ReviewNumbersView(BaseModel):
+    planned: int
+    kept: int
+    moved: int
+    dropped: int
+    open: int
+
+
+class ReviewPatternView(BaseModel):
+    statement: str
+    sample_size: int
+
+
+class ReviewBehaviourView(BaseModel):
+    text: str
+    anchor: str
+    bad_day_minimum: str
+    if_then: str
+    series_id: str | None
+
+
+class ReviewCommitmentView(BaseModel):
+    id: str
+    what: str
+    check_back_at: date_type | None
+
+
+class ReviewWeekOutput(BaseModel):
+    id: str | None
+    week_start: date_type
+    week_end: date_type
+    step: int
+    numbers: ReviewNumbersView | None
+    pattern: ReviewPatternView | None
+    change: str | None
+    behaviour: ReviewBehaviourView | None
+    commitment: ReviewCommitmentView | None
+    as_of: datetime
+    next_step: str
+
+
+def _review_view(draft: review_service.WeeklyReviewDraft) -> ReviewWeekOutput:
+    """Project the draft onto the assistant's view, adding the next move."""
+    return ReviewWeekOutput(
+        id=draft.id,
+        week_start=draft.week_start,
+        week_end=draft.week_end,
+        step=draft.step,
+        numbers=(
+            ReviewNumbersView(
+                planned=draft.numbers.planned,
+                kept=draft.numbers.kept,
+                moved=draft.numbers.moved,
+                dropped=draft.numbers.dropped,
+                open=draft.numbers.open,
+            )
+            if draft.numbers is not None
+            else None
+        ),
+        pattern=(
+            ReviewPatternView(
+                statement=draft.pattern.statement,
+                sample_size=draft.pattern.sample_size,
+            )
+            if draft.pattern is not None
+            else None
+        ),
+        change=draft.change,
+        behaviour=(
+            ReviewBehaviourView(
+                text=draft.behaviour.text,
+                anchor=draft.behaviour.anchor,
+                bad_day_minimum=draft.behaviour.bad_day_minimum,
+                if_then=draft.behaviour.if_then,
+                series_id=draft.behaviour.series_id,
+            )
+            if draft.behaviour is not None
+            else None
+        ),
+        commitment=(
+            ReviewCommitmentView(
+                id=draft.commitment.id,
+                what=draft.commitment.what,
+                check_back_at=draft.commitment.check_back_at,
+            )
+            if draft.commitment is not None
+            else None
+        ),
+        as_of=draft.as_of,
+        next_step=NEXT_REVIEW_STEP.get(draft.step, NEXT_REVIEW_STEP[5]),
+    )
+
+
+@typed_runner(ReviewWeekInput)
+async def _run_review_week(context: CapabilityContext, params: ReviewWeekInput) -> CapabilityResult:
+    draft = await review_service.current_review(
+        context.db, context.user_id, week_start=params.week_start
+    )
+    if params.advance is not None:
+        draft = await review_service.answer_step(
+            context.db,
+            context.user_id,
+            draft.week_start,
+            params.advance.step,
+            params.advance.answer,
+        )
+    return CapabilityResult(output=_review_view(draft).model_dump(mode="json"))
+
+
+review_week_capability = Capability(
+    name="coaching.review_week",
+    description=(
+        "Run the weekly review: four steps and no more — 1 the week's numbers "
+        "(planned/kept/moved/dropped/open, never a score), 2 one pattern with its "
+        "sample size, 3 exactly one change, 4 next week's behaviour (the behaviour, "
+        "its anchor, its bad-day minimum and its if–then) plus the one promise. "
+        "Call it to read the current draft; pass advance to answer the current step. "
+        "Step 5 means complete. Never invent a pattern or a behaviour the user did "
+        "not give."
+    ),
+    input_schema=ReviewWeekInput,
+    output_schema=ReviewWeekOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_review_week,
+    route_tokens=frozenset({"week", "review", "weekly", "woop", "behaviour", "anchor"}),
 )

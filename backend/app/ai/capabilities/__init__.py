@@ -6,6 +6,7 @@ from app.ai.capabilities.coaching import (
     plan_vs_actual_capability,
     resolve_capability,
     review_day_capability,
+    review_week_capability,
 )
 from app.ai.capabilities.coaching_methods import methods_capability
 from app.ai.capabilities.contract import (
@@ -208,6 +209,7 @@ def build_default_registry() -> CapabilityRegistry:
         review_day_capability,
         disposition_capability,
         plan_vs_actual_capability,
+        review_week_capability,
         log_workout_capability,
         weight_trend_capability,
         deficit_capability,

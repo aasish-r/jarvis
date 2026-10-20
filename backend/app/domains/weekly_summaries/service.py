@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.ai.audit import log_llm_call
 from app.ai.llm import LLMClient, get_llm_client
@@ -11,11 +12,21 @@ from app.ai.schemas import WeeklySummaryResult
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
+from app.domains.coaching.commitments import open_commitments_in_week
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.settings.service import get_or_create
 from app.domains.weekly_summaries.models import WeeklySummary
 
 logger = logging.getLogger(__name__)
+
+#: The first week whose ``promises`` are a live view over open commitments
+#: (#189). Weeks that start before this Monday are history: their stored JSON is
+#: frozen and is what the summary keeps returning, because rewriting a past
+#: week's report from today's promise table would invent a past that never
+#: happened. 2026-10-12 is the week the review was reading when the view shipped
+#: (the week before the release), so every week generated from then on reads
+#: commitments.
+PROMISES_VIEW_SINCE = date(2026, 10, 12)
 
 
 async def _compute_wellbeing_week(
@@ -57,6 +68,42 @@ async def _attach_wellbeing(
     return summary
 
 
+async def _attach_promises(db: AsyncSession, user_id: str, summary: WeeklySummary) -> WeeklySummary:
+    """Expose ``promises`` as a view over open commitments (#189), not a column read.
+
+    The weekly report must read the same object the coach tracks, or the two
+    promise systems drift the moment one resolves. The attribute is set with
+    ``set_committed_value`` so the ORM treats it as loaded, not dirty: the stored
+    column is never rewritten by a read, which is what keeps historical weeks
+    frozen. Weeks before :data:`PROMISES_VIEW_SINCE` keep their stored JSON.
+    """
+    if summary.week_start >= PROMISES_VIEW_SINCE:
+        commitments = await open_commitments_in_week(
+            db,
+            user_id,
+            summary.week_start,
+            summary.week_start + timedelta(days=6),
+        )
+        view = [
+            {
+                "text": commitment.what,
+                "source_date": (commitment.due_at or commitment.check_back_at).isoformat(),
+            }
+            for commitment in commitments
+        ]
+    else:
+        view = list(summary.promises or [])
+    set_committed_value(summary, "promises", view)
+    return summary
+
+
+async def _attach_reads(db: AsyncSession, user_id: str, summary: WeeklySummary) -> WeeklySummary:
+    """Attach every live read the response carries (wellbeing, promises)."""
+    await _attach_wellbeing(db, user_id, summary)
+    await _attach_promises(db, user_id, summary)
+    return summary
+
+
 async def get_by_week(db: AsyncSession, user_id: str, week_start: date) -> WeeklySummary | None:
     result = await db.execute(
         select(WeeklySummary).where(
@@ -66,7 +113,7 @@ async def get_by_week(db: AsyncSession, user_id: str, week_start: date) -> Weekl
     )
     summary = result.scalar_one_or_none()
     if summary is not None:
-        await _attach_wellbeing(db, user_id, summary)
+        await _attach_reads(db, user_id, summary)
     return summary
 
 
@@ -79,7 +126,7 @@ async def get_latest(db: AsyncSession, user_id: str) -> WeeklySummary | None:
     )
     summary = result.scalar_one_or_none()
     if summary is not None:
-        await _attach_wellbeing(db, user_id, summary)
+        await _attach_reads(db, user_id, summary)
     return summary
 
 
@@ -188,14 +235,15 @@ async def generate(
         existing.narrative = result.narrative
         existing.patterns = result.patterns
         existing.wins = result.wins
-        existing.promises = result.promises
+        # ``promises`` is no longer prompt output (#189): the column is frozen
+        # history for weeks before the view, so a regeneration must not wipe it.
         existing.reflection_question = result.reflection_question
         existing.push_level_used = push_level
         await db.flush()
         await db.refresh(existing)
         existing.wellbeing_week = wellbeing_week
         write_effect(EffectResource.journal)
-        return existing
+        return await _attach_reads(db, user_id, existing)
 
     summary = WeeklySummary(
         user_id=user_id,
@@ -203,7 +251,6 @@ async def generate(
         narrative=result.narrative,
         patterns=result.patterns,
         wins=result.wins,
-        promises=result.promises,
         reflection_question=result.reflection_question,
         push_level_used=push_level,
     )
@@ -211,4 +258,4 @@ async def generate(
     await db.flush()
     summary.wellbeing_week = wellbeing_week
     write_effect(EffectResource.journal)
-    return summary
+    return await _attach_reads(db, user_id, summary)
