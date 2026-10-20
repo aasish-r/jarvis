@@ -19,9 +19,10 @@ detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read and
 #178's missed-reason mix). The commitment object and its two model-callable
 Capabilities (`coaching.commit`, `coaching.resolve`, both `always_available`)
 ship in #176. The first coaching contact ships in #180: a grounded planner
-observation staged as a bell `coaching_offer` by the suggestions domain. No
-route, frontend, notification or prompt is wired here; delivery surfaces are
-#179/#183/#186. The remaining detectors land with #181/#197/#198.
+observation staged as a bell `coaching_offer` by the suggestions domain. Journal
+mining (#181) and the method contract (#184) ship here too. No route, frontend,
+notification or prompt is wired here; delivery surfaces are #179/#183/#186. The
+remaining detectors land with #197/#198.
 
 ## Files
 
@@ -46,7 +47,15 @@ route, frontend, notification or prompt is wired here; delivery surfaces are
 - `first_run.py` — the first-observation detector (#180): planner plan fidelity
   over the seven completed user-local days, with the consent/push gates, the
   evidence-bearing deterministic wording and the one-shot signal kind.
+- `journal_mining.py` — journal mining (#181): the deterministic three-way
+  classifier, `mine_entry`, the content-hash dedupe and the nightly batch
+  `mine_pending_journals`.
+- `methods.py` — the coach's method as data (#184): `CoachMethod`,
+  `COACH_METHODS`, the fixed `CORE_RULES`, `enabled_methods`,
+  `method_is_enabled`, `describe_enabled_methods`.
 - `models.py` — `CoachingSignalState` and `Commitment`.
+- `mining_models.py` — `JournalMineMarker`, the per-entry content-hash dedupe row
+  (#181); imported from the package initializer so `create_all` sees it.
 - `commitments.py` — the commitment service: `create_commitment` (deduped),
   `capture_from_series`, `capture_from_task`, `resolve_commitment`,
   `resolve_from_ref`, `due_commitments`.
@@ -122,6 +131,93 @@ returns one `Signal` (`kind="first_observation"`, pattern priority, ref-less) or
   `record_signal_raised`; the bell `coaching_offer` is the user-visible audit.
   No migration.
 
+## Journal mining (#181)
+
+Ruling 9: the journal is a first-class capture source, quoted and not audited.
+It is also the only source that needs a filter — most of what is written there
+is thinking out loud, not a contract. `journal_mining.mine_entry(db, user_id,
+entry, *, today=None)` classifies each sentence deterministically (no LLM) and
+takes **at most one commitment and one candidate per entry**:
+
+| Sentence | Treated as | Stored as |
+| --- | --- | --- |
+| "I'll run Tuesday and Thursday" | explicit commitment | `Commitment(origin="journal")` |
+| "I should probably get back into running" | ambiguous intention | one bell `coaching_candidate` |
+| "This week was brutal" | reflection | nothing (the coach may still offer a plan) |
+
+- **Explicit** means a first-person future claim (`I'll`, `I will`, `I'm going
+  to`, `I plan to`, `I intend to`, `I promise`). `Maybe I'll…` is deliberately a
+  hedge, not a claim. The first such sentence wins; an earlier hedge does not
+  outrank a later explicit promise.
+- **Ambiguous** means `I should`, `I want to`, `maybe I'll`, `I've been meaning
+  to`. It becomes a candidate whose body is exactly "You wrote: “…” — did you
+  mean that as a promise?" (never "you promised"). The `what` stored for approval
+  strips the hedge: "get back into running".
+- **Reflection** is everything else, including entries with no sentences. It is
+  processed and marked, but creates no promise and no candidate.
+- **Provenance** is the point: a journal commitment carries `source_id` (the
+  `input_sources` row), `source_quote` (the sentence) and `source_date` (the
+  entry date), so the coach can say "you wrote on Tuesday…". `due_at` comes from
+  the shared deterministic parser in `app/ai/commitment_text.py`; with no stated
+  date the check-back is the day after the entry date (not the mining date).
+- **Dedupe** has three layers. `(source_id, source_quote)` means a sentence the
+  legacy extractor also saw is never a second commitment; the candidate creator
+  already dedupes `(journal source, quote)` while pending; and
+  `JournalMineMarker(user_id, input_source_id, content_hash)` means an unchanged
+  entry is never mined twice. Editing the entry changes the hash, so only that
+  entry is re-mined. The marker is the `(input_source_id, "journal_mined")` key
+  for this slice; the hash lives there because `CoachingSignalState` cannot grow
+  a column here. Mining deliberately writes no `CoachingSignalState` row: it is a
+  capture side effect, not coach contact, so it must not suppress the #180 first
+  observation.
+- **Consent**: the batch pass checks the `journal` consent family once per user.
+  Switching it off stops new promises and candidates and deletes nothing.
+- **Batching**: `mine_pending_journals(db, *, today=None)` scans entries with
+  `extraction_status` in `pending | stale | extracted`, skips entries whose
+  marker already matches, commits **per entry**, and swallows/logs a failure so
+  one bad entry cannot roll back the rest. It returns the number of entries
+  processed. The scheduler call belongs in `core/scheduler.py` after
+  `extract_journal_for_user` (Lead wires it); `journal/` imports no coaching and
+  saving an entry costs nothing extra.
+- **Boundary note**: `coaching/journal_mining.py` stages the candidate through
+  `suggestions.coaching.create_coaching_candidate`, the bell adapter. That is
+  the one deliberate upward edge and it makes the existing `suggestions ->
+  coaching` edge (candidate approval creates the commitment) bidirectional —
+  reviewed with #181 and recorded in `tests/test_domain_import_graph.py`, the
+  same way #179 recorded `conversation <-> suggestions`.
+
+## CoachMethod (#184)
+
+Ruling 22: anchoring is a core principle **and** a method, not a prompt line.
+`methods.py` makes the method data so the user can turn optional strategies off
+and the model cannot invent one that is switched off.
+
+| Key | Name | Applies when |
+| --- | --- | --- |
+| `anchor_if_then` | Anchor with if–then | the trigger was missing ("I forgot") or the behaviour is new |
+| `smallest_step` | Smallest step | the plan is too hard, or capacity is genuinely short |
+| `obstacle_contrast` | Obstacle contrast | the same obstacle has derailed it before |
+| `coping_plan` | Coping plan | a lapse risks becoming a stopped plan |
+| `fresh_start` | Fresh start | the context changed and the old plan no longer fits |
+
+- Each `CoachMethod` carries `key`, `name`, `what_it_does`, `when_it_applies` and
+  `example`. `enabled_methods(settings)` returns the enabled ones in catalogue
+  order; `method_is_enabled(settings, key)` is the single switch; unknown keys
+  are never enabled.
+- `CORE_RULES` is fixed **structure**, not a setting: ask, don't prescribe;
+  give every resolution a reason; state honest numbers (sample sizes); no shame
+  mechanics (no streaks, scores or debt). It cannot be switched off, and it is
+  not stored in `UserSettings`.
+- `describe_enabled_methods(settings)` is the deterministic prose a prompt or
+  tool output can carry. It always states the core rules and names exactly the
+  enabled methods; with everything off it still gives a usable instruction: ask
+  what would help and offer a plain plan.
+- The `coaching.methods` Capability (`app/ai/capabilities/coaching_methods.py`,
+  read-only) returns `{methods: [{key, name, when_it_applies}], core_rules:
+  [...]}` for the caller. It is not added to the default registry in this slice.
+- v1 has no per-goal overrides: the method set is one global per-user setting,
+  like consent and push level.
+
 ## Delivery policy (#177)
 
 Ruling 20: the coach's agenda never interrupts a conversation. Every signal gets
@@ -174,6 +270,12 @@ choose or promote one.
   hide-at-zero, approve seeding).
 - `backend/tests/domains/test_commitments.py` (object, dedupe, reason matrix,
   resolver rule, due read).
+- `backend/tests/domains/test_journal_mining.py` (three-way split, one per entry,
+  marker/no-op, edited re-mine, extractor dedupe, batch isolation, consent).
+- `backend/tests/domains/test_coach_methods.py` (catalogue, defaults, switch-off,
+  core rules fixed, deterministic prose).
+- `backend/tests/test_capabilities_coaching_methods.py` (`coaching.methods`
+  read capability and the settings seam).
 - `backend/tests/test_capabilities_coaching.py` (capabilities + routing on
   "I'll run Tuesday and Thursday").
 - `backend/tests/test_commitment_capture.py` (deterministic turn capture).
@@ -183,8 +285,10 @@ choose or promote one.
 ## References
 
 - Issues #173 (framework), #176 (commitments), #177 (delivery policy), #178
-  (reason taxonomy), #180 (first observation); epic #164.
-- Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §12 B2/I12.
+  (reason taxonomy), #180 (first observation), #181 (journal mining), #184
+  (CoachMethod); epic #164.
+- Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §5.13, §16
+  (Rulings 9, 20–22), §12 B2/I8/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
 
 ## Commitment contract (#176)

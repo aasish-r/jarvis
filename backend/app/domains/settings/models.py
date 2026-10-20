@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base, TimestampMixin
 from app.domains.settings.consent import DEFAULT_COACH_SOURCES
+from app.domains.settings.methods import DEFAULT_COACH_METHODS
 
 
 class UserSettings(Base, TimestampMixin):
@@ -24,5 +25,10 @@ class UserSettings(Base, TimestampMixin):
     show_planner_setup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     coach_sources: Mapped[dict] = mapped_column(
         JSON, nullable=False, default=lambda: dict(DEFAULT_COACH_SOURCES)
+    )
+    # Optional coaching strategies (#184). Core rules are not stored here: they
+    # are fixed structure and cannot be switched off.
+    coach_methods: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=lambda: dict(DEFAULT_COACH_METHODS)
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
