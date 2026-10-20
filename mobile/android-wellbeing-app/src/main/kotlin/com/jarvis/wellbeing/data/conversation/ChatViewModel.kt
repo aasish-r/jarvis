@@ -5,6 +5,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.jarvis.wellbeing.TodaySchedule
 import com.jarvis.wellbeing.data.cache.ConnectivityMonitor
+import com.jarvis.wellbeing.data.coaching.CoachingActionSource
+import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
+import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionOutcome
+import com.jarvis.wellbeing.data.coaching.DispositionPhase
+import com.jarvis.wellbeing.data.coaching.DispositionRequest
+import com.jarvis.wellbeing.data.coaching.DispositionRefType
+import com.jarvis.wellbeing.data.coaching.SeedDispositionCard
+import com.jarvis.wellbeing.data.coaching.seedCardFor
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -47,6 +56,14 @@ class ChatViewModel(
      * original always-online behaviour for tests and hosts without the monitor.
      */
     private val connectivity: ConnectivityMonitor? = null,
+    /**
+     * The seeded-check-back route (#190). Defaults to the turn client when it
+     * implements it, so a host that passes a [ConversationClient] needs no extra
+     * wiring.
+     */
+    private val seedSource: CoachingSeedSource? = client as? CoachingSeedSource,
+    /** The disposition write behind the native card (#191). Null = card read-only. */
+    private val coachingSource: CoachingActionSource? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -65,6 +82,16 @@ class ChatViewModel(
      */
     private var turnMessage: String = ""
     private var turnHadView: Boolean = false
+
+    /**
+     * Seed bookkeeping (#190): the check-back currently being opened, the one
+     * held while a turn streams (at most one), and the last one opened so a
+     * re-tap is a no-op rather than a second question.
+     */
+    private var activeSeedId: String? = null
+    private var heldSeed: CoachingSeedRequest? = null
+    private var lastSeededId: String? = null
+    private var seedJob: Job? = null
 
     init {
         refreshPending()
@@ -219,6 +246,160 @@ class ChatViewModel(
     }
 
     /**
+     * Open one coaching check-back (#190). The bell has already moved the shell
+     * to Chat; Chat asks the server for the coach's question on first show.
+     *
+     * - Re-tapping the same card is a no-op (the route is idempotent per day).
+     * - While a turn streams, at most one seed is held and the UI says
+     *   "Opening when this reply finishes". The turn is never cancelled.
+     * - A failure keeps the card in the bell and shows a quiet line here; a 409
+     *   means it was resolved elsewhere, so the shell refreshes the bell.
+     */
+    fun requestSeed(seed: CoachingSeedRequest) {
+        val id = seed.suggestionId
+        if (id.isBlank()) return
+        if (id == activeSeedId || id == lastSeededId) return
+        if (_state.value.isStreaming || seedJob?.isActive == true) {
+            heldSeed = seed
+            _state.update { it.copy(seedNotice = "Opening when this reply finishes") }
+            return
+        }
+        startSeed(seed)
+    }
+
+    private fun startSeed(seed: CoachingSeedRequest) {
+        val source = seedSource
+        if (source == null) {
+            _state.update {
+                it.copy(seedNotice = "Opening a check-back isn't available in this build.")
+            }
+            return
+        }
+        activeSeedId = seed.suggestionId
+        _state.update { it.copy(seedNotice = null) }
+        seedJob = viewModelScope.launch {
+            try {
+                val payload = source.seedCheckBack(seed.suggestionId)
+                val card = seedCardFor(seed.checkBack, payload.message, today())
+                _state.update { current ->
+                    // The persisted message comes from the server; append it so a
+                    // reload race never loses the question, and never compose one.
+                    val messages = if (current.messages.any { it.id == payload.messageId }) {
+                        current.messages
+                    } else {
+                        current.messages + ChatMessage(
+                            id = payload.messageId ?: newId(),
+                            role = ChatMessage.Role.Assistant,
+                            text = payload.message,
+                            createdAt = now(),
+                        )
+                    }
+                    current.copy(messages = messages, seedCard = card, seedNotice = null)
+                }
+                lastSeededId = seed.suggestionId
+                loadThread()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (conflict: ConversationConflictException) {
+                // Resolved or expired elsewhere: keep the bell honest and drop the
+                // card; the shell refreshes the agenda and clears this flag.
+                _state.update {
+                    it.copy(
+                        seedRejectedId = seed.suggestionId,
+                        seedCard = null,
+                        seedNotice = null,
+                    )
+                }
+            } catch (_: Throwable) {
+                _state.update {
+                    it.copy(seedNotice = "Couldn't open that check-back. It's still in the bell.")
+                }
+            } finally {
+                activeSeedId = null
+                seedJob = null
+                resumeHeldSeed()
+            }
+        }
+    }
+
+    /** Open the one seed held during streaming, now that the reply finished. */
+    private fun resumeHeldSeed() {
+        if (seedJob?.isActive == true) return
+        if (_state.value.isStreaming) return
+        val next = heldSeed ?: return
+        heldSeed = null
+        startSeed(next)
+    }
+
+    /** One tap on `Kept`, or the reason sheet's save for `Moved`/`Dropped`. */
+    fun disposeSeed(
+        outcome: DispositionOutcome,
+        reason: CommitmentReason? = null,
+        note: String? = null,
+    ) {
+        val source = coachingSource ?: return
+        val card = _state.value.seedCard ?: return
+        if (card.phase == DispositionPhase.Saving) return
+        // A non-kept outcome cannot be written without a reason (Ruling 1); the
+        // sheet enforces it and this guard keeps the write honest too.
+        if (outcome.requiresReason && reason == null) return
+        if (outcome !in card.outcomes) return
+        val commitmentId = card.commitmentId ?: return
+        _state.update { it.copy(seedCard = card.saving(outcome, reason), seedNotice = null) }
+        viewModelScope.launch {
+            try {
+                val result = source.dispose(
+                    DispositionRequest.forItem(
+                        refType = DispositionRefType.Commitment,
+                        refId = commitmentId,
+                        outcome = outcome,
+                        reason = reason,
+                        note = note,
+                    ),
+                )
+                _state.update { current ->
+                    val active = current.seedCard ?: return@update current
+                    // The server's next step wins; the local reason copy is only a
+                    // fallback when the server sent none.
+                    val nextStep = result.nextStep.ifBlank {
+                        reason?.nextStep.orEmpty()
+                    }
+                    current.copy(seedCard = active.saved(nextStep), seedNotice = null)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                _state.update { current ->
+                    val active = current.seedCard ?: return@update current
+                    current.copy(
+                        seedCard = active.failed(
+                            "Couldn't save that. Your card is still here.",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** "Later": drop the next-step line and the card; nothing else changes. */
+    fun dismissSeedCard() {
+        _state.update { it.copy(seedCard = null, seedNotice = null) }
+    }
+
+    /** "Talk it through": the conversation is already open; keep the card quiet. */
+    fun talkItThroughSeed() {
+        _state.update { current ->
+            val card = current.seedCard ?: return@update current
+            current.copy(seedCard = card.copy(nextStep = null))
+        }
+    }
+
+    /** The shell has refreshed the bell after a 409; stop asking this turn. */
+    fun acknowledgeSeedRejected() {
+        _state.update { it.copy(seedRejectedId = null) }
+    }
+
+    /**
      * Undo an applied action (mockup A1/B3), then reload the thread so the
      * "Undone — …" marker and the refreshed chip state appear.
      */
@@ -370,6 +551,7 @@ class ChatViewModel(
                         },
                     )
                 }
+                resumeHeldSeed()
             }
         }
     }
@@ -449,6 +631,8 @@ class ChatViewModel(
                 retryMessage = null,
             )
         }
+        // A check-back requested mid-turn waited for exactly this moment.
+        resumeHeldSeed()
     }
 
     /**
@@ -700,6 +884,7 @@ class ChatViewModel(
             displayName: String? = null,
             connectivity: ConnectivityMonitor? = null,
             threadSource: ConversationThreadSource? = client as? ConversationThreadSource,
+            coachingSource: CoachingActionSource? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -710,6 +895,7 @@ class ChatViewModel(
                         daySource = daySource,
                         displayName = displayName,
                         connectivity = connectivity,
+                        coachingSource = coachingSource,
                     ) as T
                 }
             }

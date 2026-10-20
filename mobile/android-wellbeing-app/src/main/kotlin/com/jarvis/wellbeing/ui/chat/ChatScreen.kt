@@ -55,6 +55,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.jarvis.wellbeing.R
+import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.conversation.ChatMessage
 import com.jarvis.wellbeing.data.conversation.ChatUiState
 import com.jarvis.wellbeing.data.conversation.AttachmentSlot
@@ -62,8 +64,8 @@ import com.jarvis.wellbeing.data.conversation.AttachmentSource
 import com.jarvis.wellbeing.data.conversation.ConversationAction
 import com.jarvis.wellbeing.data.conversation.TranscriptFormat
 import com.jarvis.wellbeing.data.conversation.ViewComponent
-import com.jarvis.wellbeing.ui.bell.BellAffordance
-import com.jarvis.wellbeing.ui.bell.PendingSuggestionsSheet
+import com.jarvis.wellbeing.ui.coaching.CoachingSeedDispositionCard
+import com.jarvis.wellbeing.ui.components.JarvisHeader
 import com.jarvis.wellbeing.ui.theme.AccentGoldDark
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.DangerBg
@@ -88,10 +90,8 @@ fun ChatScreen(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onRetry: () -> Unit,
+    badge: String? = null,
     onOpenBell: () -> Unit = {},
-    onCloseBell: () -> Unit = {},
-    onApproveSuggestion: (String) -> Unit = {},
-    onDismissSuggestion: (String) -> Unit = {},
     onUndoAction: (String) -> Unit = {},
     onSendPrompt: (String) -> Unit = {},
     onCompleteTask: (componentId: String, taskId: String) -> Unit = { _, _ -> },
@@ -106,12 +106,16 @@ fun ChatScreen(
     onOpenWebApp: () -> Unit = {},
     onAttachmentSource: (AttachmentSource) -> Unit = {},
     onAttachmentCleared: () -> Unit = {},
+    onSeedConsumed: () -> Unit = {},
+    onSeedRejected: (String) -> Unit = {},
+    onDisposeSeed: (DispositionOutcome, CommitmentReason?, String?) -> Unit = { _, _, _ -> },
+    onTalkItThroughSeed: () -> Unit = {},
+    onDismissSeedCard: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalJarvisTokens.current
     val listState = rememberLazyListState()
     val streaming = uiState.streamingText
-    val nowMillis = System.currentTimeMillis()
     var attachmentSheetOpen by remember { mutableStateOf(false) }
     val viewActions = ViewComponentActions(
         onCompleteTask = onCompleteTask,
@@ -139,7 +143,7 @@ fun ChatScreen(
             .testTag("screen_chat"),
     ) {
         ChatHeader(
-            badge = uiState.badge,
+            badge = badge,
             onBellClick = onOpenBell,
         )
         LazyColumn(
@@ -178,6 +182,25 @@ fun ChatScreen(
                     )
                 }
             }
+            // The native disposition card sits under the seeded check-back (#190).
+            // It is shown for as long as the seed is open, including while the
+            // server confirms the write.
+            uiState.seedCard?.let { card ->
+                item(key = "seed_card") {
+                    CoachingSeedDispositionCard(
+                        card = card,
+                        onDispose = onDisposeSeed,
+                        onTalkItThrough = onTalkItThroughSeed,
+                        onLater = onDismissSeedCard,
+                    )
+                }
+            }
+        }
+
+        // A quiet line about the seed: the hold notice while a turn streams, or
+        // the failure line when the check-back could not be opened.
+        uiState.seedNotice?.let { message ->
+            SeedNoticeRow(message)
         }
 
         uiState.error?.let { message ->
@@ -244,17 +267,6 @@ fun ChatScreen(
             onClose = { attachmentSheetOpen = false },
         )
     }
-
-    if (uiState.bellOpen) {
-        PendingSuggestionsSheet(
-            suggestions = uiState.pendingSuggestions,
-            nowMillis = nowMillis,
-            resolving = uiState.resolving,
-            onApprove = onApproveSuggestion,
-            onDismiss = onDismissSuggestion,
-            onClose = onCloseBell,
-        )
-    }
 }
 
 /** One transcript row: a message plus whether a day divider sits above it. */
@@ -288,23 +300,16 @@ internal fun transcriptRows(
     }
 }
 
-/** The chat header: the Jarvis wordmark and the bell with its count (mockup C3). */
+/** The chat header: the flight shell's shared header with the Jarvis wordmark. */
 @Composable
 private fun ChatHeader(badge: String?, onBellClick: () -> Unit) {
     val tokens = LocalJarvisTokens.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
+    JarvisHeader(badge = badge, onBellClick = onBellClick) {
         Text(
             text = "Jarvis",
             style = MaterialTheme.typography.headlineMedium,
             color = tokens.textPrimary,
         )
-        BellAffordance(badge = badge, onClick = onBellClick)
     }
 }
 
@@ -639,10 +644,29 @@ private fun StreamingBubble(
     }
 }
 
+/** A quiet line about the seeded check-back; never red, never a retry button. */
+@Composable
+private fun SeedNoticeRow(message: String) {
+    val tokens = LocalJarvisTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textMuted,
+            fontStyle = FontStyle.Italic,
+            modifier = Modifier.testTag("chat_seed_notice"),
+        )
+    }
+}
+
 /** A quiet inline notice shown when the device is offline (ADR-0031). */
 @Composable
-private fun OfflineRow() {
-    val tokens = LocalJarvisTokens.current
+private fun OfflineRow() {    val tokens = LocalJarvisTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -145,6 +145,31 @@ class NotificationActionTest {
     }
 
     @Test
+    fun coachingCheckBackRoutesToChatWithASeed() {
+        val action = NotificationAction.from(
+            mapOf(
+                "kind" to "coaching_check_back",
+                "check_back_id" to "sugg-1",
+                "url" to "/",
+            ),
+        )
+        // The notification is a transport for a suggestion, not a new inbox row.
+        assertEquals(NotificationAction.Type.GENERIC, action.type)
+        assertEquals(
+            NotificationAction.Destination.COACHING_CHECK_BACK,
+            action.destination(),
+        )
+        assertFalse(action.hasActions())
+        assertEquals(
+            NotificationAction.Destination.COACHING_CHECK_BACK,
+            NotificationAction.routeDestination(
+                destinationExtra = NotificationAction.Destination.COACHING_CHECK_BACK.name,
+                typeExtra = null,
+            ),
+        )
+    }
+
+    @Test
     fun routePrefersExplicitDestinationExtra() {
         assertEquals(
             NotificationAction.Destination.TODAY,
