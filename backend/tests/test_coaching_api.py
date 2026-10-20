@@ -256,3 +256,86 @@ async def test_day_line_route_reports_zero_and_segments(client, db, sample_user)
     body = response.json()
     assert body["day_line"]["zero"] is True
     assert body["day_line"]["segments"] == []
+
+
+# --- calibration (#193) ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_calibration_route_is_honest_about_empty_data(client, db, sample_user):
+    response = await client.get("/api/coaching/calibration", headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    body = response.json()
+    for readout in (body["task_duration"], body["confidence"]):
+        assert readout["sample_size"] == 0
+        assert readout["median_actual_over_planned"] is None
+        assert readout["wrong_count"] == 0
+        assert readout["definition"]
+    assert "score" not in str(body).lower()
+    assert "target" not in str(body).lower()
+
+
+@pytest.mark.asyncio
+async def test_calibration_route_returns_both_readouts_with_their_numbers(client, db, sample_user):
+    from app.domains.coaching import commitments as commitments_service
+    from app.domains.tasks.models import Task
+
+    task = Task(
+        user_id=sample_user.id,
+        title="Deep work",
+        status="done",
+        estimated_minutes=30,
+        completed_at=datetime.combine(TODAY, datetime.min.time()).replace(hour=12),
+    )
+    start = datetime.combine(TODAY, datetime.min.time()).replace(hour=9)
+    block = TimeBlock(
+        user_id=sample_user.id,
+        title="Deep work",
+        block_type="focus",
+        life_area="work",
+        source="manual",
+        starts_at=start,
+        ends_at=start + timedelta(minutes=60),
+        status="done",
+    )
+    db.add(task)
+    db.add(block)
+    block.tasks.append(task)
+    commitment = await commitments_service.create_commitment(
+        db, sample_user.id, what="Run twice this week", due_at=TODAY, today=TODAY, confidence=5
+    )
+    await commitments_service.resolve_commitment(
+        db, sample_user.id, commitment.id, status="dropped", reason="capacity"
+    )
+    await db.flush()
+
+    response = await client.get("/api/coaching/calibration", headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["task_duration"]["forecast"] == "task_duration"
+    assert body["task_duration"]["sample_size"] == 1
+    assert body["task_duration"]["median_actual_over_planned"] == 2.0
+    assert body["task_duration"]["wrong_count"] == 1
+    assert body["confidence"]["forecast"] == "commitment_confidence"
+    assert body["confidence"]["sample_size"] == 1
+    assert body["confidence"]["wrong_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_calibration_route_accepts_a_device_token(client, db, sample_user):
+    code = (await client.post("/api/wellbeing/link", headers=_headers(sample_user.id))).json()[
+        "code"
+    ]
+    exchange = await client.post(
+        "/api/wellbeing/exchange", json={"code": code, "device_name": "Pixel"}
+    )
+    token = exchange.json()["token"]
+
+    response = await client.get(
+        "/api/coaching/calibration", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["task_duration"]["sample_size"] == 0
