@@ -15,8 +15,9 @@ class HealthConnectRationaleActivity : Activity() {
         val view = TextView(this)
         view.setPadding(48, 48, 48, 48)
         view.text =
-            "Jarvis reads periods, steps, and workouts to sync your existing health record. " +
-            "It does not read nutrition data."
+            "Jarvis reads periods, steps, workouts, active calories and sleep sessions to " +
+            "sync your existing health record and to work out when you slept from this " +
+            "phone and any paired watch. It does not read nutrition data."
         setContentView(view)
     }
 }

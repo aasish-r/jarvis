@@ -6,19 +6,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HealthConnectSyncTest {
+    private val corePermissions = listOf(
+        "android.permission.health.READ_MENSTRUATION",
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_EXERCISE",
+        "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+    )
+
     @Test
     fun categoriesAndPermissionsMatchTheBackendContract() {
         assertEquals(
-            listOf("periods", "steps", "workouts", "active calories"),
+            listOf("periods", "steps", "workouts", "active calories", "sleep"),
             HealthConnectSync.categories(),
         )
         assertEquals(
-            listOf(
-                "android.permission.health.READ_MENSTRUATION",
-                "android.permission.health.READ_STEPS",
-                "android.permission.health.READ_EXERCISE",
-                "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
-            ),
+            corePermissions,
+            HealthConnectSync.corePermissions(),
+        )
+        assertEquals(
+            corePermissions + HealthConnectSync.SLEEP_PERMISSION,
             HealthConnectSync.requestedPermissions(),
         )
         assertEquals(
@@ -26,14 +32,48 @@ class HealthConnectSyncTest {
             HealthConnectSync.BACKGROUND_PERMISSION,
         )
         assertEquals(
-            listOf(
-                "android.permission.health.READ_MENSTRUATION",
-                "android.permission.health.READ_STEPS",
-                "android.permission.health.READ_EXERCISE",
-                "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+            "android.permission.health.READ_SLEEP",
+            HealthConnectSync.SLEEP_PERMISSION,
+        )
+        assertEquals(
+            corePermissions + listOf(
+                "android.permission.health.READ_SLEEP",
                 "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND",
             ),
             HealthConnectSync.permissionRequest(),
+        )
+    }
+
+    @Test
+    fun sleepPermissionIsOptionalForTheExistingSync() {
+        // Denying sleep must not stop steps/workouts/periods/calories.
+        assertTrue(HealthConnectSync.hasReadPermissions(corePermissions.toSet()))
+        assertFalse(HealthConnectSync.hasSleepPermission(corePermissions.toSet()))
+        assertTrue(HealthConnectSync.hasSleepPermission(corePermissions.toSet() + HealthConnectSync.SLEEP_PERMISSION))
+        assertTrue(
+            HealthConnectSync.hasReadPermissions(
+                (corePermissions + HealthConnectSync.SLEEP_PERMISSION).toSet(),
+            ),
+        )
+    }
+
+    @Test
+    fun dataTypeStatusShowsSleepIndependently() {
+        assertEquals(
+            "Included",
+            HealthConnectStatus.dataTypeStatus("periods", healthGranted = true, sleepGranted = false),
+        )
+        assertEquals(
+            "—",
+            HealthConnectStatus.dataTypeStatus("sleep", healthGranted = true, sleepGranted = false),
+        )
+        assertEquals(
+            "Included",
+            HealthConnectStatus.dataTypeStatus("sleep", healthGranted = false, sleepGranted = true),
+        )
+        assertEquals(
+            "—",
+            HealthConnectStatus.dataTypeStatus("periods", healthGranted = false, sleepGranted = false),
         )
     }
 

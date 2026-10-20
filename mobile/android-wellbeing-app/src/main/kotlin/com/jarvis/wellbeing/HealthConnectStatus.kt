@@ -9,6 +9,17 @@ object HealthConnectStatus {
     /** The data types shown under Health Connect, in mockup order. */
     fun dataTypes(): List<String> = HealthConnectSync.categories()
 
+    /**
+     * Whether one data type is included. Sleep is optional (#175): it can be
+     * denied while the core record types stay included.
+     */
+    fun dataTypeStatus(label: String, healthGranted: Boolean, sleepGranted: Boolean): String =
+        when {
+            label == "sleep" -> if (sleepGranted) "Included" else "—"
+            healthGranted -> "Included"
+            else -> "—"
+        }
+
     /** The state line shown next to "Sync" in the Health Connect card. */
     fun syncSummary(
         paired: Boolean,
