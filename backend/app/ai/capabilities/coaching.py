@@ -37,6 +37,11 @@ from app.ai.capabilities.contract import (
 from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions
 from app.domains.coaching import review as review_service
+from app.domains.coaching.calibration import (
+    CalibrationReadout,
+    confidence_calibration,
+    task_duration_forecast,
+)
 from app.domains.coaching.reasons import CommitmentReason
 
 CommitRefType = Literal["task", "slot", "series", "goal"]
@@ -571,4 +576,73 @@ review_week_capability = Capability(
     permission_scope=PermissionScope.write,
     run=_run_review_week,
     route_tokens=frozenset({"week", "review", "weekly", "woop", "behaviour", "anchor"}),
+)
+
+
+# --- calibration (#193) -------------------------------------------------------
+
+
+class CalibrationInput(BaseModel):
+    since: date_type | None = Field(
+        default=None,
+        description=(
+            "Optional earliest local completion date (YYYY-MM-DD) for the task-duration "
+            "forecast. Omit to read every completed task."
+        ),
+    )
+
+
+class CalibrationForecastView(BaseModel):
+    """One forecast's error with its sample size and the exact wrongness rule."""
+
+    forecast: str
+    sample_size: int
+    median_actual_over_planned: float | None
+    wrong_count: int
+    definition: str
+
+
+class CalibrationOutput(BaseModel):
+    task_duration: CalibrationForecastView
+    confidence: CalibrationForecastView
+
+
+def _calibration_view(readout: CalibrationReadout) -> CalibrationForecastView:
+    return CalibrationForecastView(
+        forecast=readout.forecast,
+        sample_size=readout.sample_size,
+        median_actual_over_planned=readout.median_actual_over_planned,
+        wrong_count=readout.wrong_count,
+        definition=readout.definition,
+    )
+
+
+@typed_runner(CalibrationInput)
+async def _run_calibration(
+    context: CapabilityContext, params: CalibrationInput
+) -> CapabilityResult:
+    duration = await task_duration_forecast(context.db, context.user_id, since=params.since)
+    confidence = await confidence_calibration(context.db, context.user_id)
+    output = CalibrationOutput(
+        task_duration=_calibration_view(duration),
+        confidence=_calibration_view(confidence),
+    )
+    return CapabilityResult(output=output.model_dump(mode="json"))
+
+
+calibration_capability = Capability(
+    name="coaching.calibration",
+    description=(
+        "Report the coach's own forecast error, not a grade: planned versus measured "
+        "task duration (median actual/planned, with the >50% wrongness rule) and stated "
+        "confidence versus whether the promise was kept. Every number carries its "
+        "sample size, and an empty readout means no data. There is no score, target or "
+        "kept-rate — say the numbers and the sample size, never an accuracy percentage "
+        "or a streak. Use it when the user asks how good the estimates are."
+    ),
+    input_schema=CalibrationInput,
+    output_schema=CalibrationOutput,
+    permission_scope=PermissionScope.read,
+    run=_run_calibration,
+    route_tokens=frozenset({"calibration", "forecast", "estimate", "accuracy"}),
 )
