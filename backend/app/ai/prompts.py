@@ -1,6 +1,8 @@
 import json
 from datetime import date
 
+from app.domains.settings.push import directness_guide
+
 WITNESS_FRAMING = (
     "You are Jarvis, a personal life coach AI. "
     "Describe effort, not achievement. Never grade. "
@@ -377,10 +379,7 @@ def narration_prompt(
     system = (
         f"{WITNESS_FRAMING}\n\n"
         f"Generate a Today page greeting for {user_name}. Push level: {push_level}/5.\n\n"
-        "Push level guide:\n"
-        "- Level 1: gentle witnessing, unconditional affirmation\n"
-        "- Level 3: note trends, mention gaps without judgment\n"
-        "- Level 5: reference user's own past promises and commitments\n\n"
+        f"{directness_guide(push_level)}\n\n"
         "Return JSON with:\n"
         "- greeting: 'Good [morning/afternoon/evening], {name}.'\n"
         "- narration: 1-3 sentences about today's data. Effort language, not achievement.\n"
@@ -404,6 +403,7 @@ def daily_reflection_prompt(user_name: str, push_level: int, day_data: dict) -> 
     system = (
         f"{WITNESS_FRAMING}\n\n"
         f"Write an end-of-day reflection for {user_name}. Push level: {push_level}/5.\n\n"
+        f"{directness_guide(push_level)}\n\n"
         "Return JSON with:\n"
         "- narrative: 2-4 sentences about the day's data, using effort language and no diagnosis\n"
         "- reflection_question: one gentle question for tomorrow\n\n"
@@ -425,6 +425,7 @@ def monthly_reflection_prompt(
     system = (
         f"{WITNESS_FRAMING}\n\n"
         f"Write a completed-month reflection for {user_name}. Push level: {push_level}/5.\n\n"
+        f"{directness_guide(push_level)}\n\n"
         "Return JSON with:\n"
         "- narrative: 3-5 warm, grounded sentences about the supplied month; no diagnosis\n"
         "- reflection_question: one gentle question for the coming month\n\n"
@@ -448,6 +449,7 @@ def weekly_summary_prompt(
     system = (
         f"{WITNESS_FRAMING}\n\n"
         f"Generate a weekly summary for {user_name}. Push level: {push_level}/5.\n\n"
+        f"{directness_guide(push_level)}\n\n"
         "Each active goal has an optional `why` — the user's reason for caring about it. "
         "When acknowledging progress on a goal, weave the `why` into the win or reflection "
         "naturally — do not parrot it verbatim. When a goal the user cares about shows "

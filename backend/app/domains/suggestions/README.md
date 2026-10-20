@@ -40,7 +40,7 @@ delegates back to `approve_suggestion` / `dismiss_suggestion` here.
 - Health extraction types are only accepted when the source `InputSource.type == "journal"`.
 - Low-quality meal extractions always stage, even at high confidence (unresolved ingredient / zero-kcal guard).
 - Materializers delegate to owning-domain services and emit that domain's Effects; suggestion writes emit the `suggestions` Effect. The `task` materializer routes through the tasks domain's `apply_task_action` create seam, so the dispatcher owns the status default and the done-stamp rather than restating them here.
-- `generate_goal_nudges` creates `goal_nudge` suggestions for inactive goals and active goals with no recent `GoalProgress`; approval can re-activate a goal, which also declares the `goals` Effect.
+- `generate_goal_nudges` creates `goal_nudge` suggestions for inactive goals and active goals with no recent `GoalProgress`; approval can re-activate a goal, which also declares the `goals` Effect. It is unprompted coach contact, so it is gated by the user's global push level (#170): below `Initiation.GOAL_NUDGE` (level 4) it returns early and stages nothing, and the composer is told the user's real level.
 - `tomorrow_candidate` approval materializes nothing — it keeps the reviewed preference on the Journal suggestion for the planner to read.
 
 ## Frontend
@@ -50,5 +50,5 @@ delegates back to `approve_suggestion` / `dismiss_suggestion` here.
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_suggestions.py`, `test_task_action_materializer.py`; `backend/tests/test_suggestion_judge.py`, `test_goal_nudges.py`, `test_goal_nudge_composer.py`. The device-token bell read/resolve lives in `backend/tests/test_conversation.py` (it exercises this domain through the Conversation route).
+- Backend: `backend/tests/domains/test_suggestions.py`, `test_task_action_materializer.py`; `backend/tests/test_suggestion_judge.py`, `test_goal_nudges.py`, `test_goal_nudge_composer.py`, `test_push_level.py`. The device-token bell read/resolve lives in `backend/tests/test_conversation.py` (it exercises this domain through the Conversation route).
 - Frontend: `frontend/src/__tests__/SuggestionReviewModal.test.tsx`, `BellCard.test.tsx`, `components/BellDropdown.test.tsx`, `components/HealthSuggestionCard.test.tsx`, `hooks/useApproveSuggestion.test.tsx`.
