@@ -14,13 +14,14 @@ timetable sleep evidence, planner session feedback, settings consent), and that
 edge never reverses.
 
 **Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
-delivery policy, #178 reason taxonomy) with two real detectors on
-`SIGNAL_READS` (#195's declared-vs-inferred timetable gap read and #178's
-missed-reason mix). The commitment object and its two model-callable
+delivery policy, #178 reason taxonomy, #180 first observation) with real
+detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read and
+#178's missed-reason mix). The commitment object and its two model-callable
 Capabilities (`coaching.commit`, `coaching.resolve`, both `always_available`)
-ship in #176. No route, frontend, bell item, notification or prompt is wired;
-delivery surfaces are #179/#183/#186. The remaining detectors land with
-#181/#197/#198 and append to the tuple.
+ship in #176. The first coaching contact ships in #180: a grounded planner
+observation staged as a bell `coaching_offer` by the suggestions domain. No
+route, frontend, notification or prompt is wired here; delivery surfaces are
+#179/#183/#186. The remaining detectors land with #181/#197/#198.
 
 ## Files
 
@@ -42,6 +43,9 @@ delivery surfaces are #179/#183/#186. The remaining detectors land with
 - `delivery.py` — delivery policy (#177): `DeliveryTier` (`instant | digest |
   quiet`), `DeliverySurface` (`priority_bell | digest | bell`), the instant
   allowlist, `compute_delivery`/`delivery_for`, and the no-interrupt seam.
+- `first_run.py` — the first-observation detector (#180): planner plan fidelity
+  over the seven completed user-local days, with the consent/push gates, the
+  evidence-bearing deterministic wording and the one-shot signal kind.
 - `models.py` — `CoachingSignalState` and `Commitment`.
 - `commitments.py` — the commitment service: `create_commitment` (deduped),
   `capture_from_series`, `capture_from_task`, `resolve_commitment`,
@@ -97,6 +101,27 @@ decides that. `record_signal_raised` increments the count and stamps the time;
 `record_signal_outcome` records `ignored | answered | kept | moved | dropped`,
 and two consecutive `ignored` outcomes set `suppressed_until`.
 
+## First observation (#180)
+
+Ruling 15: the coach introduces itself by noticing something true, not with an
+onboarding screen. `first_run.first_observation(db, user_id, *, today=None)`
+returns one `Signal` (`kind="first_observation"`, pattern priority, ref-less) or
+`None`:
+
+- **Data:** the user's own planner history — `focus`/`task` blocks with status
+  `done | missed` over the **seven completed user-local days** before today
+  (ADR-0008 clock). No journal, health, sleep, cycle or calendar-title data.
+- **Grounded:** at least `FIRST_OBSERVATION_MIN_BLOCKS = 3` finished blocks **and**
+  at least one miss; the statement states the counts and, when ≥2 misses started
+  at local hour ≥14, names that time-of-day evidence. All-kept weeks are silent.
+- **Gates:** the `calendar_timetable` consent family (#171) is on, and the push
+  level allows `Initiation.REFLECTION` (level ≥2, #170). Level 1 means no first
+  contact. Zero data, below threshold, consent off and errors all stay silent.
+- **One-shot:** staging it (in `suggestions/first_run.py`) writes the existing
+  `CoachingSignalState` row (`kind="first_observation"`, ref-less) via
+  `record_signal_raised`; the bell `coaching_offer` is the user-visible audit.
+  No migration.
+
 ## Delivery policy (#177)
 
 Ruling 20: the coach's agenda never interrupts a conversation. Every signal gets
@@ -143,6 +168,10 @@ choose or promote one.
   no-interrupt, no writes).
 - `backend/tests/domains/test_coaching_reasons.py` (closed enum, legacy mapping,
   mix thresholds, consent, framework integration).
+- `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
+  consent/push gates, local-time evidence).
+- `backend/tests/domains/test_first_run_bell.py` (one-time staging, bell seams,
+  hide-at-zero, approve seeding).
 - `backend/tests/domains/test_commitments.py` (object, dedupe, reason matrix,
   resolver rule, due read).
 - `backend/tests/test_capabilities_coaching.py` (capabilities + routing on
@@ -154,7 +183,7 @@ choose or promote one.
 ## References
 
 - Issues #173 (framework), #176 (commitments), #177 (delivery policy), #178
-  (reason taxonomy); epic #164.
+  (reason taxonomy), #180 (first observation); epic #164.
 - Design record `.scratch/coaching/HANDOFF.md` §5.6, §5.7, §5.11, §12 B2/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).
 
