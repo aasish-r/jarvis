@@ -25,7 +25,14 @@ from app.core.models import OwnedBase
 
 #: The closed event vocabulary. ``changed`` accompanies ``answered`` when the
 #: terminal status is ``moved`` or ``dropped`` — the answer that changed the plan.
-DELIVERY_EVENTS: tuple[str, ...] = ("sent", "opened", "answered", "changed", "ignored")
+DELIVERY_EVENTS: tuple[str, ...] = (
+    "sent",
+    "opened",
+    "answered",
+    "changed",
+    "ignored",
+    "skipped",
+)
 
 
 class CoachingDeliveryEvent(OwnedBase):

@@ -22,7 +22,6 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 from app.domains.coaching.context import CoachContext
-from app.domains.coaching.dispositions import unresolved_day_items
 from app.domains.coaching.signals import PRIORITY_PATTERN, Signal
 from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.push import Initiation
@@ -56,6 +55,11 @@ async def unclosed_day_read(ctx: CoachContext) -> Sequence[Signal]:
         return ()
     if not await may_initiate(ctx.db, ctx.user_id, Initiation.REFLECTION):
         return ()
+
+    # Imported here rather than at module scope: the dispositions service reads
+    # the signal framework (for resolutions), so a module-level import would
+    # close a cycle through ``service -> reads -> day_loop``.
+    from app.domains.coaching.dispositions import unresolved_day_items
 
     yesterday = ctx.today - timedelta(days=1)
     items = await unresolved_day_items(ctx.db, ctx.user_id, yesterday)

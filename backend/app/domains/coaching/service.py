@@ -226,9 +226,30 @@ async def record_signal_outcome(
     return state
 
 
+async def suppress_signal(
+    db: AsyncSession,
+    user_id: str,
+    signal: Signal,
+    until: datetime,
+) -> CoachingSignalState:
+    """Silence a signal until ``until`` without recording an outcome.
+
+    "Not now" is a deferral, not a judgement about the promise: it hides the
+    card and keeps the loop honest (Android design §3). The instant must be
+    tz-aware UTC or the caller's local midnight converted through the clock
+    seam; it is stored naive like every other coaching timestamp.
+    """
+    state = await _get_or_create_state(db, user_id, signal)
+    state.suppressed_until = _as_utc(until).replace(tzinfo=None)
+    await db.flush()
+    write_effect(EffectResource.coaching)
+    return state
+
+
 __all__ = [
     "is_eligible",
     "record_signal_outcome",
     "record_signal_raised",
     "select_signal",
+    "suppress_signal",
 ]
