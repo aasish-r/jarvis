@@ -109,3 +109,63 @@ async def test_settings_user_scoped(client):
     s2 = await client.get("/api/settings", headers=h2)
     assert s1.json()["push_level"] == 1
     assert s2.json()["push_level"] == 5
+
+
+async def test_consent_defaults_are_conservative(client, auth_headers):
+    res = await client.get("/api/settings", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["coach_sources"] == {
+        "journal": True,
+        "calendar_timetable": True,
+        "activity_health": False,
+        "cycle": False,
+    }
+
+
+async def test_consent_partial_update_only_flips_the_sent_family(client, auth_headers):
+    await client.get("/api/settings", headers=auth_headers)
+
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"coach_sources": {"activity_health": True}},
+    )
+    assert res.status_code == 200
+    assert res.json()["coach_sources"] == {
+        "journal": True,
+        "calendar_timetable": True,
+        "activity_health": True,
+        "cycle": False,
+    }
+
+    # Turning cycle on then journal off keeps the earlier family and each change.
+    await client.patch(
+        "/api/settings", headers=auth_headers, json={"coach_sources": {"cycle": True}}
+    )
+    off = await client.patch(
+        "/api/settings", headers=auth_headers, json={"coach_sources": {"journal": False}}
+    )
+    assert off.json()["coach_sources"] == {
+        "journal": False,
+        "calendar_timetable": True,
+        "activity_health": True,
+        "cycle": True,
+    }
+
+
+async def test_consent_update_is_visible_on_get(client, auth_headers):
+    await client.patch(
+        "/api/settings", headers=auth_headers, json={"coach_sources": {"cycle": True}}
+    )
+
+    res = await client.get("/api/settings", headers=auth_headers)
+    assert res.json()["coach_sources"]["cycle"] is True
+
+
+async def test_consent_rejects_unknown_family(client, auth_headers):
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"coach_sources": {"sleep": False}},
+    )
+    assert res.status_code == 422
