@@ -36,13 +36,7 @@ KNOWN_CYCLE_GROUPS = (
     # imports `conversation.service`; `conversation` already reads the bell and
     # resolves suggestions (ADR-0029). Deliberate, reviewed with #179 — not a
     # transitive accident.
-    #
-    # #183: the check-back delivery job lives in `coaching/check_backs.py` and
-    # composes the bell creator in `suggestions/coaching.py`, while `conversation`
-    # already imports `coaching.commitments` (the seed route) and `suggestions`
-    # (the bell). The three now form one reviewed group: a due promise is
-    # staged by coaching, rendered by suggestions, and opened by conversation.
-    frozenset({"coaching", "conversation", "suggestions"}),
+    frozenset({"conversation", "suggestions"}),
 )
 
 

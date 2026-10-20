@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import User
-from app.domains.coaching import check_backs
+from app.domains.suggestions import check_backs
 from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching.delivery_models import (
     DELIVERY_EVENTS,
