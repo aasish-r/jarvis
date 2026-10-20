@@ -79,9 +79,8 @@ async def _load_states(db: AsyncSession, user_id: str) -> dict[StateKey, Coachin
     return {(row.kind, row.ref_type, row.ref_id): row for row in result.scalars().all()}
 
 
-async def _get_or_create_state(
-    db: AsyncSession, user_id: str, signal: Signal
-) -> CoachingSignalState:
+async def _load_state(db: AsyncSession, user_id: str, signal: Signal) -> CoachingSignalState | None:
+    """The state row for one signal identity, if it exists."""
     kind, ref_type, ref_id = _state_key(signal)
     result = await db.execute(
         select(CoachingSignalState).where(
@@ -91,12 +90,34 @@ async def _get_or_create_state(
             CoachingSignalState.ref_id == ref_id,
         )
     )
-    state = result.scalar_one_or_none()
+    return result.scalar_one_or_none()
+
+
+async def _get_or_create_state(
+    db: AsyncSession, user_id: str, signal: Signal
+) -> CoachingSignalState:
+    kind, ref_type, ref_id = _state_key(signal)
+    state = await _load_state(db, user_id, signal)
     if state is None:
         state = CoachingSignalState(user_id=user_id, kind=kind, ref_type=ref_type, ref_id=ref_id)
         db.add(state)
         await db.flush()
     return state
+
+
+async def is_eligible(
+    db: AsyncSession, user_id: str, signal: Signal, *, now: datetime | None = None
+) -> bool:
+    """True when a signal is neither suppressed nor cooling down.
+
+    The delivery path (#183) asks this before raising a check-back, so "one
+    raise per cooldown, silence after two ignores" is decided by the framework
+    rather than re-derived by the caller. ``select_signal`` applies the same
+    rule to every candidate.
+    """
+    state = await _load_state(db, user_id, signal)
+    now_utc = await _resolve_now(db, user_id, now)
+    return _is_eligible(signal, state, now_utc)
 
 
 async def _collect_candidates(ctx: CoachContext, reads: Sequence[SignalRead]) -> list[Signal]:
@@ -206,6 +227,7 @@ async def record_signal_outcome(
 
 
 __all__ = [
+    "is_eligible",
     "record_signal_outcome",
     "record_signal_raised",
     "select_signal",
