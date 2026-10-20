@@ -224,6 +224,19 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         description="The user's saved notes, ranked favourites first.",
         form="both",
     ),
+    ViewComponentSpec(
+        id="coaching_plan_vs_actual",
+        title="Plan vs actual",
+        description=(
+            "A day's planned minutes versus the minutes the calendar was busy inside "
+            "them, with each item's stated outcome and reason."
+        ),
+        form="pane",
+        # The natural action is `coaching.disposition` (the reason picker lives
+        # here), but this registry validates every action at import time and this
+        # branch does not own the Capability registry's `__init__.py`. The Lead
+        # adds the action together with the Capability registration.
+    ),
 )
 
 _VIEWS_BY_ID = {spec.id: spec for spec in VIEW_COMPONENTS}
