@@ -38,5 +38,6 @@ sibling domain's service (for example, goal evidence reads live in
 | [sleep](./sleep/README.md) | Sleep: manual logs (bed/wake times, quality, naps) plus device sleep evidence and the server-side sleep/wake inference the coach reads. |
 | [suggestions](./suggestions/README.md) | The review queue ("bell") for AI-extracted items, auto-materialized when confident or held `pending` for the user. |
 | [tasks](./tasks/README.md) | The user's tasks: lifecycle, deferral, ordering, reminders, and the per-task transition log. |
+| [timetable](./timetable/README.md) | The declared weekly timetable: recurring routine windows, the inference-seeded first draft, free-block arithmetic, and the declared-vs-inferred sleep gap signal. |
 | [weekly_summaries](./weekly_summaries/README.md) | The week-scoped AI summary: narrative, patterns, wins, promises, and one reflection question. |
 | [wellbeing](./wellbeing/README.md) | Digital-attention telemetry from the Chrome extension and Android app: device pairing, event ingest, rollups, and the read-side summary. |
