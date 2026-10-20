@@ -15,13 +15,14 @@ edge never reverses.
 
 **Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
 delivery policy, #178 reason taxonomy, #180 first observation) with real
-detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read and
-#178's missed-reason mix). The commitment object and its two model-callable
-Capabilities (`coaching.commit`, `coaching.resolve`, both `always_available`)
-ship in #176. The first coaching contact ships in #180: a grounded planner
-observation staged as a bell `coaching_offer` by the suggestions domain. No
-route, frontend, notification or prompt is wired here; delivery surfaces are
-#179/#183/#186. The remaining detectors land with #181/#197/#198.
+detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read,
+#178's missed-reason mix, #197's free-block offer and #198's sleep deviation).
+The commitment object and its two model-callable Capabilities
+(`coaching.commit`, `coaching.resolve`, both `always_available`) ship in #176.
+The first coaching contact ships in #180: a grounded planner observation staged
+as a bell `coaching_offer` by the suggestions domain. No route, frontend,
+notification or prompt is wired here; delivery surfaces are #179/#183/#186. The
+remaining detectors land with #181.
 
 ## Files
 
@@ -31,9 +32,11 @@ route, frontend, notification or prompt is wired here; delivery surfaces are
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
-  (the explicit extension point, no registry), and the two registered
-  detectors: #195's `timetable_gap_read` adapter and #178's
-  `read_missed_reason_mix`.
+  (the explicit extension point, no registry), and the four registered
+  detectors: #195's `timetable_gap_read`, #178's `read_missed_reason_mix`,
+  #197's `free_block_read` and #198's `sleep_deviation_read` (which injects the
+  declared sleep windows from `timetable.service` so the sleep domain never
+  imports the timetable domain).
 - `reasons.py` — the single reason vocabulary: `CommitmentStatus`, the closed
   eight-value `CommitmentReason`/`Reason`, `commitment_reason_from_legacy` (the
   boundary onto the planner's five stored missed reasons), the §5.11
@@ -158,8 +161,10 @@ choose or promote one.
 - A due signal whose `sample_size` fell below its detector minimum stops being
   raised without any cleanup — reads recompute from data every turn.
 - Consent is enforced inside each read with `settings.service.may_read`; the
-  reason-mix read uses the `calendar_timetable` family (planner structure and
-  the day plan). Switching a family off stops new reads and deletes nothing.
+  reason-mix and free-block reads use the `calendar_timetable` family (planner
+  structure, the timetable and the day plan) and the sleep-deviation read needs
+  **both** `activity_health` (off by default) and `calendar_timetable`.
+  Switching a family off stops new reads and deletes nothing.
 
 ## Tests
 
@@ -168,6 +173,10 @@ choose or promote one.
   no-interrupt, no writes).
 - `backend/tests/domains/test_coaching_reasons.py` (closed enum, legacy mapping,
   mix thresholds, consent, framework integration).
+- `backend/tests/domains/test_coaching_free_block_signal.py` (#197: declared
+  free time only, local window wording, degraded calendar silence, consent).
+- `backend/tests/domains/test_coaching_sleep_deviation.py` (#198: 3-of-5
+  threshold, both consent families, missing declared window, framework).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
   consent/push gates, local-time evidence).
 - `backend/tests/domains/test_first_run_bell.py` (one-time staging, bell seams,
