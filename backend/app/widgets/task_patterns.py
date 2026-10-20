@@ -4,7 +4,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import today
+from app.core.time import day_bounds, to_local, today, user_tz
 from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
@@ -14,13 +14,18 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
     logger.debug("Computing %s widget user=%s", "task_patterns", user_id)
     today_d = await today(db, user_id)
     four_weeks_ago = today_d - timedelta(days=28)
+    # completed_at is a stored UTC instant; the window and weekday bucket are
+    # user-local, so compare against local midnight mapped to UTC and convert
+    # every completion before reading weekday().
+    window_start, _ = await day_bounds(db, user_id, four_weeks_ago)
+    tz = await user_tz(db, user_id)
 
     result = await db.execute(
         select(Task).where(
             Task.user_id == user_id,
             Task.status == "done",
             Task.completed_at.isnot(None),
-            Task.completed_at >= four_weeks_ago,
+            Task.completed_at >= window_start,
         )
     )
     done_tasks = list(result.scalars().all())
@@ -28,7 +33,7 @@ async def fetch(db: AsyncSession, user_id: str) -> dict:
     completions_by_day: dict[int, int] = {}
     for t in done_tasks:
         if t.completed_at:
-            day = t.completed_at.weekday()
+            day = to_local(t.completed_at, tz).weekday()
             completions_by_day[day] = completions_by_day.get(day, 0) + 1
 
     day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]

@@ -120,3 +120,47 @@ def test_registry_rejects_duplicate_ids():
 
     with pytest.raises(ValueError, match="duplicate widget id"):
         register_widget(WidgetDef(widget.id, fetch))
+
+
+async def test_task_patterns_uses_local_weekday_and_window(db, sample_user):
+    """UTC+05:30 regression (#168): completions bucket by local weekday and local window.
+
+    A completion at 2026-06-28 19:30 UTC is Monday 2026-06-29 01:00 IST, and one
+    at 2026-06-02 19:00 UTC is Wednesday 2026-06-03 00:30 IST (inside the 28-day
+    window that starts at local midnight 2026-06-03). The old code used the UTC
+    weekday and a local-date comparison against the UTC datetime, so it reported
+    Sunday and dropped the boundary completion.
+    """
+    from datetime import UTC, date, datetime
+    from unittest.mock import AsyncMock, patch
+
+    from app.domains.tasks.models import Task
+    from app.widgets import task_patterns
+
+    sample_user.timezone = "Asia/Kolkata"
+    await db.flush()
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Monday morning finish",
+            status="done",
+            completed_at=datetime(2026, 6, 28, 19, 30, tzinfo=UTC),
+        )
+    )
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Just after local midnight",
+            status="done",
+            completed_at=datetime(2026, 6, 2, 19, 0, tzinfo=UTC),
+        )
+    )
+    await db.flush()
+
+    with patch(
+        "app.widgets.task_patterns.today",
+        new=AsyncMock(return_value=date(2026, 7, 1)),
+    ):
+        payload = await task_patterns.fetch(db, sample_user.id)
+
+    assert payload["completions_by_day"] == {0: 1, 2: 1}

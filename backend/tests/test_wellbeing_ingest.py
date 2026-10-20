@@ -2,12 +2,57 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy import select
 
-from app.domains.wellbeing.models import WellbeingEvent, WellbeingTrackedDomain
+from app.domains.wellbeing.ingest import ingest_events
+from app.domains.wellbeing.models import (
+    WellbeingDevice,
+    WellbeingEvent,
+    WellbeingTrackedDomain,
+)
+from app.domains.wellbeing.schemas import IngestEvent
+
+_TEST_TOKEN_HASH = "FAKE_HASH_FOR_TESTS"
+
+
+@pytest.mark.asyncio
+async def test_ingest_dates_touched_are_user_local(db, sample_user):
+    """UTC+05:30 regression (#168): dates_touched feeds the local-date rollup API.
+
+    An instant at 18:30 UTC is 00:00 IST on the next local day, so the touched
+    rollup date must be 2026-01-16, not the UTC date 2026-01-15.
+    """
+    sample_user.timezone = "Asia/Kolkata"
+    await db.flush()
+    device = WellbeingDevice(user_id=sample_user.id, name="Lap", token_hash=_TEST_TOKEN_HASH)
+    db.add(device)
+    db.add(
+        WellbeingTrackedDomain(
+            user_id=sample_user.id,
+            domain="x.com",
+            category="social",
+            enabled=True,
+        )
+    )
+    await db.flush()
+
+    counts, dates_touched = await ingest_events(
+        db,
+        device,
+        [
+            IngestEvent(
+                event_type="tab_focused",
+                domain="x.com",
+                occurred_at=datetime(2026, 1, 15, 18, 30, tzinfo=UTC),
+            )
+        ],
+    )
+
+    assert counts == {"accepted": 1, "skipped": 0}
+    assert dates_touched == {date(2026, 1, 16)}
 
 
 async def _connected_device(client):

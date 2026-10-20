@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import day_bounds
 from app.core.time import today as today_helper
 from app.domains.goals.models import Goal
 from app.domains.tasks.events_models import TaskEvent
@@ -159,13 +160,16 @@ async def compute_insights(
 
     # 6. Completion velocity
     seven_days_ago = today_d - timedelta(days=7)
+    # TaskEvent.created_at is a stored UTC instant; compare it against the UTC
+    # instant of local midnight, not against a local date object.
+    seven_days_ago_utc, _ = await day_bounds(db, user_id, seven_days_ago)
     done_result = await db.execute(
         select(func.count())
         .select_from(TaskEvent)
         .where(
             TaskEvent.user_id == user_id,
             TaskEvent.to_status == "done",
-            TaskEvent.created_at >= seven_days_ago,
+            TaskEvent.created_at >= seven_days_ago_utc,
         )
     )
     done_count = done_result.scalar() or 0
