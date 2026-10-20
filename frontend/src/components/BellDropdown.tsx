@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
+import { seedCoachingCheckBack } from "../api/conversation";
 import type { InAppNotification } from "../api/notifications";
 import { useNotificationInbox } from "../hooks/useNotificationInbox";
 import { useSuggestions } from "../hooks/useSuggestions";
 import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
+import { bellRank, COACHING_CHECK_BACK } from "../lib/coachingBell";
+import { queryKeys } from "../lib/queryKeys";
 import type { Suggestion } from "../types/api";
 import { Popover } from "../ui";
 import { BellCard } from "./BellCard";
@@ -19,17 +23,35 @@ type BellFeedItem =
       notification: InAppNotification;
     };
 
+function feedRank(item: BellFeedItem): number {
+  return item.kind === "suggestion"
+    ? bellRank(item.suggestion.type)
+    : bellRank(null);
+}
+
 export function BellDropdown() {
-  const { suggestions, count, approve, dismiss, edit, editPlanning } = useSuggestions();
-  const { notifications, unreadCount, markRead, dismiss: dismissNotification } = useNotificationInbox();
+  const { suggestions, count, approve, dismiss, edit, editPlanning } =
+    useSuggestions();
+  const {
+    notifications,
+    unreadCount,
+    markRead,
+    dismiss: dismissNotification,
+  } = useNotificationInbox();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [selectedSuggestion, setSelectedSuggestion] = useState<Suggestion | null>(null);
-  const [planningNotification, setPlanningNotification] = useState<InAppNotification | null>(null);
+  const [selectedSuggestion, setSelectedSuggestion] =
+    useState<Suggestion | null>(null);
+  const [planningNotification, setPlanningNotification] =
+    useState<InAppNotification | null>(null);
   const journalDate = planningNotification
-    ? new URLSearchParams(planningNotification.deep_link?.split("?")[1]).get("journal_date")
+    ? new URLSearchParams(planningNotification.deep_link?.split("?")[1]).get(
+        "journal_date",
+      )
     : null;
-  const { data: planningSuggestions = [] } = usePlanningSuggestions(journalDate);
+  const { data: planningSuggestions = [] } =
+    usePlanningSuggestions(journalDate);
   const bellRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const totalCount = count + unreadCount;
@@ -44,7 +66,11 @@ export function BellDropdown() {
       created_at: notification.created_at,
       notification,
     })),
-  ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  ].sort(
+    (a, b) =>
+      feedRank(a) - feedRank(b) ||
+      Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
 
   useEffect(() => {
     if (!open || !panelRef.current) return;
@@ -57,6 +83,37 @@ export function BellDropdown() {
   function closeSuggestion() {
     setSelectedSuggestion(null);
     requestAnimationFrame(() => bellRef.current?.focus());
+  }
+
+  /**
+   * A check-back opens the seeded conversation (user-initiated by definition);
+   * every other suggestion keeps the review modal. If the server says the
+   * check-back was resolved or expired elsewhere, refresh the bell instead of
+   * inventing a conversation.
+   */
+  async function openSuggestion(suggestion: Suggestion) {
+    setOpen(false);
+    if (suggestion.type !== COACHING_CHECK_BACK) {
+      setSelectedSuggestion(suggestion);
+      return;
+    }
+    try {
+      await seedCoachingCheckBack(suggestion.id);
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.conversation(),
+      });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.suggestions.list(),
+      });
+      navigate("/");
+    } catch {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.suggestions.list(),
+      });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.suggestions.count(),
+      });
+    }
   }
 
   return (
@@ -120,8 +177,7 @@ export function BellDropdown() {
                 key={item.suggestion.id}
                 suggestion={item.suggestion}
                 onOpen={() => {
-                  setOpen(false);
-                  setSelectedSuggestion(item.suggestion);
+                  void openSuggestion(item.suggestion);
                 }}
               />
             ) : (
@@ -171,7 +227,13 @@ export function BellDropdown() {
           onApprove={approve}
           onDismiss={dismiss}
           onEdit={editPlanning}
-          onContinue={() => void markRead(planningNotification.id).then(() => { const link = planningNotification.deep_link; setPlanningNotification(null); if (link) navigate(link); })}
+          onContinue={() =>
+            void markRead(planningNotification.id).then(() => {
+              const link = planningNotification.deep_link;
+              setPlanningNotification(null);
+              if (link) navigate(link);
+            })
+          }
         />
       )}
     </>
