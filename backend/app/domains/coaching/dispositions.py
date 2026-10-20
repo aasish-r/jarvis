@@ -330,14 +330,16 @@ async def plan_vs_actual(db: AsyncSession, user_id: str, day: date) -> PlanVsAct
 # --- writes ------------------------------------------------------------------
 
 
-def _validate_reason(reason: str | CommitmentReason | None) -> str:
-    """A disposition always carries one of the eight reasons (§5.11).
+def _validate_reason(reason: str | CommitmentReason | None, status: str) -> str | None:
+    """The reason for one outcome: required unless the outcome is ``done``.
 
-    ``done`` is not exempt: the picker offers a reason for every outcome (a
-    "done" reason such as ``no-cue`` reads as "it worked once the cue was
-    there"), and the design record's failure state is an *unreasoned* outcome.
+    Ruling 1 makes ``kept`` the only reason-free outcome, so a completed item is
+    one tap and a moved/dropped item must say why. Requiring a reason for
+    ``done`` would make the honest one-tap confirmation impossible.
     """
     if reason is None or (isinstance(reason, str) and not reason.strip()):
+        if status == "done":
+            return None
         raise ValueError("A disposition needs one of the eight coaching reasons.")
     try:
         return CommitmentReason(reason).value
@@ -470,7 +472,7 @@ async def set_disposition(
         raise ValueError(f"Unknown disposition ref_type: {ref_type!r}")
     if status not in DISPOSITION_STATUSES:
         raise ValueError(f"Unknown disposition status: {status!r}")
-    reason_value = _validate_reason(reason)
+    reason_value = _validate_reason(reason, status)
 
     ref = await _load_ref(db, user_id, ref_type, ref_id)
     if day is not None:

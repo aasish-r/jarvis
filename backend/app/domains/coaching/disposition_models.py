@@ -59,7 +59,7 @@ class CoachingDisposition(OwnedBase):
     ref_type: Mapped[str] = mapped_column(String(20), nullable=False)
     ref_id: Mapped[str] = mapped_column(String(36), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
-    reason: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     resolved_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 

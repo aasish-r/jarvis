@@ -27,7 +27,7 @@ def upgrade() -> None:
         sa.Column("ref_type", sa.String(length=20), nullable=False),
         sa.Column("ref_id", sa.String(length=36), nullable=False),
         sa.Column("status", sa.String(length=20), nullable=False),
-        sa.Column("reason", sa.String(length=32), nullable=False),
+        sa.Column("reason", sa.String(length=32), nullable=True),
         sa.Column("note", sa.Text(), nullable=True),
         sa.Column("resolved_at", sa.DateTime(), nullable=False),
         sa.Column("id", sa.String(length=36), nullable=False),

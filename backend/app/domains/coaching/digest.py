@@ -277,20 +277,21 @@ async def answer_digest_item(
     item_id: str,
     *,
     status: str,
-    reason: str,
+    reason: str | None,
     now: datetime | None = None,
 ) -> CoachingDigestItem:
     """Resolve one item in one tap and teach the framework what happened.
 
     ``status`` is the disposition (done/moved/dropped); the stored item becomes
-    ``answered`` with the closed eight-value ``reason``. The outcome is recorded
-    on the signal state so delivery can decay with silence and the reason mix
-    can learn. A reason is required for every disposition here: the digest is
-    where the coach collects the *why*, not a silent checkbox.
+    ``answered`` with the closed eight-value ``reason``. ``done`` stays
+    reason-free (Ruling 1: kept is the only reason-free outcome); a moved or
+    dropped item must say why, because the reason is what selects the next move.
     """
     if status not in DIGEST_ANSWER_STATUSES:
         raise ValueError(f"Unknown digest answer status: {status!r}")
-    if reason not in REASONS:
+    if reason is None and status == "done":
+        pass
+    elif reason not in REASONS:
         raise ValueError(f"Unknown coaching reason: {reason!r}")
 
     item = await get_digest_item(db, user_id, item_id)

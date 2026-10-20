@@ -18,7 +18,6 @@ from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching.context import CoachContext
 from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.dispositions import (
-    DISPOSITION_STATUSES,
     list_day_items,
     plan_vs_actual,
     set_disposition,
@@ -203,8 +202,8 @@ async def test_missed_block_status_is_surfaced_as_missed(db, sample_user):
 # --- disposition validation --------------------------------------------------
 
 
-@pytest.mark.parametrize("status", DISPOSITION_STATUSES)
-async def test_a_reason_is_required_for_every_status(db, sample_user, status):
+@pytest.mark.parametrize("status", ["moved", "dropped"])
+async def test_a_reason_is_required_for_moved_and_dropped(db, sample_user, status):
     block = _block(sample_user.id)
     db.add(block)
     await db.flush()
@@ -219,6 +218,23 @@ async def test_a_reason_is_required_for_every_status(db, sample_user, status):
             reason=None,
         )
     assert await _dispositions(db, sample_user.id) == []
+
+
+async def test_done_is_one_tap_and_needs_no_reason(db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="done",
+        reason=None,
+    )
+    assert disposition.status == "done"
+    assert disposition.reason is None
 
 
 async def test_a_reason_off_the_taxonomy_is_rejected(db, sample_user):
