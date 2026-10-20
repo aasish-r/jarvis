@@ -11,6 +11,7 @@ from app.domains.health.access import resolve_period_profile
 from app.domains.health.models import MenstrualCycle
 from app.domains.health_connect.models import HealthConnectDailyActivity, HealthConnectSync
 from app.domains.health_connect.schemas import HealthConnectSyncRequest
+from app.domains.sleep.service import record_sleep_evidence
 
 
 async def sync_health_connect(
@@ -108,6 +109,21 @@ async def sync_health_connect(
             record.steps, record.source_label = row.steps, row.source_label
             if row.active_calories_burned is not None:
                 record.active_calories_burned = row.active_calories_burned
+    # Additive sleep evidence (#194): the device uploads its retained snapshot;
+    # a category the request omits is left exactly as it was. The sleep domain
+    # owns the rows and emits the `sleep` effect.
+    if (
+        data.sleep_sessions is not None
+        or data.activity_windows is not None
+        or data.sleep_windows is not None
+    ):
+        await record_sleep_evidence(
+            db,
+            user_id,
+            sessions=data.sleep_sessions,
+            activity_windows=data.activity_windows,
+            device_windows=data.sleep_windows,
+        )
     if sync is None:
         sync = HealthConnectSync(user_id=user_id)
         db.add(sync)
