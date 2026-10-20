@@ -1,6 +1,7 @@
 from datetime import date, datetime, time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -255,6 +256,7 @@ async def test_day_planner_generic_guideline_validation():
         patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
         patch("app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)),
         patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
+        patch("app.ai.day_planner.user_tz", new=AsyncMock(return_value=ZoneInfo("UTC"))),
     ):
         result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
 
