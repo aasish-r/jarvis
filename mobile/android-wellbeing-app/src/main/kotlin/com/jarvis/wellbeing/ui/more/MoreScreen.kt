@@ -1,5 +1,7 @@
 package com.jarvis.wellbeing.ui.more
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -47,6 +49,7 @@ import com.jarvis.wellbeing.HealthConnectApi
 import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.MoreSettings
 import com.jarvis.wellbeing.Pairing
+import com.jarvis.wellbeing.SleepEvidenceStatus
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
@@ -117,6 +120,18 @@ fun MoreScreen(
         HealthConnectCard(
             state = state,
             onRequestPermissions = requestPermissions,
+        )
+
+        SectionLabel("Sleep evidence")
+        SleepEvidenceCard(
+            state = state,
+            onRequestPermissions = requestPermissions,
+            onOpenUsageAccess = {
+                state.noteUsageAccessRequestOpened()
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                }
+            },
         )
 
         SectionLabel("Notifications")
@@ -236,7 +251,15 @@ private fun HealthConnectCard(
         )
         HealthConnectStatus.dataTypes().forEachIndexed { index, dataType ->
             val last = index == HealthConnectStatus.dataTypes().lastIndex
-            SetRow(dataType, if (state.healthGranted) "Included" else "—", last = last)
+            SetRow(
+                dataType,
+                HealthConnectStatus.dataTypeStatus(
+                    dataType,
+                    state.healthGranted,
+                    state.sleepGranted,
+                ),
+                last = last,
+            )
         }
         CardFoot {
             GhostButton(
@@ -290,6 +313,62 @@ private fun HealthConnectCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textMuted,
                 modifier = Modifier.testTag("health_message"),
+            )
+        }
+    }
+}
+
+// --- Sleep evidence (#175) --------------------------------------------------
+
+@Composable
+private fun SleepEvidenceCard(
+    state: MoreState,
+    onRequestPermissions: () -> Unit,
+    onOpenUsageAccess: () -> Unit,
+) {
+    val tokens = LocalJarvisTokens.current
+    MoreCard(testTag = "card_sleep_evidence") {
+        ToggleRow(
+            label = "Sleep evidence from this phone",
+            checked = state.sleepConsent,
+            onCheckedChange = state::setSleepEvidence,
+            last = false,
+            testTag = "toggle_sleep_evidence",
+        )
+        SetRow("Status", state.sleepSummary, last = false)
+        SetRow("Last night", state.sleepLastNight, last = false)
+        SetRow("Retained", state.sleepNights, last = true)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = SleepEvidenceStatus.consentCopy(),
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textDim,
+        )
+        if (state.canRequestSleepPermission) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton(
+                label = "Allow sleep data",
+                enabled = true,
+                onClick = onRequestPermissions,
+                testTag = "action_sleep_permission",
+            )
+        }
+        if (state.canRequestUsageAccess) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton(
+                label = "Allow usage access",
+                enabled = true,
+                onClick = onOpenUsageAccess,
+                testTag = "action_sleep_usage",
+            )
+        }
+        state.sleepMessage.takeIf { it.isNotEmpty() }?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textMuted,
+                modifier = Modifier.testTag("sleep_message"),
             )
         }
     }

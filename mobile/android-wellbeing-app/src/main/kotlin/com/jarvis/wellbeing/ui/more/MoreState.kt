@@ -14,11 +14,16 @@ import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.MoreSettings
 import com.jarvis.wellbeing.Pairing
 import com.jarvis.wellbeing.PairingApi
+import com.jarvis.wellbeing.SleepEvidenceCapture
+import com.jarvis.wellbeing.SleepEvidenceSettings
+import com.jarvis.wellbeing.SleepEvidenceStatus
+import com.jarvis.wellbeing.SleepEvidenceStore
 import com.jarvis.wellbeing.WellbeingSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
 
 /**
  * State holder for the More tab. Keeps the pairing / Health Connect plumbing out
@@ -65,6 +70,25 @@ class MoreState internal constructor(
     var healthMessage by mutableStateOf("")
         private set
 
+    // --- Sleep evidence (#175) ---------------------------------------------
+
+    var sleepConsent by mutableStateOf(false)
+        private set
+    var sleepGranted by mutableStateOf(false)
+        private set
+    var sleepSummary by mutableStateOf("")
+        private set
+    var sleepLastNight by mutableStateOf("")
+        private set
+    var sleepNights by mutableStateOf("")
+        private set
+    var canRequestSleepPermission by mutableStateOf(false)
+        private set
+    var canRequestUsageAccess by mutableStateOf(false)
+        private set
+    var sleepMessage by mutableStateOf("")
+        private set
+
     val notifications = mutableStateMapOf<MoreSettings.Notification, Boolean>()
 
     var versionName by mutableStateOf("")
@@ -92,6 +116,7 @@ class MoreState internal constructor(
             notifications[setting] = prefs.getBoolean(setting.prefKey, setting.default)
         }
         refreshHealthConnect()
+        refreshSleepEvidence()
     }
 
     fun showServerUrlField() {
@@ -165,6 +190,72 @@ class MoreState internal constructor(
         canRequestBackgroundAccess = HealthConnectStatus.canRequestBackground(
             paired, available, backgroundFeature, disconnected, granted, backgroundGranted,
         )
+        sleepGranted = HealthConnectApi.hasSleepPermission(context)
+    }
+
+    // --- Sleep evidence (#175) ---------------------------------------------
+
+    fun refreshSleepEvidence() {
+        sleepConsent = prefs.getBoolean(SleepEvidenceSettings.PREF_CONSENT, false)
+        sleepGranted = HealthConnectApi.hasSleepPermission(context)
+        val available = HealthConnectApi.isAvailable(context)
+        val usageAccess = WellbeingSync.hasUsageAccess(context)
+        val snapshot = SleepEvidenceStore.forContext(context).snapshot()
+        val mode = SleepEvidenceStatus.mode(
+            paired = paired,
+            consent = sleepConsent,
+            usageAccess = usageAccess,
+            healthConnectAvailable = available,
+            sleepPermission = sleepGranted,
+        )
+        sleepSummary = SleepEvidenceStatus.summary(mode)
+        sleepLastNight = SleepEvidenceStatus.lastNightLabel(
+            SleepEvidenceStatus.lastNight(snapshot),
+            ZoneId.systemDefault(),
+        )
+        sleepNights = SleepEvidenceStatus.nightsLabel(snapshot.sleepWindows.size)
+        canRequestSleepPermission = SleepEvidenceStatus.canRequestSleepPermission(
+            sleepConsent, available, sleepGranted,
+        )
+        canRequestUsageAccess = SleepEvidenceStatus.canRequestUsageAccess(
+            sleepConsent, usageAccess,
+        )
+    }
+
+    /**
+     * Explicit opt-in/out. Turning it off deletes the retained on-device
+     * evidence; turning it on captures immediately rather than waiting for the
+     * next 15-minute job.
+     */
+    fun setSleepEvidence(enabled: Boolean) {
+        val previous = prefs.getBoolean(SleepEvidenceSettings.PREF_CONSENT, false)
+        prefs.edit().putBoolean(SleepEvidenceSettings.PREF_CONSENT, enabled).apply()
+        if (SleepEvidenceStatus.deletesOnToggle(previous, enabled)) {
+            SleepEvidenceStore.forContext(context).clear()
+            prefs.edit()
+                .remove(SleepEvidenceSettings.PREF_ACTIVITY_CURSOR_MS)
+                .remove(SleepEvidenceSettings.PREF_ACTIVITY_STATE)
+                .remove(SleepEvidenceSettings.PREF_ACTIVITY_STATE_SINCE_MS)
+                .remove(SleepEvidenceSettings.PREF_SLEEP_CURSOR)
+                .apply()
+            sleepMessage = "Sleep evidence off. On-device evidence deleted."
+        } else if (enabled) {
+            sleepMessage = "Sleep evidence on."
+        }
+        if (enabled) {
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    SleepEvidenceCapture.captureIfEnabled(context)
+                }
+                refreshSleepEvidence()
+            }
+        } else {
+            refreshSleepEvidence()
+        }
+    }
+
+    fun noteUsageAccessRequestOpened() {
+        sleepMessage = "Opening Usage Access settings…"
     }
 
     fun connectHealthConnect() {
@@ -184,8 +275,19 @@ class MoreState internal constructor(
 
     fun onPermissionsResult() {
         refreshHealthConnect()
+        refreshSleepEvidence()
         // A manual sync runs right after permission is granted (README).
-        if (canSyncNow) syncHealthConnect()
+        if (canSyncNow) {
+            syncHealthConnect()
+        } else if (sleepConsent) {
+            // Sleep may now be readable even when the core sync is not ready.
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    SleepEvidenceCapture.captureIfEnabled(context)
+                }
+                refreshSleepEvidence()
+            }
+        }
     }
 
     fun syncHealthConnect() {
@@ -203,6 +305,7 @@ class MoreState internal constructor(
             }
             healthMessage = result.message
             refreshHealthConnect()
+            refreshSleepEvidence()
         }
     }
 }

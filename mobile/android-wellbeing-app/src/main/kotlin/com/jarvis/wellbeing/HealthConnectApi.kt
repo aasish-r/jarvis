@@ -12,6 +12,7 @@ import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.MenstruationPeriodRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -19,10 +20,12 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.Period
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * Health Connect read client and upload path. Blocks the calling (background)
@@ -69,9 +72,70 @@ internal object HealthConnectApi {
     fun hasReadPermissions(context: Context): Boolean =
         HealthConnectSync.hasReadPermissions(granted(context))
 
+    /** Sleep sessions are read only when the optional `READ_SLEEP` grant exists. */
+    fun hasSleepPermission(context: Context): Boolean =
+        HealthConnectSync.hasSleepPermission(granted(context))
+
+    /**
+     * Incremental read of Health Connect sleep sessions (#175). Returns session
+     * summaries (start/end, data origin, stage minutes) — never stage-level raw
+     * records — for at most the 14-day retention window.
+     */
+    @Throws(Exception::class)
+    fun sleepSessions(context: Context): List<SleepEvidence.SleepSession> {
+        if (!isAvailable(context)) return emptyList()
+        val prefs = context.getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(PREF_DISCONNECTED, false)) return emptyList()
+        if (!hasSleepPermission(context)) return emptyList()
+        val now = Instant.now()
+        val earliest = now.minus(SleepEvidence.RETENTION_DAYS.toLong(), ChronoUnit.DAYS)
+        val cursor = try {
+            Instant.parse(prefs.getString(SleepEvidenceSettings.PREF_SLEEP_CURSOR, "").orEmpty())
+        } catch (_: Exception) {
+            earliest
+        }
+        val start = if (cursor.isBefore(earliest)) earliest else cursor
+        if (!start.isBefore(now)) return emptyList()
+        val client = HealthConnectClient.getOrCreate(context)
+        val response = runBlocking {
+            client.readRecords(request(SleepSessionRecord::class, start, now))
+        }
+        val sessions = response.records.mapNotNull { record ->
+            val startMs = record.startTime.toEpochMilli()
+            val endMs = record.endTime.toEpochMilli()
+            if (endMs <= startMs) return@mapNotNull null
+            SleepEvidence.SleepSession(
+                sourceId = record.metadata.id,
+                startMs = startMs,
+                endMs = endMs,
+                sourceLabel = record.metadata.dataOrigin.packageName,
+                stageMinutes = stageMinutes(record),
+            )
+        }
+        prefs.edit()
+            .putString(SleepEvidenceSettings.PREF_SLEEP_CURSOR, now.toString())
+            .apply()
+        return sessions
+    }
+
+    private fun stageMinutes(record: SleepSessionRecord): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        for (stage in record.stages) {
+            val minutes = Duration.between(stage.startTime, stage.endTime).toMinutes().toInt()
+            if (minutes <= 0) continue
+            val key = SleepEvidence.stageKey(stage.stage)
+            out[key] = (out[key] ?: 0) + minutes
+        }
+        return out
+    }
+
     @Throws(Exception::class)
     fun sync(context: Context, serverUrl: String, token: String): Result {
         val prefs = context.getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE)
+        // Capture is consent-gated and independent of the Health Connect gates:
+        // device-activity evidence is retained locally even while Health Connect
+        // is unavailable, so it can upload once the existing sync path works.
+        SleepEvidenceCapture.captureIfEnabled(context)
         if (prefs.getBoolean(PREF_DISCONNECTED, false)) return Result.retry("Health Connect is disconnected.")
         if (!isAvailable(context)) return Result.retry("Health Connect is unavailable on this device.")
         val granted = granted(context)
@@ -85,6 +149,7 @@ internal object HealthConnectApi {
         body.put("periods", periods(context, start, end, granted))
         body.put("workouts", workouts(context, start, end, granted))
         body.put("daily_activity", dailyActivity(context, start, end, granted))
+        attachSleepEvidence(body, context, prefs, end)
         val response = WellbeingSync.postJson(
             "$serverUrl/api/health-connect/sync", body.toString(), token,
         )
@@ -93,6 +158,50 @@ internal object HealthConnectApi {
             return Result.ok("Health Connect synced.")
         }
         return Result.retry("Health Connect sync will retry (HTTP ${response.code}).")
+    }
+
+    /**
+     * Adds the retained sleep evidence to the existing sync request. Only runs
+     * behind the explicit on-device consent; revoked source permissions omit
+     * that source rather than sending stale data. Omitted arrays mean "no
+     * evidence", never "slept zero".
+     */
+    private fun attachSleepEvidence(
+        body: JSONObject,
+        context: Context,
+        prefs: SharedPreferences,
+        end: Instant,
+    ) {
+        if (!prefs.getBoolean(SleepEvidenceSettings.PREF_CONSENT, false)) return
+        val nowMs = end.toEpochMilli()
+        val zone = ZoneId.systemDefault()
+        val snapshot = SleepEvidenceStore.forContext(context).snapshot()
+        val upload = SleepEvidenceUpload.select(
+            snapshot = snapshot,
+            consent = true,
+            sleepPermission = hasSleepPermission(context),
+            usageAccess = WellbeingSync.hasUsageAccess(context),
+            nowMs = nowMs,
+            zone = zone,
+        )
+        if (upload.sleepSessions.isNotEmpty()) {
+            body.put(
+                "sleep_sessions",
+                SleepEvidencePayload.sleepSessionsJson(upload.sleepSessions, zone),
+            )
+        }
+        if (upload.activityWindows.isNotEmpty()) {
+            body.put(
+                "activity_windows",
+                SleepEvidencePayload.activityWindowsJson(upload.activityWindows, zone),
+            )
+        }
+        if (upload.sleepWindows.isNotEmpty()) {
+            body.put(
+                "sleep_windows",
+                SleepEvidencePayload.sleepWindowsJson(upload.sleepWindows, zone),
+            )
+        }
     }
 
     @Throws(Exception::class)

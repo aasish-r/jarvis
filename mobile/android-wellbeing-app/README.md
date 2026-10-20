@@ -139,7 +139,28 @@ Once paired, the app also schedules an automatic sync every 15 minutes while And
 
 The **More** tab's Health Connect card shows the sync status, the data types being read, and
 actions to connect, sync, disconnect, and grant background access. After pairing, the card can
-connect and sync periods, steps, workouts, and active calories. It does not request or import nutrition data. Health Connect active calories are combined with workouts logged only in Jarvis; imported Health Connect workouts are not added again. A manual sync runs after permission is granted. When the device supports it, connecting also requests the separate background-read permission; until it is granted the card shows `Automatic sync is off. Allow background access.`, and the `Allow background access` action reopens the Health Connect permission screen. Once granted, the automatic sync starts importing without opening the app. Disconnect stops later uploads on this device while already imported Jarvis history remains.
+connect and sync periods, steps, workouts, active calories, and (optionally) sleep sessions. It does not request or import nutrition data. Health Connect active calories are combined with workouts logged only in Jarvis; imported Health Connect workouts are not added again. A manual sync runs after permission is granted. When the device supports it, connecting also requests the separate background-read permission; until it is granted the card shows `Automatic sync is off. Allow background access.`, and the `Allow background access` action reopens the Health Connect permission screen. Once granted, the automatic sync starts importing without opening the app. Disconnect stops later uploads on this device while already imported Jarvis history remains.
+
+Sleep is an optional data type: denying `READ_SLEEP` keeps steps/workouts/periods/calories
+syncing and the card shows the sleep row as `—`. The separate **Sleep evidence** card explains
+and requests it.
+
+## Sleep evidence
+
+The **Sleep evidence** card is off by default; nothing is read, derived, or uploaded until the
+toggle is switched on. When on, the app derives when the user slept from two sources and keeps the
+result on the phone for 14 days:
+
+- **Health Connect sleep sessions** (start/end, stage minutes, originating app/watch) — the strong
+  source, and honest when there is no data.
+- **Device activity transitions** from the existing Usage Access: screen interactive/non-interactive,
+  keyguard, and power events, plus app foreground/background as a fallback. The longest quiet
+  stretch inside the night window is the phone-activity fallback at low/medium confidence.
+
+Only derived windows and session summaries sync to Jarvis — never a raw activity stream. A nightly
+window always carries its source and confidence, and a night with no evidence produces no window
+rather than a fabricated one. Turning the toggle off stops collection and deletes the on-device
+evidence.
 
 ## Notifications
 
