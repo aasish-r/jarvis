@@ -20,8 +20,10 @@ from app.ai.capabilities.planner import session_resolution_view
 from app.core.db import get_db
 from app.core.effects import drain_effects
 from app.core.models import User
+from app.core.time import today as user_today
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
+from app.domains.coaching import commitments as coaching_commitments
 from app.domains.conversation.auth import get_conversation_user
 from app.domains.conversation.models import Conversation
 from app.domains.conversation.schemas import (
@@ -40,8 +42,10 @@ from app.domains.conversation.service import (
     get_active,
     get_or_create_active,
     list_messages,
+    seed_coaching_message,
 )
 from app.domains.planner.service import get_session_feedback, get_slot
+from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions import service as suggestions_service
 
 logger = logging.getLogger(__name__)
@@ -114,6 +118,68 @@ async def clear_conversation_route(
 ):
     conversation = await clear_conversation(db, current_user.id)
     return await _conversation_out(db, conversation, current_user.id)
+
+
+@router.post("/coaching/check-backs/{suggestion_id}/seed", response_model=InvokeActionResponse)
+async def seed_coaching_check_back_route(
+    suggestion_id: str,
+    current_user: User = Depends(get_conversation_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Open a check-back: append the coach's question, keep the bell item pending.
+
+    The bell only pulls (Ruling 20). Opening a check-back seeds a
+    user-initiated conversation with the deterministic question; it does not
+    resolve, consume or dismiss the commitment. The richer ``check_back``
+    metadata block (allowed outcomes, one-tap eligibility, expiry) and its
+    persisted message field land with #183.
+    """
+    suggestion = await suggestions_service.get_suggestion(db, current_user.id, suggestion_id)
+    if suggestion is None:
+        raise HTTPException(status_code=404, detail="Check-back not found")
+    if suggestion.type != coaching_suggestions.COACHING_CHECK_BACK:
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "not_a_check_back", "message": "That suggestion is not a check-back."},
+        )
+    if suggestion.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "already_resolved",
+                "message": f"Check-back is already {suggestion.status}.",
+            },
+        )
+    on = await user_today(db, current_user.id)
+    if coaching_suggestions.is_expired(suggestion, on):
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "expired", "message": "That check-back has expired."},
+        )
+    parsed = suggestion.parsed_data or {}
+    commitment_id = str(parsed.get("commitment_id") or "")
+    commitment = (
+        await coaching_commitments.get_commitment(db, current_user.id, commitment_id)
+        if commitment_id
+        else None
+    )
+    if commitment is None or commitment.status != "open":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "already_resolved",
+                "message": "That promise is no longer waiting for an answer.",
+            },
+        )
+    message = await seed_coaching_message(
+        db,
+        current_user.id,
+        content=suggestion.body_text,
+        seed_kind=suggestion.type,
+        seed_id=suggestion.id,
+    )
+    await db.commit()
+    return InvokeActionResponse(status="executed", message_id=message.id, message=message.content)
 
 
 def _format_sse(event: AssistantEvent) -> str:
@@ -350,6 +416,16 @@ async def _execute_suggestion(db: AsyncSession, user_id: str, suggestion_id: str
         await suggestions_service.dismiss_suggestion(db, suggestion)
         await db.commit()
         return {"status": "rejected"}
+    if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
+        # A check-back is opened through the seed route, not approved. The
+        # Android bell's generic Approve affordance is replaced in #190.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "opened_not_approved",
+                "message": "Open the check-back to answer it; it is not approved.",
+            },
+        )
     try:
         created = await suggestions_service.approve_suggestion(db, suggestion)
     except IntegrityError as exc:

@@ -31,7 +31,9 @@ describe("BellCard", () => {
     const onOpen = vi.fn();
     render(<BellCard suggestion={makeSuggestion()} onOpen={onOpen} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /task: write the quarterly report/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /task: write the quarterly report/i }),
+    );
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
@@ -49,15 +51,74 @@ describe("BellCard", () => {
         <SuggestionDetails
           suggestion={makeSuggestion({
             type: "meal",
-            parsed_data: { meal_name: "Paneer bhurji", total_kcal: 480, ingredients: [] },
+            parsed_data: {
+              meal_name: "Paneer bhurji",
+              total_kcal: 480,
+              ingredients: [],
+            },
           })}
         />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("link", { name: /review on \/fitness/i })).toHaveAttribute(
-      "href",
-      "/fitness?suggestion=s1",
+    expect(
+      screen.getByRole("link", { name: /review on \/fitness/i }),
+    ).toHaveAttribute("href", "/fitness?suggestion=s1");
+  });
+});
+
+describe("BellCard coaching items (#179)", () => {
+  it("labels a check-back and its promise provenance", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion({
+          type: "coaching_check_back",
+          body_text: "You said “Run twice this week”. How did it go?",
+          input_source_id: null,
+          parsed_data: { expires_at: "2099-01-01" },
+        })}
+        onOpen={vi.fn()}
+      />,
     );
+
+    expect(screen.getByText("Check-back")).toBeInTheDocument();
+    expect(screen.getByText(/from a promise/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Check-back: You said/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("labels a candidate and keeps its journal provenance", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion({
+          type: "coaching_candidate",
+          body_text:
+            "You wrote: “I should run more” — did you mean that as a promise?",
+          input_source_id: "journal-1",
+          parsed_data: { expires_at: "2099-01-01" },
+        })}
+        onOpen={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Candidate")).toBeInTheDocument();
+    expect(screen.getByText(/from journal/)).toBeInTheDocument();
+  });
+
+  it("labels an offer", () => {
+    render(
+      <BellCard
+        suggestion={makeSuggestion({
+          type: "coaching_offer",
+          body_text: "Run in the mornings?",
+          input_source_id: null,
+          parsed_data: { expires_at: "2099-01-01" },
+        })}
+        onOpen={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Plan offer")).toBeInTheDocument();
   });
 });

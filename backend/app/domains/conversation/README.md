@@ -6,7 +6,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 - `models.py` — `Conversation`, `Message`.
 - `schemas.py` — wire models (`ConversationOut`, `MessageOut`, `ActionOut`, turn/invoke requests).
-- `service.py` — active-Conversation lifecycle and message persistence.
+- `service.py` — active-Conversation lifecycle and message persistence, including the coaching seed helper (`seed_coaching_message`).
 - `auth.py` — `get_conversation_user`: accepts a user JWT or a paired wellbeing device token (ADR-0029); delegates to the shared `app.core.auth.dependencies.get_user_from_jwt_or_device`.
 - `router.py` — HTTP surface mounted at `/api/conversation`.
 
@@ -24,6 +24,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `POST /clear` — archive active Conversations and start a fresh one.
 - `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects. The JSON body is `{message, attachment?}`; `attachment` is an optional `{media_type, data}` image (base64, no data-URL prefix) persisted on the user message so it renders in the transcript (#147). A turn without `attachment` is unchanged.
 - `POST /session-resolution` — seed a session-resolution Pane for a `focus_checkin` slot (idempotent per slot).
+- `POST /coaching/check-backs/{suggestion_id}/seed` — open a coaching check-back (#179): appends the coach's persisted question to the active Conversation and leaves the bell item pending. User-initiated by definition (the bell only pulls), idempotent while the question is the last message; `404` unknown, `409` wrong type / already resolved / expired / commitment no longer open. No LLM, no View Component, no notification.
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
 - `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action **or** a bell suggestion (see below).
 - `POST /actions/{action_id}/undo` — reverse an applied action.
@@ -44,6 +45,8 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `/actions/invoke`: the View Component's registry entry is the allowlist; unknown params return `422`; reversible writes record an `AssistantAction` and leave a marker message for undo; destructive writes stage a `PendingAction` and return a confirmation View Reference.
 - `approve` / `reject` consume through the atomic `PendingStore.consume` (`app/core/pending.py`, ADR-0022); a lost race returns `409`. Approve revalidates params and runs `trust.run_capability`; when the result carries an `UndoSpec` it records an `AssistantAction` linked to the confirmation message, so an approved destructive write offers undo exactly like an auto-applied one.
 - `approve` / `reject` resolve **two id spaces**: a staged destructive `PendingAction` first, then a bell `Suggestion` (delegating to the suggestions domain's `approve_suggestion` / `dismiss_suggestion`). This is what lets the Android bell (#132, #142) resolve suggestion cards through the device-token-reachable Conversation route; a suggestion resolve does not append a Conversation marker message. An id matching neither returns `404`, and an already-resolved suggestion returns `409 {"error":"already_resolved"}`.
+- Coaching check-backs are **opened, not approved** (#179): `POST /pending-actions/{id}/approve` answers `409 {"error":"opened_not_approved"}` for `coaching_check_back`; the seed route above opens it. Android's generic Approve affordance is replaced by #190's coaching cards.
+- The seeded check-back question is a plain persisted assistant message today. The richer `check_back` metadata block (commitment id, allowed outcomes, one-tap eligibility, expiry) and the persisted message-metadata field it needs land with #183 (migration M6).
 - `undo` only works for `status == "applied"` with an `undo_capability_name`; otherwise `409`.
 - Cross-domain reads: `assistant_actions` (actions per message), `planner` (slot + session feedback for session resolution), and `suggestions` (the pending bell list embedded in `GET ""`).
 
@@ -55,4 +58,4 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 ## Tests
 
-- Backend: `backend/tests/test_conversation.py`, `test_session_resolution.py`, `test_pane_actions.py`, `test_assistant_trust.py`; the pending-suggestion read/resolve over the device token is covered in `test_conversation.py`.
+- Backend: `backend/tests/test_conversation.py`, `test_session_resolution.py`, `test_pane_actions.py`, `test_assistant_trust.py`, `test_conversation_coaching_seed.py`; the pending-suggestion read/resolve over the device token is covered in `test_conversation.py`.

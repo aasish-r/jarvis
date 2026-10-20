@@ -31,6 +31,12 @@ KNOWN_CYCLE_GROUPS = (
     frozenset({"comments", "goals", "health", "tasks"}),
     frozenset({"fitness", "health_connect"}),
     frozenset({"mental", "planner"}),
+    # #179: approving a coaching offer seeds the Conversation. The materializer
+    # contract delegates to the owning domain's service, so `suggestions` now
+    # imports `conversation.service`; `conversation` already reads the bell and
+    # resolves suggestions (ADR-0029). Deliberate, reviewed with #179 — not a
+    # transitive accident.
+    frozenset({"conversation", "suggestions"}),
 )
 
 
