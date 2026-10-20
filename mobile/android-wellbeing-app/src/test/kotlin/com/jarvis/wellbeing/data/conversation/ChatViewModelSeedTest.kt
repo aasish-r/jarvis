@@ -1,0 +1,358 @@
+package com.jarvis.wellbeing.data.conversation
+
+import com.jarvis.wellbeing.data.coaching.CoachingActionSource
+import com.jarvis.wellbeing.data.coaching.CoachingCheckBack
+import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
+import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionOutcome
+import com.jarvis.wellbeing.data.coaching.DispositionPhase
+import com.jarvis.wellbeing.data.coaching.DispositionRequest
+import com.jarvis.wellbeing.data.coaching.DispositionResult
+import com.jarvis.wellbeing.data.coaching.SeedPayload
+import com.jarvis.wellbeing.data.coaching.SkipResult
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * The seeded check-back (#190): Chat asks for the coach's persisted question,
+ * never composes one, holds at most one seed while a turn streams, and keeps the
+ * disposition card honest through failure and a 409.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChatViewModelSeedTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val now = OffsetDateTime.parse("2026-10-20T15:00:00+01:00")
+    private val today = LocalDate.parse("2026-10-20")
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun requestingASeedAppendsTheServersQuestionAndShowsTheCard() = runTest(dispatcher) {
+        val seed = FakeSeed()
+        val vm = viewModel(ScriptedSource(emptyList()), seed)
+
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertEquals(1, state.messages.size)
+        assertEquals(ChatMessage.Role.Assistant, state.messages.single().role)
+        assertEquals(seed.payload.message, state.messages.single().text)
+        assertNotNull(state.seedCard)
+        assertEquals("Run twice this week", state.seedCard!!.title)
+        assertEquals("check back today", state.seedCard!!.timingLine)
+        assertEquals(
+            listOf(
+                DispositionOutcome.Done,
+                DispositionOutcome.Moved,
+                DispositionOutcome.Dropped,
+            ),
+            state.seedCard!!.outcomes,
+        )
+        assertNull(state.seedNotice)
+    }
+
+    @Test
+    fun retappingTheSameCardDoesNotAskTheServerTwice() = runTest(dispatcher) {
+        val seed = FakeSeed()
+        val vm = viewModel(ScriptedSource(emptyList()), seed)
+
+        vm.requestSeed(request())
+        advanceUntilIdle()
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        assertEquals(1, seed.calls)
+        assertEquals(1, vm.state.value.messages.size)
+    }
+
+    @Test
+    fun aSeedRequestedMidTurnWaitsForTheReplyAndNeverCancelsIt() = runTest(dispatcher) {
+        val turn = GateSource()
+        val seed = FakeSeed()
+        val vm = viewModel(turn, seed)
+
+        vm.onDraftChange("Hello")
+        vm.send()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.isStreaming)
+
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        assertEquals(0, seed.calls)
+        assertEquals("Opening when this reply finishes", vm.state.value.seedNotice)
+        assertTrue(vm.state.value.isStreaming)
+
+        turn.gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, seed.calls)
+        assertFalse(vm.state.value.isStreaming)
+        assertNull(vm.state.value.seedNotice)
+        // The user's turn and the seeded question are both in the transcript.
+        assertEquals(listOf("Hello", "Done.", seed.payload.message), vm.state.value.messages.map { it.text })
+    }
+
+    @Test
+    fun aFailedSeedKeepsTheCardInTheBellAndShowsAQuietLine() = runTest(dispatcher) {
+        val seed = FakeSeed(failure = ConversationException("offline"))
+        val vm = viewModel(ScriptedSource(emptyList()), seed)
+
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        assertNotNull(vm.state.value.seedNotice)
+        assertNull(vm.state.value.seedCard)
+        assertTrue(vm.state.value.messages.isEmpty())
+        assertNull(vm.state.value.seedRejectedId)
+    }
+
+    @Test
+    fun aConflictDropsTheCardAndAsksTheShellToRefreshTheBell() = runTest(dispatcher) {
+        val seed = FakeSeed(failure = ConversationConflictException("resolved"))
+        val vm = viewModel(ScriptedSource(emptyList()), seed)
+
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        assertEquals("s1", vm.state.value.seedRejectedId)
+        assertNull(vm.state.value.seedCard)
+        assertTrue(vm.state.value.messages.isEmpty())
+
+        vm.acknowledgeSeedRejected()
+        assertNull(vm.state.value.seedRejectedId)
+    }
+
+    @Test
+    fun keptIsOneTapAndShowsTheServersNextStep() = runTest(dispatcher) {
+        val coaching = FakeCoaching()
+        val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        vm.disposeSeed(DispositionOutcome.Done)
+        advanceUntilIdle()
+
+        val card = vm.state.value.seedCard!!
+        assertEquals(DispositionPhase.Saved, card.phase)
+        assertEquals("Kept", card.resolvedLabel)
+        assertEquals("Shrink this week, or take a capacity week.", card.nextStep)
+        assertEquals(DispositionOutcome.Done, coaching.disposed.single().outcome)
+        assertNull(coaching.disposed.single().reason)
+        assertEquals("commitment:c1:done", coaching.disposed.single().clientActionId)
+    }
+
+    @Test
+    fun movedCarriesTheReasonAndItsOwnOutcome() = runTest(dispatcher) {
+        val coaching = FakeCoaching()
+        val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        vm.disposeSeed(DispositionOutcome.Moved, CommitmentReason.Capacity, "work exploded")
+        advanceUntilIdle()
+
+        val card = vm.state.value.seedCard!!
+        assertEquals(DispositionPhase.Saved, card.phase)
+        assertEquals("Moved — Life got in the way", card.resolvedLabel)
+        val request = coaching.disposed.single()
+        assertEquals(DispositionOutcome.Moved, request.outcome)
+        assertEquals(CommitmentReason.Capacity, request.reason)
+        assertEquals("work exploded", request.note)
+        assertEquals("commitment:c1:moved", request.clientActionId)
+    }
+
+    @Test
+    fun aNonKeptOutcomeWithoutAReasonWritesNothing() = runTest(dispatcher) {
+        val coaching = FakeCoaching()
+        val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        vm.disposeSeed(DispositionOutcome.Dropped, reason = null)
+        advanceUntilIdle()
+
+        assertTrue(coaching.disposed.isEmpty())
+        assertEquals(DispositionPhase.Idle, vm.state.value.seedCard!!.phase)
+    }
+
+    @Test
+    fun aFailedWriteLeavesTheCardAndAllowsAnotherTry() = runTest(dispatcher) {
+        val coaching = FakeCoaching(failure = IllegalStateException("server"))
+        val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        vm.disposeSeed(DispositionOutcome.Done)
+        advanceUntilIdle()
+
+        val card = vm.state.value.seedCard!!
+        assertEquals(DispositionPhase.Failed, card.phase)
+        assertNotNull(card.error)
+        assertNull(card.resolvedLabel)
+        assertEquals(
+            listOf(
+                DispositionOutcome.Done,
+                DispositionOutcome.Moved,
+                DispositionOutcome.Dropped,
+            ),
+            card.outcomes,
+        )
+    }
+
+    @Test
+    fun laterDropsTheCardAndTalkItThroughOnlyQuietsTheNextStep() = runTest(dispatcher) {
+        val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), FakeCoaching())
+        vm.requestSeed(request())
+        advanceUntilIdle()
+        vm.disposeSeed(DispositionOutcome.Done)
+        advanceUntilIdle()
+
+        vm.talkItThroughSeed()
+        assertNull(vm.state.value.seedCard!!.nextStep)
+        assertEquals(DispositionPhase.Saved, vm.state.value.seedCard!!.phase)
+
+        vm.dismissSeedCard()
+        assertNull(vm.state.value.seedCard)
+    }
+
+    @Test
+    fun aSeedWithoutCheckBackMetadataShowsTheQuestionButNoCard() = runTest(dispatcher) {
+        val vm = viewModel(ScriptedSource(emptyList()), FakeSeed())
+        vm.requestSeed(CoachingSeedRequest(suggestionId = "s1", checkBack = null))
+        advanceUntilIdle()
+
+        assertEquals(1, vm.state.value.messages.size)
+        assertNull(vm.state.value.seedCard)
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.viewModel(
+        turn: ConversationTurnSource,
+        seed: CoachingSeedSource,
+        coaching: CoachingActionSource? = null,
+    ) = ChatViewModel(
+        client = turn,
+        pendingSource = null,
+        threadSource = null,
+        seedSource = seed,
+        coachingSource = coaching,
+        now = { now },
+        today = { today },
+    )
+
+    private fun request() = CoachingSeedRequest(
+        suggestionId = "s1",
+        checkBack = CoachingCheckBack(
+            suggestionId = "s1",
+            commitmentId = "c1",
+            what = "Run twice this week",
+            dueAt = null,
+            checkBackAt = today,
+            expiresAt = today,
+            signalKind = "commitment_due",
+            allowedOutcomes = listOf(
+                DispositionOutcome.Done,
+                DispositionOutcome.Moved,
+                DispositionOutcome.Dropped,
+            ),
+            oneTapDone = true,
+            delivery = "priority_bell",
+        ),
+    )
+
+    private class FakeSeed(
+        private val failure: Throwable? = null,
+    ) : CoachingSeedSource {
+        var calls = 0
+            private set
+        val payload = SeedPayload(
+            messageId = "m-seed",
+            message = "You said “Run twice this week”. How did it go?",
+        )
+
+        override suspend fun seedCheckBack(suggestionId: String): SeedPayload {
+            calls += 1
+            failure?.let { throw it }
+            return payload
+        }
+    }
+
+    private class FakeCoaching(
+        private val failure: Throwable? = null,
+    ) : CoachingActionSource {
+        val disposed = mutableListOf<DispositionRequest>()
+
+        override suspend fun dispose(request: DispositionRequest): DispositionResult {
+            failure?.let { throw it }
+            disposed += request
+            return DispositionResult(
+                item = null,
+                nextStep = request.reason?.nextStep
+                    ?: "Shrink this week, or take a capacity week.",
+                dayLine = null,
+            )
+        }
+
+        override suspend fun skipCheckBack(suggestionId: String): SkipResult =
+            SkipResult(skipped = true, suppressedUntil = null)
+
+        override suspend fun answerDigest(
+            itemId: String,
+            outcome: DispositionOutcome,
+            reason: CommitmentReason?,
+            note: String?,
+        ) = Unit
+    }
+
+    /** Emits a thinking event, waits on [gate], then finishes the reply. */
+    private class GateSource : ConversationTurnSource {
+        val gate = CompletableDeferred<Unit>()
+
+        override suspend fun streamTurn(
+            message: String,
+            attachment: PendingAttachment?,
+            onEvent: (ConversationEvent) -> Unit,
+        ) {
+            onEvent(ConversationEvent.Thinking)
+            gate.await()
+            onEvent(ConversationEvent.Token("Done."))
+        }
+    }
+
+    private class ScriptedSource(
+        private val events: List<ConversationEvent>,
+    ) : ConversationTurnSource {
+        override suspend fun streamTurn(
+            message: String,
+            attachment: PendingAttachment?,
+            onEvent: (ConversationEvent) -> Unit,
+        ) {
+            events.forEach(onEvent)
+        }
+    }
+}

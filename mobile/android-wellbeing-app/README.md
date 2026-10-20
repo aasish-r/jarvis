@@ -181,6 +181,45 @@ sending a message, completing a slot, adding a task — still needs the network:
 sending with a quiet inline notice rather than failing a turn, and there is no offline send queue
 or optimistic local write. The cache refreshes automatically when the device reconnects.
 
+## Coaching
+
+The phone is the day client for coaching (#190/#191/#200): the bell is the
+agenda, a check-back is the atomic item, and Today is the day surface. There is
+no coaching tab or page, and no notification posts yet (bell-only).
+
+- **Bell.** The header's bell is shared by Chat, Today and More and is backed by
+  one shell-level read (`GET /api/conversation`'s `pending_suggestions`), so the
+  three tabs cannot disagree. Coaching items sort check-back > candidate > offer
+  > everything else, then newest; a coaching card shows `Resolve` / `Not now`
+  and ordinary suggestions keep Approve/×. `Kept` is one tap only when the
+  server's `one_tap_done` allows it; `Moved`/`Dropped` open the eight-reason
+  sheet (§5.11 order, no default, backing out writes nothing).
+- **Seeded conversation.** Tapping a check-back card opens Chat and asks
+  `POST /api/conversation/coaching/check-backs/{id}/seed` for the coach's
+  persisted question. Re-tapping is idempotent; while a turn streams at most one
+  seed is held ("Opening when this reply finishes") and the turn is never
+  cancelled. A 409 refreshes the bell and drops the card. The app never composes
+  the question itself.
+- **Disposition card.** Under the seeded message, `Kept` / `Moved` / `Dropped`
+  write `POST /api/coaching/dispositions` with a `client_action_id`; the reason's
+  one-line next step appears with `Talk it through` / `Later`. Nothing is marked
+  kept before the server ACK.
+- **Today.** A coaching block sits under PageHead and above Now: the day line
+  (a row, no card, hidden at zero, `free` dropped and "as of HH:mm" after 15
+  minutes, hidden after two hours), the items needing a decision with the same
+  dispositions, then a digest row whose sheet answers at most three
+  observations. A failed read falls back to the same local day's snapshot with a
+  quiet note; another day's snapshot is never shown.
+- **More.** A read-only Coaching section shows what the coach may read, the push
+  level and the method set. Consent is edited on the web only, through
+  `Manage on the web`.
+
+Device routes used: `GET /api/conversation`,
+`POST /api/conversation/coaching/check-backs/{id}/seed`,
+`POST /api/coaching/dispositions`, `POST /api/coaching/check-backs/{id}/skip`,
+`POST /api/coaching/digest/{id}/answer`, `GET /api/coaching/device/today` and
+`GET /api/coaching/device/preferences`.
+
 ## QA
 
 `qa.sh` builds the APK, installs it on the selected `adb` device, launches `com.jarvis.wellbeing/.MainActivity`, dumps the UI tree, captures a screenshot, and writes logs under `build/qa/`.

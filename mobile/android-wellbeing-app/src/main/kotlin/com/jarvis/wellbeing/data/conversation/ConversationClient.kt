@@ -1,5 +1,7 @@
 package com.jarvis.wellbeing.data.conversation
 
+import com.jarvis.wellbeing.data.coaching.CoachingJson
+import com.jarvis.wellbeing.data.coaching.SeedPayload
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineDispatcher
@@ -102,6 +104,26 @@ interface JournalCaptureSource {
 }
 
 /**
+ * The seeded coaching check-back (#190): opening a bell card appends the coach's
+ * persisted question to the Conversation. The seed is user-initiated by
+ * definition — the bell only pulls — and idempotent per check-back/day, so a
+ * re-tap returns the same message instead of a second question.
+ */
+interface CoachingSeedSource {
+    /**
+     * Ask the server to append the check-back's question.
+     *
+     * @throws ConversationConflictException when the card was resolved or has
+     *   expired elsewhere (409), so the caller can refresh the bell and drop it.
+     * @throws ConversationException on any other failure.
+     */
+    suspend fun seedCheckBack(suggestionId: String): SeedPayload
+}
+
+/** A 409 from the seed route: the check-back is no longer ours to open. */
+class ConversationConflictException(message: String) : ConversationException(message)
+
+/**
  * The result of a View Component action: either it applied, or it staged a
  * confirmation the thread now has to render (mirrors `InvokeActionResponse`).
  */
@@ -127,7 +149,7 @@ class ConversationClient(
     httpClient: OkHttpClient = defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ConversationTurnSource, PendingSuggestionsSource, ConversationThreadSource,
-    ConversationActionsSource, JournalCaptureSource {
+    ConversationActionsSource, JournalCaptureSource, CoachingSeedSource {
     private val client = httpClient
 
     /**
@@ -385,6 +407,41 @@ class ConversationClient(
         }
     }
 
+    /**
+     * Open a coaching check-back (`POST
+     * /api/conversation/coaching/check-backs/{id}/seed`). The server appends the
+     * coach's persisted question and returns it; the phone never composes the
+     * question. A 409 means the card was resolved or expired elsewhere, which is
+     * its own outcome so the bell can be refreshed and the card dropped.
+     */
+    override suspend fun seedCheckBack(suggestionId: String): SeedPayload {
+        requireDeviceToken()
+        val request = Request.Builder()
+            .url("$baseUrl/api/conversation/coaching/check-backs/$suggestionId/seed")
+            .header("Authorization", "Bearer $deviceToken")
+            .header("Accept", "application/json")
+            .post(EMPTY_BODY)
+            .build()
+        return withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when {
+                    response.isSuccessful ->
+                        CoachingJson.parseSeed(JSONObject(body))
+
+                    response.code == 409 ->
+                        throw ConversationConflictException(
+                            "That check-back is no longer open: $body",
+                        )
+
+                    else -> throw ConversationException(
+                        "Opening that check-back failed (${response.code}): $body",
+                    )
+                }
+            }
+        }
+    }
+
     private fun requireDeviceToken() {
         if (deviceToken.isBlank()) {
             throw ConversationException("Pair the device first")
@@ -491,4 +548,4 @@ class ConversationClient(
 }
 
 /** A turn that could not complete, with a message safe to show the user. */
-class ConversationException(message: String) : IOException(message)
+open class ConversationException(message: String) : IOException(message)

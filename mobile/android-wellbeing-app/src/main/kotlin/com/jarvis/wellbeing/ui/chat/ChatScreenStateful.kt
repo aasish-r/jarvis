@@ -1,13 +1,13 @@
 package com.jarvis.wellbeing.ui.chat
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,12 +21,15 @@ import com.jarvis.wellbeing.data.cache.AndroidConnectivityMonitor
 import com.jarvis.wellbeing.data.cache.CachingConversationThreadSource
 import com.jarvis.wellbeing.data.cache.CachingDaySource
 import com.jarvis.wellbeing.data.cache.OfflineCacheProvider
+import com.jarvis.wellbeing.data.coaching.CoachingApiClient
+import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
 import com.jarvis.wellbeing.data.conversation.AttachmentSource
 import com.jarvis.wellbeing.data.conversation.ChatViewModel
 import com.jarvis.wellbeing.data.conversation.ConversationClient
 import com.jarvis.wellbeing.data.conversation.PendingAttachment
 import com.jarvis.wellbeing.data.conversation.downscaleFactor
 import com.jarvis.wellbeing.data.conversation.sampleSizeFor
+import com.jarvis.wellbeing.ui.openInBrowser
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +54,11 @@ import kotlinx.coroutines.withContext
 fun ChatScreen(
     modifier: Modifier = Modifier,
     onOpenToday: () -> Unit = {},
+    badge: String? = null,
+    onOpenBell: () -> Unit = {},
+    seed: CoachingSeedRequest? = null,
+    onSeedConsumed: () -> Unit = {},
+    onSeedRejected: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val client = remember(context) { buildConversationClient(context) }
@@ -60,6 +68,7 @@ fun ChatScreen(
     // ADR-0031: the transcript and opening witness read through the Room cache.
     val connectivity = remember(context) { AndroidConnectivityMonitor(context) }
     val cache = remember(context) { OfflineCacheProvider.get(context) }
+    val coaching = remember(prefs) { CoachingApiClient.fromPrefs(prefs) }
     val threadSource = remember(client, cache, connectivity) {
         CachingConversationThreadSource(client, cache, connectivity)
     }
@@ -82,10 +91,28 @@ fun ChatScreen(
             threadSource = threadSource,
             daySource = { daySource.load() },
             connectivity = connectivity,
+            coachingSource = coaching,
         ),
     )
     val state by viewModel.state.collectAsState()
     val scope = rememberCoroutineScope()
+
+    // The shell moved to Chat with the check-back the user tapped (#190). Ask
+    // for the seed once; the ViewModel dedupes a re-tap and holds at most one
+    // seed while a turn streams.
+    LaunchedEffect(seed?.suggestionId) {
+        val request = seed ?: return@LaunchedEffect
+        viewModel.requestSeed(request)
+        onSeedConsumed()
+    }
+
+    // A 409 means the card was resolved or expired elsewhere: refresh the shell's
+    // bell and drop it, rather than retrying.
+    LaunchedEffect(state.seedRejectedId) {
+        val rejected = state.seedRejectedId ?: return@LaunchedEffect
+        onSeedRejected(rejected)
+        viewModel.acknowledgeSeedRejected()
+    }
 
     // The camera contract returns a thumbnail bitmap directly, so capture needs
     // no FileProvider wiring (the manifest is outside this ticket's ownership).
@@ -122,10 +149,8 @@ fun ChatScreen(
         onSend = viewModel::send,
         onStop = viewModel::stop,
         onRetry = viewModel::retry,
-        onOpenBell = viewModel::openBell,
-        onCloseBell = viewModel::closeBell,
-        onApproveSuggestion = viewModel::approveSuggestion,
-        onDismissSuggestion = viewModel::dismissSuggestion,
+        badge = badge,
+        onOpenBell = onOpenBell,
         onUndoAction = viewModel::undoAction,
         onSendPrompt = viewModel::sendPrompt,
         onCompleteTask = viewModel::completeTask,
@@ -146,6 +171,9 @@ fun ChatScreen(
             }
         },
         onAttachmentCleared = viewModel::onAttachmentCleared,
+        onDisposeSeed = viewModel::disposeSeed,
+        onTalkItThroughSeed = viewModel::talkItThroughSeed,
+        onDismissSeedCard = viewModel::dismissSeedCard,
         modifier = modifier,
     )
 }
@@ -264,13 +292,6 @@ private fun buildConversationClient(context: Context): ConversationClient {
     val serverUrl = prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
     val token = prefs.getString("device_token", "").orEmpty()
     return ConversationClient(baseUrl = serverUrl, deviceToken = token)
-}
-
-/** The fallback cards' "Open web app" action, opening the paired server URL. */
-private fun openInBrowser(context: Context, url: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }
 }
 
 /**
