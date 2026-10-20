@@ -13,6 +13,8 @@ Two real members are registered:
 - ``read_missed_reason_mix`` (#178) — the dominant reason across the last
   classified misses, from planner session feedback; the detector lives in
   ``coaching/reasons.py`` and never uses a calendar window.
+- ``unclosed_day_read`` (#182) — yesterday's unresolved day-loop items, asked as
+  one close-the-day question; the detector lives in ``coaching/day_loop.py``.
 
 Planned members, each landing with its own issue:
 
@@ -31,6 +33,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 
 from app.domains.coaching.context import CoachContext
+from app.domains.coaching.day_loop import unclosed_day_read
 from app.domains.coaching.reasons import read_missed_reason_mix
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
 from app.domains.timetable.signals import declared_vs_inferred_gap
@@ -62,6 +65,10 @@ async def timetable_gap_read(ctx: CoachContext) -> Sequence[Signal]:
     )
 
 
-SIGNAL_READS: tuple[SignalRead, ...] = (timetable_gap_read, read_missed_reason_mix)
+SIGNAL_READS: tuple[SignalRead, ...] = (
+    timetable_gap_read,
+    read_missed_reason_mix,
+    unclosed_day_read,
+)
 
-__all__ = ["SIGNAL_READS", "SignalRead", "timetable_gap_read"]
+__all__ = ["SIGNAL_READS", "SignalRead", "timetable_gap_read", "unclosed_day_read"]

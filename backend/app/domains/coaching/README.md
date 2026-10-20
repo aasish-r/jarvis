@@ -15,13 +15,14 @@ edge never reverses.
 
 **Status:** wave 1–2 foundations (#173 framework, #176 commitments, #177
 delivery policy, #178 reason taxonomy, #180 first observation) with real
-detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read and
-#178's missed-reason mix). The commitment object and its two model-callable
-Capabilities (`coaching.commit`, `coaching.resolve`, both `always_available`)
-ship in #176. The first coaching contact ships in #180: a grounded planner
-observation staged as a bell `coaching_offer` by the suggestions domain. No
-route, frontend, notification or prompt is wired here; delivery surfaces are
-#179/#183/#186. The remaining detectors land with #181/#197/#198.
+detectors on `SIGNAL_READS` (#195's declared-vs-inferred timetable gap read,
+#178's missed-reason mix and #182's unclosed day). The commitment object and its
+two model-callable Capabilities (`coaching.commit`, `coaching.resolve`, both
+`always_available`) ship in #176. The first coaching contact ships in #180: a
+grounded planner observation staged as a bell `coaching_offer` by the
+suggestions domain. The day loop ships in #182: dispositions with reasons, the
+plan-vs-actual read and three routing-scoped Capabilities. Delivery surfaces for
+signals are #179/#183/#186; the remaining detectors land with #181/#197/#198.
 
 ## Files
 
@@ -31,9 +32,9 @@ route, frontend, notification or prompt is wired here; delivery surfaces are
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
-  (the explicit extension point, no registry), and the two registered
-  detectors: #195's `timetable_gap_read` adapter and #178's
-  `read_missed_reason_mix`.
+  (the explicit extension point, no registry), and the three registered
+  detectors: #195's `timetable_gap_read` adapter, #178's
+  `read_missed_reason_mix` and #182's `unclosed_day_read`.
 - `reasons.py` — the single reason vocabulary: `CommitmentStatus`, the closed
   eight-value `CommitmentReason`/`Reason`, `commitment_reason_from_legacy` (the
   boundary onto the planner's five stored missed reasons), the §5.11
@@ -46,6 +47,15 @@ route, frontend, notification or prompt is wired here; delivery surfaces are
 - `first_run.py` — the first-observation detector (#180): planner plan fidelity
   over the seven completed user-local days, with the consent/push gates, the
   evidence-bearing deterministic wording and the one-shot signal kind.
+- `disposition_models.py` — `CoachingDisposition`, the one shared resolution row
+  (`ref_type` ∈ `time_block | task | commitment`, `status` ∈
+  `done | moved | dropped`, the eight-value `reason`, a nullable `note` and
+  `resolved_at`).
+- `dispositions.py` — the day loop (#182): `list_day_items`,
+  `unresolved_day_items`, `set_disposition` and `plan_vs_actual`, with the
+  `DayItem` / `PlanVsActual` value types.
+- `day_loop.py` — the `day_unclosed` detector (#182): yesterday's unresolved
+  count, gated by consent and the reflection push class.
 - `models.py` — `CoachingSignalState` and `Commitment`.
 - `commitments.py` — the commitment service: `create_commitment` (deduped),
   `capture_from_series`, `capture_from_task`, `resolve_commitment`,
@@ -148,6 +158,38 @@ choose or promote one.
 - Surfaces are wired elsewhere: bell items #179, seeded conversations #183,
   digest #186. `digest`-tier signals have no user-visible surface in wave 2.
 
+## Day loop (#182)
+
+The auto-miss sweep flips a forgotten block to `missed`; that is planner state,
+not a resolution. The day loop is the explicit negotiation on top of it:
+
+- **One shared table.** `coaching_dispositions`, one row per
+  `(user, ref_type, ref_id)`. `ref_type` is `time_block | task | commitment`,
+  `status` is `done | moved | dropped`, and `reason` is always one of the eight
+  (§5.11) — every outcome gets a reason, including `done`. `note` is the user's
+  own words, `resolved_at` is when they closed it. A disposition is a fact about
+  one resolution, not a column on the work item, so the same item can be
+  resolved twice with different reasons over time.
+- **`list_day_items(db, user_id, day)`** returns the local day's focus/task
+  blocks, tasks with `scheduled_date = day` (soft-deleted, skipped and done rows
+  handled), and commitments with `due_at = day`, each attached to its
+  disposition. `unresolved_day_items` drops everything done/kept or already
+  dispositioned — that list is the day loop's work.
+- **`set_disposition(...)`** validates the ref belongs to the user (and to
+  `day` when given), upserts the single row, and applies the outcome through the
+  owning service: `done` → `planner.complete_slot` / `tasks.complete_task` /
+  `resolve_commitment(kept)`; `moved | dropped` → `resolve_commitment` with the
+  reason, or `planner.cancel_slot` for a still-planned block. Repeating the same
+  outcome is a no-op, so the loop is idempotent. Writes declare `coaching` and
+  `dayPlan:<day>`.
+- **`plan_vs_actual(...)`** reports planned minutes (non-cancelled blocks that
+  day) and **away** minutes: cached calendar busy time overlapping those blocks.
+  It never reads focus ratings or attention telemetry and its label never claims
+  focus, productivity or distraction. An unknown/stale calendar contributes
+  zero, never a guessed number.
+- **The sweep never dispositions.** Unfinished items stay unresolved until the
+  user says what happened.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does
@@ -174,6 +216,12 @@ choose or promote one.
   hide-at-zero, approve seeding).
 - `backend/tests/domains/test_commitments.py` (object, dedupe, reason matrix,
   resolver rule, due read).
+- `backend/tests/domains/test_coaching_day_loop.py` (dispositions, owner scoping,
+  reasons, the eight-value enum, the owning-service writes, the sweep writing no
+  disposition, plan-vs-actual arithmetic, the day-loop signal gates).
+- `backend/tests/test_capabilities_coaching_day.py` (`coaching.review_day`,
+  `coaching.disposition`, `coaching.plan_vs_actual`, routing, the view entry,
+  `context.today`).
 - `backend/tests/test_capabilities_coaching.py` (capabilities + routing on
   "I'll run Tuesday and Thursday").
 - `backend/tests/test_commitment_capture.py` (deterministic turn capture).
@@ -226,9 +274,12 @@ reads planner/task models to answer "is the linked thing already done?".
 
 **One resolver rule.** Completing the linked task (`tasks.complete`) or slot
 (`planner.complete_slot`) calls `resolve_from_ref`, which marks the promise
-`kept`. The disposition reason is copied once Slice 2 stores dispositions
-(#182); `due_commitments` also excludes a done ref defensively, so "a resolved
-ref is never raised" holds even if the hook did not run.
+`kept` — and the day loop calls the same hook after a `done` disposition, so a
+promise is never left open behind a completed item. A `kept` promise carries no
+reason; when the promise itself is dispositioned `moved | dropped`,
+`resolve_commitment` stores the reason on the commitment and the disposition row
+keeps the note. `due_commitments` also excludes a done ref defensively, so "a
+resolved ref is never raised" holds even if the hook did not run.
 
 **Dedupe.** Same `source_message_id` → one row; same still-open `(origin,
 ref_type, ref_id)` → the same promise with updated dates; a resolved ref may be

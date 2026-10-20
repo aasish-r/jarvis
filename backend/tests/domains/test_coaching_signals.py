@@ -304,15 +304,18 @@ async def test_a_failing_read_does_not_block_the_others(db, sample_user):
 
 
 async def test_declared_reads_include_both_installed_detectors(db, sample_user):
-    """#195's timetable gap and #178's reason mix are the registered reads."""
+    """#195's gap, #178's reason mix and #182's unclosed day are the reads."""
+    from app.domains.coaching.day_loop import unclosed_day_read
     from app.domains.coaching.reasons import read_missed_reason_mix
 
     assert [read.__name__ for read in SIGNAL_READS] == [
         "timetable_gap_read",
         "read_missed_reason_mix",
+        "unclosed_day_read",
     ]
     assert SIGNAL_READS[1] is read_missed_reason_mix
-    # On an empty account neither real read has anything to say, so the
+    assert SIGNAL_READS[2] is unclosed_day_read
+    # On an empty account none of the real reads has anything to say, so the
     # framework still selects nothing.
     assert await select_signal(_ctx(db, sample_user), now=NOW) is None
 
