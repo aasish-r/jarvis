@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import source_label as canonical_source_label
 from app.core.effects import EffectResource, write_effect
-from app.core.time import day_bounds
+from app.core.time import day_bounds, to_local, user_tz
 from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.models import (
     WellbeingDailyRollup,
@@ -239,11 +239,14 @@ async def _by_hour_from_events(
     db: AsyncSession, user_id: str, start_dt: datetime, end_dt: datetime
 ) -> list[dict]:
     """Compute per-hour active_seconds by rerunning session pairing on raw events,
-    bucketed by the hour the focus session started (UTC for V1).
+    bucketed by the **user-local** hour the focus session started.
 
+    A stored session start is a UTC instant; ``by_hour`` is a local-clock chart,
+    so it converts through ``app.core.time.to_local`` before reading the hour.
     Handles both web (tab_focused/tab_blurred) and Android (app_focused/app_blurred)
     events, grouping by (device_id, domain_or_app_package).
     """
+    tz = await user_tz(db, user_id)
     result = await db.execute(
         select(WellbeingEvent)
         .where(
@@ -268,12 +271,12 @@ async def _by_hour_from_events(
     for evs in web_by_key.values():
         evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
         for window in iter_paired_sessions(evs, end_dt, platform="web"):
-            sessions_by_hour[window.start.hour] += window.seconds
+            sessions_by_hour[to_local(window.start, tz).hour] += window.seconds
 
     for evs in android_by_key.values():
         evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
         for window in iter_paired_sessions(evs, end_dt, platform="android"):
-            sessions_by_hour[window.start.hour] += window.seconds
+            sessions_by_hour[to_local(window.start, tz).hour] += window.seconds
 
     return [{"hour": h, "active_seconds": sessions_by_hour.get(h, 0)} for h in range(24)]
 
