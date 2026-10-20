@@ -23,6 +23,11 @@ from app.core.auth.dependencies import get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as user_today
+from app.domains.coaching.calibration import (
+    CalibrationReadout,
+    confidence_calibration,
+    task_duration_forecast,
+)
 from app.domains.coaching.day_line import day_line
 from app.domains.coaching.digest import pending_digest
 from app.domains.coaching.disposition_models import CoachingDisposition
@@ -144,6 +149,19 @@ class CoachPreferencesOut(BaseModel):
     methods: list[dict[str, object]]
 
 
+class CalibrationReadoutOut(BaseModel):
+    forecast: str
+    sample_size: int
+    median_actual_over_planned: float | None
+    wrong_count: int
+    definition: str
+
+
+class CalibrationOut(BaseModel):
+    task_duration: CalibrationReadoutOut
+    confidence: CalibrationReadoutOut
+
+
 NEXT_STEP: dict[str, str] = {
     "done": "That counts.",
     "moved": "It moves with a reason, not silently.",
@@ -185,6 +203,21 @@ def _plan_out(plan: PlanVsActual) -> PlanVsActualOut:
         planned_items=plan.planned_items,
         done_items=plan.done_items,
         unresolved_items=plan.unresolved_items,
+    )
+
+
+def _calibration_out(readout: CalibrationReadout) -> CalibrationReadoutOut:
+    """The diagnostic readout, with the rule stated alongside the numbers.
+
+    Deliberately no score, target or kept-rate: the client renders what the
+    server computed and computes nothing itself.
+    """
+    return CalibrationReadoutOut(
+        forecast=readout.forecast,
+        sample_size=readout.sample_size,
+        median_actual_over_planned=readout.median_actual_over_planned,
+        wrong_count=readout.wrong_count,
+        definition=readout.definition,
     )
 
 
@@ -248,6 +281,27 @@ async def get_plan_vs_actual_route(
 ) -> PlanVsActualOut:
     on = await _resolve_date(db, current_user.id, date_)
     return _plan_out(await plan_vs_actual(db, current_user.id, on))
+
+
+@router.get("/calibration", response_model=CalibrationOut)
+async def get_calibration_route(
+    since: date | None = Query(
+        default=None, description="Earliest local completion date for the duration forecast."
+    ),
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> CalibrationOut:
+    """The coach's own forecast error: task duration and stated confidence (#193).
+
+    A read only. Both readouts are owner-scoped and honest about an empty
+    sample: ``sample_size=0`` and a ``null`` median, never a guessed number.
+    """
+    duration = await task_duration_forecast(db, current_user.id, since=since)
+    confidence = await confidence_calibration(db, current_user.id)
+    return CalibrationOut(
+        task_duration=_calibration_out(duration),
+        confidence=_calibration_out(confidence),
+    )
 
 
 @router.post("/dispositions", response_model=DispositionResultOut)
