@@ -370,8 +370,24 @@ async def test_focus_overview_has_no_history_fallback(client, auth_headers):
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["coaching"] == []
+    assert "coaching" not in body
     assert body["progress"]["has_history"] is False
+
+
+async def test_focus_overview_progress_window_respects_weeks(client, auth_headers):
+    response = await client.get(
+        "/api/mental/focus-overview?date=2026-07-28&weeks=3", headers=auth_headers
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["progress"]["days"]) == 21
+
+
+async def test_old_focus_coach_endpoint_is_retired(client, auth_headers):
+    response = await client.get("/api/mental/focus-coach", headers=auth_headers)
+
+    assert response.status_code == 404
 
 
 async def test_focus_overview_tolerates_in_progress_session(client, auth_headers, db):

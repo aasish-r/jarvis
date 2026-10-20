@@ -1,5 +1,5 @@
 import re
-from datetime import date
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,14 @@ from app.core.owner_scoped import OwnerScopedResource
 from app.core.time import today
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.models import MentalFitnessLog, MentalFocusHabit, MentalFocusHabitCompletion
+from app.domains.mental.schemas import (
+    FocusFollowThrough,
+    FocusPlanVsReality,
+    FocusRupture,
+    FocusTrend,
+    FocusTrendDay,
+)
+from app.domains.planner.models import SessionFeedback, TimeBlock
 from app.domains.planner.service import list_slots_for_day
 from app.domains.wellbeing.service import planner_day_wellbeing
 from app.domains.wellbeing.service import summary as wellbeing_summary
@@ -18,6 +26,8 @@ from app.domains.wellbeing.service import summary as wellbeing_summary
 _mental_logs = OwnerScopedResource(MentalFitnessLog, label="Mental fitness log")
 
 RECENT_MENTAL_STATUSES = frozenset({"confirmed", "pending_review"})
+
+TREND_BLOCK_TYPES = {"focus", "task"}
 
 DEFAULT_FOCUS_HABITS = [
     ("Phone away", ["phone away", "kept my phone away"]),
@@ -432,9 +442,148 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
     }
 
 
-async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks: int = 2) -> dict:
-    from app.domains.mental.coach_service import get_focus_coach
+def _start_of_day(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=UTC)
 
+
+def _end_exclusive(day: date) -> datetime:
+    return _start_of_day(day) + timedelta(days=1)
+
+
+async def compute_follow_through(
+    db: AsyncSession, user_id: str, start: date, end: date
+) -> FocusFollowThrough:
+    rows = await db.execute(
+        select(TimeBlock.status, func.count())
+        .where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.block_type.in_(TREND_BLOCK_TYPES),
+            TimeBlock.starts_at >= _start_of_day(start),
+            TimeBlock.starts_at < _end_exclusive(end),
+            TimeBlock.status.in_(["done", "missed"]),
+        )
+        .group_by(TimeBlock.status)
+    )
+    counts = {status: count for status, count in rows.all()}
+    done = int(counts.get("done", 0))
+    missed = int(counts.get("missed", 0))
+    total = done + missed
+    return FocusFollowThrough(done=done, missed=missed, rate=(done / total) if total else 0.0)
+
+
+async def _day_ratings(
+    db: AsyncSession, user_id: str, start: date, end: date
+) -> dict[date, tuple[float | None, float | None]]:
+    rows = await db.execute(
+        select(
+            TimeBlock.starts_at,
+            SessionFeedback.focus_rating,
+            SessionFeedback.work_rating,
+        )
+        .join(TimeBlock, TimeBlock.id == SessionFeedback.time_block_id)
+        .where(
+            SessionFeedback.user_id == user_id,
+            TimeBlock.starts_at >= _start_of_day(start),
+            TimeBlock.starts_at < _end_exclusive(end),
+        )
+    )
+    buckets: dict[date, dict[str, list[int]]] = {}
+    for starts_at, focus_rating, work_rating in rows.all():
+        if focus_rating is None or work_rating is None:
+            continue
+        key = starts_at.date()
+        bucket = buckets.setdefault(key, {"focus": [], "work": []})
+        bucket["focus"].append(int(focus_rating))
+        bucket["work"].append(int(work_rating))
+
+    out: dict[date, tuple[float | None, float | None]] = {}
+    for key, ratings in buckets.items():
+        focus = ratings["focus"]
+        work = ratings["work"]
+        out[key] = (
+            (sum(focus) / len(focus)) if focus else None,
+            (sum(work) / len(work)) if work else None,
+        )
+    return out
+
+
+async def compute_trend(db: AsyncSession, user_id: str, start: date, end: date) -> FocusTrend:
+    ratings_by_day = await _day_ratings(db, user_id, start, end)
+    follow_through = await compute_follow_through(db, user_id, start, end)
+    wellbeing = await wellbeing_summary(db, user_id, start, end)
+
+    top_ruptures = [
+        FocusRupture(
+            label=item.get("domain") or item.get("app_package") or "Unknown",
+            opens=int(item.get("opens", 0)),
+        )
+        for item in sorted(
+            wellbeing.get("by_domain", []),
+            key=lambda item: int(item.get("opens", 0)),
+            reverse=True,
+        )[:3]
+        if int(item.get("opens", 0)) > 0
+    ]
+
+    days: list[FocusTrendDay] = []
+    quality_values = [
+        focus_quality for focus_quality, _ in ratings_by_day.values() if focus_quality is not None
+    ]
+    baseline = (sum(quality_values) / len(quality_values)) if quality_values else None
+
+    current = start
+    planned_total = 0
+    focused_total = 0
+    tracked_days = 0
+    while current <= end:
+        dashboard = await get_focus_dashboard(db, user_id, current)
+        summary = await get_focus_summary(db, user_id, current)
+        day_wellbeing = await wellbeing_summary(db, user_id, current, current)
+        day_ratings = ratings_by_day.get(current, (None, None))
+        focus_quality = day_ratings[0]
+        planned = int(dashboard["stats"]["planned_focus_minutes"])
+        focused = int(dashboard["stats"]["actual_focus_minutes"])
+        planned_total += planned
+        focused_total += focused
+        day_distraction_minutes = int(day_wellbeing.get("totals", {}).get("active_seconds", 0) / 60)
+        if planned or focused or day_distraction_minutes or summary["in_block_distraction_minutes"]:
+            tracked_days += 1
+        days.append(
+            FocusTrendDay(
+                day=current.isoformat(),
+                focus_quality=focus_quality,
+                work_quality=day_ratings[1],
+                planned_min=planned,
+                focused_min=focused,
+                opens=int(dashboard["stats"]["distraction_opens"]),
+                below_baseline=bool(
+                    baseline is not None and focus_quality is not None and focus_quality < baseline
+                ),
+                required_focus_minutes=summary["required_focus_minutes"],
+                in_block_distraction_minutes=summary["in_block_distraction_minutes"],
+                day_distraction_minutes=day_distraction_minutes,
+            )
+        )
+        current += timedelta(days=1)
+
+    note = None
+    if planned_total and focused_total < planned_total:
+        note = f"{planned_total - focused_total} minutes slipped from plan."
+
+    return FocusTrend(
+        days=days,
+        follow_through=follow_through,
+        top_ruptures=top_ruptures,
+        plan_vs_reality=FocusPlanVsReality(
+            planned_min=planned_total,
+            focused_min=focused_total,
+            note=note,
+        ),
+        has_history=tracked_days >= 2,
+    )
+
+
+async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks: int = 2) -> dict:
     focus_summary = await get_focus_summary(db, user_id, day)
     _, guidelines = await list_focus_guideline_evidence(
         db, user_id, day, focus_summary["today_focus_minutes"]
@@ -451,7 +600,8 @@ async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks
         )
         source["opens"] += int(item.get("opens", 0))
         source["active_minutes"] += _minutes(int(item.get("active_seconds", 0)))
-    coach = await get_focus_coach(db, user_id, weeks=weeks, end=day)
+    trend_start = day - timedelta(days=(weeks * 7) - 1)
+    trend = await compute_trend(db, user_id, trend_start, day)
     return {
         "date": day,
         "focus_summary": focus_summary,
@@ -466,8 +616,7 @@ async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks
         },
         "guidelines": guidelines,
         "habits": await list_focus_habit_completion_state(db, user_id, day),
-        "progress": coach.trend.model_dump(),
-        "coaching": coach.suggestions,
+        "progress": trend.model_dump(),
     }
 
 

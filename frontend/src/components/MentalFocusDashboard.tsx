@@ -65,12 +65,6 @@ export function MentalFocusDashboard({ date }: { date: string }) {
       </section>
 
       <section className="rounded-lg border border-border-subtle bg-bg-card p-4">
-        <h2 className="font-serif text-lg text-text-primary">Coaching</h2>
-        {!data.progress.has_history && <p className="mt-2 text-sm text-text-muted">Not enough history yet to identify a trend.</p>}
-        <div className="mt-3 space-y-3">{data.coaching.length === 0 ? <p className="text-sm text-text-muted">No grounded coaching yet.</p> : data.coaching.slice(0, 3).map((item) => <article className="rounded-lg border border-border-subtle bg-bg-page p-3" key={item.kind}><div className="font-medium">{item.headline}</div><p className="mt-1 text-sm text-text-muted">{item.body}</p><p className="mt-2 text-xs text-text-muted">{item.evidence}</p></article>)}</div>
-      </section>
-
-      <section className="rounded-lg border border-border-subtle bg-bg-card p-4">
         <h2 className="font-serif text-lg text-text-primary">Progress</h2>
         <div className="mt-3 space-y-3 text-sm text-text-muted">
           <Progress label="Focus against target" value={summary.today_focus_minutes} max={summary.required_focus_minutes ?? Math.max(summary.today_focus_minutes, 1)} />
