@@ -22,7 +22,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [goals](./goals/README.md) | The user's goals (optionally nested) and the progress notes recorded against them. |
 | [guidelines](./guidelines/README.md) | The user's standing guidelines: short text rules (optionally "hard") with a day-of-week mask that shape planning and advice. |
 | [health](./health/README.md) | The user's health record: issues and dated occurrences, visit briefs, shared-profile access, issue merges, and cycle context. |
-| [health_connect](./health_connect/README.md) | Ingestion boundary for Android Health Connect: paired-device pushes of periods, workouts, and daily activity. |
+| [health_connect](./health_connect/README.md) | Ingestion boundary for Android Health Connect: paired-device pushes of periods, workouts, daily activity, and additive sleep evidence. |
 | [journal](./journal/README.md) | The daily journal entry and the extraction run that turns it into suggestions. |
 | [learnings](./learnings/README.md) | A user's distilled lessons and the dated evidence that they were followed, drifted from, or noticed. |
 | [limitations](./limitations/README.md) | Distinct user intents the Assistant could not fulfil, auto-merged by similarity and counted as demand. |
@@ -35,7 +35,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [profiles](./profiles/README.md) | The user's body/profile facts (sex at birth, birth year, height, primary goal, weekly cheat limits) used to compute fitness targets. |
 | [progress](./progress/README.md) | Read-only aggregation for the Progress page's Transformation Calendar, cross-reading other domains and writing nothing. |
 | [settings](./settings/README.md) | Per-user preferences: push level, coach consent, enabled Widgets, and planner setup. |
-| [sleep](./sleep/README.md) | Sleep logs: bed/wake times, quality score, naps, and notes. |
+| [sleep](./sleep/README.md) | Sleep: manual logs (bed/wake times, quality, naps) plus device sleep evidence and the server-side sleep/wake inference the coach reads. |
 | [suggestions](./suggestions/README.md) | The review queue ("bell") for AI-extracted items, auto-materialized when confident or held `pending` for the user. |
 | [tasks](./tasks/README.md) | The user's tasks: lifecycle, deferral, ordering, reminders, and the per-task transition log. |
 | [weekly_summaries](./weekly_summaries/README.md) | The week-scoped AI summary: narrative, patterns, wins, promises, and one reflection question. |
