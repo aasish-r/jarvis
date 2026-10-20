@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api.coaching import router as coaching_api_router
 from app.config import settings
 from app.core.auth.router import router as auth_router
 from app.core.effects_middleware import EffectsMiddleware
@@ -98,6 +99,7 @@ app.include_router(progress_router)
 app.include_router(timetable_router)
 app.include_router(coaching_router)
 app.include_router(coaching_digest_router)
+app.include_router(coaching_api_router)
 app.include_router(wellbeing_router)
 app.include_router(gcal_router)
 app.include_router(gcal_oauth_router)
