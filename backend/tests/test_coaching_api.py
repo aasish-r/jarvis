@@ -256,3 +256,120 @@ async def test_day_line_route_reports_zero_and_segments(client, db, sample_user)
     body = response.json()
     assert body["day_line"]["zero"] is True
     assert body["day_line"]["segments"] == []
+
+
+# --- the weekly review (#188) ------------------------------------------------
+
+REVIEW_KEYS = {
+    "id",
+    "week_start",
+    "week_end",
+    "step",
+    "numbers",
+    "pattern",
+    "change",
+    "behaviour",
+    "commitment",
+    "as_of",
+}
+
+
+@pytest.mark.asyncio
+async def test_current_review_is_created_with_the_exact_wire_shape(client, db, sample_user):
+    response = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == REVIEW_KEYS
+    assert body["step"] == 1
+    assert set(body["numbers"]) == {"planned", "kept", "moved", "dropped", "open"}
+    assert body["pattern"]["sample_size"] >= 0
+    assert body["week_end"] > body["week_start"]
+    assert body["as_of"]
+
+
+@pytest.mark.asyncio
+async def test_review_rejects_skipping_a_step(client, db, sample_user):
+    started = await client.post(
+        "/api/coaching/review/start", headers=_headers(sample_user.id), json={}
+    )
+    week_start = started.json()["week_start"]
+
+    response = await client.post(
+        "/api/coaching/review/answer",
+        headers=_headers(sample_user.id),
+        json={"week_start": week_start, "step": 3, "answer": {"change": "Too early"}},
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_review_answers_all_four_steps_and_sets_one_promise(client, db, sample_user):
+    started = await client.post(
+        "/api/coaching/review/start", headers=_headers(sample_user.id), json={}
+    )
+    week_start = started.json()["week_start"]
+    headers = _headers(sample_user.id)
+
+    for step, answer in (
+        (1, {}),
+        (2, {}),
+        (3, {"change": "Run before work"}),
+        (
+            4,
+            {
+                "text": "Run twice this week",
+                "anchor": "After I pour my morning coffee",
+                "bad_day_minimum": "Ten minutes counts",
+                "if_then": "If it rains, I use the treadmill",
+            },
+        ),
+    ):
+        response = await client.post(
+            "/api/coaching/review/answer",
+            headers=headers,
+            json={"week_start": week_start, "step": step, "answer": answer},
+        )
+        assert response.status_code == 200, response.text
+
+    body = response.json()
+    assert body["step"] == 5
+    assert body["change"] == "Run before work"
+    assert body["behaviour"]["anchor"] == "After I pour my morning coffee"
+    assert body["behaviour"]["series_id"]
+    assert body["commitment"]["what"] == "Run twice this week"
+
+    # A retry of step four is a correction, not a second promise.
+    retry = await client.post(
+        "/api/coaching/review/answer",
+        headers=headers,
+        json={
+            "week_start": week_start,
+            "step": 4,
+            "answer": {
+                "text": "Walk ten minutes",
+                "anchor": "After lunch",
+                "bad_day_minimum": "Five minutes",
+                "if_then": "If it rains, walk inside",
+            },
+        },
+    )
+    assert retry.status_code == 200
+    assert retry.json()["commitment"]["what"] == "Walk ten minutes"
+
+
+@pytest.mark.asyncio
+async def test_another_users_review_is_invisible_through_the_api(client, db, sample_user):
+    from app.core.models import User
+
+    other = User(email="api-review-other@example.com", password_hash="x", name="Other")
+    db.add(other)
+    await db.flush()
+
+    first = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+    second = await client.get("/api/coaching/review/current", headers=_headers(other.id))
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["id"] != second.json()["id"]
