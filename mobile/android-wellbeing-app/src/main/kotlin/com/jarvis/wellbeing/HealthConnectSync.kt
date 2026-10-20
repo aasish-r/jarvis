@@ -8,14 +8,26 @@ object HealthConnectSync {
     const val BACKGROUND_PERMISSION: String =
         "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
 
-    fun categories(): List<String> = listOf("periods", "steps", "workouts", "active calories")
+    /**
+     * Sleep data for sleep/wake inference (#175). Requested in the same dialog
+     * as the core set, but optional: denying sleep must not stop the existing
+     * periods/steps/workouts/calories sync.
+     */
+    const val SLEEP_PERMISSION: String = "android.permission.health.READ_SLEEP"
 
-    fun requestedPermissions(): List<String> = listOf(
+    fun categories(): List<String> =
+        listOf("periods", "steps", "workouts", "active calories", "sleep")
+
+    /** The health record types the existing sync has always required. */
+    fun corePermissions(): List<String> = listOf(
         "android.permission.health.READ_MENSTRUATION",
         "android.permission.health.READ_STEPS",
         "android.permission.health.READ_EXERCISE",
         "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
     )
+
+    /** What the single Health Connect permission request asks for. */
+    fun requestedPermissions(): List<String> = corePermissions() + SLEEP_PERMISSION
 
     fun permissionRequest(): List<String> = requestedPermissions() + BACKGROUND_PERMISSION
 
@@ -25,8 +37,13 @@ object HealthConnectSync {
         backgroundPermissionGranted: Boolean,
     ): Boolean = paired && backgroundFeatureAvailable && backgroundPermissionGranted
 
+    /** Gates the existing sync: the core set only (sleep is optional). */
     fun hasReadPermissions(grantedPermissions: Set<String>): Boolean =
-        grantedPermissions.containsAll(requestedPermissions())
+        grantedPermissions.containsAll(corePermissions())
+
+    /** Gates only the sleep-session read (#175). */
+    fun hasSleepPermission(grantedPermissions: Set<String>): Boolean =
+        grantedPermissions.contains(SLEEP_PERMISSION)
 
     fun hasBackgroundPermission(grantedPermissions: Set<String>): Boolean =
         grantedPermissions.contains(BACKGROUND_PERMISSION)
