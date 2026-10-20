@@ -16,6 +16,10 @@ _Avoid_: Bot, orchestrator, worker.
 A discrete action or query the Assistant can perform on the user's behalf, spanning one or more product modules.
 _Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism).
 
+**Coaching Signal**:
+A deterministic observation about the user's recorded behavior — a missed block, a due promise, a busy journal week — produced by a read and stated with its sample size and one question. The coach decides how to say a signal, never whether it is true; at most one is raised per turn and a cooldown/suppression keeps it quiet afterwards. The framework lives in `backend/app/domains/coaching/` (#173); the notification channel and the tasks insights endpoint are not signals.
+_Avoid_: Alert, push, insight (reserve "insight" for `GET /api/tasks/insights`).
+
 **Effect**:
 A declaration attached to a write naming the resources it made stale (for example `dayPlan:2026-09-16` or `tasks`), so every surface that reads them can reconcile. The write declares consequences through one typed seam (`EffectResource` + `write_effect`); the client owns which query keys each resource covers.
 _Avoid_: Event, signal, notification (reserve those for the notification channel).
