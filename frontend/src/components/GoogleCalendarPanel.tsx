@@ -9,18 +9,19 @@ import {
 } from "../api/gcal";
 import { useGCalConnection } from "../hooks/useGCalConnection";
 import { useGCalCalendars } from "../hooks/useGCalCalendars";
-import { useToast } from "../ui";
+import {
+  Button,
+  Card,
+  Chip,
+  Heading,
+  LoadingText,
+  SectionLabel,
+  Text,
+  Toggle,
+  useToast,
+} from "../ui";
+import { formatRelative } from "../lib/dates";
 import { GCalReauthBanner } from "./GCalReauthBanner";
-
-function formatRelative(iso: string | null): string {
-  if (!iso) return "never";
-  const ts = new Date(iso).getTime();
-  const diff = Date.now() - ts;
-  if (diff < 60_000) return "just now";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return new Date(iso).toLocaleDateString();
-}
 
 function accessRoleLabel(role: GCalAccessRole): string {
   switch (role) {
@@ -150,32 +151,41 @@ export function GoogleCalendarPanel() {
     }
   };
 
+  const isConnected =
+    connection.data?.status === "active" ||
+    connection.data?.status === "reauth_required";
+
   return (
-    <section className="border border-border-subtle rounded-lg p-5 mt-6">
+    <Card as="section" padding="lg" aria-labelledby="gcal-heading">
+      <SectionLabel>Calendar</SectionLabel>
+      <Heading id="gcal-heading" variant="section" className="mt-1">
+        Google Calendar
+      </Heading>
+
       {connection.isLoading ? (
-        <LoadingState />
-      ) : connection.data?.status === "disconnected" ||
-        connection.data?.status === "revoked" ||
-        !connection.data ? (
-        <DisconnectedState
-          onConnect={handleConnectClick}
-          redirecting={redirecting}
-        />
-      ) : connection.data.status === "reauth_required" ? (
-        <ReauthState
-          email={connection.data.email}
-          connectedAt={connection.data.connected_at}
-          calendars={calendars.data ?? []}
-          calendarsLoading={calendars.isLoading}
-          pendingSelections={pendingSelections}
-          onToggle={togglePending}
-          onDisconnect={() => disconnectMut.mutate()}
-          disconnecting={disconnectMut.isPending}
-        />
+        <LoadingText className="mt-3" />
+      ) : !isConnected ? (
+        <>
+          <Text variant="muted" as="p" className="mt-1">
+            Connect your Google account so Jarvis can read your meetings and
+            schedule around them. Read-only access — Jarvis never writes to your
+            calendar.
+          </Text>
+          <Button
+            className="mt-4"
+            loading={redirecting}
+            onClick={() => {
+              void handleConnectClick();
+            }}
+          >
+            Connect Google Calendar
+          </Button>
+        </>
       ) : (
-        <ConnectedState
-          email={connection.data.email}
-          connectedAt={connection.data.connected_at}
+        <ConnectedContent
+          reauth={connection.data?.status === "reauth_required"}
+          email={connection.data?.email ?? null}
+          connectedAt={connection.data?.connected_at ?? null}
           calendars={calendars.data ?? []}
           calendarsLoading={calendars.isLoading}
           pendingSelections={pendingSelections}
@@ -187,43 +197,12 @@ export function GoogleCalendarPanel() {
           disconnecting={disconnectMut.isPending}
         />
       )}
-    </section>
+    </Card>
   );
 }
 
-function LoadingState() {
-  return <div className="text-xs text-text-muted py-2">Loading…</div>;
-}
-
-interface DisconnectedStateProps {
-  onConnect: () => void;
-  redirecting: boolean;
-}
-
-function DisconnectedState({ onConnect, redirecting }: DisconnectedStateProps) {
-  return (
-    <>
-      <h2 className="font-sans text-sm font-medium text-text-primary mb-2">
-        Google Calendar
-      </h2>
-      <p className="text-xs text-text-secondary mb-4">
-        Connect your Google account so Jarvis can read your meetings and
-        schedule around them. Read-only access — Jarvis never writes to your
-        calendar.
-      </p>
-      <button
-        type="button"
-        onClick={onConnect}
-        disabled={redirecting}
-        className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover disabled:opacity-50"
-      >
-        {redirecting ? "Redirecting…" : "Connect Google Calendar"}
-      </button>
-    </>
-  );
-}
-
-interface ConnectedStateProps {
+interface ConnectedContentProps {
+  reauth: boolean;
   email: string | null;
   connectedAt: string | null;
   calendars: GCalCalendar[];
@@ -237,73 +216,28 @@ interface ConnectedStateProps {
   disconnecting: boolean;
 }
 
-function ConnectedState(props: ConnectedStateProps) {
+/**
+ * The connected surface, shared by the active and reauth-required states: the
+ * reauth state dims and locks the calendar list and disables Save, but keeps
+ * the same reading order.
+ */
+function ConnectedContent(props: ConnectedContentProps) {
   return (
     <>
-      <h2 className="font-sans text-sm font-medium text-text-primary mb-2">
-        Google Calendar
-      </h2>
+      {props.reauth ? (
+        <div className="mt-3">
+          <GCalReauthBanner variant="inline" />
+        </div>
+      ) : null}
+
       <ConnectedHeader email={props.email} connectedAt={props.connectedAt} />
 
-      <h3 className="text-xs font-medium text-text-primary mb-2">
+      <Text as="h3" variant="body-strong" className="mt-4 mb-2">
         Your calendars
-      </h3>
-      <CalendarList
-        calendars={props.calendars}
-        loading={props.calendarsLoading}
-        pendingSelections={props.pendingSelections}
-        onToggle={props.onToggle}
-      />
-
-      <div className="flex gap-2 mt-4">
-        <button
-          type="button"
-          onClick={props.onSave}
-          disabled={!props.hasPendingChanges || props.saving}
-          className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover disabled:opacity-50"
-        >
-          {props.saving ? "Saving…" : "Save"}
-        </button>
-        <button
-          type="button"
-          onClick={props.onDisconnect}
-          disabled={props.disconnecting}
-          aria-label="Disconnect Google Calendar"
-          className="px-3 py-1.5 border border-border-default text-text-muted text-xs rounded-md hover:bg-bg-chip disabled:opacity-50"
-        >
-          {props.disconnecting ? "Disconnecting…" : "Disconnect"}
-        </button>
-      </div>
-    </>
-  );
-}
-
-interface ReauthStateProps {
-  email: string | null;
-  connectedAt: string | null;
-  calendars: GCalCalendar[];
-  calendarsLoading: boolean;
-  pendingSelections: Set<string>;
-  onToggle: (id: string) => void;
-  onDisconnect: () => void;
-  disconnecting: boolean;
-}
-
-function ReauthState(props: ReauthStateProps) {
-  return (
-    <>
-      <div className="mb-4">
-        <GCalReauthBanner variant="inline" />
-      </div>
-      <h2 className="font-sans text-sm font-medium text-text-primary mb-2">
-        Google Calendar
-      </h2>
-      <ConnectedHeader email={props.email} connectedAt={props.connectedAt} />
-
-      <h3 className="text-xs font-medium text-text-primary mb-2">
-        Your calendars
-      </h3>
-      <div className="opacity-60 pointer-events-none">
+      </Text>
+      <div
+        className={props.reauth ? "opacity-60 pointer-events-none" : undefined}
+      >
         <CalendarList
           calendars={props.calendars}
           loading={props.calendarsLoading}
@@ -312,23 +246,24 @@ function ReauthState(props: ReauthStateProps) {
         />
       </div>
 
-      <div className="flex gap-2 mt-4">
-        <button
-          type="button"
-          disabled
-          className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md disabled:opacity-50"
+      <div className="mt-4 flex gap-2">
+        <Button
+          size="sm"
+          loading={props.saving}
+          disabled={!props.hasPendingChanges || props.reauth}
+          onClick={props.onSave}
         >
           Save
-        </button>
-        <button
-          type="button"
-          onClick={props.onDisconnect}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
           disabled={props.disconnecting}
           aria-label="Disconnect Google Calendar"
-          className="px-3 py-1.5 border border-border-default text-text-muted text-xs rounded-md hover:bg-bg-chip disabled:opacity-50"
+          onClick={props.onDisconnect}
         >
           {props.disconnecting ? "Disconnecting…" : "Disconnect"}
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -341,14 +276,13 @@ interface ConnectedHeaderProps {
 
 function ConnectedHeader({ email, connectedAt }: ConnectedHeaderProps) {
   return (
-    <p className="text-xs text-text-secondary mb-4">
-      <span className="text-text-muted">Connected as </span>
-      <span className="text-text-primary font-medium">{email ?? "—"}</span>
-      <span className="text-text-muted">
-        {" "}
-        · Connected {formatRelative(connectedAt)}
-      </span>
-    </p>
+    <Text as="p" variant="muted" className="mt-1">
+      <span>Connected as </span>
+      <Text as="span" variant="body-strong">
+        {email ?? "—"}
+      </Text>
+      <span> · Connected {formatRelative(connectedAt)}</span>
+    </Text>
   );
 }
 
@@ -366,17 +300,15 @@ function CalendarList({
   onToggle,
 }: CalendarListProps) {
   if (loading) {
-    return <div className="text-xs text-text-muted">Loading calendars…</div>;
+    return <Text variant="muted">Loading calendars…</Text>;
   }
   if (calendars.length === 0) {
     return (
-      <div className="text-xs text-text-muted">
-        No calendars found in your Google account.
-      </div>
+      <Text variant="muted">No calendars found in your Google account.</Text>
     );
   }
   return (
-    <div className="max-h-[280px] overflow-y-auto space-y-1">
+    <div className="max-h-[280px] space-y-1 overflow-y-auto">
       {calendars.map((cal) => (
         <CalendarRow
           key={cal.id}
@@ -397,27 +329,25 @@ interface CalendarRowProps {
 
 function CalendarRow({ calendar, checked, onToggle }: CalendarRowProps) {
   return (
-    <label className="flex items-center gap-2 py-2 px-3 border border-border-subtle rounded-md hover:bg-bg-chip cursor-pointer">
-      <input
-        type="checkbox"
-        className="w-4 h-4 cursor-pointer"
-        checked={checked}
-        onChange={() => onToggle(calendar.id)}
-        aria-label={`Toggle calendar ${calendar.summary}`}
-      />
+    <div className="flex items-center gap-2 rounded-md border border-border-subtle px-3 py-2 hover:bg-bg-chip">
       <div
-        className="w-3 h-3 rounded-sm flex-shrink-0"
+        className="h-3 w-3 shrink-0 rounded-sm"
         style={{ backgroundColor: calendar.background_color || "#e5e7eb" }}
         aria-hidden="true"
       />
-      <span className="text-xs text-text-primary flex-1 truncate">
+      <Text as="span" variant="body" className="min-w-0 flex-1 truncate">
         {calendar.summary}
-      </span>
+      </Text>
       {!calendar.is_primary && (
-        <span className="text-tiny uppercase tracking-wide text-text-dim">
+        <Chip variant="outline" size="sm">
           {accessRoleLabel(calendar.access_role)}
-        </span>
+        </Chip>
       )}
-    </label>
+      <Toggle
+        checked={checked}
+        onChange={() => onToggle(calendar.id)}
+        label={`Toggle calendar ${calendar.summary}`}
+      />
+    </div>
   );
 }
