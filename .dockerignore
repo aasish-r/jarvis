@@ -4,6 +4,10 @@
 .gitignore
 .vscode
 .idea
+# Local scratch: agent worktrees and .scratch artifacts can be gigabytes and
+# are never part of the image.
+.worktrees
+.scratch
 
 # Python
 **/__pycache__

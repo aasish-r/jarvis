@@ -7,11 +7,23 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY frontend/ ./
 RUN npm run build
 
+# Dependencies come from backend/uv.lock — the exact set CI tests — instead of
+# being re-resolved at build time. `pip install .` used to resolve every range
+# fresh, so an image could ship a dependency CI never saw: on 2026-10-21 staging
+# picked up litellm 1.106.1, whose tool path needs the optional `mcp` extra, and
+# every assistant turn failed. `--locked` also fails the build when the lockfile
+# drifts from pyproject.toml, so the image cannot silently diverge from CI.
+FROM python:3.12-slim AS backend-deps
+WORKDIR /app
+# Pinned: the uv that writes uv.lock installs it. Bump together with the lock.
+RUN pip install --no-cache-dir uv==0.9.18
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project
+
 FROM python:3.12-slim
 WORKDIR /app
-COPY backend/pyproject.toml ./
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install .
+COPY --from=backend-deps /app/.venv /app/.venv
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./
@@ -19,7 +31,10 @@ COPY --from=frontend-build /app/frontend/dist ./static
 COPY mobile ./static/mobile
 
 RUN mkdir -p /data
-ENV DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
+# The project is not pip-installed: it runs from /app, and every dependency
+# binary (alembic, uvicorn) comes from the lockfile venv.
+ENV PATH="/app/.venv/bin:$PATH" \
+    DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
 EXPOSE 8000
 
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
