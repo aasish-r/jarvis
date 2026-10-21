@@ -36,6 +36,15 @@ export default defineConfig([
       'src/components/AssistantConversation.tsx',
       'src/components/TaskDetailModal.tsx',
       'src/hooks/useTaskDetailModal.ts',
+      // Settings redesign (#202): panels fully migrated onto src/ui primitives.
+      'src/components/ProfileForm.tsx',
+      'src/components/NotificationsPanel.tsx',
+      'src/components/GoogleCalendarPanel.tsx',
+      'src/components/WellbeingBrowserCard.tsx',
+      'src/components/WellbeingDevicesCard.tsx',
+      'src/components/WellbeingTrackedItemsCard.tsx',
+      'src/components/WellbeingEraseCard.tsx',
+      'src/components/WellbeingPairingCode.tsx',
     ],
     plugins: { 'design-system': designSystem },
     rules: {

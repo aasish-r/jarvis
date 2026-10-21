@@ -1,5 +1,6 @@
 import { Button, Card, Heading, Text } from "../ui";
 import { useWellbeingPanel } from "../hooks/useWellbeingPanel";
+import { WellbeingPairingCode } from "./WellbeingPairingCode";
 
 /**
  * One concern of the Wellbeing settings (#202): pairing the Chrome extension.
@@ -25,24 +26,12 @@ export function WellbeingBrowserCard() {
       </Text>
 
       {linkCode ? (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-md bg-bg-chip px-3 py-2.5">
-          <div>
-            <Text
-              as="p"
-              variant="body-strong"
-              className="font-mono tracking-wider"
-            >
-              {linkCode}
-            </Text>
-            {linkExpiresAt ? (
-              <Text as="p" variant="label" className="mt-0.5">
-                Expires {new Date(linkExpiresAt).toLocaleTimeString()}
-              </Text>
-            ) : null}
-          </div>
-          <Button variant="ghost" size="sm" onClick={clearLinkCode}>
-            Hide
-          </Button>
+        <div className="mt-4">
+          <WellbeingPairingCode
+            code={linkCode}
+            expiresAt={linkExpiresAt}
+            onHide={clearLinkCode}
+          />
         </div>
       ) : (
         <Button
