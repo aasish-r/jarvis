@@ -140,6 +140,16 @@ describe("AppShell", () => {
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
   });
 
+  it("keeps the idle Side Panel to the invitation, with no day line", () => {
+    renderShell("/");
+
+    expect(
+      screen.getByText("Ask Jarvis to bring something into view."),
+    ).toBeInTheDocument();
+    // The home idle pane is not a status surface; the day line lives on Journal.
+    expect(screen.queryByTestId("coaching-day-line")).not.toBeInTheDocument();
+  });
+
   it("renders a destructive confirmation in the persistent Side Panel", () => {
     mockedConversation.panelSet = [
       {

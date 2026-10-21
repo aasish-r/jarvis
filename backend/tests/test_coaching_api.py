@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.core.auth.service import create_token
 from app.core.time import day_bounds
 from app.domains.coaching import commitments as commitments_service
+from app.domains.coaching import dispositions
 from app.domains.coaching.models import CoachingSignalState
 from app.domains.planner.models import TimeBlock
 from app.domains.suggestions import coaching as coaching_suggestions
@@ -31,7 +32,6 @@ def _block(user_id: str, *, status: str = "planned") -> TimeBlock:
         user_id=user_id,
         title="Deep work",
         block_type="focus",
-        life_status="work" if False else None,
         life_area="work",
         source="manual",
         starts_at=start,
@@ -456,3 +456,92 @@ async def test_calibration_route_accepts_a_device_token(client, db, sample_user)
 
     assert response.status_code == 200
     assert response.json()["task_duration"]["sample_size"] == 0
+
+
+@pytest.mark.asyncio
+async def test_day_line_route_returns_the_shared_snapshot(client, sample_user):
+    response = await client.get("/api/coaching/day-line", headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["date"] == TODAY.isoformat()
+    assert body["line"] is None
+    assert body["segments"] == []
+    assert body["zero"] is True
+    # The native clients read `as_of`; it must stay a real instant.
+    assert datetime.fromisoformat(body["as_of"]).tzinfo is not None
+
+
+@pytest.mark.asyncio
+async def test_day_line_route_carries_semantic_segments(client, db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    await client.post(
+        "/api/coaching/dispositions",
+        headers=_headers(sample_user.id),
+        json={"ref_type": "time_block", "ref_id": block.id, "outcome": "done"},
+    )
+
+    response = await client.get("/api/coaching/day-line", headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["line"] == "1 done"
+    assert body["segments"] == [{"kind": "done", "text": "1 done"}]
+    assert body["zero"] is False
+
+
+@pytest.mark.asyncio
+async def test_day_line_route_reads_the_requested_day(client, db, sample_user):
+    yesterday = TODAY - timedelta(days=1)
+    start = datetime.combine(yesterday, datetime.min.time()).replace(hour=9)
+    block = TimeBlock(
+        user_id=sample_user.id,
+        title="Yesterday's focus",
+        block_type="focus",
+        life_area="work",
+        source="manual",
+        starts_at=start,
+        ends_at=start + timedelta(minutes=45),
+        status="planned",
+    )
+    db.add(block)
+    await db.flush()
+    await dispositions.set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="done",
+        reason="no-cue",
+    )
+
+    response = await client.get(
+        f"/api/coaching/day-line?date={yesterday.isoformat()}",
+        headers=_headers(sample_user.id),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["date"] == yesterday.isoformat()
+    assert body["line"] == "1 done"
+
+
+@pytest.mark.asyncio
+async def test_day_line_route_accepts_a_device_token(client, sample_user):
+    code = (await client.post("/api/wellbeing/link", headers=_headers(sample_user.id))).json()[
+        "code"
+    ]
+    exchange = await client.post(
+        "/api/wellbeing/exchange", json={"code": code, "device_name": "Pixel"}
+    )
+    token = exchange.json()["token"]
+
+    response = await client.get(
+        "/api/coaching/day-line", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["zero"] is True

@@ -35,8 +35,8 @@ const COACHING_KEYS = () => [
 export function useDayLine(date?: string) {
   return useQuery({
     queryKey: queryKeys.coaching.dayLine(date),
-    queryFn: () => getDayLine(),
-    // The line is a read of today's state; a stale day must not linger.
+    queryFn: () => getDayLine(date),
+    // The line is a read of one day's state; a stale day must not linger.
     staleTime: 60_000,
     retry: false,
   });

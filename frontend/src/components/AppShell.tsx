@@ -3,7 +3,6 @@ import { Outlet, useLocation } from "react-router-dom";
 import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
 import { ConversationSpineProvider } from "./ConversationSpine";
-import { DayLine } from "./DayLine";
 import { PanelSet } from "./PanelSet";
 import { SessionResolutionStarter } from "./SessionResolutionStarter";
 import { TopNav } from "./TopNav";
@@ -111,7 +110,6 @@ function SidePanel({ workspace }: { workspace: ReactNode }) {
     return (
       <aside className="flex min-w-0 flex-1 bg-bg-rail">
         <div className="m-auto flex flex-col items-center gap-3 px-6 py-8">
-          <DayLine />
           <p className="text-sm text-text-dim">
             Ask Jarvis to bring something into view.
           </p>

@@ -130,11 +130,18 @@ class DigestOut(BaseModel):
     cap: int
 
 
+class DayLineSegmentOut(BaseModel):
+    """One labelled fragment of the line; ``kind`` is its meaning."""
+
+    kind: str
+    text: str
+
+
 class DayLineOut(BaseModel):
     date: date
     as_of: str
     line: str | None
-    segments: list[dict[str, str]] = []
+    segments: list[DayLineSegmentOut] = []
     zero: bool
 
 
@@ -330,28 +337,21 @@ def _calibration_out(readout: CalibrationReadout) -> CalibrationReadoutOut:
     )
 
 
-def _segments(line: str | None) -> list[dict[str, str]]:
-    """Split the composed sentence into labelled segments for a native row.
-
-    The server already wrote the text; this only names each part so a client can
-    lay it out. It never derives a number the server did not send.
-    """
-    if not line:
-        return []
-    segments: list[dict[str, str]] = []
-    for part in line.split(" · "):
-        kind = part.split(" ", 1)[0]
-        segments.append({"kind": kind, "text": part})
-    return segments
-
-
 async def _day_line_out(db: AsyncSession, user_id: str, on: date) -> DayLineOut:
+    """The one snapshot both clients read; the server's own segments travel with it.
+
+    The line is composed once in the coaching domain, so this never re-splits the
+    sentence to recover its meaning.
+    """
     line = await day_line(db, user_id, today=on)
     return DayLineOut(
         date=on,
         as_of=datetime.now(UTC).isoformat(),
         line=line.text if line is not None else None,
-        segments=_segments(line.text if line is not None else None),
+        segments=[
+            DayLineSegmentOut(kind=segment.kind, text=segment.text)
+            for segment in (line.segments if line is not None else ())
+        ],
         zero=line is None,
     )
 
@@ -361,6 +361,21 @@ async def _resolve_date(db: AsyncSession, user_id: str, value: date | None) -> d
 
 
 # --- routes ------------------------------------------------------------------
+
+
+@router.get("/day-line", response_model=DayLineOut)
+async def get_day_line_route(
+    date_: date | None = Query(default=None, alias="date"),
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> DayLineOut:
+    """The day's quiet line, or the zero snapshot when there is nothing true to say.
+
+    ``date`` defaults to the user's local today; the Journal passes the day it is
+    showing. The phone's device token is accepted like every other route here.
+    """
+    on = await _resolve_date(db, current_user.id, date_)
+    return await _day_line_out(db, current_user.id, on)
 
 
 @router.get("/day", response_model=DayReviewOut)
