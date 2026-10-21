@@ -1,5 +1,6 @@
 import { Button, Card, Heading, Text } from "../ui";
 import { useWellbeingPanel } from "../hooks/useWellbeingPanel";
+import { WellbeingPairingCode } from "./WellbeingPairingCode";
 
 /**
  * One concern of the Wellbeing settings (#202): pairing the native Android
@@ -39,25 +40,11 @@ export function WellbeingAndroidCard() {
 
       {androidCode ? (
         <div className="mt-4 space-y-3">
-          <div className="flex items-center justify-between gap-3 rounded-md bg-bg-chip px-3 py-2.5">
-            <div>
-              <Text
-                as="p"
-                variant="body-strong"
-                className="font-mono tracking-wider"
-              >
-                {androidCode}
-              </Text>
-              {androidExpiresAt ? (
-                <Text as="p" variant="label" className="mt-0.5">
-                  Expires {new Date(androidExpiresAt).toLocaleTimeString()}
-                </Text>
-              ) : null}
-            </div>
-            <Button variant="ghost" size="sm" onClick={clearAndroidCode}>
-              Hide
-            </Button>
-          </div>
+          <WellbeingPairingCode
+            code={androidCode}
+            expiresAt={androidExpiresAt}
+            onHide={clearAndroidCode}
+          />
           <div className="flex flex-wrap items-center gap-2 rounded-md bg-bg-chip px-3 py-2">
             <Text as="span" variant="label">
               Legacy Automate flow:

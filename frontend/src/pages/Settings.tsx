@@ -27,7 +27,9 @@ const SECTIONS = [
 
 export default function Settings() {
   const navRef = useRef<HTMLElement | null>(null);
-  const [activeId, setActiveId] = useState<string>(SECTIONS[0].id);
+  // Null until scroll tracking can compute a current section: without
+  // IntersectionObserver no pill is highlighted at all.
+  const [activeId, setActiveId] = useState<string | null>(null);
 
   // Highlight the section the reader is currently in. Without
   // IntersectionObserver (tests, very old browsers) the pills stay plain

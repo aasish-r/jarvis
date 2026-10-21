@@ -83,20 +83,32 @@ describe("Settings page", () => {
     ]);
   });
 
-  it("marks the first section current before any scrolling", () => {
-    // happy-dom has an IntersectionObserver but no layout; with all-zero
-    // rects the highlight cannot be computed, so it stays on the first pill.
+  it("marks no section current while scroll tracking is unavailable", () => {
+    // happy-dom has an IntersectionObserver but no layout; without real
+    // rects the highlight cannot be computed, so no pill is marked at all.
     vi.stubGlobal("IntersectionObserver", undefined);
     render(<Settings />);
 
     const links = screen
       .getAllByRole("link")
       .filter((link) => link.getAttribute("href")?.startsWith("#"));
-    expect(links[0]).toHaveAttribute("aria-current", "true");
-    links.slice(1).forEach((link) => {
+    links.forEach((link) => {
       expect(link).not.toHaveAttribute("aria-current");
     });
     vi.unstubAllGlobals();
+  });
+
+  it("resolves every section link to a real section element", () => {
+    render(<Settings />);
+
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    within(nav)
+      .getAllByRole("link")
+      .forEach((link) => {
+        const id = link.getAttribute("href")?.replace(/^#/, "") ?? "";
+        expect(id).not.toBe("");
+        expect(document.getElementById(id)).not.toBeNull();
+      });
   });
 
   it("places each panel in its section", () => {
