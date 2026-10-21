@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   dowLabel,
   formatDayHeading,
   formatLocalDate,
+  formatRelative,
   getMonday,
   isValidIsoDate,
   mondayOf,
@@ -114,5 +115,33 @@ describe("formatDayHeading", () => {
 
   it("falls back to the plain date for older days", () => {
     expect(formatDayHeading("2026-09-01", "2026-09-20")).toBe("Tuesday, Sep 1");
+  });
+});
+
+describe("formatRelative", () => {
+  it("returns never for a missing timestamp", () => {
+    expect(formatRelative(null)).toBe("never");
+  });
+
+  it("describes recent timestamps relative to now", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-21T12:00:00"));
+
+    expect(formatRelative(new Date().toISOString())).toBe("just now");
+    expect(formatRelative(new Date(Date.now() - 30_000).toISOString())).toBe(
+      "just now",
+    );
+    expect(
+      formatRelative(new Date(Date.now() - 5 * 60_000).toISOString()),
+    ).toBe("5m ago");
+    expect(
+      formatRelative(new Date(Date.now() - 2 * 3_600_000).toISOString()),
+    ).toBe("2h ago");
+    const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000);
+    expect(formatRelative(threeDaysAgo.toISOString())).toBe(
+      threeDaysAgo.toLocaleDateString(),
+    );
+
+    vi.useRealTimers();
   });
 });

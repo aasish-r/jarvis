@@ -76,3 +76,17 @@ export function formatDayHeading(selected: string, today: string): string {
     return `${longDayLabel(selected)} · ${diff} days ago`;
   return longDayLabel(selected);
 }
+
+/**
+ * How long ago an ISO timestamp was — "just now", "5m ago", "2h ago", or a
+ * local date for anything older than a day. A null timestamp is "never".
+ */
+export function formatRelative(iso: string | null): string {
+  if (!iso) return "never";
+  const ts = new Date(iso).getTime();
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return new Date(iso).toLocaleDateString();
+}

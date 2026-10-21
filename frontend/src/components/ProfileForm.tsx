@@ -1,6 +1,17 @@
 import { useState } from "react";
 import { useProfile } from "../hooks/useProfile";
 import type { UserProfile } from "../types/profile";
+import {
+  Button,
+  Card,
+  Field,
+  Heading,
+  Input,
+  LoadingText,
+  SectionLabel,
+  Select,
+  Text,
+} from "../ui";
 
 const SEX_OPTIONS: { value: "male" | "female" | "other"; label: string }[] = [
   { value: "male", label: "Male" },
@@ -26,12 +37,13 @@ export function ProfileForm() {
   const { profile, isLoading } = useProfile();
   if (isLoading || !profile) {
     return (
-      <section className="border border-border-subtle rounded-lg p-5 mb-6">
-        <h2 className="font-sans text-sm font-medium text-text-primary mb-2">
+      <Card as="section" padding="lg" aria-labelledby="profile-heading">
+        <SectionLabel>About you</SectionLabel>
+        <Heading id="profile-heading" variant="section" className="mt-1">
           Profile
-        </h2>
-        <p className="text-xs text-text-muted">Loading…</p>
-      </section>
+        </Heading>
+        <LoadingText className="mt-3" />
+      </Card>
     );
   }
   // Re-mount the inner form when the profile identity changes so the
@@ -79,25 +91,19 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
     }
   }
 
-  const inputCls =
-    "w-full bg-transparent border border-border-subtle rounded-md px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-border-focus";
-  const labelCls = "block text-xs text-text-secondary mb-1";
-
   return (
-    <section className="border border-border-subtle rounded-lg p-5 mb-6">
-      <h2 className="font-sans text-sm font-medium text-text-primary mb-2">
+    <Card as="section" padding="lg" aria-labelledby="profile-heading">
+      <SectionLabel>About you</SectionLabel>
+      <Heading id="profile-heading" variant="section" className="mt-1">
         Profile
-      </h2>
-      <p className="text-xs text-text-secondary mb-4">
+      </Heading>
+      <Text variant="muted" as="p" className="mt-1">
         We use these to compute your daily calorie target.
-      </p>
+      </Text>
 
-      <form onSubmit={onSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="sex" className={labelCls}>
-            Sex at birth
-          </label>
-          <select
+      <form onSubmit={onSubmit} className="mt-4 space-y-4">
+        <Field label="Sex at birth" htmlFor="sex">
+          <Select
             id="sex"
             value={form.sex_at_birth}
             onChange={(e) =>
@@ -106,7 +112,6 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
                 sex_at_birth: e.target.value as FormState["sex_at_birth"],
               }))
             }
-            className={inputCls}
           >
             <option value="">Select…</option>
             {SEX_OPTIONS.map((o) => (
@@ -114,14 +119,11 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
                 {o.label}
               </option>
             ))}
-          </select>
-        </div>
+          </Select>
+        </Field>
 
-        <div>
-          <label htmlFor="birth_year" className={labelCls}>
-            Birth year
-          </label>
-          <input
+        <Field label="Birth year" htmlFor="birth_year">
+          <Input
             id="birth_year"
             type="number"
             inputMode="numeric"
@@ -132,15 +134,11 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
             onChange={(e) =>
               setForm((f) => ({ ...f, birth_year: e.target.value }))
             }
-            className={inputCls}
           />
-        </div>
+        </Field>
 
-        <div>
-          <label htmlFor="height_cm" className={labelCls}>
-            Height (cm)
-          </label>
-          <input
+        <Field label="Height (cm)" htmlFor="height_cm">
+          <Input
             id="height_cm"
             type="number"
             inputMode="decimal"
@@ -152,31 +150,30 @@ function ProfileFormInner({ profile }: { profile: UserProfile }) {
             onChange={(e) =>
               setForm((f) => ({ ...f, height_cm: e.target.value }))
             }
-            className={inputCls}
           />
-        </div>
+        </Field>
 
         <div className="flex items-center gap-3 pt-1">
-          <button
-            type="submit"
-            disabled={status === "saving"}
-            className="px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover disabled:opacity-50"
-          >
-            {status === "saving" ? "Saving..." : "Save profile"}
-          </button>
+          <Button type="submit" size="sm" loading={status === "saving"}>
+            Save profile
+          </Button>
           {status === "saved" && (
-            <span className="text-xs text-text-muted">Saved</span>
+            <Text as="span" variant="muted">
+              Saved
+            </Text>
           )}
           {status === "error" && (
-            <span className="text-xs text-accent-red">
+            <Text as="span" variant="muted" className="text-accent-red">
               Couldn't save — check the values and try again.
-            </span>
+            </Text>
           )}
           {profile.is_complete && status === "idle" && (
-            <span className="text-xs text-text-muted">Profile complete</span>
+            <Text as="span" variant="muted">
+              Profile complete
+            </Text>
           )}
         </div>
       </form>
-    </section>
+    </Card>
   );
 }

@@ -3,7 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { listChannels, removeChannel } from "../api/notifications";
 import { useWebPush } from "../hooks/useWebPush";
 import { queryKeys } from "../lib/queryKeys";
+import { Button, Card, Heading, SectionLabel, Text } from "../ui";
 
+/**
+ * Web push for this device (#202): one enable action plus the channels Jarvis
+ * can currently reach.
+ */
 export function NotificationsPanel() {
   const { status, enable } = useWebPush();
   const { data: channels = [], refetch } = useQuery({
@@ -17,51 +22,67 @@ export function NotificationsPanel() {
     }
   }, [refetch, status]);
 
-  const label =
-    status === "granted"
-      ? "Notifications enabled on this device"
-      : status === "denied"
-        ? "Permission denied in your browser"
-        : status === "requesting"
-          ? "Asking..."
-          : "Enable notifications on this device";
-
   return (
-    <section className="rounded-lg border border-border-default bg-bg-card p-4">
-      <h2 className="mb-3 font-serif text-lg text-text-primary">
+    <Card as="section" padding="lg" aria-labelledby="notifications-heading">
+      <SectionLabel>Delivery</SectionLabel>
+      <Heading id="notifications-heading" variant="section" className="mt-1">
         Notifications
-      </h2>
-      <button
-        type="button"
-        onClick={() => {
-          void enable();
-        }}
-        disabled={status === "requesting" || status === "granted"}
-        className="rounded bg-accent-gold px-3 py-1.5 text-sm text-black disabled:opacity-50"
-      >
-        {label}
-      </button>
+      </Heading>
+      <Text variant="muted" as="p" className="mt-1">
+        Enable notifications on this device, and review the channels Jarvis can
+        reach.
+      </Text>
+
+      <div className="mt-4">
+        {status === "granted" ? (
+          <Text as="p" variant="muted">
+            Notifications enabled on this device.
+          </Text>
+        ) : status === "denied" ? (
+          <div className="space-y-2">
+            <Text as="p" variant="muted">
+              Permission denied in your browser.
+            </Text>
+            <Button size="sm" variant="ghost" onClick={() => void enable()}>
+              Ask again
+            </Button>
+          </div>
+        ) : (
+          <Button
+            size="sm"
+            loading={status === "requesting"}
+            onClick={() => {
+              void enable();
+            }}
+          >
+            {status === "requesting" ? "Asking…" : "Enable notifications"}
+          </Button>
+        )}
+      </div>
+
       {channels.length > 0 ? (
-        <ul className="mt-3 space-y-1 text-sm text-text-secondary">
+        <ul className="mt-4 space-y-1.5">
           {channels.map((channel) => (
             <li
               key={channel.id}
-              className="flex items-center justify-between gap-3"
+              className="flex items-center justify-between gap-3 rounded-md border border-border-subtle px-3 py-2"
             >
-              <span>{channel.platform || channel.kind}</span>
-              <button
-                type="button"
-                className="text-xs underline"
+              <Text as="p" variant="body">
+                {channel.platform || channel.kind}
+              </Text>
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   void removeChannel(channel.id).then(() => refetch());
                 }}
               >
-                remove
-              </button>
+                Remove
+              </Button>
             </li>
           ))}
         </ul>
       ) : null}
-    </section>
+    </Card>
   );
 }
