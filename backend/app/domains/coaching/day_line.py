@@ -1,10 +1,12 @@
 """The day line (#199): one quiet, deterministic sentence about today.
 
-The web shell (and later the Android Today tab) shows a single line above the
-plan — ``2 done · 1 moved · free 15:00–17:00``. It is composed **server-side**
-from facts the server already has (today's resolved items and the timetable's
-free arithmetic) so both clients read the same sentence and neither invents a
-second one.
+The Journal day header and the Android Today tab show a single line beside the
+day it summarises — ``2 done · 1 moved · free 15:00–17:00``. It is composed
+**server-side** from facts the server already has (the day's resolved items and
+the timetable's free arithmetic) so both clients read the same sentence, with
+the same labelled segments, and neither invents a second one. The web home idle
+pane deliberately does not show it (#203); the idle Side Panel is an invitation,
+not a status surface.
 
 What it is not:
 
@@ -14,8 +16,8 @@ What it is not:
   items; this line only counts resolutions and names one free window, so the two
   cannot duplicate each other's copy.
 - **Not a nag.** Nothing unresolved is named. At zero true statements the line
-  is hidden entirely: :func:`day_line` returns ``None`` and the route answers
-  ``{"line": null}``.
+  is hidden entirely: :func:`day_line` returns ``None`` and the route answers the
+  zero snapshot (``line`` null, ``segments`` empty, ``zero`` true).
 """
 
 from __future__ import annotations
@@ -41,11 +43,25 @@ SEPARATOR = " · "
 
 
 @dataclass(frozen=True, slots=True)
+class DayLineSegment:
+    """One labelled fragment; ``kind`` is its meaning, never its value.
+
+    Native clients lay the line out from these segments, so ``kind`` names the
+    fact (``done``/``moved``/``dropped``/``free``) and ``text`` is the rendered
+    fragment the server already wrote.
+    """
+
+    kind: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class DayLine:
-    """The composed sentence plus whether the day has any recorded data."""
+    """The composed sentence, its labelled segments, and whether the day has data."""
 
     text: str
     has_activity: bool
+    segments: tuple[DayLineSegment, ...] = ()
 
 
 async def _resolved_refs(
@@ -114,24 +130,31 @@ async def day_line(db: AsyncSession, user_id: str, *, today: date | None = None)
         day = today if today is not None else await user_today(db, user_id)
         items = await list_day_items(db, user_id, day)
         counts = Counter((await _resolved_refs(db, user_id, day, items)).values())
-        parts: list[str] = []
-        if counts["done"]:
-            parts.append(f"{counts['done']} done")
-        if counts["moved"]:
-            parts.append(f"{counts['moved']} moved")
-        if counts["dropped"]:
-            parts.append(f"{counts['dropped']} dropped")
+        segments: list[DayLineSegment] = []
+        for kind in DISPOSITION_STATUSES:
+            if counts[kind]:
+                segments.append(DayLineSegment(kind=kind, text=f"{counts[kind]} {kind}"))
         window = await _longest_free_window(db, user_id, day)
         if window is not None:
-            parts.append(
-                f"free {window.starts_at.strftime('%H:%M')}–{window.ends_at.strftime('%H:%M')}"
+            segments.append(
+                DayLineSegment(
+                    kind="free",
+                    text=(
+                        f"free {window.starts_at.strftime('%H:%M')}"
+                        f"–{window.ends_at.strftime('%H:%M')}"
+                    ),
+                )
             )
-        if not parts:
+        if not segments:
             return None
-        return DayLine(text=SEPARATOR.join(parts), has_activity=bool(items or counts))
+        return DayLine(
+            text=SEPARATOR.join(segment.text for segment in segments),
+            has_activity=bool(items or counts),
+            segments=tuple(segments),
+        )
     except Exception:
         logger.warning("Day line composition failed; hiding the line", exc_info=True)
         return None
 
 
-__all__ = ["SEPARATOR", "DayLine", "day_line"]
+__all__ = ["SEPARATOR", "DayLine", "DayLineSegment", "day_line"]

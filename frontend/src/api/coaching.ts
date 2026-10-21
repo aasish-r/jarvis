@@ -26,8 +26,11 @@ async function getOrNull<T>(path: string, params?: object): Promise<T | null> {
   }
 }
 
-export async function getDayLine(): Promise<DayLine | null> {
-  return getOrNull<DayLine>("/coaching/day-line");
+export async function getDayLine(date?: string): Promise<DayLine | null> {
+  return getOrNull<DayLine>(
+    "/coaching/day-line",
+    date ? { date } : undefined,
+  );
 }
 
 export async function getDeviceToday(): Promise<DeviceToday | null> {

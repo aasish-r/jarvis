@@ -82,16 +82,20 @@ prompt are wired here.
   `DayItem` / `PlanVsActual` value types.
 - `day_loop.py` — the `day_unclosed` detector (#182): yesterday's unresolved
   count, gated by consent and the reflection push class.
-- `day_line.py` — the server-composed day line (#199): one quiet sentence, or
-  `None` at zero.
+- `day_line.py` — the server-composed day line (#199): one quiet sentence, its
+  semantically labelled segments (`done`/`moved`/`dropped`/`free`), or `None` at
+  zero.
 - `review.py` — the weekly review (#188): `current_review`, `answer_step`, the
   draft value types and the step-four write (one series, one behaviour contract,
   one commitment).
 - `review_models.py` — `CoachWeeklyReview` (the resumable four-step draft) and
   `CoachBehaviourContract` (anchor / bad-day minimum / if–then, keyed by user,
   week and behaviour).
-- `router.py` — `GET /api/coaching/day-line` (#199). The digest route belongs to
-  its own lane.
+- The day-line HTTP route lives in the shared surface module
+  (`backend/app/api/coaching.py`, #199/#203) because it must accept the phone's
+  device token: `GET /api/coaching/day-line` returns the one snapshot both
+  clients read (`date`, `as_of`, `line`, `segments`, `zero`). The digest route
+  belongs to its own lane.
 - `journal_mining.py` — journal mining (#181): the deterministic three-way
   classifier, `mine_entry`, the content-hash dedupe and the nightly batch
   `mine_pending_journals`.
@@ -427,10 +431,14 @@ not a resolution. The day loop is the explicit negotiation on top of it:
 - **The sweep never dispositions.** Unfinished items stay unresolved until the
   user says what happened.
 
-The day-line read (#199) composes one quiet sentence from today's resolutions
+The day-line read (#199) composes one quiet sentence from the day's resolutions
 and the timetable's largest free window ("2 done · 1 moved · free 15:00–17:00").
 It is not a signal and not the digest: no question, no advice, no signal-state
-write, and it hides entirely when there is nothing true to say.
+write, and it hides entirely when there is nothing true to say. The line travels
+with its own segments, and `/api/coaching/day-line` (shared surface module)
+returns the same `{date, as_of, line, segments, zero}` snapshot to web and
+Android; `date` defaults to the user's local today and the Journal passes the
+day it is showing (#203). The web home idle pane is not a day-line surface.
 
 ## Weekly review (#188)
 
@@ -617,7 +625,8 @@ no accuracy percentage, no streak.
 - `backend/tests/test_capabilities_coaching_calibration.py` (`coaching.calibration`
   declaration, both readouts, `since`, routing tokens).
 - `backend/tests/test_coaching_api.py` (#193 calibration route: empty data,
-  numbers, device token).
+  numbers, device token; the #203 day-line snapshot, its semantic segments,
+  `date` pass-through and device-token auth).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
   consent/push gates, local-time evidence).
 - `backend/tests/domains/test_first_run_bell.py` (one-time staging, bell seams,
@@ -627,8 +636,8 @@ no accuracy percentage, no streak.
 - `backend/tests/domains/test_coaching_day_loop.py` (dispositions, owner scoping,
   reasons, the eight-value enum, the owning-service writes, the sweep writing no
   disposition, plan-vs-actual arithmetic, the day-loop signal gates).
-- `backend/tests/domains/test_coaching_day_line.py` (counts, free window, hide at
-  zero, no question, the route).
+- `backend/tests/domains/test_coaching_day_line.py` (counts, semantic segments,
+  free window, hide at zero, no question).
 - `backend/tests/domains/test_coaching_weekly_review.py` (#188: counts not a
   score, pattern sample size, step order, exactly one series/contract/promise,
   retry idempotence, owner scoping, empty week).

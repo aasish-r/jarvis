@@ -10,18 +10,13 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
-from app.core.auth.dependencies import get_current_user
-from app.core.db import get_db
 from app.core.time import today as user_today
 from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions
-from app.domains.coaching.day_line import day_line
+from app.domains.coaching.day_line import DayLineSegment, day_line
 from app.domains.coaching.disposition_models import CoachingDisposition
-from app.domains.coaching.router import router as coaching_router
 from app.domains.gcal.models import GCalBusyDay, GCalConnection
 from app.domains.planner.models import TimeBlock
 from app.domains.timetable.schemas import RoutineWindowIn
@@ -121,6 +116,12 @@ async def test_day_line_counts_resolutions_and_names_the_free_window(db, sample_
     assert line is not None
     assert line.text == "2 done · 1 moved · free 15:00–22:30"
     assert line.has_activity is True
+    # The segments name each fact; the count is its value, never its kind.
+    assert line.segments == (
+        DayLineSegment(kind="done", text="2 done"),
+        DayLineSegment(kind="moved", text="1 moved"),
+        DayLineSegment(kind="free", text="free 15:00–22:30"),
+    )
 
 
 async def test_day_line_hides_entirely_at_zero(db, sample_user):
@@ -140,7 +141,11 @@ async def test_a_kept_commitment_counts_as_done(db, sample_user):
 
 
 async def test_day_line_counts_a_drop(db, sample_user):
-    block = _block(sample_user.id)
+    # A dropped block leaves the planner's day list when it is cancelled, so the
+    # count comes from the disposition's resolved_at — which the service stamps
+    # with the real clock. Read the user's actual local day for this one.
+    today = await user_today(db, sample_user.id)
+    block = _block(sample_user.id, day=today)
     db.add(block)
     await db.flush()
     await dispositions.set_disposition(
@@ -152,7 +157,7 @@ async def test_day_line_counts_a_drop(db, sample_user):
         reason="no-longer-matters",
     )
 
-    line = await day_line(db, sample_user.id, today=TODAY)
+    line = await day_line(db, sample_user.id, today=today)
 
     assert line is not None
     assert line.text == "1 dropped"
@@ -206,43 +211,3 @@ async def test_day_line_survives_a_broken_calendar_read(db, sample_user, monkeyp
     )
 
     assert await day_line(db, sample_user.id, today=TODAY) is None
-
-
-def _router_client(db, user):
-    """A minimal app mounting the coaching router (main.py is the Lead's line)."""
-    app = FastAPI()
-    app.include_router(coaching_router)
-
-    async def _db():
-        yield db
-
-    async def _user():
-        return user
-
-    app.dependency_overrides[get_db] = _db
-    app.dependency_overrides[get_current_user] = _user
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
-
-
-async def test_day_line_route_returns_null_at_zero(db, sample_user):
-    async with _router_client(db, sample_user) as client:
-        response = await client.get("/api/coaching/day-line")
-
-    assert response.status_code == 200
-    assert response.json() == {"line": None}
-
-
-async def test_day_line_route_renders_for_the_signed_in_user(db, sample_user):
-    today = await user_today(db, sample_user.id)
-    block = _block(sample_user.id, day=today)
-    db.add(block)
-    await db.flush()
-    await dispositions.set_disposition(
-        db, sample_user.id, ref_type="time_block", ref_id=block.id, status="done", reason="no-cue"
-    )
-
-    async with _router_client(db, sample_user) as client:
-        response = await client.get("/api/coaching/day-line")
-
-    assert response.status_code == 200
-    assert response.json() == {"line": "1 done"}
