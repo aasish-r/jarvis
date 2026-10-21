@@ -97,3 +97,16 @@ async def test_complete_does_not_retry_non_transient():
         await client.complete("anything")
 
     assert mock_completion.call_count == 1
+
+
+def test_tool_calling_imports_without_the_optional_mcp_extra():
+    """Regression: on 2026-10-21 an image rebuild resolved litellm 1.106.1,
+    whose tool path eagerly imports the MCP handler; that handler needs the
+    optional `mcp` extra, so every assistant turn (which always sends tools)
+    died with `ModuleNotFoundError: No module named 'mcp'` and the user saw
+    only "Sorry, something went wrong." The image builds from pyproject, so
+    the pin plus this import guard is what keeps the tool path installable
+    without an extra the app does not use."""
+    from litellm.responses.mcp.chat_completions_handler import acompletion_with_mcp
+
+    assert callable(acompletion_with_mcp)
