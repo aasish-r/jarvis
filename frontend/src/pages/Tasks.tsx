@@ -1,82 +1,31 @@
 import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { parseTaskFilter, reorderTask } from "../api/tasks";
+import { reorderTask } from "../api/tasks";
 import { BulkActionBar, type BulkVerb } from "../components/BulkActionBar";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
 import { ResolutionSheet } from "../components/ResolutionSheet";
-import {
-  TaskFilterBar,
-  type ActiveTaskFilter,
-} from "../components/TaskFilterBar";
+import { TaskFilterBar } from "../components/TaskFilterBar";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { WeekStrip } from "../components/WeekStrip";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
 import { TaskSelectionProvider } from "../contexts/TaskSelectionContext";
 import { TasksWorkspaceProvider } from "../contexts/TasksWorkspaceContext";
 import { useBoardTasks } from "../hooks/useBoardTasks";
-import { useDebouncedValue } from "../hooks/useDebouncedValue";
-import { useGoals } from "../hooks/useGoals";
 import { useScheduleTask } from "../hooks/useScheduleTask";
+import { useTaskFilterState } from "../hooks/useTaskFilterState";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { useWeekTasks } from "../hooks/useWeekTasks";
-import { formatLocalDate } from "../lib/dates";
+import { formatLocalDate, getMonday } from "../lib/dates";
 import { targetFromTask, type ResolutionTarget } from "../lib/resolution";
-import {
-  duePresets,
-  formatFilterBound,
-  rangeFilterLabel,
-  scheduledPresets,
-  UNSCHEDULED_PRESET,
-} from "../lib/taskFilters";
-import type { LifeArea } from "../types/api";
-import type {
-  ParsedTaskFilter,
-  TaskFilter,
-  TaskResponse,
-} from "../types/tasks";
-import { type DateRange } from "../ui";
+import { duePresets, scheduledPresets } from "../lib/taskFilters";
+import type { TaskResponse } from "../types/tasks";
 import {
   getViewComponent,
   ViewComponentHost,
   WorkspaceView,
 } from "../viewComponents";
-
-function getMonday(date: Date): Date {
-  const day = date.getDay();
-  return new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate() - day + (day === 0 ? -6 : 1),
-  );
-}
-
-function lifeAreaLabel(area: LifeArea): string {
-  return area === "work" ? "Work" : "Personal";
-}
-
-/**
- * The URL params `Clear all` (and a parsed sentence) sweep away. `due` and
- * `scheduled` are legacy preset params no longer written, cleared so an old
- * link cannot resurrect a filter the new controls cannot show.
- */
-const FILTER_PARAM_KEYS = [
-  "priority",
-  "area",
-  "goal",
-  "due",
-  "due_after",
-  "due_before",
-  "scheduled",
-  "scheduled_after",
-  "scheduled_before",
-  "created_after",
-  "created_before",
-  "unscheduled",
-  "q",
-] as const;
 
 /** The View Component action id each bulk verb routes to. */
 const BULK_ACTIONS: Record<BulkVerb, string> = {
@@ -107,64 +56,28 @@ function verbParams(
   }
 }
 
-/**
- * How to read each parsed field as usable narrowing. Mapped over every
- * `ParsedTaskFilter` key except `status`, which the page never applies, so a
- * new field forces a decision here instead of being silently ignored.
- */
-const INTERPRETATION_FIELDS: Record<
-  Exclude<keyof ParsedTaskFilter, "status">,
-  (filter: ParsedTaskFilter) => boolean
-> = {
-  priority: (filter) => filter.priority != null,
-  life_area: (filter) => Boolean(filter.life_area),
-  goal_id: (filter) => Boolean(filter.goal_id),
-  due_after: (filter) => Boolean(filter.due_after),
-  due_before: (filter) => Boolean(filter.due_before),
-  scheduled_after: (filter) => Boolean(filter.scheduled_after),
-  scheduled_before: (filter) => Boolean(filter.scheduled_before),
-  created_after: (filter) => Boolean(filter.created_after),
-  created_before: (filter) => Boolean(filter.created_before),
-  unscheduled: (filter) => Boolean(filter.unscheduled),
-  query: (filter) => Boolean(filter.query?.trim()),
-};
-
-/** Whether a parse produced any usable narrowing at all. */
-function hasInterpretation(filter: ParsedTaskFilter): boolean {
-  return Object.values(INTERPRETATION_FIELDS).some((present) =>
-    present(filter),
-  );
-}
-
 export function Tasks() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const view = searchParams.get("view") === "board" ? "board" : "week";
+  const {
+    filter: taskFilter,
+    view,
+    searchText,
+    chips: activeFilters,
+    showSearch,
+    setPriority,
+    setArea,
+    setGoal,
+    setDue,
+    setScheduled,
+    setSearch,
+    setView,
+    clearAll,
+    ask,
+    parsing,
+  } = useTaskFilterState();
   const isBoard = view === "board";
-  const goalFilter = searchParams.get("goal");
-  const areaParam = searchParams.get("area");
-  const lifeAreaFilter: LifeArea | null =
-    areaParam === "work" || areaParam === "personal" ? areaParam : null;
-  const priorityParam = searchParams.get("priority");
-  const parsedPriority = priorityParam
-    ? Number.parseInt(priorityParam, 10)
-    : Number.NaN;
-  const priorityFilter =
-    parsedPriority >= 1 && parsedPriority <= 5 ? parsedPriority : null;
-  const dueAfter = searchParams.get("due_after");
-  const dueBefore = searchParams.get("due_before");
-  const scheduledAfter = searchParams.get("scheduled_after");
-  const scheduledBefore = searchParams.get("scheduled_before");
-  const createdBefore = searchParams.get("created_before");
-  const createdAfter = searchParams.get("created_after");
-  const unscheduledFilter = searchParams.get("unscheduled") === "true";
-  const searchFilter = searchParams.get("q") ?? "";
-  const debouncedSearch = useDebouncedValue(searchFilter, 250);
-  const { data: goals } = useGoals();
-  // The sentence a user asked Jarvis stays in the box even after its
-  // interpretation replaces the query, so they can re-ask or edit it.
-  const [askedSentence, setAskedSentence] = useState<string | null>(null);
-  const [parsing, setParsing] = useState(false);
-  const searchText = askedSentence ?? searchFilter;
+  const lifeAreaFilter = taskFilter.life_area ?? null;
+  const priorityFilter = taskFilter.priority ?? null;
+  const goalFilter = taskFilter.goal_id ?? null;
 
   const monday = useMemo(() => getMonday(new Date()), []);
   const weekStart = formatLocalDate(monday);
@@ -177,35 +90,6 @@ export function Tasks() {
     () => scheduledPresets(today, weekStart),
     [today, weekStart],
   );
-
-  const taskFilter = useMemo<TaskFilter>(() => {
-    const filter: TaskFilter = {};
-    if (priorityFilter) filter.priority = priorityFilter;
-    if (lifeAreaFilter) filter.life_area = lifeAreaFilter;
-    if (goalFilter) filter.goal_id = goalFilter;
-    if (dueAfter) filter.due_after = dueAfter;
-    if (dueBefore) filter.due_before = dueBefore;
-    if (scheduledAfter) filter.scheduled_after = scheduledAfter;
-    if (scheduledBefore) filter.scheduled_before = scheduledBefore;
-    if (unscheduledFilter) filter.unscheduled = true;
-    if (createdAfter) filter.created_after = createdAfter;
-    if (createdBefore) filter.created_before = createdBefore;
-    const q = debouncedSearch.trim();
-    if (q) filter.q = q;
-    return filter;
-  }, [
-    priorityFilter,
-    lifeAreaFilter,
-    goalFilter,
-    dueAfter,
-    dueBefore,
-    scheduledAfter,
-    scheduledBefore,
-    unscheduledFilter,
-    createdAfter,
-    createdBefore,
-    debouncedSearch,
-  ]);
 
   const {
     tasks,
@@ -298,78 +182,14 @@ export function Tasks() {
   const allShownSelected =
     shownTaskIds.length > 0 && shownTaskIds.every((id) => selectedIds.has(id));
 
-  const dueRange: DateRange = { after: dueAfter, before: dueBefore };
-  const scheduledRange: DateRange = {
-    after: scheduledAfter,
-    before: scheduledBefore,
+  const dueRange = {
+    after: taskFilter.due_after ?? null,
+    before: taskFilter.due_before ?? null,
   };
-
-  const activeFilters: ActiveTaskFilter[] = [];
-  if (priorityFilter)
-    activeFilters.push({
-      key: "priority",
-      label: `Priority: P${priorityFilter}`,
-      onRemove: () => setPriorityFilter(null),
-    });
-  if (lifeAreaFilter)
-    activeFilters.push({
-      key: "area",
-      label: `Life area: ${lifeAreaLabel(lifeAreaFilter)}`,
-      onRemove: () => setLifeAreaFilter(null),
-    });
-  if (goalFilter) {
-    const goalName = goals?.find((goal) => goal.id === goalFilter)?.name;
-    activeFilters.push({
-      key: "goal",
-      label: goalName ? `Goal: ${goalName}` : "Goal",
-      onRemove: () => setGoalFilter(null),
-    });
-  }
-  if (dueAfter || dueBefore)
-    activeFilters.push({
-      key: "due",
-      label: rangeFilterLabel("Due", dueAfter, dueBefore),
-      onRemove: () => setDueRange({ after: null, before: null }),
-    });
-  if (unscheduledFilter)
-    activeFilters.push({
-      key: "unscheduled",
-      label: "Unscheduled",
-      onRemove: () => setScheduledRange({ after: null, before: null }),
-    });
-  if (scheduledAfter || scheduledBefore)
-    activeFilters.push({
-      key: "scheduled",
-      label: rangeFilterLabel("Scheduled", scheduledAfter, scheduledBefore),
-      onRemove: () => setScheduledRange({ after: null, before: null }),
-    });
-  if (createdBefore)
-    activeFilters.push({
-      key: "created_before",
-      label: `Created before ${formatFilterBound(createdBefore)}`,
-      onRemove: () => clearFilterWindow("created_before"),
-    });
-  if (createdAfter)
-    activeFilters.push({
-      key: "created_after",
-      label: `Created: ${formatFilterBound(createdAfter)}`,
-      onRemove: () => clearFilterWindow("created_after"),
-    });
-  if (searchFilter.trim())
-    activeFilters.push({
-      key: "q",
-      label: `Search: “${searchFilter}”`,
-      onRemove: () => setSearchFilter(""),
-    });
-
-  function setView(next: "week" | "board") {
-    const params = new URLSearchParams(searchParams);
-    if (next === "board") params.set("view", "board");
-    else params.delete("view");
-    // The other surface may not show the selected ids, so start clean.
-    clearSelection();
-    setSearchParams(params, { replace: true });
-  }
+  const scheduledRange = {
+    after: taskFilter.scheduled_after ?? null,
+    before: taskFilter.scheduled_before ?? null,
+  };
 
   const toggleSelect = useCallback((taskId: string) => {
     setSelectedIds((prev) => {
@@ -410,123 +230,6 @@ export function Tasks() {
       // lost, so reconcile both surfaces rather than staying stale.
       refreshBoth();
     }
-  }
-
-  /** Apply a param mutation and drop the held sentence (manual edit wins). */
-  function mutateParams(mutate: (params: URLSearchParams) => void) {
-    setAskedSentence(null);
-    const params = new URLSearchParams(searchParams);
-    mutate(params);
-    setSearchParams(params, { replace: true });
-  }
-
-  function setGoalFilter(goalId: string | null) {
-    mutateParams((params) => {
-      if (goalId) params.set("goal", goalId);
-      else params.delete("goal");
-    });
-  }
-
-  function setLifeAreaFilter(area: LifeArea | null) {
-    mutateParams((params) => {
-      if (area) params.set("area", area);
-      else params.delete("area");
-    });
-  }
-
-  function setPriorityFilter(priority: number | null) {
-    mutateParams((params) => {
-      if (priority) params.set("priority", String(priority));
-      else params.delete("priority");
-    });
-  }
-
-  function setDueRange(range: DateRange) {
-    mutateParams((params) => {
-      if (range.after) params.set("due_after", range.after);
-      else params.delete("due_after");
-      if (range.before) params.set("due_before", range.before);
-      else params.delete("due_before");
-    });
-  }
-
-  function setScheduledRange(range: DateRange) {
-    mutateParams((params) => {
-      params.delete("scheduled_after");
-      params.delete("scheduled_before");
-      params.delete("unscheduled");
-      if (range.after === UNSCHEDULED_PRESET) {
-        params.set("unscheduled", "true");
-        return;
-      }
-      if (range.after) params.set("scheduled_after", range.after);
-      if (range.before) params.set("scheduled_before", range.before);
-    });
-  }
-
-  function clearFilterWindow(key: "created_before" | "created_after") {
-    mutateParams((params) => params.delete(key));
-  }
-
-  function setSearchFilter(value: string) {
-    mutateParams((params) => {
-      if (value) params.set("q", value);
-      else params.delete("q");
-    });
-  }
-
-  /** Clear every filter, every chip, and the held sentence, without re-parsing. */
-  function clearAll() {
-    setAskedSentence(null);
-    const params = new URLSearchParams(searchParams);
-    for (const key of FILTER_PARAM_KEYS) params.delete(key);
-    setSearchParams(params, { replace: true });
-  }
-
-  /**
-   * Replace the filter params with a sentence's interpretation so the chips,
-   * summary, and count all reflect it. The sentence is the whole predicate, so
-   * any existing manual filters are cleared.
-   */
-  function applyParsedFilter(parsed: ParsedTaskFilter) {
-    const params = new URLSearchParams(searchParams);
-    for (const key of FILTER_PARAM_KEYS) params.delete(key);
-    if (parsed.priority != null)
-      params.set("priority", String(parsed.priority));
-    if (parsed.life_area) params.set("area", parsed.life_area);
-    if (parsed.goal_id) params.set("goal", parsed.goal_id);
-    if (parsed.unscheduled) params.set("unscheduled", "true");
-    else {
-      if (parsed.due_after) params.set("due_after", parsed.due_after);
-      if (parsed.due_before) params.set("due_before", parsed.due_before);
-      if (parsed.scheduled_after)
-        params.set("scheduled_after", parsed.scheduled_after);
-      if (parsed.scheduled_before)
-        params.set("scheduled_before", parsed.scheduled_before);
-    }
-    if (parsed.created_after) params.set("created_after", parsed.created_after);
-    if (parsed.created_before)
-      params.set("created_before", parsed.created_before);
-    const q = parsed.query?.trim();
-    if (q) params.set("q", q);
-    setSearchParams(params, { replace: true });
-  }
-
-  async function askJarvis(text: string) {
-    const sentence = text.trim();
-    if (!sentence) return;
-    setAskedSentence(sentence);
-    setParsing(true);
-    let parsed: ParsedTaskFilter;
-    try {
-      parsed = await parseTaskFilter(sentence);
-    } catch {
-      parsed = {};
-    } finally {
-      setParsing(false);
-    }
-    // An uninterpretable sentence is not an error: it falls back to plain text.
-    applyParsedFilter(hasInterpretation(parsed) ? parsed : { query: sentence });
   }
 
   const handleWeekDragEnd = useCallback(
@@ -594,7 +297,12 @@ export function Tasks() {
                     key={option}
                     role="tab"
                     aria-selected={view === option}
-                    onClick={() => setView(option)}
+                    onClick={() => {
+                      // The other surface may not show the selected ids, so
+                      // start clean.
+                      clearSelection();
+                      setView(option);
+                    }}
                     className={`px-1 font-serif text-hero font-normal tracking-tight transition-colors ${view === option ? "text-text-primary" : "text-text-disabled hover:text-text-muted"}`}
                   >
                     {option === "week" ? "Week" : "Board"}
@@ -614,18 +322,18 @@ export function Tasks() {
           </div>
           <TaskFilterBar
             priority={priorityFilter}
-            onPriorityChange={setPriorityFilter}
+            onPriorityChange={setPriority}
             due={dueRange}
-            onDueChange={setDueRange}
+            onDueChange={setDue}
             duePresets={duePresetOptions}
             scheduled={scheduledRange}
-            onScheduledChange={setScheduledRange}
+            onScheduledChange={setScheduled}
             scheduledPresets={scheduledPresetOptions}
             search={searchText}
-            onSearchChange={setSearchFilter}
-            onSearchSubmit={(text) => void askJarvis(text)}
+            onSearchChange={setSearch}
+            onSearchSubmit={(text) => void ask(text)}
             parsing={parsing}
-            interpreted={askedSentence !== null}
+            interpreted={showSearch}
             shown={shownCount}
             total={isBoard ? boardTotal : weekTotal}
             activeFilters={activeFilters}
@@ -637,7 +345,7 @@ export function Tasks() {
               <button
                 key={area ?? "all"}
                 type="button"
-                onClick={() => setLifeAreaFilter(area)}
+                onClick={() => setArea(area)}
                 className={`rounded-full border px-3 py-1.5 text-label transition-colors ${lifeAreaFilter === area ? "border-accent-gold bg-accent-gold-pale text-text-primary" : "border-transparent bg-bg-chip text-text-muted hover:bg-border-subtle"}`}
               >
                 {area === null ? "All" : area === "work" ? "Work" : "Personal"}
@@ -645,7 +353,7 @@ export function Tasks() {
             ))}
             <GoalFilterBar
               value={goalFilter}
-              onChange={setGoalFilter}
+              onChange={setGoal}
               lifeArea={lifeAreaFilter}
             />
           </TaskFilterBar>

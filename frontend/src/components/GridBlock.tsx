@@ -3,6 +3,15 @@ import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cadenceLabel } from "../lib/recurrence";
+import { formatElapsed, formatTimeRange } from "../lib/plannerSlots";
+import {
+  blockEnd,
+  canComplete as canCompleteSlot,
+  canDrag,
+  canEdit,
+  isResolved as isResolvedSlot,
+  isRunning as isRunningSlot,
+} from "../lib/slotStatus";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import { Chip } from "../ui";
 import { LifeAreaChip } from "./LifeAreaChip";
@@ -85,27 +94,9 @@ function formatBlockType(block: TimeBlockOut): string {
 }
 
 function lifeAreaBorderColor(lifeArea?: TimeBlockOut["life_area"]): string {
-  if (lifeArea === "personal") return "#5e7056";
+  if (lifeArea === "personal") return "var(--color-life-personal-text)";
   if (lifeArea === "work") return "var(--color-accent-gold)";
   return "#bdbdbd";
-}
-
-function formatTimeRange(startsAt: string, endsAt: string): string {
-  const formatTime = (t: string) => {
-    if (t.includes("T")) {
-      return t.split("T")[1].slice(0, 5);
-    }
-    return t.slice(0, 5);
-  };
-  return `${formatTime(startsAt)} - ${formatTime(endsAt)}`;
-}
-
-function formatElapsed(startsAt: string, now: Date): string {
-  const seconds = Math.max(
-    0,
-    Math.floor((now.getTime() - new Date(startsAt).getTime()) / 1000),
-  );
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function formatMinutes(seconds: number): string {
@@ -204,14 +195,21 @@ export function GridBlock({
   const lifeArea =
     plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
   const status = plannerBlock?.status ?? "planned";
-  const isRunning = status === "in_progress";
+  const isRunning = plannerBlock ? isRunningSlot(plannerBlock) : false;
   const isDone = status === "done";
   const isMissed = status === "missed";
-  const endsAt = isRunning ? now.toISOString() : (persistedEndsAt ?? startsAt);
+  const endsAt = plannerBlock
+    ? blockEnd(plannerBlock, now)
+    : (persistedEndsAt ?? startsAt);
   const recurrence = plannerBlock?.recurrence ?? null;
-  const canComplete = isTask && status === "planned" && Boolean(onComplete);
-  const isResolved =
-    status === "done" || status === "missed" || status === "cancelled";
+  const canComplete =
+    isTask &&
+    plannerBlock != null &&
+    canCompleteSlot(plannerBlock) &&
+    Boolean(onComplete);
+  const isResolved = plannerBlock ? isResolvedSlot(plannerBlock) : false;
+  const canDragBlock = isTask && plannerBlock != null && canDrag(plannerBlock);
+  const canEditBlock = isTask && plannerBlock != null && canEdit(plannerBlock);
   const titleClassName =
     status === "missed"
       ? "line-through text-text-dim"
@@ -243,7 +241,7 @@ export function GridBlock({
     useDraggable({
       id: `block-${blockId}`,
       data: { zone: "grid-block", type: "scheduled", block },
-      disabled: !isTask || isRunning,
+      disabled: !canDragBlock,
     });
 
   const dragStyle = transform
@@ -300,13 +298,14 @@ export function GridBlock({
 
   const dragPointerDown = listeners?.onPointerDown;
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (isRunning) return;
+    if (!canEditBlock) return;
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
+    if (!canDragBlock) return;
     if (dragPointerDown) dragPointerDown(e);
   };
 
   const handleClick = (e: React.MouseEvent) => {
-    if (!isTask || isRunning) return;
+    if (!canEditBlock) return;
     // If drag occurred (pointer moved more than 6px), don't open editor
     if (isDragging) return;
     if (pointerDownPos.current) {
@@ -332,7 +331,7 @@ export function GridBlock({
       autoOpenedRef.current = false;
       return;
     }
-    if (autoOpenedRef.current || isRunning || !blockRef.current) return;
+    if (autoOpenedRef.current || !canEditBlock || !blockRef.current) return;
     const rect = blockRef.current.getBoundingClientRect();
     setEditorRect({
       top: rect.top,
@@ -342,7 +341,7 @@ export function GridBlock({
     });
     setShowEditor(true);
     autoOpenedRef.current = true;
-  }, [isRunning, openEditor]);
+  }, [canEditBlock, openEditor]);
 
   return (
     <div
@@ -351,7 +350,7 @@ export function GridBlock({
         (blockRef as React.MutableRefObject<HTMLDivElement | null>).current =
           node;
       }}
-      {...(isTask && !isRunning ? attributes : {})}
+      {...(canDragBlock ? attributes : {})}
       className={`absolute rounded-md overflow-hidden ${
         isTask
           ? `border group ${
@@ -360,7 +359,7 @@ export function GridBlock({
                 : isMissed
                   ? "border-dashed border-border-default bg-transparent"
                   : `border-accent-gold-pale bg-bg-card ${
-                      isRunning
+                      !canDragBlock
                         ? "cursor-default"
                         : isDragging
                           ? "cursor-grabbing"
@@ -384,8 +383,8 @@ export function GridBlock({
       aria-label={`${title}, ${formatTimeRange(startsAt, endsAt)}`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      onPointerDown={isTask && !isRunning ? handlePointerDown : undefined}
-      onClick={isTask && !isRunning ? handleClick : undefined}
+      onPointerDown={canEditBlock ? handlePointerDown : undefined}
+      onClick={canEditBlock ? handleClick : undefined}
     >
       {/* Fly-back animation keyframes */}
       <style>{`
@@ -524,8 +523,8 @@ export function GridBlock({
         )}
       </div>
 
-      {/* Resize handles — task blocks only */}
-      {isTask && !isRunning && (
+      {/* Resize handles — a resize re-times the slot, so it follows canDrag */}
+      {canDragBlock && (
         <>
           <ResizeHandle
             blockId={blockId}
@@ -546,7 +545,7 @@ export function GridBlock({
 
       {/* Slot duration editor popover — rendered via portal to escape overflow-hidden */}
       {isTask &&
-        !isRunning &&
+        canEditBlock &&
         showEditor &&
         editorRect &&
         createPortal(

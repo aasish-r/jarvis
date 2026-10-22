@@ -9,7 +9,7 @@ import type {
   SlotUpdateRequest,
   TimeBlockOut,
 } from "../types/planner";
-import api from "./client";
+import api, { awaitReconciled } from "./client";
 
 export async function fetchDayPlan(date: string): Promise<DayPlan> {
   const res = await api.get<DayPlan>("/planner/day", { params: { date } });
@@ -42,7 +42,7 @@ export async function deleteSlot(
 
 export async function completeSlot(id: string): Promise<CompletionOut> {
   const res = await api.post<CompletionOut>(`/planner/slots/${id}/complete`);
-  return res.data;
+  return awaitReconciled(res);
 }
 
 export async function fetchMomentum(date: string): Promise<MomentumOut> {
@@ -52,8 +52,12 @@ export async function fetchMomentum(date: string): Promise<MomentumOut> {
   return res.data;
 }
 
-export async function snoozeSlot(id: string): Promise<{ recommend_replan: boolean }> {
-  const res = await api.post<{ recommend_replan: boolean }>(`/planner/slots/${id}/snooze`);
+export async function snoozeSlot(
+  id: string,
+): Promise<{ recommend_replan: boolean }> {
+  const res = await api.post<{ recommend_replan: boolean }>(
+    `/planner/slots/${id}/snooze`,
+  );
   return res.data;
 }
 
@@ -62,21 +66,33 @@ export async function cancelSlot(id: string): Promise<void> {
 }
 
 export async function startFocusSession(): Promise<TimeBlockOut> {
-  const res = await api.post<TimeBlockOut>("/planner/focus-sessions/start", undefined, {
-    validateStatus: (status) => status === 200 || status === 409,
-  });
+  const res = await api.post<TimeBlockOut>(
+    "/planner/focus-sessions/start",
+    undefined,
+    {
+      validateStatus: (status) => status === 200 || status === 409,
+    },
+  );
   return res.data;
 }
 
 export async function finishFocusSession(id: string): Promise<TimeBlockOut> {
-  const res = await api.post<TimeBlockOut>(`/planner/focus-sessions/${id}/finish`);
+  const res = await api.post<TimeBlockOut>(
+    `/planner/focus-sessions/${id}/finish`,
+  );
   return res.data;
 }
 
 // ---- AI Day Plan endpoints (Phase 11) ----
 
-export async function generateAiPlan(date: string, planning_answer?: string): Promise<AiPlanResponse> {
-  const res = await api.post<AiPlanResponse>("/planner/ai-plan", { date, planning_answer });
+export async function generateAiPlan(
+  date: string,
+  planning_answer?: string,
+): Promise<AiPlanResponse> {
+  const res = await api.post<AiPlanResponse>("/planner/ai-plan", {
+    date,
+    planning_answer,
+  });
   return res.data;
 }
 

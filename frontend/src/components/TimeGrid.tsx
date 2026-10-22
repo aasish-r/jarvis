@@ -11,7 +11,7 @@ import type {
 } from "../types/planner";
 import { formatLocalDate } from "../lib/dates";
 import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
-import { timeToPixel } from "../lib/timeGrid";
+import { nowToPixel, timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
 import { ManualSlotPopover } from "./ManualSlotPopover";
 import { PlannerDistractionOverlay } from "./PlannerDistractionOverlay";
@@ -42,10 +42,6 @@ interface Props {
   visibleProposedBlockIndices?: number[];
   taskMap?: Record<string, string>;
   goals?: GoalResponse[];
-}
-
-function getNowPixel(now: Date): number {
-  return now.getHours() * 96 + (now.getMinutes() / 30) * 48;
 }
 
 interface DraftSelection {
@@ -188,7 +184,7 @@ export function TimeGrid({
   // Auto-scroll to now-line minus 80px on initial load, date change, and return.
   useEffect(() => {
     if (!isToday || !scrollRef.current) return;
-    const offset = Math.max(0, getNowPixel(new Date()) - 80);
+    const offset = Math.max(0, nowToPixel(new Date()) - 80);
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
@@ -340,7 +336,7 @@ export function TimeGrid({
 }
 
 function NowLine({ now }: { now: Date }) {
-  const top = getNowPixel(now);
+  const top = nowToPixel(now);
 
   return (
     <div

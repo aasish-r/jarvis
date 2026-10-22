@@ -1,9 +1,29 @@
 import { useDraggable, type DragEndEvent } from "@dnd-kit/core";
 import { useEffect, useRef, useState } from "react";
 import { cadenceLabel } from "../lib/recurrence";
-import { addMinutesToTime, durationMinutes } from "../lib/plannerSlots";
+import {
+  addMinutesToTime,
+  buildDateTime,
+  durationMinutes,
+  formatElapsed,
+  formatTimeRange,
+  slotEnd,
+  timePart,
+} from "../lib/plannerSlots";
+import {
+  blockEnd,
+  canComplete,
+  canDrag,
+  canReopen,
+  isCancelled as isCancelledSlot,
+  isRunning as isRunningSlot,
+} from "../lib/slotStatus";
 import { formatLocalDate } from "../lib/dates";
-import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
+import {
+  MIN_TIME_BLOCK_HEIGHT_PX,
+  nowToPixel,
+  timeToPixel,
+} from "../lib/timeGrid";
 import { Chip, LifeAreaChip } from "../ui";
 import type { TimeBlockOut } from "../types/planner";
 import { ResizeHandle } from "./ResizeHandle";
@@ -32,37 +52,14 @@ interface PaneDayGridProps {
   ) => void;
   onComplete: (blockId: string) => void;
   onUncomplete: (blockId: string) => void;
-  onOpen: (
-    block: TimeBlockOut,
-    anchor: { x: number; y: number },
-  ) => void;
+  onOpen: (block: TimeBlockOut, anchor: { x: number; y: number }) => void;
   scrollToNow: boolean;
-}
-
-function timePart(value: string): string {
-  return value.includes("T") ? value.slice(11, 16) : value.slice(0, 5);
-}
-
-function formatTimeRange(startsAt: string, endsAt: string): string {
-  return `${timePart(startsAt)} – ${timePart(endsAt)}`;
-}
-
-function formatElapsed(startsAt: string, now: Date): string {
-  const seconds = Math.max(
-    0,
-    Math.floor((now.getTime() - new Date(startsAt).getTime()) / 1000),
-  );
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function hourLabel(hour: number): string {
   if (hour === 0) return "12 AM";
   if (hour === 12) return "12 PM";
   return hour < 12 ? `${hour} AM` : `${hour - 12} PM`;
-}
-
-function getNowPixel(now: Date): number {
-  return now.getHours() * 96 + (now.getMinutes() / 30) * ROW_HEIGHT;
 }
 
 function lifeAreaBorder(lifeArea?: string): string {
@@ -81,17 +78,16 @@ function moveBlockByDelta(
   date: string,
   deltaY: number,
 ): { starts_at: string; ends_at: string } | null {
-  if (block.status === "in_progress" || block.status === "cancelled") return null;
+  if (!canDrag(block)) return null;
   if (!block.ends_at) return null;
   const snaps = Math.round(deltaY / HALF_ROW);
   if (snaps === 0) return null;
   const start = timePart(block.starts_at);
   const duration = durationMinutes(start, timePart(block.ends_at)) || 30;
   const newStart = addMinutesToTime(start, snaps * SNAP_MINUTES);
-  const newEnd = addMinutesToTime(newStart, duration);
   return {
-    starts_at: `${date}T${newStart}:00`,
-    ends_at: `${date}T${newEnd}:00`,
+    starts_at: buildDateTime(date, newStart),
+    ends_at: slotEnd(date, newStart, duration),
   };
 }
 
@@ -110,13 +106,13 @@ function PaneGridBlock({
   onUncomplete: (blockId: string) => void;
   onOpen: PaneDayGridProps["onOpen"];
 }) {
-  const isRunning = block.status === "in_progress";
+  const isRunning = isRunningSlot(block);
   const isDone = block.status === "done";
   const isMissed = block.status === "missed";
-  const isCancelled = block.status === "cancelled";
-  const endsAt = isRunning
-    ? now.toISOString()
-    : block.ends_at ?? block.starts_at;
+  const isCancelled = isCancelledSlot(block);
+  const canDragBlock = canDrag(block);
+  const showsCompletionCue = canComplete(block) || canReopen(block) || isMissed;
+  const endsAt = blockEnd(block, now);
   const topPx = timeToPixel(block.starts_at);
   const heightPx = Math.max(
     timeToPixel(endsAt) - topPx,
@@ -128,14 +124,14 @@ function PaneGridBlock({
     useDraggable({
       id: `pane-block-${block.id}`,
       data: { zone: "pane-block", block },
-      disabled: isRunning || isCancelled,
+      disabled: !canDragBlock,
     });
 
   const pointerDown = useRef<{ x: number; y: number } | null>(null);
   const dragPointerDown = listeners?.onPointerDown;
 
   const handlePointerDown = (event: React.PointerEvent) => {
-    if (isRunning || isCancelled) return;
+    if (!canDragBlock) return;
     pointerDown.current = { x: event.clientX, y: event.clientY };
     dragPointerDown?.(event);
   };
@@ -183,7 +179,7 @@ function PaneGridBlock({
       data-status={block.status}
       className={`group absolute overflow-hidden rounded-md border ${statusClasses} ${
         isDragging ? "z-50 opacity-80" : "z-10"
-      } ${isRunning || isCancelled ? "cursor-default" : "cursor-grab"}`}
+      } ${canDragBlock ? "cursor-grab" : "cursor-default"}`}
       style={{
         top: topPx,
         height: heightPx,
@@ -205,7 +201,7 @@ function PaneGridBlock({
           >
             {block.title}
           </span>
-          {!isRunning && !isCancelled && (
+          {showsCompletionCue && (
             <CompleteCircle
               isDone={isDone}
               isMissed={isMissed}
@@ -218,12 +214,7 @@ function PaneGridBlock({
         {showMeta && (
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             {recurrence && (
-              <Chip
-                variant="gold"
-                size="sm"
-                micro
-                data-testid="repeat-chip"
-              >
+              <Chip variant="gold" size="sm" micro data-testid="repeat-chip">
                 ↻ {cadenceLabel(recurrence)}
               </Chip>
             )}
@@ -241,7 +232,7 @@ function PaneGridBlock({
         )}
       </div>
 
-      {!isRunning && !isCancelled && (
+      {canDragBlock && (
         <>
           <ResizeHandle
             blockId={block.id}
@@ -339,7 +330,7 @@ export function PaneDayGrid({
 
   useEffect(() => {
     if (!isToday || !scrollToNow || !scrollRef.current) return;
-    const offset = Math.max(0, getNowPixel(new Date()) - 80);
+    const offset = Math.max(0, nowToPixel(new Date()) - 80);
     scrollRef.current.scrollTo({ top: offset, behavior: "smooth" });
   }, [isToday, date, scrollToNow, returnSignal]);
 
@@ -396,7 +387,7 @@ export function PaneDayGrid({
           {isToday && (
             <div
               className="pointer-events-none absolute z-20"
-              style={{ top: getNowPixel(now), left: 0, right: 0 }}
+              style={{ top: nowToPixel(now), left: 0, right: 0 }}
               aria-hidden="true"
             >
               <div

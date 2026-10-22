@@ -6,13 +6,13 @@ import type { UserProfile } from "../types/profile";
 export function useProfile() {
   const qc = useQueryClient();
   const query = useQuery({
-    queryKey: queryKeys.profile(),
+    queryKey: queryKeys.profiles(),
     queryFn: getProfile,
     staleTime: 60_000,
   });
   const mutation = useMutation({
     mutationFn: (body: Partial<UserProfile>) => putProfile(body),
-    onSuccess: (data) => qc.setQueryData(queryKeys.profile(), data),
+    onSuccess: (data) => qc.setQueryData(queryKeys.profiles(), data),
   });
   return {
     profile: query.data,

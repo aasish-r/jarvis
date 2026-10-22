@@ -12,7 +12,9 @@ import {
   addMinutesToTime,
   buildDateTime,
   compareTimes,
+  localDate,
   normalizeSlotTitle,
+  timePart,
 } from "../lib/plannerSlots";
 import { validateRecurrence } from "../lib/recurrence";
 import type { LifeArea } from "../types/api";
@@ -50,18 +52,8 @@ export const CREATE_BLOCK_TYPES: BlockTypeOption[] = [
   { value: "meeting", label: "Meeting" },
 ];
 
-export function formatTime(isoOrTime: string): string {
-  if (isoOrTime.includes("T")) {
-    return isoOrTime.split("T")[1].slice(0, 5);
-  }
-  return isoOrTime.slice(0, 5);
-}
-
 export function datePartFromDateTime(startsAt: string): string {
-  if (startsAt.includes("T")) {
-    return startsAt.split("T")[0];
-  }
-  return new Date().toISOString().slice(0, 10);
+  return localDate(startsAt) ?? new Date().toISOString().slice(0, 10);
 }
 
 interface EditorAnchor {
@@ -113,9 +105,7 @@ export function computePopoverPosition(
       bottom: 0,
       left: 60,
       width: 280,
-      maxHeight: hostRect
-        ? `${hostRect.bottom - 16}px`
-        : "calc(100vh - 32px)",
+      maxHeight: hostRect ? `${hostRect.bottom - 16}px` : "calc(100vh - 32px)",
       overflowY: "auto",
     };
   }
@@ -139,7 +129,10 @@ export function computePopoverPosition(
  */
 export function useViewportClamp<T extends HTMLElement>(
   initialStyle: CSSProperties,
-  compute: (contentRect: DOMRect, hostRect: DOMRect | null) => CSSProperties | null,
+  compute: (
+    contentRect: DOMRect,
+    hostRect: DOMRect | null,
+  ) => CSSProperties | null,
 ): { ref: RefObject<T | null>; style: CSSProperties } {
   const ref = useRef<T | null>(null);
   const [style, setStyle] = useState<CSSProperties>(initialStyle);
@@ -223,12 +216,12 @@ export function useSlotForm({
 
   const [title, setTitleState] = useState(() => block?.title ?? "");
   const [startTime, setStartTimeState] = useState(() =>
-    block ? formatTime(block.starts_at) : (initialStartTime ?? ""),
+    block ? timePart(block.starts_at) : (initialStartTime ?? ""),
   );
   const [endTime, setEndTimeState] = useState(() => {
     if (block) {
-      const start = formatTime(block.starts_at);
-      const end = formatTime(block.ends_at ?? block.starts_at);
+      const start = timePart(block.starts_at);
+      const end = timePart(block.ends_at ?? block.starts_at);
       return compareTimes(start, end) >= 0 ? addMinutesToTime(start, 1) : end;
     }
     return initialEndTime ?? "";

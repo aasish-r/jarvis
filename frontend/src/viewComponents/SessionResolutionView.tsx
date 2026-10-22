@@ -3,9 +3,12 @@ import {
   SessionFeedbackForm,
   type SessionResolutionSubmission,
 } from "../components/SessionFeedbackForm";
+import { timeRangeOf } from "../lib/plannerSlots";
+import { hasOutcome } from "../lib/slotStatus";
 import type {
   SessionMissedReason,
   SessionFeedbackOut,
+  SlotStatus,
 } from "../types/planner";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -18,7 +21,7 @@ export interface SessionResolutionBlock {
   block_type: string;
   effort_category: string | null;
   life_area?: string;
-  status: string;
+  status: SlotStatus;
   notes: string | null;
 }
 
@@ -34,12 +37,6 @@ const MISSED_REASON_LABELS: Record<SessionMissedReason, string> = {
   unclear_what_to_do: "Unclear what to do",
   chose_something_else: "Chose something else",
 };
-
-function timeRange(block: SessionResolutionBlock): string {
-  const start = block.starts_at.slice(11, 16);
-  const end = block.ends_at ? block.ends_at.slice(11, 16) : null;
-  return end ? `${start} – ${end}` : start;
-}
 
 function meta(block: SessionResolutionBlock): string {
   const parts = [block.block_type.replace(/_/g, " ")];
@@ -93,10 +90,11 @@ export function SessionResolutionView({
   const [outcome, setOutcome] = useState<"done" | "missed" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const alreadyResolved =
-    block.status === "done" || block.status === "missed";
-  const resolved = outcome !== null || (alreadyResolved && payload.feedback != null);
-  const missed = outcome === "missed" || (outcome === null && block.status === "missed");
+  const alreadyResolved = hasOutcome(block);
+  const resolved =
+    outcome !== null || (alreadyResolved && payload.feedback != null);
+  const missed =
+    outcome === "missed" || (outcome === null && block.status === "missed");
 
   async function handleSubmit(submission: SessionResolutionSubmission) {
     if (!viewActions || !componentId || !actions?.resolve) return;
@@ -126,7 +124,7 @@ export function SessionResolutionView({
           {block.title}
         </h3>
         <p className="mt-1 text-xs text-text-muted">
-          {timeRange(block)} · {meta(block)}
+          {timeRangeOf(block)} · {meta(block)}
         </p>
       </div>
 

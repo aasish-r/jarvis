@@ -86,9 +86,15 @@ export function DayCalendarPane({
   }, []);
 
   const blocks = dayPlan?.scheduled_blocks ?? [];
-  const running = blocks.find((block) => block.status === "in_progress") ?? null;
+  const running =
+    blocks.find((block) => block.status === "in_progress") ?? null;
   const isToday = date === formatLocalDate(now);
 
+  /**
+   * Recover the day after an optimistic write the server did not execute — a
+   * pending confirmation or a failed call. A successful invoke declares its own
+   * `dayPlan:<date>` effect, which the action seam awaits before resolving.
+   */
   async function invalidate() {
     await queryClient.invalidateQueries({ queryKey: queryKeys.dayPlan(date) });
   }
@@ -124,7 +130,6 @@ export function DayCalendarPane({
           : "Done — that counts.";
       const milestone =
         typeof output.milestone === "string" ? output.milestone : null;
-      await invalidate();
       showToast({ message: milestone ? `${summary} ${milestone}` : summary });
     } catch {
       await invalidate();
@@ -151,7 +156,6 @@ export function DayCalendarPane({
       await viewActions.invokeAction(componentId, "uncomplete", {
         block_id: blockId,
       });
-      await invalidate();
       showToast({ message: "Reopened — back to planned." });
     } catch {
       await invalidate();
@@ -183,12 +187,11 @@ export function DayCalendarPane({
         ...next,
       });
     } catch {
+      await invalidate();
       showToast({
         message: "Couldn't move that slot. Try again.",
         tone: "danger",
       });
-    } finally {
-      await invalidate();
     }
   }
 
@@ -196,14 +199,17 @@ export function DayCalendarPane({
     if (!viewActions || !componentId || !actions?.delete_slot) return;
     setOpen(null);
     try {
-      const result = await viewActions.invokeAction(componentId, "delete_slot", {
-        block_id: block.id,
-      });
+      const result = await viewActions.invokeAction(
+        componentId,
+        "delete_slot",
+        {
+          block_id: block.id,
+        },
+      );
       if (result.status === "pending") {
         showToast({ message: "Confirm in the panel to remove it." });
         return;
       }
-      await invalidate();
     } catch {
       showToast({
         message: "Couldn't remove that slot. Try again.",
@@ -218,7 +224,6 @@ export function DayCalendarPane({
       await viewActions.invokeAction(componentId, "finish_focus", {
         block_id: blockId,
       });
-      await invalidate();
     } catch {
       showToast({
         message: "Couldn't end the focus session. Try again.",

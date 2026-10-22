@@ -7,12 +7,13 @@ import type {
   TimeBlockOut,
 } from "../types/planner";
 import { Button, IconButton } from "../ui";
+import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
+import { canResolve } from "../lib/slotStatus";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { SlotFormFields } from "./SlotFormFields";
 import {
   EDIT_BLOCK_TYPES,
   computeEditorPosition,
-  formatTime,
   useSlotForm,
   useViewportClamp,
 } from "../hooks/useSlotForm";
@@ -32,16 +33,9 @@ interface SlotEditorProps {
 
 /**
  * An ended block is one the day has finished asking about: it was planned (or
- * the sweep guessed `missed`) and its own end has passed. `in_progress` belongs
- * to Finish, and a done/cancelled block is already resolved.
+ * the sweep guessed `missed`) and its own end has passed. The rule lives in
+ * `slotStatus` so this editor and the grids agree on when Resolve appears.
  */
-function isResolvable(block: TimeBlockOut): boolean {
-  if (block.status !== "planned" && block.status !== "missed") return false;
-  if (!block.ends_at) return false;
-  const endsAt = new Date(block.ends_at).getTime();
-  return Number.isFinite(endsAt) && endsAt < Date.now();
-}
-
 export function SlotEditor({
   block,
   anchorRect,
@@ -151,10 +145,7 @@ export function SlotEditor({
             <p className="text-label font-medium text-text-primary">
               Edit slot
             </p>
-            <p className="text-tiny text-text-dim">
-              {formatTime(block.starts_at)} -{" "}
-              {formatTime(block.ends_at ?? block.starts_at)}
-            </p>
+            <p className="text-tiny text-text-dim">{timeRangeOf(block)}</p>
           </div>
           <IconButton label="Close slot editor" onClick={onClose}>
             ×
@@ -179,7 +170,7 @@ export function SlotEditor({
             Delete slot
           </button>
           <div className="flex items-center gap-2">
-            {onResolve && isResolvable(block) && (
+            {onResolve && canResolve(block) && (
               <Button
                 size="sm"
                 variant="gold-outline"
@@ -204,8 +195,8 @@ export function SlotEditor({
       <RecurrenceScopeDialog
         open={scopeOpen}
         action="edit"
-        occurrenceDate={block.starts_at.slice(0, 10)}
-        occurrenceTime={formatTime(block.starts_at)}
+        occurrenceDate={localDate(block.starts_at) ?? ""}
+        occurrenceTime={timePart(block.starts_at)}
         onSelect={(scope) => settleScope(scope)}
         onClose={() => settleScope(null)}
       />

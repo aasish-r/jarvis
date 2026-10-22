@@ -62,7 +62,7 @@ export function ProposedBlock({
   const lifeArea = block.life_area ?? "personal";
   const lifeAreaBorderColor =
     lifeArea === "personal"
-      ? "#5e7056"
+      ? "var(--color-life-personal-text)"
       : lifeArea === "work"
         ? "var(--color-accent-gold)"
         : "var(--color-accent-gold-soft)";

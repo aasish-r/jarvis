@@ -1,13 +1,10 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import type { DispositionInput } from "../api/coaching";
 import { useDisposition } from "../hooks/useCoaching";
 import { COACHING_REASONS } from "../lib/coachingReasons";
 import { addDays } from "../lib/dates";
-import { applyEffects } from "../lib/effects";
 import {
   addMinutesToWallClock,
-  localDate,
   localTime,
   resolutionKind,
   resolutionMinutes,
@@ -65,14 +62,6 @@ const OUTCOME_OPTIONS: Array<{
   },
 ];
 
-/** The day a move lands on, so both days can be invalidated. */
-function destinationDay(
-  destination: DispositionInput["destination"],
-): string | null {
-  if (!destination) return null;
-  return localDate(destination.starts_at) ?? destination.scheduled_date ?? null;
-}
-
 function serverDetail(error: unknown): string {
   const detail = (
     error as { response?: { data?: { detail?: unknown } } } | undefined
@@ -96,7 +85,6 @@ export function ResolutionSheet({
   onResolved,
 }: Props) {
   const disposition = useDisposition();
-  const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>("outcome");
   const [choice, setChoice] = useState<Choice | null>(null);
   const [moveOption, setMoveOption] = useState<MoveOption | null>(null);
@@ -162,13 +150,11 @@ export function ResolutionSheet({
 
   async function submit(input: DispositionInput): Promise<boolean> {
     setError(null);
-    const effects = [`dayPlan:${sourceDay}`];
-    const landing = destinationDay(input.destination);
-    if (landing && landing !== sourceDay) effects.push(`dayPlan:${landing}`);
-    if (target.refType === "task") effects.push("tasks");
     try {
+      // The disposition endpoint declares `coaching`, `dayPlan:<source>` and
+      // `dayPlan:<landing>` (plus `tasks` when a task moves or completes); the
+      // API seam resolves only after those effects are reconciled.
       await disposition.mutateAsync(input);
-      await applyEffects(queryClient, effects);
       return true;
     } catch (writeError) {
       setError(serverDetail(writeError));

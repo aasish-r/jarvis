@@ -31,8 +31,10 @@ import { useFocusSession } from "../hooks/useFocusSession";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
+import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
 import { targetFromBlock, type ResolutionTarget } from "../lib/resolution";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
+import { isRunning } from "../lib/slotStatus";
 import { ViewComponentHost } from "../viewComponents";
 import type { LifeArea } from "../types/api";
 import type {
@@ -152,7 +154,6 @@ export function Planner() {
     clearFocusCheckin,
     beginFocusCheckin,
   } = useSlotCompletion({
-    selectedDate,
     completeSlotAsync,
     updateSlotAsync,
     finishFocus,
@@ -204,7 +205,7 @@ export function Planner() {
     const block = slotId
       ? (dayPlan.scheduled_blocks ?? []).find((item) => item.id === slotId)
       : undefined;
-    if (!block || block.starts_at.slice(0, 10) !== selectedDate) {
+    if (!block || localDate(block.starts_at) !== selectedDate) {
       queueMicrotask(() =>
         setNotificationMessage("This slot is no longer available."),
       );
@@ -232,7 +233,7 @@ export function Planner() {
     [dayPlan?.scheduled_blocks, lifeAreaFilter],
   );
   const runningFocus = (dayPlan?.scheduled_blocks ?? []).find(
-    (block) => block.block_type === "focus" && block.status === "in_progress",
+    (block) => block.block_type === "focus" && isRunning(block),
   );
   const hasRunningFocus = Boolean(runningFocus);
   const filteredTaskRailTasks = useMemo(
@@ -532,8 +533,8 @@ export function Planner() {
         <RecurrenceScopeDialog
           open
           action="delete"
-          occurrenceDate={deleteTarget.starts_at.slice(0, 10)}
-          occurrenceTime={deleteTarget.starts_at.slice(11, 16)}
+          occurrenceDate={localDate(deleteTarget.starts_at) ?? ""}
+          occurrenceTime={timePart(deleteTarget.starts_at)}
           onSelect={(scope) => {
             deleteSlot(deleteTarget.id, scope);
             setDeleteTarget(null);
@@ -572,8 +573,9 @@ export function Planner() {
               {notificationBlock.title}
             </p>
             <p className="mt-1 text-sm text-text-muted">
-              {notificationBlock.starts_at.slice(11, 16)} –{" "}
-              {notificationBlock.ends_at?.slice(11, 16) ?? "Running"}
+              {notificationBlock.ends_at
+                ? timeRangeOf(notificationBlock)
+                : `${timePart(notificationBlock.starts_at)} – Running`}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button

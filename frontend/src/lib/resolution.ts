@@ -1,6 +1,11 @@
-import { addDays, todayLocalIso } from "./dates";
+import { todayLocalIso } from "./dates";
+import { localDate, localTime } from "./plannerSlots";
 import type { TaskResponse } from "../types/tasks";
 import type { TimeBlockOut } from "../types/planner";
+
+// The wall clock lives in `plannerSlots`; re-exported so the resolution
+// derivations keep one import seam for their callers.
+export { addMinutesToWallClock, localDate, localTime } from "./plannerSlots";
 
 /**
  * One item a resolution can be written against (#208).
@@ -29,34 +34,6 @@ export interface ResolutionTarget {
   focusBlock?: boolean;
   /** The local day the outcome belongs to; defaults to the item's own day. */
   day?: string | null;
-}
-
-/** The local `YYYY-MM-DD` a local ISO wall clock sits on. */
-export function localDate(iso?: string | null): string | null {
-  return iso && iso.length >= 10 ? iso.slice(0, 10) : null;
-}
-
-/** The `HH:MM` of a local ISO wall clock. */
-export function localTime(iso?: string | null): string | null {
-  if (!iso || !iso.includes("T")) return null;
-  const time = iso.slice(11, 16);
-  return time.length === 5 ? time : null;
-}
-
-/**
- * Add minutes to an offset-free local wall clock, rolling over the day. The
- * server reads an offset-free value as local time, so no timezone math happens
- * here.
- */
-export function addMinutesToWallClock(start: string, minutes: number): string {
-  const [datePart, timePart = "00:00:00"] = start.split("T");
-  const [hours, mins] = timePart.split(":").map((part) => Number(part));
-  const total = hours * 60 + mins + minutes;
-  const dayShift = Math.floor(total / (24 * 60));
-  const dayMinutes = total - dayShift * 24 * 60;
-  const nextHours = String(Math.floor(dayMinutes / 60)).padStart(2, "0");
-  const nextMins = String(dayMinutes % 60).padStart(2, "0");
-  return `${addDays(datePart, dayShift)}T${nextHours}:${nextMins}:00`;
 }
 
 /** The item's own length: its block span, its estimate, or half an hour. */

@@ -9,7 +9,7 @@ import type {
   PlanVsActual,
   WeeklyReviewDraft,
 } from "../types/coaching";
-import api from "./client";
+import api, { awaitReconciled } from "./client";
 
 /** Treat "no row yet" as an empty read rather than an error. */
 async function getOrNull<T>(path: string, params?: object): Promise<T | null> {
@@ -80,7 +80,7 @@ export async function createDisposition(
     "/coaching/dispositions",
     input,
   );
-  return res.data;
+  return awaitReconciled(res);
 }
 
 export async function skipCheckBack(

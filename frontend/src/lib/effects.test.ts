@@ -1,6 +1,6 @@
 import type { QueryKey } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { EFFECT_RESOURCES } from "./effects";
+import { EFFECT_RESOURCES, type EffectResourceToken } from "./effects";
 import { queryKeys } from "./queryKeys";
 
 /**
@@ -16,7 +16,7 @@ import { queryKeys } from "./queryKeys";
  *   - deleting a factory that effects.ts still references fails `typecheck`.
  */
 
-const EXPECTED: Record<string, QueryKey[]> = {
+const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
   dayPlan: [["dayPlan"]],
   momentum: [["momentum"]],
   tasks: [
@@ -44,7 +44,7 @@ const EXPECTED: Record<string, QueryKey[]> = {
   notifications: [["notificationInbox"], ["notifications", "channels"]],
   gcal: [["gcal"]],
   settings: [["settings"]],
-  profile: [["profile"]],
+  profiles: [["profiles"]],
   learnings: [["learnings"], ["learning"]],
   guidelines: [["guidelines", "active"]],
   limitations: [["limitations", "open"]],
@@ -76,7 +76,8 @@ describe("effect -> query key mapping", () => {
   });
 
   it("invalidates exactly the documented keys", () => {
-    for (const [resource, expected] of Object.entries(EXPECTED)) {
+    for (const resource of Object.keys(EXPECTED) as EffectResourceToken[]) {
+      const expected = EXPECTED[resource];
       const factory = EFFECT_RESOURCES[resource];
       expect(factory, `no factory for '${resource}'`).toBeTypeOf("function");
       expect(factory(undefined), `keys for '${resource}'`).toEqual(expected);

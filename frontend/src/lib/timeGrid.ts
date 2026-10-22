@@ -21,3 +21,11 @@ export function timeToPixel(timeStr: string): number {
 }
 
 export const MIN_TIME_BLOCK_HEIGHT_PX = 24;
+
+/** The pixel offset of the now line for a local `Date`. */
+export function nowToPixel(now: Date): number {
+  const time = `${String(now.getHours()).padStart(2, "0")}:${String(
+    now.getMinutes(),
+  ).padStart(2, "0")}`;
+  return timeToPixel(time);
+}
