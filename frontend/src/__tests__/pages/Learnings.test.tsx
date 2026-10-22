@@ -1,4 +1,8 @@
-import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, test, vi } from "vitest";
 import { Learnings } from "../../pages/Learnings";
@@ -9,7 +13,11 @@ import {
   updateLearning,
 } from "../../api/learnings";
 import { todayLocalIso } from "../../lib/dates";
-import type { Learning, LearningDetail, LearningEvidence } from "../../types/learnings";
+import type {
+  Learning,
+  LearningDetail,
+  LearningEvidence,
+} from "../../types/learnings";
 
 type EvidencePolarity = "followed" | "drifted" | "noticed";
 

@@ -3,7 +3,11 @@ import { listBacklog } from "../api/tasks";
 import { queryKeys } from "../lib/queryKeys";
 
 export function useBacklog() {
-  const { data, isLoading: loading, refetch } = useQuery({
+  const {
+    data,
+    isLoading: loading,
+    refetch,
+  } = useQuery({
     queryKey: queryKeys.tasks.backlog(),
     queryFn: () => listBacklog(),
   });

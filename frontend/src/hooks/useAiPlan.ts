@@ -34,7 +34,8 @@ export function useAiPlan(date: string, userId: string) {
 
   // --- Generate mutation ---
   const generate = useMutation({
-    mutationFn: (planningAnswer?: string) => generateAiPlan(date, planningAnswer),
+    mutationFn: (planningAnswer?: string) =>
+      generateAiPlan(date, planningAnswer),
     onSuccess: (data) => {
       // Discard previous proposal on re-run (D-14)
       proposalStore.setKey(userId, date);

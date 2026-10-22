@@ -119,12 +119,21 @@ describe("DateStrip", () => {
     const pastDate = "2026-04-22";
     function ControlledStrip() {
       const [selectedDate, setSelectedDate] = useState(pastDate);
-      return <DateStrip entryDates={new Set([pastDate])} selectedDate={selectedDate} onSelect={setSelectedDate} />;
+      return (
+        <DateStrip
+          entryDates={new Set([pastDate])}
+          selectedDate={selectedDate}
+          onSelect={setSelectedDate}
+        />
+      );
     }
 
     render(<ControlledStrip />);
     fireEvent.click(screen.getByTestId(`date-${pastDate}`));
-    expect(screen.getByTestId(`date-${today()}`)).toHaveAttribute("aria-current", "date");
+    expect(screen.getByTestId(`date-${today()}`)).toHaveAttribute(
+      "aria-current",
+      "date",
+    );
   });
 
   it("shifts week backward when clicking left arrow", () => {

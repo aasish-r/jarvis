@@ -8,7 +8,12 @@ import { JournalCalendar } from "../components/JournalCalendar";
 import { MonthlyReflection } from "../components/MonthlyReflection";
 import { WeeklyReflection } from "../components/WeeklyReflection";
 import { WeeklyReviewCoach } from "../components/WeeklyReviewCoach";
-import { getDailyReflection, getMonthlyReflection, getMonthlyReflectionHistory, getWeeklySummary } from "../api/journal";
+import {
+  getDailyReflection,
+  getMonthlyReflection,
+  getMonthlyReflectionHistory,
+  getWeeklySummary,
+} from "../api/journal";
 import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
 import { useJournal } from "../hooks/useJournal";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
@@ -33,7 +38,9 @@ function weekStart(date: string): string {
 
 function previousMonthStart(date: string): string {
   const selected = new Date(`${date}T12:00:00`);
-  return formatLocalDate(new Date(selected.getFullYear(), selected.getMonth() - 1, 1));
+  return formatLocalDate(
+    new Date(selected.getFullYear(), selected.getMonth() - 1, 1),
+  );
 }
 
 function weekEnd(weekStart: string): string {
@@ -44,7 +51,9 @@ function weekEnd(weekStart: string): string {
 
 function followingMonthStart(monthStart: string): string {
   const month = new Date(`${monthStart}T12:00:00`);
-  return formatLocalDate(new Date(month.getFullYear(), month.getMonth() + 1, 1));
+  return formatLocalDate(
+    new Date(month.getFullYear(), month.getMonth() + 1, 1),
+  );
 }
 
 export function Journal() {
@@ -76,8 +85,14 @@ export function Journal() {
     queryKey: queryKeys.journal.monthlyReflections(),
     queryFn: getMonthlyReflectionHistory,
   });
-  const weeklyDates = new Set(weeklyHistory.map((reflection) => weekEnd(reflection.week_start)));
-  const monthlyDates = new Set(monthlyHistory.map((reflection) => followingMonthStart(reflection.month_start)));
+  const weeklyDates = new Set(
+    weeklyHistory.map((reflection) => weekEnd(reflection.week_start)),
+  );
+  const monthlyDates = new Set(
+    monthlyHistory.map((reflection) =>
+      followingMonthStart(reflection.month_start),
+    ),
+  );
 
   const {
     text,
@@ -130,7 +145,8 @@ export function Journal() {
   // A manual extraction is a full rebuild, so it is safe at any hour of any
   // day; the button only needs text and something left to rebuild.
   const canManuallyExtract =
-    text.trim().length > 0 && ["pending", "stale", "failed"].includes(extractionStatus);
+    text.trim().length > 0 &&
+    ["pending", "stale", "failed"].includes(extractionStatus);
 
   function setSelectedDate(next: string) {
     const nextParams = new URLSearchParams(searchParams);
@@ -194,7 +210,11 @@ export function Journal() {
             disabled={extracting}
             className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {extracting ? "Thinking…" : isToday ? "Extract insights" : manualExtractionLabel}
+            {extracting
+              ? "Thinking…"
+              : isToday
+                ? "Extract insights"
+                : manualExtractionLabel}
           </button>
         )}
       </div>
@@ -203,9 +223,7 @@ export function Journal() {
         <p className="mt-3 text-label text-text-dim">{extractionLabel()}</p>
       )}
 
-      {reflections?.daily && (
-        <DailyReflection reflection={reflections.daily} />
-      )}
+      {reflections?.daily && <DailyReflection reflection={reflections.daily} />}
       <div className="mt-8">
         <DailyDigest date={selectedDate} />
       </div>

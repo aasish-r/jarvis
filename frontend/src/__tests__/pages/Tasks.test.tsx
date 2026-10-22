@@ -797,7 +797,9 @@ describe("Tasks", () => {
       `/tasks?priority=2&area=work&goal=goal-1&due_before=${TODAY}&q=retro`,
     );
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Remove Priority: P2" })).toBeVisible(),
+      expect(
+        screen.getByRole("button", { name: "Remove Priority: P2" }),
+      ).toBeVisible(),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
@@ -858,17 +860,13 @@ describe("Tasks first-class selection and bulk bar", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/matching/i)).not.toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select First task" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select First task" }));
     expect(screen.getByText("1 selected")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: /act on all/i }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select Second task" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select Second task" }));
     expect(screen.getByText("2 selected")).toBeVisible();
   });
 
@@ -901,12 +899,8 @@ describe("Tasks first-class selection and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select First task" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select Second task" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select First task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select Second task" }));
     fireEvent.click(screen.getByRole("button", { name: "Complete" }));
 
     await waitFor(() =>
@@ -925,12 +919,8 @@ describe("Tasks first-class selection and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select First task" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select Second task" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select First task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select Second task" }));
     const bulkBar = within(
       screen.getByRole("toolbar", { name: "Bulk actions" }),
     );
@@ -954,9 +944,7 @@ describe("Tasks first-class selection and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select First task" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select First task" }));
     const bulkBar = within(
       screen.getByRole("toolbar", { name: "Bulk actions" }),
     );
@@ -983,9 +971,7 @@ describe("Tasks first-class selection and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select First task" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select First task" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
@@ -1008,12 +994,8 @@ describe("Tasks first-class selection and bulk bar", () => {
     renderPageWithSpine(invokeAction);
     await screen.findByText("First task");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select First task" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select Second task" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Select First task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select Second task" }));
     expect(screen.getByText("2 selected")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));

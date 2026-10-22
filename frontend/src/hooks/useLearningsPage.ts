@@ -1,8 +1,5 @@
 import { useState } from "react";
-import type {
-  LearningEvidenceCreate,
-  LearningPatch,
-} from "../types/learnings";
+import type { LearningEvidenceCreate, LearningPatch } from "../types/learnings";
 import { useLearnings } from "./useLearnings";
 
 /**

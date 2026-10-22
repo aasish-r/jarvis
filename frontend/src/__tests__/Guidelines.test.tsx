@@ -48,7 +48,9 @@ describe("GuidelineModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Add guideline/i }));
 
-    expect(await screen.findByText(/write the guideline text/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/write the guideline text/i),
+    ).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -107,9 +109,9 @@ describe("GuidelineCard", () => {
     );
 
     expect(screen.getByText("Sleep by 12:00 AM")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Strictness:/i })).toHaveTextContent(
-      "hard",
-    );
+    expect(
+      screen.getByRole("button", { name: /Strictness:/i }),
+    ).toHaveTextContent("hard");
   });
 });
 
@@ -118,10 +120,18 @@ describe("Guidelines page", () => {
     render(<Guidelines />);
 
     expect(screen.getByPlaceholderText(/Add a guideline/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /\+ Add guideline/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Time budget/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Rule/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Custom guideline/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /\+ Add guideline/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Time budget/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Rule/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Custom guideline/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("composes the shared guidelines.list View Component", () => {

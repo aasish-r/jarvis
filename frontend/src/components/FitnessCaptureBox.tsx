@@ -32,7 +32,10 @@ export function FitnessCaptureBox({ onSubmit, isLoading, dateLabel }: Props) {
       <div className="flex justify-between items-center mt-2">
         {dateLabel ? (
           <span className="text-xs text-text-muted">
-            Saving to <span className="text-accent-gold-dark font-medium">{dateLabel}</span>
+            Saving to{" "}
+            <span className="text-accent-gold-dark font-medium">
+              {dateLabel}
+            </span>
           </span>
         ) : (
           <span />

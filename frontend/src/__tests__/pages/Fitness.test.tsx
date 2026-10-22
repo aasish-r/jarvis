@@ -108,7 +108,12 @@ vi.mock("../../api/profile", () => ({
   })),
   putProfile: vi.fn(),
 }));
-import { getDashboard, getFitnessDays, getMeals, postCapture } from "../../api/fitness";
+import {
+  getDashboard,
+  getFitnessDays,
+  getMeals,
+  postCapture,
+} from "../../api/fitness";
 import { getProfile } from "../../api/profile";
 import { Fitness } from "../../pages/Fitness";
 

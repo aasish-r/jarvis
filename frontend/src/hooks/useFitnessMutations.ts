@@ -7,7 +7,12 @@ import {
   patchNutritionLog,
   postNutritionSkip,
 } from "../api/fitness";
-import type { FitnessLogUpdate, NutritionLogUpdate, NutritionSkipCreate, PatchMealRequest } from "../types/fitness";
+import type {
+  FitnessLogUpdate,
+  NutritionLogUpdate,
+  NutritionSkipCreate,
+  PatchMealRequest,
+} from "../types/fitness";
 
 export function usePatchFitnessLog() {
   return useMutation({

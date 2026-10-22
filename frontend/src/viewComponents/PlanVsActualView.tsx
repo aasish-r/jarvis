@@ -19,7 +19,11 @@ export function PlanVsActualView({
   if (!plan) return null;
 
   return (
-    <Card padding="md" data-testid="coaching-plan-vs-actual" className="space-y-3">
+    <Card
+      padding="md"
+      data-testid="coaching-plan-vs-actual"
+      className="space-y-3"
+    >
       <SectionLabel>Plan vs actual</SectionLabel>
       <Text as="p" variant="body-strong">
         {plan.label}

@@ -6,7 +6,11 @@ import {
   updateGuideline,
 } from "../api/guidelines";
 import { queryKeys } from "../lib/queryKeys";
-import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/guidelines";
+import type {
+  Guideline,
+  GuidelineCreate,
+  GuidelinePatch,
+} from "../types/guidelines";
 
 const QUERY_KEY = queryKeys.guidelines();
 

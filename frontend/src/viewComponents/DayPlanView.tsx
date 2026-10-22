@@ -44,7 +44,9 @@ function BlockLabel({
  * creation path via the shared `useAiPlan` machinery, while rejecting only
  * records the decision.
  */
-export function DayPlanView({ payload }: ViewComponentProps<DayPlanViewPayload>) {
+export function DayPlanView({
+  payload,
+}: ViewComponentProps<DayPlanViewPayload>) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
   const date = payload.date;

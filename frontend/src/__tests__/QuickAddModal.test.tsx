@@ -36,7 +36,9 @@ function makeGoal(overrides: Partial<GoalResponse> = {}): GoalResponse {
   };
 }
 
-function makeParsed(overrides: Partial<ParsedTaskResponse> = {}): ParsedTaskResponse {
+function makeParsed(
+  overrides: Partial<ParsedTaskResponse> = {},
+): ParsedTaskResponse {
   return {
     title: "Call amma",
     description: null,

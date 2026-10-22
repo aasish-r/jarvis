@@ -1,10 +1,6 @@
 import { useState } from "react";
 import { useSettings } from "../hooks/useSettings";
-import {
-  CORE_RULES,
-  COACH_METHODS,
-  PUSH_LEVELS,
-} from "../lib/coachMethods";
+import { CORE_RULES, COACH_METHODS, PUSH_LEVELS } from "../lib/coachMethods";
 import type { CoachMethodKey } from "../types/settings";
 import {
   Card,

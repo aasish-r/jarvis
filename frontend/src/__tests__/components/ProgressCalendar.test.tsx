@@ -42,7 +42,12 @@ function baseResponse(
   overrides: Partial<TransformationCalendarResponse> = {},
 ): TransformationCalendarResponse {
   return {
-    goal: { id: goal.id, name: goal.name, start_date: "2026-05-16", deadline: null },
+    goal: {
+      id: goal.id,
+      name: goal.name,
+      start_date: "2026-05-16",
+      deadline: null,
+    },
     fronts: [],
     summary: {
       days_with_proof: 0,

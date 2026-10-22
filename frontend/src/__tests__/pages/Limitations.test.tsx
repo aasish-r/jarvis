@@ -60,7 +60,9 @@ beforeEach(() => {
 test("lists limitations with their frequency and capability key", async () => {
   renderPage();
 
-  expect(await screen.findByText("log a meal from the conversation")).toBeInTheDocument();
+  expect(
+    await screen.findByText("log a meal from the conversation"),
+  ).toBeInTheDocument();
   expect(screen.getByText("3×")).toBeInTheDocument();
   expect(screen.getByText("nutrition.log_meal")).toBeInTheDocument();
   expect(screen.getByText("play my podcast")).toBeInTheDocument();

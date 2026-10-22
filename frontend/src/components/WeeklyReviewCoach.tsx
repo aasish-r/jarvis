@@ -39,7 +39,11 @@ const STEP_TITLES = [
  *
  * There is no milestone rung and no fifth WOOP turn.
  */
-export function WeeklyReviewCoach({ weeklyMoment = false }: { weeklyMoment?: boolean }) {
+export function WeeklyReviewCoach({
+  weeklyMoment = false,
+}: {
+  weeklyMoment?: boolean;
+}) {
   const { data: draft } = useWeeklyReview();
   const start = useStartWeeklyReview();
   const answer = useWeeklyReviewAnswer();
@@ -86,16 +90,32 @@ export function WeeklyReviewCoach({ weeklyMoment = false }: { weeklyMoment?: boo
       </Text>
       <Divider className="my-3" />
       {draft.step === 1 ? (
-        <StepNumbers draft={draft} onAnswer={answer.mutate} pending={answer.isPending} />
+        <StepNumbers
+          draft={draft}
+          onAnswer={answer.mutate}
+          pending={answer.isPending}
+        />
       ) : null}
       {draft.step === 2 ? (
-        <StepPattern draft={draft} onAnswer={answer.mutate} pending={answer.isPending} />
+        <StepPattern
+          draft={draft}
+          onAnswer={answer.mutate}
+          pending={answer.isPending}
+        />
       ) : null}
       {draft.step === 3 ? (
-        <StepChange draft={draft} onAnswer={answer.mutate} pending={answer.isPending} />
+        <StepChange
+          draft={draft}
+          onAnswer={answer.mutate}
+          pending={answer.isPending}
+        />
       ) : null}
       {draft.step === 4 ? (
-        <StepBehaviour draft={draft} onAnswer={answer.mutate} pending={answer.isPending} />
+        <StepBehaviour
+          draft={draft}
+          onAnswer={answer.mutate}
+          pending={answer.isPending}
+        />
       ) : null}
       {draft.step >= 5 ? <StepDone draft={draft} /> : null}
     </Card>

@@ -28,7 +28,8 @@ export interface NoteListViewPayload extends Record<string, unknown> {
 }
 
 function emptyCopy(payload: NoteListViewPayload): string {
-  if (payload.list_name) return `No favourites saved in “${payload.list_name}” yet.`;
+  if (payload.list_name)
+    return `No favourites saved in “${payload.list_name}” yet.`;
   if (payload.query) return `Nothing of yours matched “${payload.query}”.`;
   return "No notes saved yet.";
 }
@@ -37,7 +38,9 @@ function emptyCopy(payload: NoteListViewPayload): string {
  * Renders the `notes.list` View Ref: the Assistant's `notes.search` result.
  * Presentational only — writes happen on `/notes` or through chat capabilities.
  */
-export function NoteListView({ payload }: ViewComponentProps<NoteListViewPayload>) {
+export function NoteListView({
+  payload,
+}: ViewComponentProps<NoteListViewPayload>) {
   const notes = payload.notes ?? [];
   const total = payload.total ?? notes.length;
 
@@ -52,9 +55,7 @@ export function NoteListView({ payload }: ViewComponentProps<NoteListViewPayload
   return (
     <div className="space-y-3" data-testid="notes-list-view">
       <div className="flex items-baseline justify-between gap-3">
-        <Heading variant="section">
-          {payload.list_name ?? "Your notes"}
-        </Heading>
+        <Heading variant="section">{payload.list_name ?? "Your notes"}</Heading>
         <SectionLabel>
           {total} {total === 1 ? "note" : "notes"} · notes.search
         </SectionLabel>
@@ -89,7 +90,10 @@ export function NoteListView({ payload }: ViewComponentProps<NoteListViewPayload
                   </Text>
                 ) : null}
                 {note.url ? (
-                  <Text variant="label" className="mt-1 block text-accent-gold-dark">
+                  <Text
+                    variant="label"
+                    className="mt-1 block text-accent-gold-dark"
+                  >
                     {note.url}
                   </Text>
                 ) : null}

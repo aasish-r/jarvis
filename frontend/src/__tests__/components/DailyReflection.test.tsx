@@ -18,7 +18,9 @@ describe("DailyReflection", () => {
     );
 
     expect(screen.getByText("Your day")).toBeInTheDocument();
-    expect(screen.getByText("You came back after the interruption.")).toBeInTheDocument();
+    expect(
+      screen.getByText("You came back after the interruption."),
+    ).toBeInTheDocument();
     expect(screen.getByText("What helped you restart?")).toBeInTheDocument();
   });
 });

@@ -1,4 +1,16 @@
-import type { BoardTasks, ParsedTaskFilter, ParsedTaskResponse, PlanWeekResponse, TaskCreate, TaskEvent, TaskFilter, TaskInsight, TaskListResult, TaskResponse, TaskUpdate } from "../types/tasks";
+import type {
+  BoardTasks,
+  ParsedTaskFilter,
+  ParsedTaskResponse,
+  PlanWeekResponse,
+  TaskCreate,
+  TaskEvent,
+  TaskFilter,
+  TaskInsight,
+  TaskListResult,
+  TaskResponse,
+  TaskUpdate,
+} from "../types/tasks";
 import api from "./client";
 
 /** The `X-Total-Count` view count, or null when the header is absent/unparseable. */
@@ -56,7 +68,9 @@ export async function listCompletedTasks(params: {
  * Tasks completed on a specific day (local date).
  * Convenience wrapper for single-day queries.
  */
-export async function listCompletedTasksByDate(date: string): Promise<TaskResponse[]> {
+export async function listCompletedTasksByDate(
+  date: string,
+): Promise<TaskResponse[]> {
   const res = await api.get<TaskResponse[]>("/tasks", {
     params: { completed_on: date },
   });
@@ -73,9 +87,7 @@ export async function parseTask(text: string): Promise<ParsedTaskResponse> {
   return res.data;
 }
 
-export async function parseTaskFilter(
-  text: string,
-): Promise<ParsedTaskFilter> {
+export async function parseTaskFilter(text: string): Promise<ParsedTaskFilter> {
   const res = await api.post<ParsedTaskFilter>("/tasks/filter/parse", { text });
   return res.data;
 }
@@ -102,7 +114,10 @@ export async function completeTask(id: string): Promise<TaskResponse> {
   return res.data;
 }
 
-export async function skipTask(id: string, reason?: string): Promise<TaskResponse> {
+export async function skipTask(
+  id: string,
+  reason?: string,
+): Promise<TaskResponse> {
   const res = await api.post<TaskResponse>(`/tasks/${id}/skip`, { reason });
   return res.data;
 }
@@ -124,7 +139,10 @@ export async function getTaskEvents(id: string): Promise<TaskEvent[]> {
   return res.data;
 }
 
-export async function updateTask(id: string, patch: TaskUpdate): Promise<TaskResponse> {
+export async function updateTask(
+  id: string,
+  patch: TaskUpdate,
+): Promise<TaskResponse> {
   const res = await api.patch<TaskResponse>(`/tasks/${id}`, patch);
   return res.data;
 }

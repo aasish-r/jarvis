@@ -17,8 +17,7 @@ export interface GuidelineListViewPayload extends Record<string, unknown> {
   guidelines: GuidelineListViewItem[];
 }
 
-interface GuidelineListViewProps
-  extends ViewComponentProps<GuidelineListViewPayload> {
+interface GuidelineListViewProps extends ViewComponentProps<GuidelineListViewPayload> {
   /**
    * Workspace-only affordance for the heavy edit form. The Pane host does not
    * provide it, so inline actions stay single-step there.
@@ -69,7 +68,9 @@ export function GuidelineListView({
   }
 
   if (guidelines.length === 0) {
-    return <p className="text-sm italic text-text-dim">No guidelines to show.</p>;
+    return (
+      <p className="text-sm italic text-text-dim">No guidelines to show.</p>
+    );
   }
   return (
     <ul className="space-y-2" data-testid="guidelines-list-view">

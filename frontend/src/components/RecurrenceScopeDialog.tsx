@@ -61,7 +61,9 @@ export function RecurrenceScopeDialog({
       open={open}
       onClose={onClose}
       size="sm"
-      title={action === "delete" ? "Delete repeating slot" : "Edit repeating slot"}
+      title={
+        action === "delete" ? "Delete repeating slot" : "Edit repeating slot"
+      }
     >
       <div className="space-y-1">
         {options.map((option) => (

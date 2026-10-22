@@ -46,7 +46,17 @@ export function DateStrip({
   onVisibleWeekChange,
   today,
 }: Props) {
-  return <DateStripWeek key={selectedDate} entryDates={entryDates} selectedDate={selectedDate} onSelect={onSelect} allNavigable={allNavigable} onVisibleWeekChange={onVisibleWeekChange} today={today} />;
+  return (
+    <DateStripWeek
+      key={selectedDate}
+      entryDates={entryDates}
+      selectedDate={selectedDate}
+      onSelect={onSelect}
+      allNavigable={allNavigable}
+      onVisibleWeekChange={onVisibleWeekChange}
+      today={today}
+    />
+  );
 }
 
 function DateStripWeek({

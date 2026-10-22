@@ -1,6 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import type { Note, NoteFilters } from "../types/notes";
-import { useNoteLists, useNoteMutations, useNoteTags, useNotes } from "./useNotes";
+import {
+  useNoteLists,
+  useNoteMutations,
+  useNoteTags,
+  useNotes,
+} from "./useNotes";
 import { useOpenTasks } from "./useOpenTasks";
 
 export interface NoteFormValues {

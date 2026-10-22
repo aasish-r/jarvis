@@ -192,7 +192,8 @@ export function SlotFormFields({
 
       {hasLinkedTasks && (
         <p className="mb-3 text-tiny italic text-text-dim">
-          Repeating slots can&apos;t link tasks yet. Unlink tasks to add a repeat.
+          Repeating slots can&apos;t link tasks yet. Unlink tasks to add a
+          repeat.
         </p>
       )}
 

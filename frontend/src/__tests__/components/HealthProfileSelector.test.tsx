@@ -1,8 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const { useHealthProfileMock } = vi.hoisted(() => ({ useHealthProfileMock: vi.fn() }));
-vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
+const { useHealthProfileMock } = vi.hoisted(() => ({
+  useHealthProfileMock: vi.fn(),
+}));
+vi.mock("../../contexts/HealthProfileContext", () => ({
+  useHealthProfile: useHealthProfileMock,
+}));
 
 import { HealthProfileSelector } from "../../components/HealthProfileSelector";
 
@@ -20,8 +24,16 @@ describe("HealthProfileSelector", () => {
 
     render(<HealthProfileSelector />);
 
-    expect((screen.getByRole("option", { name: "Maya’s health" }) as HTMLOptionElement).selected).toBe(true);
-    fireEvent.change(screen.getByLabelText("Health profile"), { target: { value: "self-1" } });
+    expect(
+      (
+        screen.getByRole("option", {
+          name: "Maya’s health",
+        }) as HTMLOptionElement
+      ).selected,
+    ).toBe(true);
+    fireEvent.change(screen.getByLabelText("Health profile"), {
+      target: { value: "self-1" },
+    });
     expect(setProfileUserId).toHaveBeenCalledWith("self-1");
   });
 });

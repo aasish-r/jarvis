@@ -72,7 +72,9 @@ describe("TaskListView pane actions", () => {
 
     fireEvent.click(screen.getByTestId("task-action-delete-1"));
 
-    expect(await screen.findByText("Confirm in the panel.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Confirm in the panel."),
+    ).toBeInTheDocument();
   });
 
   it("shows Done after a completed write", async () => {

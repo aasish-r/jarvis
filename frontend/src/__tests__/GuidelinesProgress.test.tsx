@@ -43,9 +43,7 @@ describe("GuidelinesProgress", () => {
       },
     ]);
 
-    expect(
-      screen.getByText(/none apply today/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/none apply today/i)).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /add another guideline/i }),
     ).toHaveAttribute("href", "/guidelines");

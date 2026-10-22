@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { dismiss, listInbox, markRead, type InAppNotification } from "../api/notifications";
+import {
+  dismiss,
+  listInbox,
+  markRead,
+  type InAppNotification,
+} from "../api/notifications";
 import { queryKeys } from "../lib/queryKeys";
 
 export function useNotificationInbox() {

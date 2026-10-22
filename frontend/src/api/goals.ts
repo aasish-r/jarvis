@@ -21,7 +21,10 @@ export async function getGoal(id: string): Promise<GoalResponse> {
   return res.data;
 }
 
-export async function updateGoal(id: string, data: GoalUpdate): Promise<GoalResponse> {
+export async function updateGoal(
+  id: string,
+  data: GoalUpdate,
+): Promise<GoalResponse> {
   const res = await api.patch<GoalResponse>(`/goals/${id}`, data);
   return res.data;
 }
@@ -33,7 +36,9 @@ export async function deleteGoal(id: string): Promise<void> {
 export async function listGoalProgress(
   goalId: string,
 ): Promise<GoalProgressResponse[]> {
-  const res = await api.get<GoalProgressResponse[]>(`/goals/${goalId}/progress`);
+  const res = await api.get<GoalProgressResponse[]>(
+    `/goals/${goalId}/progress`,
+  );
   return res.data;
 }
 

@@ -10,14 +10,27 @@ vi.mock("../../api/mental", () => ({
       today_focus_minutes: 200,
       in_block_distraction_minutes: 19,
       blocks: [
-      {
-        status: "distracted",
-        distraction_minutes: 19,
-      },
+        {
+          status: "distracted",
+          distraction_minutes: 19,
+        },
       ],
     },
-    day_distractions: { minutes: 37, opens: 18, sources: [{ label: "x.com", opens: 18, active_minutes: 37 }], segments: [], by_hour: [] },
-    guidelines: [{ id: "g1", text: "Focus for 4 hours daily", status: "behind", detail: "40m remaining" }],
+    day_distractions: {
+      minutes: 37,
+      opens: 18,
+      sources: [{ label: "x.com", opens: 18, active_minutes: 37 }],
+      segments: [],
+      by_hour: [],
+    },
+    guidelines: [
+      {
+        id: "g1",
+        text: "Focus for 4 hours daily",
+        status: "behind",
+        detail: "40m remaining",
+      },
+    ],
     habits: [
       {
         id: "habit-1",
@@ -27,7 +40,13 @@ vi.mock("../../api/mental", () => ({
         evidence: null,
       },
     ],
-    progress: { days: [], follow_through: { done: 0, missed: 0, rate: 0 }, top_ruptures: [], plan_vs_reality: { planned_min: 240, focused_min: 200, note: null }, has_history: false },
+    progress: {
+      days: [],
+      follow_through: { done: 0, missed: 0, rate: 0 },
+      top_ruptures: [],
+      plan_vs_reality: { planned_min: 240, focused_min: 200, note: null },
+      has_history: false,
+    },
   })),
   completeFocusHabit: vi.fn(async () => undefined),
   deleteFocusHabitCompletion: vi.fn(async () => undefined),

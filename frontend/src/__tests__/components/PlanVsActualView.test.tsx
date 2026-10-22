@@ -13,7 +13,12 @@ describe("PlanVsActualView", () => {
             away_minutes: 22,
             label: "away 22 of 45",
             items: [
-              { title: "Deep work", planned_minutes: 45, away_minutes: 22, status: "done" },
+              {
+                title: "Deep work",
+                planned_minutes: 45,
+                away_minutes: 22,
+                status: "done",
+              },
             ],
           },
         }}

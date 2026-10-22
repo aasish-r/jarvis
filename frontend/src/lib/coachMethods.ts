@@ -35,8 +35,7 @@ export const COACH_METHODS: CoachMethodSpec[] = [
   {
     key: "coping_plan",
     label: "Plan for the bad day",
-    description:
-      "Decide in advance what still counts when the day goes wrong.",
+    description: "Decide in advance what still counts when the day goes wrong.",
   },
   {
     key: "fresh_start",

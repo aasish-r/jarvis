@@ -1,10 +1,15 @@
-import type {
-  RecurrenceFreq,
-  RecurrenceInput,
-} from "../types/planner";
+import type { RecurrenceFreq, RecurrenceInput } from "../types/planner";
 
 /** 0 = Monday … 6 = Sunday, matching the backend `dow_mask`. */
-export const WEEKDAY_ABBR = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+export const WEEKDAY_ABBR = [
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+] as const;
 export const WEEKDAY_LETTER = ["M", "T", "W", "T", "F", "S", "S"] as const;
 
 /** The Weekday preset: weekly on Mon–Fri. */
@@ -103,7 +108,11 @@ export function recurrenceEndMode(rule: RecurrenceInput): RecurrenceEndMode {
 }
 
 export function validateRecurrence(rule: RecurrenceInput): string | null {
-  if (!Number.isInteger(rule.interval) || rule.interval < 1 || rule.interval > 52) {
+  if (
+    !Number.isInteger(rule.interval) ||
+    rule.interval < 1 ||
+    rule.interval > 52
+  ) {
     return "Repeat interval must be between 1 and 52.";
   }
   if (rule.freq === "weekly" && rule.weekdays.length === 0) {
@@ -118,7 +127,10 @@ export function validateRecurrence(rule: RecurrenceInput): string | null {
   ) {
     return "Pick a day of the month (1–31).";
   }
-  if (rule.count !== null && (!Number.isInteger(rule.count) || rule.count < 1)) {
+  if (
+    rule.count !== null &&
+    (!Number.isInteger(rule.count) || rule.count < 1)
+  ) {
     return "Ends after at least one time.";
   }
   return null;
@@ -130,11 +142,15 @@ export function changeFrequency(
   startDate?: string,
 ): RecurrenceInput {
   if (freq === "daily") {
-    return normalizeRecurrence({ ...rule, freq, weekdays: [], month_day: null });
+    return normalizeRecurrence({
+      ...rule,
+      freq,
+      weekdays: [],
+      month_day: null,
+    });
   }
   if (freq === "monthly") {
-    const monthDay =
-      rule.month_day ?? (startDate ? dayOfMonth(startDate) : 1);
+    const monthDay = rule.month_day ?? (startDate ? dayOfMonth(startDate) : 1);
     return normalizeRecurrence({
       ...rule,
       freq,

@@ -125,33 +125,36 @@ export function TaskSummaryList({
                   {task.due_date && <span>Due {task.due_date}</span>}
                 </div>
               </div>
-              {available.length > 0 && state !== "pending" && state !== "delete" && (
-                <div className="flex shrink-0 items-center gap-1">
-                  {available.map((actionId) => {
-                    const action = actions?.[actionId];
-                    if (!action) return null;
-                    const disabled =
-                      (actionId === "complete" || actionId === "skip") && isDone;
-                    return (
-                      <Button
-                        key={actionId}
-                        variant="ghost"
-                        size="sm"
-                        data-testid={`task-action-${actionId}-${task.id}`}
-                        disabled={disabled}
-                        loading={busyKey === `${actionId}:${task.id}`}
-                        onClick={() => run(actionId, task.id)}
-                      >
-                        {state === actionId
-                          ? actionId === "complete"
-                            ? "Done"
-                            : ACTION_LABELS[actionId]
-                          : action.label}
-                      </Button>
-                    );
-                  })}
-                </div>
-              )}
+              {available.length > 0 &&
+                state !== "pending" &&
+                state !== "delete" && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    {available.map((actionId) => {
+                      const action = actions?.[actionId];
+                      if (!action) return null;
+                      const disabled =
+                        (actionId === "complete" || actionId === "skip") &&
+                        isDone;
+                      return (
+                        <Button
+                          key={actionId}
+                          variant="ghost"
+                          size="sm"
+                          data-testid={`task-action-${actionId}-${task.id}`}
+                          disabled={disabled}
+                          loading={busyKey === `${actionId}:${task.id}`}
+                          onClick={() => run(actionId, task.id)}
+                        >
+                          {state === actionId
+                            ? actionId === "complete"
+                              ? "Done"
+                              : ACTION_LABELS[actionId]
+                            : action.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
             </div>
             {state === "pending" && (
               <p className="mt-1 text-label text-text-dim">

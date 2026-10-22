@@ -64,6 +64,8 @@ export async function markRead(id: string): Promise<InAppNotification> {
 }
 
 export async function dismiss(id: string): Promise<InAppNotification> {
-  const response = await api.post<InAppNotification>(`/notifications/${id}/dismiss`);
+  const response = await api.post<InAppNotification>(
+    `/notifications/${id}/dismiss`,
+  );
   return response.data;
 }

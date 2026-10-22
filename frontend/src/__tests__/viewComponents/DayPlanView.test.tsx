@@ -20,7 +20,10 @@ vi.mock("../../hooks/useAuth", () => ({
 
 import { createSlot, submitAiPlanFeedback } from "../../api/planner";
 import { proposalStore } from "../../stores/proposalStore";
-import { DayPlanView, type DayPlanViewPayload } from "../../viewComponents/DayPlanView";
+import {
+  DayPlanView,
+  type DayPlanViewPayload,
+} from "../../viewComponents/DayPlanView";
 
 const payload: DayPlanViewPayload = {
   date: "2026-05-28",
@@ -54,7 +57,9 @@ const payload: DayPlanViewPayload = {
 };
 
 function renderView(overrides: Partial<DayPlanViewPayload> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <DayPlanView payload={{ ...payload, ...overrides }} />
@@ -71,7 +76,9 @@ describe("DayPlanView", () => {
   it("renders the proposed blocks with resolved task titles", () => {
     renderView();
 
-    expect(screen.getByTestId("day-plan-view")).toHaveTextContent("Deep work first.");
+    expect(screen.getByTestId("day-plan-view")).toHaveTextContent(
+      "Deep work first.",
+    );
     expect(screen.getAllByTestId("plan-block")).toHaveLength(2);
     expect(screen.getByText("Write the spec")).toBeInTheDocument();
     expect(screen.getAllByText("break").length).toBeGreaterThan(0);
@@ -94,7 +101,11 @@ describe("DayPlanView", () => {
       }),
     );
     expect(submitAiPlanFeedback).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "accept", block_index: 0, date: "2026-05-28" }),
+      expect.objectContaining({
+        action: "accept",
+        block_index: 0,
+        date: "2026-05-28",
+      }),
     );
     expect(await screen.findByText("Accepted")).toBeInTheDocument();
   });
@@ -108,7 +119,11 @@ describe("DayPlanView", () => {
     expect(createSlot).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(submitAiPlanFeedback).toHaveBeenCalledWith(
-        expect.objectContaining({ action: "reject", block_index: 0, date: "2026-05-28" }),
+        expect.objectContaining({
+          action: "reject",
+          block_index: 0,
+          date: "2026-05-28",
+        }),
       ),
     );
   });

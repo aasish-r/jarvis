@@ -1,4 +1,8 @@
-import type { Guideline, GuidelineCreate, GuidelinePatch } from "../types/guidelines";
+import type {
+  Guideline,
+  GuidelineCreate,
+  GuidelinePatch,
+} from "../types/guidelines";
 import api from "./client";
 
 export async function listGuidelines(

@@ -81,7 +81,10 @@ export function Popover({
     }
 
     left = Math.max(8, Math.min(left, window.innerWidth - panelWidth - 8));
-    top = Math.max(8, Math.min(top, window.innerHeight - panel.offsetHeight - 8));
+    top = Math.max(
+      8,
+      Math.min(top, window.innerHeight - panel.offsetHeight - 8),
+    );
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
   }, [open, align, width, anchorRef, x, y, panelRef]);
@@ -164,7 +167,9 @@ export function MenuItem({
 }
 
 export function MenuSeparator() {
-  return <div role="separator" className="my-1 border-t border-border-subtle" />;
+  return (
+    <div role="separator" className="my-1 border-t border-border-subtle" />
+  );
 }
 
 export function MenuLabel({ children }: { children: ReactNode }) {

@@ -17,11 +17,15 @@ describe("mondayOf", () => {
 
 describe("formatDayHeading", () => {
   it("labels today", () => {
-    expect(formatDayHeading("2026-09-20", "2026-09-20")).toBe("Today · Sunday, Sep 20");
+    expect(formatDayHeading("2026-09-20", "2026-09-20")).toBe(
+      "Today · Sunday, Sep 20",
+    );
   });
 
   it("labels yesterday", () => {
-    expect(formatDayHeading("2026-09-19", "2026-09-20")).toBe("Yesterday · Saturday, Sep 19");
+    expect(formatDayHeading("2026-09-19", "2026-09-20")).toBe(
+      "Yesterday · Saturday, Sep 19",
+    );
   });
 
   it("labels recent days with a relative count", () => {

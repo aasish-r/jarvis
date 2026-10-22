@@ -41,9 +41,9 @@ describe("cadenceLabel", () => {
   });
 
   it("names every-day weekly as Every day", () => {
-    expect(
-      cadenceLabel(rule({ weekdays: [0, 1, 2, 3, 4, 5, 6] })),
-    ).toBe("Every day");
+    expect(cadenceLabel(rule({ weekdays: [0, 1, 2, 3, 4, 5, 6] }))).toBe(
+      "Every day",
+    );
   });
 
   it("names an every-N-weeks cadence", () => {
@@ -53,18 +53,18 @@ describe("cadenceLabel", () => {
   });
 
   it("names a monthly cadence with an ordinal", () => {
-    expect(cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 15 }))).toBe(
-      "Monthly on the 15th",
-    );
-    expect(cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 1 }))).toBe(
-      "Monthly on the 1st",
-    );
-    expect(cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 22 }))).toBe(
-      "Monthly on the 22nd",
-    );
-    expect(cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 13 }))).toBe(
-      "Monthly on the 13th",
-    );
+    expect(
+      cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 15 })),
+    ).toBe("Monthly on the 15th");
+    expect(
+      cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 1 })),
+    ).toBe("Monthly on the 1st");
+    expect(
+      cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 22 })),
+    ).toBe("Monthly on the 22nd");
+    expect(
+      cadenceLabel(rule({ freq: "monthly", weekdays: [], month_day: 13 })),
+    ).toBe("Monthly on the 13th");
   });
 });
 

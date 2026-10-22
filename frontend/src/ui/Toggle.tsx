@@ -15,7 +15,13 @@ interface Props {
  * A binary switch for settings. Renders as `role="switch"` so assistive tech
  * announces the on/off state; the visible label lives beside it in the row.
  */
-export function Toggle({ checked, onChange, label, disabled = false, id }: Props) {
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+  id,
+}: Props) {
   return (
     <button
       id={id}

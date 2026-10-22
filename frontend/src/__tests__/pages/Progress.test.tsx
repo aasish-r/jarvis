@@ -27,7 +27,9 @@ describe("Progress page", () => {
   it("loads the current month for an existing goal", async () => {
     const today = new Date();
     const start = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, "0")}-01`;
-    const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0));
+    const end = new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0),
+    );
     vi.mocked(listGoals).mockResolvedValue([
       {
         id: "goal-1",
@@ -46,9 +48,19 @@ describe("Progress page", () => {
       },
     ]);
     vi.mocked(getTransformationCalendar).mockResolvedValue({
-      goal: { id: "goal-1", name: "Jarvis", start_date: "2026-05-16", deadline: null },
+      goal: {
+        id: "goal-1",
+        name: "Jarvis",
+        start_date: "2026-05-16",
+        deadline: null,
+      },
       fronts: [],
-      summary: { days_with_proof: 0, multi_front_days: 0, recovery_days: 0, protected_focus_minutes: 0 },
+      summary: {
+        days_with_proof: 0,
+        multi_front_days: 0,
+        recovery_days: 0,
+        protected_focus_minutes: 0,
+      },
       days: [],
       weekly_wins: [],
       recovery_notes: [],
@@ -56,11 +68,13 @@ describe("Progress page", () => {
 
     renderProgress();
 
-    await waitFor(() => expect(getTransformationCalendar).toHaveBeenCalledWith({
-      goalId: "goal-1",
-      start,
-      end: `${end.getUTCFullYear()}-${String(end.getUTCMonth() + 1).padStart(2, "0")}-${String(end.getUTCDate()).padStart(2, "0")}`,
-    }));
+    await waitFor(() =>
+      expect(getTransformationCalendar).toHaveBeenCalledWith({
+        goalId: "goal-1",
+        start,
+        end: `${end.getUTCFullYear()}-${String(end.getUTCMonth() + 1).padStart(2, "0")}-${String(end.getUTCDate()).padStart(2, "0")}`,
+      }),
+    );
   });
 
   it("shows the empty state when no active goal exists", async () => {

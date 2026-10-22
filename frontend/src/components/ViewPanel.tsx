@@ -24,12 +24,13 @@ export function ViewPanel({
       </header>
       <div
         className={
-          scroll
-            ? "min-h-0 flex-1 overflow-y-auto px-6 py-6"
-            : "px-6 py-6"
+          scroll ? "min-h-0 flex-1 overflow-y-auto px-6 py-6" : "px-6 py-6"
         }
       >
-        <ViewComponentHost componentId={view.component_id} payload={view.params} />
+        <ViewComponentHost
+          componentId={view.component_id}
+          payload={view.params}
+        />
       </div>
     </section>
   );

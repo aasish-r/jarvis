@@ -12,8 +12,9 @@
     "preview": "vite preview",
     "test": "vitest",
     "typecheck": "tsc -b",
-    "lint": "eslint src/",
-    "format": "prettier --write src/"
+    "lint": "eslint src/ && npm run format:check",
+    "format": "prettier --write 'src/**/*.{ts,tsx}'",
+    "format:check": "prettier --check 'src/**/*.{ts,tsx}'"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

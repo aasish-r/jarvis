@@ -24,8 +24,9 @@ export interface ViewComponentAffordances {
   nested?: boolean;
 }
 
-export interface ViewComponentProps<P extends ViewPayload = ViewPayload>
-  extends ViewComponentAffordances {
+export interface ViewComponentProps<
+  P extends ViewPayload = ViewPayload,
+> extends ViewComponentAffordances {
   payload: P;
   /** The registered component id, injected by the host for action invocation. */
   componentId?: string;
@@ -52,8 +53,9 @@ export type ViewComponentForm = (typeof VIEW_COMPONENT_FORMS)[number];
 /** The forms that can host a component (`both` matches either). */
 export type RenderableForm = Exclude<ViewComponentForm, "both">;
 
-export interface ViewComponentDef<P extends ViewPayload = ViewPayload>
-  extends ViewComponentAffordances {
+export interface ViewComponentDef<
+  P extends ViewPayload = ViewPayload,
+> extends ViewComponentAffordances {
   id: string;
   title: string;
   form: ViewComponentForm;

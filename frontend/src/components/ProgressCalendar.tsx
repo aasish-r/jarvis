@@ -1,6 +1,6 @@
 /**
  * Progress Calendar: Interactive calendar with day detail view
- * 
+ *
  * Click any day to see what happened:
  * - Learning outcomes (evidence of applying lessons)
  * - Completed tasks
@@ -10,14 +10,27 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { GoalProgressResponse, GoalResponse } from "../types/goals";
-import type { TransformationCalendarResponse, ProgressDay } from "../types/progress";
-import { listLearningEvidenceByDate, type LearningEvidenceWithLearning } from "../api/learnings";
+import type {
+  TransformationCalendarResponse,
+  ProgressDay,
+} from "../types/progress";
+import {
+  listLearningEvidenceByDate,
+  type LearningEvidenceWithLearning,
+} from "../api/learnings";
 import { listCompletedTasksByDate } from "../api/tasks";
 import { listGoalProgress } from "../api/goals";
 import { queryKeys } from "../lib/queryKeys";
 import { Card } from "../ui/Card";
 import { Text } from "../ui/Text";
-import { format, startOfWeek, addDays, isSameMonth, isToday, parseISO } from "date-fns";
+import {
+  format,
+  startOfWeek,
+  addDays,
+  isSameMonth,
+  isToday,
+  parseISO,
+} from "date-fns";
 
 /** Emoji indicator for a 1–5 goal-progress sentiment score. */
 function sentimentEmoji(sentiment: number): string {
@@ -54,11 +67,13 @@ export function ProgressCalendar({
   onMonthChange,
 }: Props) {
   const [selectedDate, setSelectedDate] = useState<string | null>(
-    format(new Date(), "yyyy-MM-dd")
+    format(new Date(), "yyyy-MM-dd"),
   );
 
   // Fetch learning evidence for selected date
-  const { data: dayLearnings = [], isLoading: isLoadingLearnings } = useQuery<LearningEvidenceWithLearning[]>({
+  const { data: dayLearnings = [], isLoading: isLoadingLearnings } = useQuery<
+    LearningEvidenceWithLearning[]
+  >({
     queryKey: queryKeys.learnings.evidenceByDate(selectedDate),
     queryFn: () => listLearningEvidenceByDate(selectedDate!),
     enabled: !!selectedDate,
@@ -73,13 +88,15 @@ export function ProgressCalendar({
 
   // Fetch goal progress notes for every goal, then keep the selected day's.
   const goalIds = goals.map((goal) => goal.id);
-  const { data: dayGoalProgress = [], isLoading: isLoadingProgress } = useQuery<GoalProgressResponse[]>({
+  const { data: dayGoalProgress = [], isLoading: isLoadingProgress } = useQuery<
+    GoalProgressResponse[]
+  >({
     queryKey: queryKeys.goalProgress(selectedDate, goalIds),
     queryFn: async () => {
-      const results = await Promise.all(goalIds.map((id) => listGoalProgress(id)));
-      return results
-        .flat()
-        .filter((entry) => entry.date === selectedDate);
+      const results = await Promise.all(
+        goalIds.map((id) => listGoalProgress(id)),
+      );
+      return results.flat().filter((entry) => entry.date === selectedDate);
     },
     enabled: !!selectedDate && goalIds.length > 0,
   });
@@ -119,7 +136,7 @@ export function ProgressCalendar({
   // Progress days carry per-day wins (plain strings), so look up the
   // selected day rather than using the week-level `weekly_wins`.
   const selectedDay = (response?.days || []).find(
-    (d: ProgressDay) => d.date === selectedDate
+    (d: ProgressDay) => d.date === selectedDate,
   );
   const dayWins = selectedDay?.wins ?? [];
 
@@ -135,15 +152,17 @@ export function ProgressCalendar({
           d.caption ||
           d.quality.goal_evidence ||
           d.quality.plan_integrity ||
-          d.quality.focus_depth
+          d.quality.focus_depth,
       )
-      .map((d: ProgressDay) => d.date)
+      .map((d: ProgressDay) => d.date),
   );
 
   // Generate calendar for the month
   const monthDate = new Date(effectiveMonth + "-01");
   const calendarStart = startOfWeek(monthDate);
-  const calendarDays = Array.from({ length: 42 }, (_, i) => addDays(calendarStart, i));
+  const calendarDays = Array.from({ length: 42 }, (_, i) =>
+    addDays(calendarStart, i),
+  );
 
   return (
     <div className="max-w-[1200px] mx-auto pb-24">
@@ -197,7 +216,7 @@ export function ProgressCalendar({
               {format(monthDate, "MMMM yyyy")}
             </h3>
             <div className="flex gap-2">
-              <button 
+              <button
                 onClick={() => {
                   const prev = new Date(monthDate);
                   prev.setMonth(prev.getMonth() - 1);
@@ -207,7 +226,7 @@ export function ProgressCalendar({
               >
                 ← Prev
               </button>
-              <button 
+              <button
                 onClick={() => {
                   const next = new Date(monthDate);
                   next.setMonth(next.getMonth() + 1);
@@ -247,9 +266,10 @@ export function ProgressCalendar({
                   className={`
                     aspect-square rounded flex items-center justify-center text-sm relative
                     transition-all
-                    ${hasActivity 
-                      ? "bg-accent-gold text-bg-base font-medium hover:ring-2 hover:ring-accent-gold hover:ring-offset-1" 
-                      : "bg-bg-pale text-text-dim hover:bg-bg-secondary"
+                    ${
+                      hasActivity
+                        ? "bg-accent-gold text-bg-base font-medium hover:ring-2 hover:ring-accent-gold hover:ring-offset-1"
+                        : "bg-bg-pale text-text-dim hover:bg-bg-secondary"
                     }
                     ${isTodayDate ? "ring-2 ring-accent-gold ring-offset-2" : ""}
                     ${isSelected ? "ring-2 ring-text-primary ring-offset-2 z-10" : ""}
@@ -278,7 +298,9 @@ export function ProgressCalendar({
         <Card className="p-6">
           <div className="flex justify-between items-center mb-4">
             <h3 className="font-serif text-lg text-text-primary">
-              {selectedDate ? format(parseISO(selectedDate), "EEEE, MMMM d") : "Select a day"}
+              {selectedDate
+                ? format(parseISO(selectedDate), "EEEE, MMMM d")
+                : "Select a day"}
             </h3>
             {selectedDate && isToday(parseISO(selectedDate)) && (
               <span className="px-2 py-1 bg-bg-pale text-accent-gold text-xs rounded">
@@ -303,7 +325,9 @@ export function ProgressCalendar({
                     Learning outcomes
                   </h4>
                   {isLoadingLearnings ? (
-                    <Text className="text-text-dim text-sm italic">Loading...</Text>
+                    <Text className="text-text-dim text-sm italic">
+                      Loading...
+                    </Text>
                   ) : (
                     <ul className="space-y-2">
                       {dayLearnings.map((evidence) => {
@@ -318,13 +342,20 @@ export function ProgressCalendar({
                             key={evidence.id}
                             className="flex gap-3 items-start p-3 rounded-lg bg-bg-pale"
                           >
-                            <span className={`px-2 py-1 rounded text-xs font-medium ${badgeColor}`}>
+                            <span
+                              className={`px-2 py-1 rounded text-xs font-medium ${badgeColor}`}
+                            >
                               {evidence.polarity}
                             </span>
                             <div className="flex-1">
-                              <Text className="font-medium">{evidence.summary}</Text>
+                              <Text className="font-medium">
+                                {evidence.summary}
+                              </Text>
                               {evidence.learning_title && (
-                                <Text as="div" className="text-xs font-semibold text-text-secondary mt-1">
+                                <Text
+                                  as="div"
+                                  className="text-xs font-semibold text-text-secondary mt-1"
+                                >
                                   {evidence.learning_title}
                                 </Text>
                               )}
@@ -345,7 +376,9 @@ export function ProgressCalendar({
                     Completed tasks
                   </h4>
                   {isLoadingTasks ? (
-                    <Text className="text-text-dim text-sm italic">Loading...</Text>
+                    <Text className="text-text-dim text-sm italic">
+                      Loading...
+                    </Text>
                   ) : (
                     <ul className="space-y-2">
                       {dayTasks.map((task) => (
@@ -357,7 +390,10 @@ export function ProgressCalendar({
                           <div className="flex-1">
                             <Text className="font-medium">{task.title}</Text>
                             {task.goal_name && (
-                              <Text as="div" className="text-xs text-text-muted mt-1">
+                              <Text
+                                as="div"
+                                className="text-xs text-text-muted mt-1"
+                              >
                                 Goal:{" "}
                                 <span className="font-medium text-accent-gold">
                                   {task.goal_name}
@@ -380,7 +416,9 @@ export function ProgressCalendar({
                     Goal progress
                   </h4>
                   {isLoadingProgress ? (
-                    <Text className="text-text-dim text-sm italic">Loading...</Text>
+                    <Text className="text-text-dim text-sm italic">
+                      Loading...
+                    </Text>
                   ) : (
                     <ul className="space-y-2">
                       {dayGoalProgress.map((entry) => (
@@ -395,7 +433,10 @@ export function ProgressCalendar({
                             {sentimentEmoji(entry.sentiment)}
                           </span>
                           <div className="flex-1">
-                            <Text as="div" className="text-xs text-text-muted mb-1">
+                            <Text
+                              as="div"
+                              className="text-xs text-text-muted mb-1"
+                            >
                               {goalNameById.get(entry.goal_id) ?? "Goal"} ·{" "}
                               {format(parseISO(entry.date), "MMM d")}
                             </Text>
@@ -459,7 +500,10 @@ export function ProgressCalendar({
                           </Text>
                           {selectedDay?.challenge &&
                             selectedDay.challenge !== selectedDay.caption && (
-                              <Text as="div" className="text-xs text-text-muted mt-1">
+                              <Text
+                                as="div"
+                                className="text-xs text-text-muted mt-1"
+                              >
                                 Challenge: {selectedDay.challenge}
                               </Text>
                             )}
@@ -483,7 +527,8 @@ export function ProgressCalendar({
                 !selectedDay?.caption && (
                   <div className="text-center py-8">
                     <Text as="div" className="text-text-muted mb-2">
-                      No activity recorded for {format(parseISO(selectedDate), "MMMM d")}
+                      No activity recorded for{" "}
+                      {format(parseISO(selectedDate), "MMMM d")}
                     </Text>
                     <Text className="text-sm text-text-dim">
                       This day is available for logging progress

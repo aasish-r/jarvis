@@ -16,7 +16,9 @@ export function useFocusSession(date: string) {
       return {
         ...old,
         scheduled_blocks: hasBlock
-          ? old.scheduled_blocks.map((item) => (item.id === block.id ? block : item))
+          ? old.scheduled_blocks.map((item) =>
+              item.id === block.id ? block : item,
+            )
           : [...old.scheduled_blocks, block],
       };
     });

@@ -18,7 +18,9 @@ function wrapper(qc: QueryClient) {
 
 describe("useFitnessDays", () => {
   it("requests the given range and returns the days", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const { result } = renderHook(
       () => useFitnessDays("2026-09-14", "2026-09-20"),
       { wrapper: wrapper(qc) },

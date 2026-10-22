@@ -31,9 +31,9 @@ describe("ReasonSheet", () => {
       expect.stringContaining("Things changed"),
       expect.stringContaining("I did something else instead"),
     ]);
-    expect(options.every((o) => o.getAttribute("aria-checked") === "false")).toBe(
-      true,
-    );
+    expect(
+      options.every((o) => o.getAttribute("aria-checked") === "false"),
+    ).toBe(true);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 

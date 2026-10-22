@@ -174,10 +174,8 @@ export function TaskBoardView({
         ? { after_task_id: overTask.id }
         : { before_task_id: overTask.id };
       try {
-        await invokeWrite(
-          "reorder",
-          { task_id: task.id, ...args },
-          () => reorderTask(task.id, args),
+        await invokeWrite("reorder", { task_id: task.id, ...args }, () =>
+          reorderTask(task.id, args),
         );
       } catch {
         flashRejected(task.id);

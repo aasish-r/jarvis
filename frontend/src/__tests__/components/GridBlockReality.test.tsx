@@ -53,9 +53,7 @@ function makeReality(overrides: Partial<RealityBlock> = {}): RealityBlock {
   };
 }
 
-function makeBlock(
-  overrides: Partial<TimeBlockOut> = {},
-): TimeBlockOut {
+function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
   return {
     id: "b1",
     title: "Deep work",

@@ -76,10 +76,7 @@ export function Fitness() {
     return formatLocalDate(d);
   }, [weekStart]);
   const { data: daysData } = useFitnessDays(weekStart, weekEnd);
-  const entryDates = useMemo(
-    () => new Set(daysData?.days ?? []),
-    [daysData],
-  );
+  const entryDates = useMemo(() => new Set(daysData?.days ?? []), [daysData]);
 
   const capture = useCapture();
   const approve = useApproveSuggestion(selectedDate);

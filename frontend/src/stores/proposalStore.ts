@@ -106,7 +106,8 @@ export const proposalStore = {
         ...state.blockStatuses,
       };
       for (const key of Object.keys(updated)) {
-        if (updated[Number(key)] === "pending") updated[Number(key)] = "accepted";
+        if (updated[Number(key)] === "pending")
+          updated[Number(key)] = "accepted";
       }
       return { ...state, blockStatuses: updated };
     });
@@ -119,7 +120,8 @@ export const proposalStore = {
         ...state.blockStatuses,
       };
       for (const key of Object.keys(updated)) {
-        if (updated[Number(key)] === "pending") updated[Number(key)] = "rejected";
+        if (updated[Number(key)] === "pending")
+          updated[Number(key)] = "rejected";
       }
       return { ...state, blockStatuses: updated };
     });

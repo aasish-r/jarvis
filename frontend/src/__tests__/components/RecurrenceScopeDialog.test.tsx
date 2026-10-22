@@ -19,9 +19,7 @@ describe("RecurrenceScopeDialog", () => {
     expect(screen.getByTestId("scope-option-this")).toHaveTextContent(
       "This slot",
     );
-    expect(screen.getByTestId("scope-option-this")).toHaveTextContent(
-      "09:00",
-    );
+    expect(screen.getByTestId("scope-option-this")).toHaveTextContent("09:00");
     expect(screen.getByTestId("scope-option-following")).toBeInTheDocument();
     expect(screen.getByTestId("scope-option-all")).toBeInTheDocument();
   });

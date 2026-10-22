@@ -3,7 +3,12 @@ import type { GoalSummary } from "./goals";
 
 export type BlockType = "task" | "focus" | "break" | "personal" | "meeting";
 export type SlotSource = "manual" | "ai" | "telegram";
-export type SlotStatus = "planned" | "in_progress" | "done" | "missed" | "cancelled";
+export type SlotStatus =
+  | "planned"
+  | "in_progress"
+  | "done"
+  | "missed"
+  | "cancelled";
 export type EffortCategory =
   | "deep_work"
   | "errand"
@@ -283,7 +288,11 @@ export interface AiPlanResponse {
   }>;
   attempts: number;
   message?: string;
-  question?: { id: string; prompt: string; choices: Array<{ id: string; label: string }> };
+  question?: {
+    id: string;
+    prompt: string;
+    choices: Array<{ id: string; label: string }>;
+  };
 }
 
 export interface AiPlanFeedback {

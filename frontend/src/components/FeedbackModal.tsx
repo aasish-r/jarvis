@@ -39,7 +39,9 @@ export function FeedbackModal({ onSubmit, onSkip }: Props) {
         </>
       }
     >
-      <p className="text-label text-text-muted">Optional -- helps Jarvis learn</p>
+      <p className="text-label text-text-muted">
+        Optional -- helps Jarvis learn
+      </p>
       <textarea
         ref={textareaRef}
         value={reason}

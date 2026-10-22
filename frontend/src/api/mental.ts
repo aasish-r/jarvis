@@ -1,5 +1,8 @@
 import api from "./client";
-import type { MentalFocusDashboard, MentalFocusOverview } from "../types/mental";
+import type {
+  MentalFocusDashboard,
+  MentalFocusOverview,
+} from "../types/mental";
 
 export interface MentalLogResponse {
   id: string;

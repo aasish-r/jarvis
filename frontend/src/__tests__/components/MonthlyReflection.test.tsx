@@ -18,7 +18,9 @@ describe("MonthlyReflection", () => {
     );
 
     expect(screen.getByText("Your month")).toBeInTheDocument();
-    expect(screen.getByText("July rewarded steadier mornings.")).toBeInTheDocument();
+    expect(
+      screen.getByText("July rewarded steadier mornings."),
+    ).toBeInTheDocument();
     expect(screen.getByText("What should August protect?")).toBeInTheDocument();
   });
 });

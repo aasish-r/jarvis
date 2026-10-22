@@ -40,7 +40,11 @@ describe("parseSseFrame", () => {
 
     expect(parseSseFrame(frame)).toEqual({
       type: "view",
-      view: { component_id: "tasks.list", title: "Task list", params: { tasks: [] } },
+      view: {
+        component_id: "tasks.list",
+        title: "Task list",
+        params: { tasks: [] },
+      },
     });
   });
 
