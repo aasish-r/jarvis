@@ -1,6 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext, useState } from "react";
-import { queryKeys } from "../lib/queryKeys";
 import { ToastContext } from "../ui/useToast";
 import { useViewActions } from "../viewComponents";
 import type {
@@ -10,7 +8,6 @@ import type {
 } from "../types/planner";
 
 interface UseSlotCompletionArgs {
-  selectedDate: string;
   completeSlotAsync?: (id: string) => Promise<CompletionOut>;
   updateSlotAsync: (args: {
     id: string;
@@ -31,13 +28,11 @@ interface UseSlotCompletionArgs {
  * check-in, so both paths live here.
  */
 export function useSlotCompletion({
-  selectedDate,
   completeSlotAsync,
   updateSlotAsync,
   finishFocus,
   refetch,
 }: UseSlotCompletionArgs) {
-  const queryClient = useQueryClient();
   const viewActions = useViewActions();
   const showToast = useContext(ToastContext);
   const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
@@ -59,9 +54,7 @@ export function useSlotCompletion({
             return;
           }
           const output = (result.output ?? {}) as Partial<CompletionOut>;
-          await queryClient.invalidateQueries({
-            queryKey: queryKeys.dayPlan(selectedDate),
-          });
+          // The action seam already awaited the `dayPlan:<date>` effect.
           const summary =
             typeof output.summary === "string"
               ? output.summary
@@ -75,10 +68,8 @@ export function useSlotCompletion({
         }
 
         if (!completeSlotAsync) return;
+        // `completeSlot` resolves after the declared day-plan effect settles.
         const completion = await completeSlotAsync(blockId);
-        await queryClient.invalidateQueries({
-          queryKey: queryKeys.dayPlan(selectedDate),
-        });
         showToast?.({
           message: completion.milestone
             ? `${completion.summary} ${completion.milestone}`
@@ -91,7 +82,7 @@ export function useSlotCompletion({
         });
       }
     },
-    [viewActions, showToast, queryClient, selectedDate, completeSlotAsync],
+    [viewActions, showToast, completeSlotAsync],
   );
 
   const handleFinishFocus = useCallback(

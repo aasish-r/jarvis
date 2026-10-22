@@ -7,7 +7,7 @@ import { useNotificationInbox } from "../hooks/useNotificationInbox";
 import { useSuggestions } from "../hooks/useSuggestions";
 import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
 import { bellRank, COACHING_CHECK_BACK } from "../lib/coachingBell";
-import { queryKeys } from "../lib/queryKeys";
+import { applyEffects } from "../lib/effects";
 import type { Suggestion } from "../types/api";
 import { Popover } from "../ui";
 import { BellCard } from "./BellCard";
@@ -98,21 +98,15 @@ export function BellDropdown() {
       return;
     }
     try {
+      // `seedCoachingCheckBack` reconciles the Conversation and suggestion
+      // caches itself; the seed route declares no server effect because the
+      // Conversation cache is client-owned.
       await seedCoachingCheckBack(suggestion.id);
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.conversation(),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.suggestions.list(),
-      });
       navigate("/");
     } catch {
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.suggestions.list(),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.suggestions.count(),
-      });
+      // The server may have resolved or expired the check-back before
+      // rejecting, so refresh the bell rather than leaving a dead card.
+      await applyEffects(queryClient, [{ resource: "suggestions" }]);
     }
   }
 

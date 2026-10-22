@@ -60,6 +60,10 @@ export function useJournal(selectedDate?: string) {
     (content: string) => {
       setText(content);
       setSaveStatus("idle");
+      // Any edit diverges from the extracted snapshot, so the entry is stale
+      // until the next successful run — exactly the server's rule. Without this
+      // the rebuild button stayed hidden after editing an already-extracted day.
+      setExtractionStatus("stale");
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => save(content), 3000);
     },
@@ -72,6 +76,10 @@ export function useJournal(selectedDate?: string) {
     setExtracting(true);
     try {
       await extractEntry(date);
+      // The rebuild returns only a count; re-read the entry so the status and
+      // the button reflect what the run actually did.
+      const entry = await getEntry(date);
+      setExtractionStatus(entry.extraction_status);
     } finally {
       setExtracting(false);
     }

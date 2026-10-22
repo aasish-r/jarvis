@@ -5,7 +5,7 @@ import type {
   InvokeActionResult,
   ViewReference,
 } from "../types/conversation";
-import api from "./client";
+import api, { awaitReconciled } from "./client";
 
 export async function getConversation(): Promise<Conversation> {
   const res = await api.get<Conversation>("/conversation");
@@ -68,7 +68,7 @@ export async function invokeAction(
       params,
     },
   );
-  return res.data;
+  return awaitReconciled(res);
 }
 
 /**
@@ -99,7 +99,12 @@ export async function seedCoachingCheckBack(
   const res = await api.post<PendingActionResolution>(
     `/conversation/coaching/check-backs/${suggestionId}/seed`,
   );
-  return res.data;
+  // The seed route declares no effect token: the Conversation cache is
+  // client-owned. Refresh the keys the bell used to invalidate by hand.
+  return awaitReconciled(res, [
+    { resource: "conversation" },
+    { resource: "suggestions" },
+  ]);
 }
 
 /**

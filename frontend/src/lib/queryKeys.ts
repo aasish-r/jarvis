@@ -173,7 +173,7 @@ export const queryKeys = {
 
   settings: (): QueryKey => ["settings"] as const,
 
-  profile: (): QueryKey => ["profile"] as const,
+  profiles: (): QueryKey => ["profiles"] as const,
 
   learnings: {
     list: (): QueryKey => ["learnings"] as const,

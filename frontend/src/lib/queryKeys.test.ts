@@ -71,14 +71,20 @@ describe("queryKeys", () => {
       "transformation-calendar",
       "g1",
     ]);
-    expect(
-      queryKeys.progress.transformationCalendar("g1", "2026-09"),
-    ).toEqual(["progress", "transformation-calendar", "g1", "2026-09"]);
+    expect(queryKeys.progress.transformationCalendar("g1", "2026-09")).toEqual([
+      "progress",
+      "transformation-calendar",
+      "g1",
+      "2026-09",
+    ]);
     // The disabled initial state keeps its own key: null is an identity, only
     // an omitted argument is the namespace.
-    expect(
-      queryKeys.progress.transformationCalendar(null, "2026-09"),
-    ).toEqual(["progress", "transformation-calendar", null, "2026-09"]);
+    expect(queryKeys.progress.transformationCalendar(null, "2026-09")).toEqual([
+      "progress",
+      "transformation-calendar",
+      null,
+      "2026-09",
+    ]);
   });
 
   it("covers the ProgressCalendar per-date families", () => {
@@ -160,11 +166,7 @@ describe("queryKeys", () => {
       "dashboard",
       "2026-09-16",
     ]);
-    expect(queryKeys.fitness.heatmap(12)).toEqual([
-      "fitness",
-      "heatmap",
-      12,
-    ]);
+    expect(queryKeys.fitness.heatmap(12)).toEqual(["fitness", "heatmap", 12]);
   });
 
   it("covers the suggestion keys", () => {
@@ -232,7 +234,7 @@ describe("queryKeys", () => {
     expect(queryKeys.goals()).toEqual(["goals"]);
     expect(queryKeys.conversation()).toEqual(["conversation"]);
     expect(queryKeys.settings()).toEqual(["settings"]);
-    expect(queryKeys.profile()).toEqual(["profile"]);
+    expect(queryKeys.profiles()).toEqual(["profiles"]);
     expect(queryKeys.guidelines()).toEqual(["guidelines", "active"]);
     expect(queryKeys.limitations()).toEqual(["limitations", "open"]);
     expect(queryKeys.learnings.list()).toEqual(["learnings"]);

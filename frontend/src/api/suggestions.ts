@@ -1,5 +1,5 @@
 import type { Suggestion } from "../types/api";
-import api from "./client";
+import api, { awaitReconciled } from "./client";
 
 export async function listPending(): Promise<Suggestion[]> {
   const res = await api.get<Suggestion[]>("/suggestions");
@@ -23,15 +23,18 @@ export async function editSuggestion(
   body_text: string,
 ): Promise<Suggestion> {
   const res = await api.patch<Suggestion>(`/suggestions/${id}`, { body_text });
-  return res.data;
+  return awaitReconciled(res);
 }
 
 export async function editPlanningSuggestion(
   id: string,
   parsed_data: Record<string, unknown>,
 ): Promise<Suggestion> {
-  const res = await api.patch<Suggestion>(`/suggestions/${id}/planning`, parsed_data);
-  return res.data;
+  const res = await api.patch<Suggestion>(
+    `/suggestions/${id}/planning`,
+    parsed_data,
+  );
+  return awaitReconciled(res);
 }
 
 export async function approveSuggestion(
@@ -40,7 +43,7 @@ export async function approveSuggestion(
   const res = await api.post<{ approved: boolean }>(
     `/suggestions/${id}/approve`,
   );
-  return res.data;
+  return awaitReconciled(res);
 }
 
 export async function dismissSuggestion(
@@ -49,5 +52,5 @@ export async function dismissSuggestion(
   const res = await api.post<{ dismissed: boolean }>(
     `/suggestions/${id}/dismiss`,
   );
-  return res.data;
+  return awaitReconciled(res);
 }

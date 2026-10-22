@@ -51,23 +51,27 @@ describe("focus sessions", () => {
   it("starts focus once and hides the action while a session is running", () => {
     const onStartFocus = vi.fn();
     const { rerender } = render(
-      <PlannerHeader
-        selectedDate="2026-09-05"
-        onSelectDate={vi.fn()}
-        onStartFocus={onStartFocus}
-      /> as unknown as React.ReactElement,
+      (
+        <PlannerHeader
+          selectedDate="2026-09-05"
+          onSelectDate={vi.fn()}
+          onStartFocus={onStartFocus}
+        />
+      ) as unknown as React.ReactElement,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
     expect(onStartFocus).toHaveBeenCalledTimes(1);
 
     rerender(
-      <PlannerHeader
-        selectedDate="2026-09-05"
-        onSelectDate={vi.fn()}
-        onStartFocus={onStartFocus}
-        hasRunningFocus
-      /> as unknown as React.ReactElement,
+      (
+        <PlannerHeader
+          selectedDate="2026-09-05"
+          onSelectDate={vi.fn()}
+          onStartFocus={onStartFocus}
+          hasRunningFocus
+        />
+      ) as unknown as React.ReactElement,
     );
 
     expect(screen.queryByRole("button", { name: "Start focus" })).toBeNull();
@@ -77,12 +81,14 @@ describe("focus sessions", () => {
     const onFinishFocus = vi.fn();
 
     render(
-      <PlannerHeader
-        selectedDate="2026-09-05"
-        onSelectDate={vi.fn()}
-        runningFocusId="focus-1"
-        onFinishFocus={onFinishFocus}
-      /> as unknown as React.ReactElement,
+      (
+        <PlannerHeader
+          selectedDate="2026-09-05"
+          onSelectDate={vi.fn()}
+          runningFocusId="focus-1"
+          onFinishFocus={onFinishFocus}
+        />
+      ) as unknown as React.ReactElement,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "End focus" }));
@@ -91,40 +97,48 @@ describe("focus sessions", () => {
 
   it("renders a recovered running session through the current time", () => {
     const { container } = render(
-      <GridBlock
-        block={runningBlock()}
-        type="task"
-        now={new Date("2026-09-05T09:01:00Z")}
-      /> as unknown as React.ReactElement,
+      (
+        <GridBlock
+          block={runningBlock()}
+          type="task"
+          now={new Date("2026-09-05T09:01:00Z")}
+        />
+      ) as unknown as React.ReactElement,
     );
 
     expect(screen.getByText("Focus session")).toBeInTheDocument();
-    expect(screen.getByText("1:00")).toBeInTheDocument();
-    expect(container.querySelector('[aria-label="Remove from schedule"]')).toBeNull();
+    expect(screen.getByText("01:00")).toBeInTheDocument();
+    expect(
+      container.querySelector('[aria-label="Remove from schedule"]'),
+    ).toBeNull();
   });
 
   it("updates elapsed time locally without a request callback", () => {
     const onDelete = vi.fn();
     const { rerender } = render(
-      <GridBlock
-        block={runningBlock()}
-        type="task"
-        now={new Date("2026-09-05T09:01:00Z")}
-        onDelete={onDelete}
-      /> as unknown as React.ReactElement,
+      (
+        <GridBlock
+          block={runningBlock()}
+          type="task"
+          now={new Date("2026-09-05T09:01:00Z")}
+          onDelete={onDelete}
+        />
+      ) as unknown as React.ReactElement,
     );
 
     act(() => vi.advanceTimersByTime(60_000));
     rerender(
-      <GridBlock
-        block={runningBlock()}
-        type="task"
-        now={new Date("2026-09-05T09:02:00Z")}
-        onDelete={onDelete}
-      /> as unknown as React.ReactElement,
+      (
+        <GridBlock
+          block={runningBlock()}
+          type="task"
+          now={new Date("2026-09-05T09:02:00Z")}
+          onDelete={onDelete}
+        />
+      ) as unknown as React.ReactElement,
     );
 
-    expect(screen.getByText("2:00")).toBeInTheDocument();
+    expect(screen.getByText("02:00")).toBeInTheDocument();
     expect(onDelete).not.toHaveBeenCalled();
   });
 
@@ -133,31 +147,39 @@ describe("focus sessions", () => {
     const onFinishedEditorClosed = vi.fn();
 
     render(
-      <GridBlock
-        block={completedBlock()}
-        type="task"
-        openEditor
-        onUpdate={onUpdate}
-        onFinishedEditorClosed={onFinishedEditorClosed}
-      /> as unknown as React.ReactElement,
+      (
+        <GridBlock
+          block={completedBlock()}
+          type="task"
+          openEditor
+          onUpdate={onUpdate}
+          onFinishedEditorClosed={onFinishedEditorClosed}
+        />
+      ) as unknown as React.ReactElement,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await act(async () => {});
 
-    expect(screen.getByText("Couldn't save slot. Try again.")).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Edit slot" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't save slot. Try again."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Edit slot" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Focus check-in" })).toBeNull();
     expect(onFinishedEditorClosed).not.toHaveBeenCalled();
   });
 
   it("gives an immediately finished session a valid default end time", () => {
     render(
-      <GridBlock
-        block={{ ...completedBlock(), ends_at: "2026-09-05T09:00:30Z" }}
-        type="task"
-        openEditor
-      /> as unknown as React.ReactElement,
+      (
+        <GridBlock
+          block={{ ...completedBlock(), ends_at: "2026-09-05T09:00:30Z" }}
+          type="task"
+          openEditor
+        />
+      ) as unknown as React.ReactElement,
     );
 
     expect(screen.getByLabelText("End time")).toHaveValue("09:01");

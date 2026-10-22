@@ -14,7 +14,7 @@ import { queryKeys } from "./queryKeys";
  */
 type KeyFactory = (identity?: string) => QueryKey[];
 
-export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
+export const EFFECT_RESOURCES = {
   dayPlan: (id) => (id ? [queryKeys.dayPlan(id)] : [queryKeys.dayPlan()]),
   momentum: (id) => (id ? [queryKeys.momentum(id)] : [queryKeys.momentum()]),
   tasks: () => [
@@ -56,7 +56,8 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
   ],
   gcal: () => [queryKeys.gcal.all()],
   settings: () => [queryKeys.settings()],
-  profile: () => [queryKeys.profile()],
+  // The backend token is `profiles` (plural), emitted by the profiles service.
+  profiles: () => [queryKeys.profiles()],
   learnings: () => [queryKeys.learnings.list(), queryKeys.learnings.detail()],
   guidelines: () => [queryKeys.guidelines()],
   limitations: () => [queryKeys.limitations()],
@@ -72,7 +73,68 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
     queryKeys.coaching.deviceToday(),
     queryKeys.coaching.preferences(),
   ],
-};
+} as const satisfies Record<string, KeyFactory>;
+
+/**
+ * Every resource this client knows how to reconcile. Derived from the map so a
+ * typo in a declaration is a type error instead of a silently ignored token.
+ */
+export type EffectResourceToken = keyof typeof EFFECT_RESOURCES;
+
+/**
+ * Backend effect tokens this client deliberately does not map. Each is fetched
+ * imperatively (or not fetched at all), so there is no React Query cache to
+ * invalidate. Listing them here keeps the omission explicit and testable
+ * against `backend/app/core/effects.py` (see
+ * `__tests__/lib/effectResourcesContract.test.ts`).
+ */
+export const UNMAPPED_EFFECT_RESOURCES = {
+  comments: "Fetched imperatively by CommentThread; no React Query cache.",
+  events: "Fetched imperatively by useTaskDetailModal; no React Query cache.",
+  sleep: "No React Query reader; sleep logs are fetched imperatively.",
+  timetable: "No React Query reader; the planner only fetches day plans.",
+} as const satisfies Record<string, string>;
+
+export type UnmappedEffectResourceToken =
+  keyof typeof UNMAPPED_EFFECT_RESOURCES;
+
+/**
+ * Mapped resources with no server-side counterpart. The Conversation cache is
+ * client-owned: conversation writes do not emit an effect token, so the client
+ * refreshes it itself.
+ */
+export const CLIENT_ONLY_EFFECT_RESOURCES = {
+  conversation:
+    "Client-owned Conversation cache; conversation writes declare no effect.",
+} as const satisfies Record<string, string>;
+
+export type ClientOnlyEffectResourceToken =
+  keyof typeof CLIENT_ONLY_EFFECT_RESOURCES;
+
+/** A resource plus an optional identity, the typed form of a wire token. */
+export interface EffectDeclaration {
+  resource: EffectResourceToken;
+  identity?: string;
+}
+
+/** Render a declaration as the `resource[:identity]` token the server uses. */
+export function effectToken({ resource, identity }: EffectDeclaration): string {
+  return identity ? `${resource}:${identity}` : resource;
+}
+
+/** Whether `value` is a resource this client can reconcile. */
+export function isEffectResourceToken(
+  value: string,
+): value is EffectResourceToken {
+  return Object.prototype.hasOwnProperty.call(EFFECT_RESOURCES, value);
+}
+
+/** A server token (untrusted) or a typed client declaration. */
+export type EffectInput = string | EffectDeclaration;
+
+function inputToken(input: EffectInput): string {
+  return typeof input === "string" ? input : effectToken(input);
+}
 
 /** Split a comma-separated header value into clean tokens. */
 export function parseEffects(raw: string | null | undefined): string[] {
@@ -85,17 +147,19 @@ export function parseEffects(raw: string | null | undefined): string[] {
 
 /**
  * Invalidate every key owned by the given effect tokens. Unknown resources are
- * ignored so an older client can tolerate a newer server.
+ * ignored so an older client can tolerate a newer server. Callers may pass raw
+ * wire tokens or typed declarations; both go through the same map.
  */
 export function applyEffects(
   queryClient: QueryClient,
-  tokens: string[],
+  effects: readonly EffectInput[],
 ): Promise<void> {
   const keys: QueryKey[] = [];
-  for (const token of tokens) {
+  for (const effect of effects) {
+    const token = inputToken(effect);
     const [resource, ...rest] = token.split(":");
-    const factory = EFFECT_RESOURCES[resource];
-    if (!factory) continue;
+    if (!isEffectResourceToken(resource)) continue;
+    const factory: KeyFactory = EFFECT_RESOURCES[resource];
     const identity = rest.length ? rest.join(":") : undefined;
     keys.push(...factory(identity));
   }

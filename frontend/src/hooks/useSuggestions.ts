@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   approveSuggestion,
   dismissSuggestion,
@@ -12,22 +12,19 @@ import { queryKeys } from "../lib/queryKeys";
 import type { HealthSuggestion } from "../types/health";
 
 export function useConfirmHealthSuggestion() {
-  const queryClient = useQueryClient();
+  // `confirmHealthSuggestion` reconciles the suggestion bell itself: the
+  // confirm route declares `health`, and the API seam adds the client-owned
+  // `suggestions` resource. Awaiting the mutation therefore means both caches
+  // are settled.
   const mutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: HealthSuggestion }) =>
       confirmHealthSuggestion(id, payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.suggestions.list() });
-      queryClient.invalidateQueries({ queryKey: queryKeys.suggestions.count() });
-    },
   });
   return (id: string, payload: HealthSuggestion) =>
     mutation.mutateAsync({ id, payload });
 }
 
 export function useSuggestions() {
-  const queryClient = useQueryClient();
-
   const { data: suggestions = [], isLoading: loading } = useQuery({
     queryKey: queryKeys.suggestions.list(),
     queryFn: listPending,
@@ -38,12 +35,10 @@ export function useSuggestions() {
     queryFn: getCount,
   });
 
-  // Suggestion materializers write domain records (fitness, nutrition, …)
-  // whose services do not yet declare effects on this path.
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.fitness.all() });
-  };
-
+  // Every write below awaits its server-declared effects at the API seam, so a
+  // materializer's domain effect (fitness, tasks, health, …) is reconciled
+  // before `approve`/`dismiss`/`edit` resolve. There is no client-side
+  // invalidation left to do here.
   const onError = (action: string) => (err: unknown) => {
     const detail =
       (err as { response?: { data?: { detail?: string } } })?.response?.data
@@ -55,26 +50,27 @@ export function useSuggestions() {
 
   const approveMut = useMutation({
     mutationFn: approveSuggestion,
-    onSuccess: invalidate,
     onError: onError("approve"),
   });
 
   const dismissMut = useMutation({
     mutationFn: dismissSuggestion,
-    onSuccess: invalidate,
     onError: onError("dismiss"),
   });
 
   const editMut = useMutation({
     mutationFn: ({ id, bodyText }: { id: string; bodyText: string }) =>
       editSuggestion(id, bodyText),
-    onSuccess: invalidate,
     onError: onError("edit"),
   });
   const editPlanningMut = useMutation({
-    mutationFn: ({ id, parsedData }: { id: string; parsedData: Record<string, unknown> }) =>
-      editPlanningSuggestion(id, parsedData),
-    onSuccess: invalidate,
+    mutationFn: ({
+      id,
+      parsedData,
+    }: {
+      id: string;
+      parsedData: Record<string, unknown>;
+    }) => editPlanningSuggestion(id, parsedData),
     onError: onError("edit"),
   });
 

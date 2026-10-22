@@ -1,5 +1,12 @@
 import type { DragEndEvent } from "@dnd-kit/core";
 import { useCallback } from "react";
+import {
+  buildDateTime,
+  durationMinutes,
+  slotEnd,
+  timePart,
+} from "../lib/plannerSlots";
+import { canDrag } from "../lib/slotStatus";
 import type {
   SlotCreateRequest,
   SlotUpdateRequest,
@@ -16,8 +23,8 @@ interface UsePlannerDragRescheduleArgs {
 /**
  * Owns the Workspace drag-and-drop behaviour: a backlog task dropped on a grid
  * slot becomes a new task block, and a scheduled block dropped on another slot
- * moves while preserving its duration. Times are built with string math so the
- * local date and wall-clock slot never round-trip through UTC.
+ * moves while preserving its duration. Times go through the wall-clock helpers
+ * in `plannerSlots`, so the local date and slot never round-trip through UTC.
  */
 export function usePlannerDragReschedule({
   selectedDate,
@@ -39,20 +46,13 @@ export function usePlannerDragReschedule({
       if (source.type === "backlog" && target.zone === "grid-slot") {
         const task = source.task as TaskSummaryOut;
         const startsAt = target.startsAt as string; // e.g. "09:00"
-        const starts_at = `${selectedDate}T${startsAt}:00`;
         const durationMin = task.estimated_minutes || 30;
-        // Compute ends_at using string math to avoid timezone conversion
-        const [startH, startM] = startsAt.split(":").map(Number);
-        const totalMin = startH * 60 + startM + durationMin;
-        const endH = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
-        const endM = String(totalMin % 60).padStart(2, "0");
-        const ends_at = `${selectedDate}T${endH}:${endM}:00`;
 
         createSlot({
           block_type: "task",
           source: "manual",
-          starts_at,
-          ends_at,
+          starts_at: buildDateTime(selectedDate, startsAt),
+          ends_at: slotEnd(selectedDate, startsAt, durationMin),
           life_area: task.life_area,
           task_ids: [task.id],
           effort_category:
@@ -68,30 +68,19 @@ export function usePlannerDragReschedule({
         target.zone === "grid-slot"
       ) {
         const block = source.block as TimeBlockOut;
-        if (block.status === "in_progress" || !block.ends_at) return;
+        if (!canDrag(block) || !block.ends_at) return;
         const newStartsAt = target.startsAt as string; // e.g. "11:00"
-        const newStartsAtIso = `${selectedDate}T${newStartsAt}:00`;
-
-        // Preserve original duration using string math (avoid UTC conversion)
-        const origStartTime = block.starts_at.includes("T")
-          ? block.starts_at.split("T")[1].slice(0, 5)
-          : block.starts_at.slice(0, 5);
-        const origEndTime = block.ends_at.includes("T")
-          ? block.ends_at.split("T")[1].slice(0, 5)
-          : block.ends_at.slice(0, 5);
-        const [osH, osM] = origStartTime.split(":").map(Number);
-        const [oeH, oeM] = origEndTime.split(":").map(Number);
-        const durationMin = oeH * 60 + oeM - (osH * 60 + osM);
-
-        const [nsH, nsM] = newStartsAt.split(":").map(Number);
-        const totalMin = nsH * 60 + nsM + durationMin;
-        const endH = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
-        const endM = String(totalMin % 60).padStart(2, "0");
-        const newEndsAtIso = `${selectedDate}T${endH}:${endM}:00`;
+        const durationMin = durationMinutes(
+          timePart(block.starts_at),
+          timePart(block.ends_at),
+        );
 
         updateSlot({
           id: block.id,
-          data: { starts_at: newStartsAtIso, ends_at: newEndsAtIso },
+          data: {
+            starts_at: buildDateTime(selectedDate, newStartsAt),
+            ends_at: slotEnd(selectedDate, newStartsAt, durationMin),
+          },
         });
         return;
       }
