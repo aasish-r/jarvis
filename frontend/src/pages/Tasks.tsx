@@ -6,6 +6,7 @@ import { BulkActionBar, type BulkVerb } from "../components/BulkActionBar";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
+import { ResolutionSheet } from "../components/ResolutionSheet";
 import {
   TaskFilterBar,
   type ActiveTaskFilter,
@@ -22,6 +23,7 @@ import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate } from "../lib/dates";
+import { targetFromTask, type ResolutionTarget } from "../lib/resolution";
 import {
   duePresets,
   formatFilterBound,
@@ -219,6 +221,9 @@ export function Tasks() {
   } = useBoardTasks(taskFilter);
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
+  const [resolveTarget, setResolveTarget] = useState<ResolutionTarget | null>(
+    null,
+  );
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
@@ -281,13 +286,17 @@ export function Tasks() {
   // The ids this view renders, so "Select all" targets exactly what the user
   // can see rather than the whole filter server-side.
   const shownTaskIds = useMemo(() => {
-    if (isBoard) return Object.values(board).flat().map((task) => task.id);
-    return Object.values(tasksByDay).flat().map((task) => task.id);
+    if (isBoard)
+      return Object.values(board)
+        .flat()
+        .map((task) => task.id);
+    return Object.values(tasksByDay)
+      .flat()
+      .map((task) => task.id);
   }, [isBoard, board, tasksByDay]);
 
   const allShownSelected =
-    shownTaskIds.length > 0 &&
-    shownTaskIds.every((id) => selectedIds.has(id));
+    shownTaskIds.length > 0 && shownTaskIds.every((id) => selectedIds.has(id));
 
   const dueRange: DateRange = { after: dueAfter, before: dueBefore };
   const scheduledRange: DateRange = {
@@ -455,9 +464,7 @@ export function Tasks() {
     });
   }
 
-  function clearFilterWindow(
-    key: "created_before" | "created_after",
-  ) {
+  function clearFilterWindow(key: "created_before" | "created_after") {
     mutateParams((params) => params.delete(key));
   }
 
@@ -696,6 +703,21 @@ export function Tasks() {
               task={detailTask}
               onClose={() => setDetailTask(null)}
               onUpdate={refreshBoth}
+              onResolve={(task) => {
+                // One sheet at a time: the detail modal hands over to it.
+                setDetailTask(null);
+                setResolveTarget(targetFromTask(task));
+              }}
+            />
+          )}
+          {resolveTarget && (
+            <ResolutionSheet
+              target={resolveTarget}
+              onClose={() => setResolveTarget(null)}
+              onResolved={() => {
+                refreshBoth();
+                setResolveTarget(null);
+              }}
             />
           )}
           {showBulkBar && bulkNotice && (

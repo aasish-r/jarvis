@@ -15,6 +15,7 @@ from app.core.auth.service import create_token
 from app.core.time import day_bounds
 from app.domains.coaching import dispositions
 from app.domains.coaching.models import CoachingSignalState
+from app.domains.coaching.review_models import CoachWeeklyReview
 from app.domains.planner.models import TimeBlock
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.tasks.models import Task
@@ -117,20 +118,39 @@ async def test_done_is_one_tap_and_needs_no_reason(client, db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_moved_needs_a_reason_and_accepts_one(client, db, sample_user):
+async def test_moved_without_a_destination_still_parses_for_android(client, db, sample_user):
+    """The phone's check-back sends no destination; it must not be a 400 (#207)."""
     task = _task(sample_user.id)
     db.add(task)
     await db.flush()
 
-    without_reason = await client.post(
+    response = await client.post(
         "/api/coaching/dispositions",
         headers=_headers(sample_user.id),
         json={"ref_type": "task", "ref_id": task.id, "outcome": "moved"},
     )
-    assert without_reason.status_code == 400
-    assert "reason" in without_reason.json()["detail"]
 
-    with_reason = await client.post(
+    assert response.status_code == 200
+    body = response.json()
+    assert body["item"]["disposition"]["status"] == "moved"
+    assert body["item"]["disposition"]["reason"] is None
+    assert body["item"]["disposition"]["destination"] is None
+    assert body["item"]["disposition"]["resolution_day"] == TODAY.isoformat()
+    # Legacy means recorded, not rescheduled.
+    await db.refresh(task)
+    assert task.scheduled_date == TODAY
+
+
+@pytest.mark.asyncio
+async def test_moved_with_a_destination_reschedules_and_reports_both_fields(
+    client, db, sample_user
+):
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
+    tomorrow = TODAY + timedelta(days=1)
+
+    response = await client.post(
         "/api/coaching/dispositions",
         headers=_headers(sample_user.id),
         json={
@@ -139,13 +159,118 @@ async def test_moved_needs_a_reason_and_accepts_one(client, db, sample_user):
             "outcome": "moved",
             "reason": "capacity",
             "note": "work exploded",
+            "day": TODAY.isoformat(),
+            "destination": {"scheduled_date": tomorrow.isoformat(), "scheduled_time": "09:30"},
         },
     )
-    assert with_reason.status_code == 200
-    item = with_reason.json()["item"]
-    assert item["disposition"]["status"] == "moved"
-    assert item["disposition"]["reason"] == "capacity"
-    assert item["disposition"]["note"] == "work exploded"
+
+    assert response.status_code == 200
+    disposition = response.json()["item"]["disposition"]
+    assert disposition["status"] == "moved"
+    assert disposition["reason"] == "capacity"
+    assert disposition["note"] == "work exploded"
+    assert disposition["resolution_day"] == TODAY.isoformat()
+    assert disposition["destination"] == {
+        "ref_type": "task",
+        "scheduled_date": tomorrow.isoformat(),
+        "scheduled_time": "09:30",
+        "backlog": False,
+    }
+    await db.refresh(task)
+    assert task.scheduled_date == tomorrow
+    assert task.scheduled_time.isoformat() == "09:30:00"
+
+
+@pytest.mark.asyncio
+async def test_day_route_returns_the_destination_and_resolution_day(client, db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+    later = datetime.combine(TODAY, datetime.min.time()).replace(hour=11, minute=0)
+
+    response = await client.post(
+        "/api/coaching/dispositions",
+        headers=_headers(sample_user.id),
+        json={
+            "ref_id": block.id,
+            "outcome": "moved",
+            "day": TODAY.isoformat(),
+            "destination": {
+                "starts_at": later.isoformat(),
+                "ends_at": (later + timedelta(minutes=45)).isoformat(),
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["item"]["disposition"]["destination"]["starts_at"].startswith(
+        later.isoformat()
+    )
+
+    day = await client.get(
+        f"/api/coaching/day?date={TODAY.isoformat()}",
+        headers=_headers(sample_user.id),
+    )
+
+    assert day.status_code == 200
+    item = next(row for row in day.json()["items"] if row["ref_id"] == block.id)
+    assert item["minutes"] == 45
+    assert item["disposition"]["resolution_day"] == TODAY.isoformat()
+    assert item["disposition"]["destination"]["ref_type"] == "time_block"
+
+
+@pytest.mark.asyncio
+async def test_a_bad_destination_is_a_clear_400(client, db, sample_user):
+    task = _task(sample_user.id)
+    block = _block(sample_user.id)
+    db.add_all([task, block])
+    await db.flush()
+
+    missing_date = await client.post(
+        "/api/coaching/dispositions",
+        headers=_headers(sample_user.id),
+        json={"ref_id": task.id, "outcome": "moved", "destination": {}},
+    )
+    assert missing_date.status_code == 400
+    assert "scheduled_date" in missing_date.json()["detail"]
+
+    backwards = await client.post(
+        "/api/coaching/dispositions",
+        headers=_headers(sample_user.id),
+        json={
+            "ref_id": block.id,
+            "outcome": "moved",
+            "destination": {
+                "starts_at": "2026-10-23T10:00:00",
+                "ends_at": "2026-10-23T09:00:00",
+            },
+        },
+    )
+    assert backwards.status_code == 400
+    assert "end after" in backwards.json()["detail"]
+
+    bad_scope = await client.post(
+        "/api/coaching/dispositions",
+        headers=_headers(sample_user.id),
+        json={
+            "ref_id": block.id,
+            "outcome": "moved",
+            "destination": {
+                "starts_at": "2026-10-23T09:00:00",
+                "ends_at": "2026-10-23T10:00:00",
+                "scope": "sometimes",
+            },
+        },
+    )
+    assert bad_scope.status_code == 400
+    assert "scope" in bad_scope.json()["detail"]
+
+    unknown = await client.post(
+        "/api/coaching/dispositions",
+        headers=_headers(sample_user.id),
+        json={"ref_id": "does-not-exist", "outcome": "done"},
+    )
+    assert unknown.status_code == 400
+    assert "was found" in unknown.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -285,8 +410,19 @@ REVIEW_KEYS = {
 
 
 @pytest.mark.asyncio
-async def test_current_review_is_created_with_the_exact_wire_shape(client, db, sample_user):
+async def test_reading_the_current_review_is_a_404_and_creates_nothing(client, db, sample_user):
     response = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+
+    assert response.status_code == 404
+    rows = (await db.execute(select(CoachWeeklyReview))).scalars().all()
+    assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_starting_the_review_returns_the_exact_wire_shape(client, db, sample_user):
+    response = await client.post(
+        "/api/coaching/review/start", headers=_headers(sample_user.id), json={}
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -296,6 +432,13 @@ async def test_current_review_is_created_with_the_exact_wire_shape(client, db, s
     assert body["pattern"]["sample_size"] >= 0
     assert body["week_end"] > body["week_start"]
     assert body["as_of"]
+
+    # The read now returns the started draft rather than creating another one.
+    read = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+    assert read.status_code == 200
+    assert read.json()["id"] == body["id"]
+    rows = (await db.execute(select(CoachWeeklyReview))).scalars().all()
+    assert len(rows) == 1
 
 
 @pytest.mark.asyncio
@@ -376,12 +519,19 @@ async def test_another_users_review_is_invisible_through_the_api(client, db, sam
     db.add(other)
     await db.flush()
 
-    first = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
-    second = await client.get("/api/coaching/review/current", headers=_headers(other.id))
+    first = await client.post(
+        "/api/coaching/review/start", headers=_headers(sample_user.id), json={}
+    )
+    second = await client.post("/api/coaching/review/start", headers=_headers(other.id), json={})
 
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json()["id"] != second.json()["id"]
+
+    read_first = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+    read_second = await client.get("/api/coaching/review/current", headers=_headers(other.id))
+    assert read_first.json()["id"] == first.json()["id"]
+    assert read_second.json()["id"] == second.json()["id"]
 
 
 @pytest.mark.asyncio

@@ -1,12 +1,16 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { todayLocalIso } from "../../lib/dates";
 import { proposalStore } from "../../stores/proposalStore";
-import type { AiPlanResponse, DayPlan, TimeBlockOut } from "../../types/planner";
+import type {
+  AiPlanResponse,
+  DayPlan,
+  TimeBlockOut,
+} from "../../types/planner";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -91,7 +95,12 @@ vi.mock("../../components/TimeGrid", () => ({
     onFinishedEditorClosed,
     onFinishedSlotUpdate,
   }: {
-    scheduledBlocks: Array<{ id: string; title: string; status: string; block_type: string }>;
+    scheduledBlocks: Array<{
+      id: string;
+      title: string;
+      status: string;
+      block_type: string;
+    }>;
     proposedBlocks?: Array<unknown>;
     visibleProposedBlockIndices?: number[];
     finishedBlockId?: string | null;
@@ -106,13 +115,20 @@ vi.mock("../../components/TimeGrid", () => ({
         visibleProposedBlockIndices?.length ?? proposedBlocks?.length ?? 0
       }
     >
-      {scheduledBlocks.map((block) => <span key={block.id}>{block.title}</span>)}
+      {scheduledBlocks.map((block) => (
+        <span key={block.id}>{block.title}</span>
+      ))}
       {finishedBlockId && (
         <div role="dialog" aria-label="Edit slot">
-          <button type="button" onClick={() => onFinishedSlotUpdate?.(finishedBlockId)}>
+          <button
+            type="button"
+            onClick={() => onFinishedSlotUpdate?.(finishedBlockId)}
+          >
             Save changes
           </button>
-          <button type="button" onClick={onFinishedEditorClosed}>Close slot editor</button>
+          <button type="button" onClick={onFinishedEditorClosed}>
+            Close slot editor
+          </button>
         </div>
       )}
     </div>
@@ -120,10 +136,18 @@ vi.mock("../../components/TimeGrid", () => ({
 }));
 
 vi.mock("../../components/SessionFeedbackForm", () => ({
-  SessionFeedbackForm: ({ mode, onClose }: { mode: string; onClose: () => void }) => (
+  SessionFeedbackForm: ({
+    mode,
+    onClose,
+  }: {
+    mode: string;
+    onClose: () => void;
+  }) => (
     <div role="dialog" aria-label="Focus check-in">
       <span>{mode}</span>
-      <button type="button" onClick={onClose}>Close check-in</button>
+      <button type="button" onClick={onClose}>
+        Close check-in
+      </button>
     </div>
   ),
 }));
@@ -170,6 +194,10 @@ vi.mock("../../hooks/useAuth", () => ({
   useAuth: () => ({ user: { id: "user-1" } }),
 }));
 
+function SearchProbe() {
+  return <div data-testid="search">{useLocation().search}</div>;
+}
+
 function renderPlanner(route = "/planner") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -179,6 +207,7 @@ function renderPlanner(route = "/planner") {
     <MemoryRouter initialEntries={[route]}>
       <QueryClientProvider client={queryClient}>
         <Planner />
+        <SearchProbe />
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -327,18 +356,31 @@ describe("Planner", () => {
       notes: null,
       tasks: [],
     };
-    mocks.dayPlan.dayPlan?.scheduled_blocks.push({ ...completedFocus, status: "in_progress", ends_at: null });
-    mocks.finishFocus.mockImplementation((_id, options) => options.onSuccess(completedFocus));
+    mocks.dayPlan.dayPlan?.scheduled_blocks.push({
+      ...completedFocus,
+      status: "in_progress",
+      ends_at: null,
+    });
+    mocks.finishFocus.mockImplementation((_id, options) =>
+      options.onSuccess(completedFocus),
+    );
     mocks.updateSlot.mockResolvedValue(undefined);
 
     renderPlanner();
 
     fireEvent.click(screen.getByRole("button", { name: "End focus" }));
-    expect(mocks.finishFocus).toHaveBeenCalledWith("focus-running", expect.any(Object));
-    expect(await screen.findByRole("dialog", { name: "Edit slot" })).toBeInTheDocument();
+    expect(mocks.finishFocus).toHaveBeenCalledWith(
+      "focus-running",
+      expect.any(Object),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Edit slot" }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByRole("dialog", { name: "Focus check-in" })).toHaveTextContent("focus_checkin");
+    expect(
+      await screen.findByRole("dialog", { name: "Focus check-in" }),
+    ).toHaveTextContent("focus_checkin");
   });
 
   it("closing finished details or its check-in does not remove the completed block", async () => {
@@ -355,12 +397,20 @@ describe("Planner", () => {
       notes: null,
       tasks: [],
     };
-    mocks.dayPlan.dayPlan?.scheduled_blocks.push({ ...completedFocus, status: "in_progress", ends_at: null });
-    mocks.finishFocus.mockImplementation((_id, options) => options.onSuccess(completedFocus));
+    mocks.dayPlan.dayPlan?.scheduled_blocks.push({
+      ...completedFocus,
+      status: "in_progress",
+      ends_at: null,
+    });
+    mocks.finishFocus.mockImplementation((_id, options) =>
+      options.onSuccess(completedFocus),
+    );
 
     renderPlanner();
     fireEvent.click(screen.getByRole("button", { name: "End focus" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Close slot editor" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Close slot editor" }),
+    );
 
     expect(mocks.deleteSlot).not.toHaveBeenCalled();
     expect(mocks.dayPlan.refetch).toHaveBeenCalled();
@@ -442,6 +492,58 @@ describe("Planner", () => {
       "Two clean blocks.",
     );
     expect(screen.getByTestId("day-plan-view")).toHaveTextContent("Work task");
+  });
+
+  it("has no batch day-close card anywhere on the Planner", () => {
+    renderPlanner("/planner?date=2026-05-28");
+
+    expect(screen.queryByTestId("day-close")).toBeNull();
+  });
+
+  it("opens the resolution sheet from a ?action=resolve deep link and clears the query", async () => {
+    renderPlanner("/planner?date=2026-05-28&slot_id=block-work&action=resolve");
+
+    expect(
+      await screen.findByRole("dialog", { name: "Work focus" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("search")).toHaveTextContent("?date=2026-05-28");
+    expect(screen.getByTestId("search")).not.toHaveTextContent("slot_id");
+    expect(screen.getByTestId("search")).not.toHaveTextContent("action");
+  });
+
+  it("refuses a deep link whose slot is not on the selected day", async () => {
+    renderPlanner("/planner?date=2026-05-28&slot_id=missing&action=resolve");
+
+    expect(
+      await screen.findByText("This slot is no longer available."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /Work focus/ })).toBeNull();
+  });
+
+  it("opens the resolution sheet for a task-block check-in deep link", async () => {
+    // #209 emits the same `action=resolve` link for task blocks; the handler
+    // must not care which check-in kind produced it.
+    mocks.dayPlan.dayPlan?.scheduled_blocks.push({
+      id: "block-task",
+      title: "Inbox zero",
+      starts_at: "2026-05-28T13:00:00",
+      ends_at: "2026-05-28T14:00:00",
+      block_type: "task",
+      source: "manual",
+      status: "planned",
+      life_area: "work",
+      effort_category: "admin",
+      notes: null,
+      tasks: [],
+    });
+
+    renderPlanner("/planner?date=2026-05-28&slot_id=block-task&action=resolve");
+
+    expect(
+      await screen.findByRole("dialog", { name: "Inbox zero" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("search")).toHaveTextContent("?date=2026-05-28");
+    expect(screen.getByTestId("search")).not.toHaveTextContent("action");
   });
 
   it("owns drag-and-drop in the Workspace and creates a slot on drop", async () => {

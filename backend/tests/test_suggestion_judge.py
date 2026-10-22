@@ -170,3 +170,94 @@ async def test_judge_deduplicates_repeated_new_indices():
 
     assert len(decisions) == 1
     assert decisions[0].match_id == "a"  # first one kept
+
+
+@pytest.mark.asyncio
+async def test_judge_accepts_matched_record_for_a_materialized_record():
+    from app.ai.suggestion_judge import SuggestionJudge
+
+    client = LiteLLMClient(model="test-model")
+    judge = SuggestionJudge(client)
+
+    new_items = [ExtractedItem(type="task", body_text="Call amma", parsed_data={}, confidence=0.9)]
+    response = json.dumps(
+        {
+            "decisions": [
+                {
+                    "new_index": 0,
+                    "match_id": None,
+                    "matched_record": {"kind": "task", "id": "t1"},
+                }
+            ]
+        }
+    )
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(response)):
+        decisions = await judge.judge(
+            existing=[],
+            new_items=new_items,
+            records=[{"kind": "task", "id": "t1", "summary": "Call amma — confirmed"}],
+        )
+
+    assert len(decisions) == 1
+    assert decisions[0].matched_record == {"kind": "task", "id": "t1"}
+    assert decisions[0].match_id is None
+
+
+@pytest.mark.asyncio
+async def test_judge_accepts_a_matched_active_task_and_keeps_merge_preference():
+    from app.ai.suggestion_judge import SuggestionJudge
+
+    client = LiteLLMClient(model="test-model")
+    judge = SuggestionJudge(client)
+
+    new_items = [ExtractedItem(type="task", body_text="Call amma", parsed_data={}, confidence=0.9)]
+    response = json.dumps(
+        {
+            "decisions": [
+                {
+                    "new_index": 0,
+                    "matched_record": {"kind": "task", "id": "t9"},
+                    "merge_preferred": "new",
+                }
+            ]
+        }
+    )
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(response)):
+        decisions = await judge.judge(
+            existing=[],
+            new_items=new_items,
+            active_tasks=[{"id": "t9", "title": "Call amma", "status": "confirmed"}],
+        )
+
+    assert decisions[0].matched_record == {"kind": "task", "id": "t9"}
+    assert decisions[0].merge_preferred == "new"
+
+
+@pytest.mark.asyncio
+async def test_judge_rejects_hallucinated_matched_record():
+    from app.ai.suggestion_judge import SuggestionJudge
+
+    client = LiteLLMClient(model="test-model")
+    judge = SuggestionJudge(client)
+
+    new_items = [ExtractedItem(type="task", body_text="Call amma", parsed_data={}, confidence=0.9)]
+    response = json.dumps(
+        {
+            "decisions": [
+                {
+                    "new_index": 0,
+                    "matched_record": {"kind": "task", "id": "zzz-fake"},
+                }
+            ]
+        }
+    )
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(response)):
+        decisions = await judge.judge(
+            existing=[],
+            new_items=new_items,
+            records=[{"kind": "task", "id": "t1", "summary": "Call amma — confirmed"}],
+        )
+
+    assert decisions[0].matched_record is None
+    assert decisions[0].match_id is None
+    assert decisions[0].merge_preferred is None

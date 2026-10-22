@@ -20,24 +20,33 @@ This module owns three things:
 ``coaching`` is a leaf: it may read and write planner/tasks through their
 services, and nothing imports it back (design record §12 I1). That is also why
 the day line is a coaching read rather than a field on ``planner.dayPlan``.
+
+#207 makes a move real: ``moved`` carries a destination and reschedules through
+the owning domain, and a disposition is scoped to the user-local day it belongs
+to. That is the "moment of truth" loop — the destination day sees an ordinary
+plan item, not a carried-over ghost, and a block the sweep guessed ``missed``
+can be written back to ``done`` when the user says so.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
-from typing import Literal
+from datetime import UTC, date, datetime, time
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import to_local, user_tz
+from app.core.time import today as user_today
 from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.reasons import Reason
 from app.domains.gcal.busy import BusyDayStatus
 from app.domains.gcal.service import read_busy_for_day
+from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner import service as planner_service
 from app.domains.planner.models import TimeBlock
 from app.domains.tasks import service as tasks_service
@@ -48,6 +57,14 @@ logger = logging.getLogger(__name__)
 RefType = Literal["time_block", "task"]
 
 REF_TYPES: tuple[str, ...] = ("time_block", "task")
+
+#: Recurrence scopes a moved recurring block accepts.
+MOVE_SCOPES: tuple[str, ...] = ("this", "following", "all")
+
+#: Check-in pushes cleared when an item is resolved. ``task_checkin`` lands with
+#: #209; cancelling a kind nobody schedules yet is a harmless no-op, and keeping
+#: the pair here means that sender needs no change to this module.
+CHECKIN_NOTIFICATION_KINDS: tuple[str, ...] = ("focus_checkin", "task_checkin")
 #: The three terminal outcomes the day loop offers. "Missed" is not one of them:
 #: it is the planner's guess about a block, never a resolution (§12 I10).
 DISPOSITION_STATUSES: tuple[str, ...] = ("done", "moved", "dropped")
@@ -146,9 +163,14 @@ async def _scheduled_tasks(db: AsyncSession, user_id: str, day: date) -> list[Ta
 
 
 async def _dispositions_by_ref(
-    db: AsyncSession, user_id: str, refs: dict[str, set[str]]
+    db: AsyncSession, user_id: str, day: date, refs: dict[str, set[str]]
 ) -> dict[tuple[str, str], CoachingDisposition]:
-    """Load this user's dispositions for the given refs, keyed by identity."""
+    """Load this user's dispositions for the given refs **on this day**.
+
+    Day-scoping is the whole point (#207): a block moved from Monday to Tuesday
+    keeps Monday's disposition, so it does not resolve Tuesday's plan item. The
+    destination day has to ask again.
+    """
     clauses = [
         and_(CoachingDisposition.ref_type == ref_type, CoachingDisposition.ref_id.in_(ids))
         for ref_type, ids in refs.items()
@@ -157,7 +179,11 @@ async def _dispositions_by_ref(
     if not clauses:
         return {}
     result = await db.execute(
-        select(CoachingDisposition).where(CoachingDisposition.user_id == user_id, or_(*clauses))
+        select(CoachingDisposition).where(
+            CoachingDisposition.user_id == user_id,
+            CoachingDisposition.resolution_day == day,
+            or_(*clauses),
+        )
     )
     return {(row.ref_type, row.ref_id): row for row in result.scalars().all()}
 
@@ -167,7 +193,8 @@ async def list_day_items(db: AsyncSession, user_id: str, day: date) -> list[DayI
 
     Blocks come from the planner's own day read (so the local-day boundary is
     the ADR-0008 clock's) and tasks from their ``scheduled_date``. Each is
-    attached to its disposition if one exists; nothing here writes.
+    attached to its disposition when one exists **for this day**; nothing here
+    writes.
     """
     items: list[DayItem] = []
     for block in await planner_service.list_slots_for_day(db, user_id, day):
@@ -195,7 +222,7 @@ async def list_day_items(db: AsyncSession, user_id: str, day: date) -> list[DayI
     refs: dict[str, set[str]] = {ref_type: set() for ref_type in REF_TYPES}
     for item in items:
         refs[item.ref_type].add(item.ref_id)
-    dispositions = await _dispositions_by_ref(db, user_id, refs)
+    dispositions = await _dispositions_by_ref(db, user_id, day, refs)
     return [
         replace(item, disposition=dispositions.get((item.ref_type, item.ref_id))) for item in items
     ]
@@ -302,22 +329,41 @@ async def plan_vs_actual(db: AsyncSession, user_id: str, day: date) -> PlanVsAct
 
 # --- writes ------------------------------------------------------------------
 
+Destination = dict[str, Any]
+
 
 def _validate_reason(reason: str | Reason | None, status: str) -> str | None:
-    """The reason for one outcome: required unless the outcome is ``done``.
+    """The reason for one outcome: required for ``dropped`` only (#207).
 
-    Ruling 1 makes ``done`` the only reason-free outcome, so a completed item is
-    one tap and a moved/dropped item must say why. Requiring a reason for
-    ``done`` would make the honest one-tap confirmation impossible.
+    ``done`` is one tap and ``moved`` is optional — the destination says where it
+    went, and pressing a reason on every move would make the honest path slower
+    than the dishonest one. A ``drop`` still has to say why: the reason is what
+    selects the intervention (§5.11).
     """
     if reason is None or (isinstance(reason, str) and not reason.strip()):
-        if status == "done":
-            return None
-        raise ValueError("A disposition needs one of the eight coaching reasons.")
+        if status == "dropped":
+            raise ValueError("Dropping an item needs one of the eight coaching reasons.")
+        return None
     try:
         return Reason(reason).value
     except ValueError as exc:
         raise ValueError(f"Unknown coaching reason: {reason!r}") from exc
+
+
+async def infer_ref_type(db: AsyncSession, user_id: str, ref_id: str) -> str:
+    """Name the item's own type when the caller only sent an id.
+
+    The web resolution sheet knows its context, but the phone sends the item it
+    was handed, so the item itself is the authority. A block and a task share no
+    ids, so the first owner-scoped match wins.
+    """
+    for ref_type, model in (("time_block", TimeBlock), ("task", Task)):
+        found = await db.scalar(
+            select(model.id).where(model.user_id == user_id, model.id == ref_id)
+        )
+        if found is not None:
+            return ref_type
+    raise ValueError(f"No block or task '{ref_id}' was found.")
 
 
 async def _load_ref(db: AsyncSession, user_id: str, ref_type: str, ref_id: str) -> TimeBlock | Task:
@@ -366,6 +412,171 @@ async def _get_disposition(
     return result.scalar_one_or_none()
 
 
+# --- the destination ---------------------------------------------------------
+
+
+def _destination_datetime(value: Any, field: str) -> datetime:
+    """Read a destination instant; an offset-free value is local wall clock."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError(f"A moved block's {field} must be an ISO datetime.") from exc
+    raise ValueError(f"A moved block needs a {field}.")
+
+
+def _destination_date(value: Any) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("A moved task's scheduled_date must be YYYY-MM-DD.") from exc
+    raise ValueError("A moved task needs a scheduled_date, or backlog=true.")
+
+
+def _destination_time(value: Any) -> time | None:
+    if value is None:
+        return None
+    if isinstance(value, time):
+        return value.replace(second=0, microsecond=0)
+    if isinstance(value, str) and value.strip():
+        try:
+            return time.fromisoformat(value.strip()).replace(second=0, microsecond=0)
+        except ValueError as exc:
+            raise ValueError("A moved task's scheduled_time must be HH:MM.") from exc
+    raise ValueError("A moved task's scheduled_time must be HH:MM or null.")
+
+
+def _local_wall(value: datetime, tz: ZoneInfo) -> datetime:
+    """The same convention as ``SlotUpdateRequest``: naive input is local time."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=tz)
+    return value.astimezone(tz)
+
+
+def _wall_iso(value: datetime) -> str:
+    """Offset-free local wall-clock ISO, the shape stored in ``destination``."""
+    return value.replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+async def _prepare_destination(
+    db: AsyncSession,
+    user_id: str,
+    ref_type: str,
+    destination: Destination | None,
+    status: str,
+) -> Destination | None:
+    """Validate the destination and return its storable form.
+
+    A destination only belongs to a move. For a block it carries the local
+    wall-clock start/end and the recurrence scope; for a task it carries the
+    scheduled date/time or the backlog flag. Validation failures are
+    ``ValueError`` and therefore HTTP 400 at every surface.
+    """
+    if destination is None:
+        return None
+    if status != "moved":
+        raise ValueError("Only a moved item takes a destination.")
+
+    if ref_type == "time_block":
+        tz = await user_tz(db, user_id)
+        start = _local_wall(_destination_datetime(destination.get("starts_at"), "starts_at"), tz)
+        end = _local_wall(_destination_datetime(destination.get("ends_at"), "ends_at"), tz)
+        if end <= start:
+            raise ValueError("A moved block must end after it starts.")
+        scope = destination.get("scope")
+        if scope is not None and scope not in MOVE_SCOPES:
+            raise ValueError("A move scope must be 'this', 'following' or 'all'.")
+        return {
+            "ref_type": "time_block",
+            "starts_at": _wall_iso(start),
+            "ends_at": _wall_iso(end),
+            "scope": scope,
+        }
+
+    if bool(destination.get("backlog")):
+        return {"ref_type": "task", "scheduled_date": None, "scheduled_time": None, "backlog": True}
+    scheduled_day = _destination_date(destination.get("scheduled_date"))
+    scheduled_time = _destination_time(destination.get("scheduled_time"))
+    return {
+        "ref_type": "task",
+        "scheduled_date": scheduled_day.isoformat(),
+        "scheduled_time": scheduled_time.strftime("%H:%M") if scheduled_time else None,
+        "backlog": False,
+    }
+
+
+# --- applying the outcome through the owning domain --------------------------
+
+
+async def _reopen_if_guessed(db: AsyncSession, user_id: str, block: TimeBlock) -> None:
+    """A moved block is plan again, not the sweep's ``missed`` guess.
+
+    The planner's series paths delete/re-materialize *planned* occurrences, so a
+    missed block has to become planned before the move is routed; otherwise a
+    scope edit would leave a stale missed row beside the new occurrence.
+    """
+    if block.status not in ("missed", "cancelled"):
+        return
+    block.status = "planned"
+    block.cancellation_reason = None
+    await db.flush()
+    await planner_service.sync_slot_notifications(db, block)
+
+
+async def _move_block(
+    db: AsyncSession, user_id: str, block: TimeBlock, destination: Destination
+) -> None:
+    """Reschedule a block through the planner's existing local-day discipline."""
+    tz = await user_tz(db, user_id)
+    start = _local_wall(_destination_datetime(destination.get("starts_at"), "starts_at"), tz)
+    end = _local_wall(_destination_datetime(destination.get("ends_at"), "ends_at"), tz)
+    scope = destination.get("scope")
+    occurrence_date = to_local(block.starts_at, tz).date()
+    await _reopen_if_guessed(db, user_id, block)
+
+    data = {"starts_at": start.astimezone(UTC), "ends_at": end.astimezone(UTC)}
+    if block.series_id is None:
+        if scope in ("following", "all"):
+            raise ValueError("This slot isn't part of a repeating series.")
+        updated = await planner_service.update_slot(db, user_id, block, data)
+    else:
+        updated = await planner_service.update_occurrence_with_scope(
+            db,
+            user_id,
+            block,
+            data=data,
+            recurrence=None,
+            scope=scope or "this",
+            clear_recurrence=False,
+            occurrence_date=occurrence_date,
+        )
+    write_effect(EffectResource.day_plan, to_local(updated.starts_at, tz).date().isoformat())
+
+
+async def _move_task(db: AsyncSession, task: Task, destination: Destination) -> None:
+    """Schedule the task on its destination day, or return it to the backlog."""
+    if bool(destination.get("backlog")):
+        await tasks_service.defer_task(db, task, new_date=None)
+        return
+    scheduled_day = _destination_date(destination.get("scheduled_date"))
+    scheduled_time = _destination_time(destination.get("scheduled_time"))
+    await tasks_service.schedule_task(db, task, scheduled_day, scheduled_time)
+    write_effect(EffectResource.day_plan, scheduled_day.isoformat())
+
+
+async def _cancel_checkins(db: AsyncSession, user_id: str, ref_id: str) -> None:
+    """Clear a pending end-of-item check-in once the item is resolved (#209)."""
+    for kind in CHECKIN_NOTIFICATION_KINDS:
+        await cancel_by_ref(db, user_id, kind, ref_id)
+
+
 async def _apply_outcome(
     db: AsyncSession,
     user_id: str,
@@ -373,8 +584,9 @@ async def _apply_outcome(
     ref_type: str,
     ref: TimeBlock | Task,
     status: str,
-    reason: str,
+    reason: str | None,
     note: str | None,
+    destination: Destination | None,
 ) -> None:
     """Make the stated outcome true through the owning domain's own service.
 
@@ -390,54 +602,135 @@ async def _apply_outcome(
                 await planner_service.complete_slot(db, user_id, ref)
             elif ref.status == "in_progress" and ref.block_type == "focus":
                 await planner_service.finish_focus_session(db, user_id, ref)
-            # A `missed` block stays missed: the sweep's history is not rewritten.
-        elif ref.status == "planned":
-            await planner_service.cancel_slot(db, user_id, ref, reason=note or reason)
+            elif ref.status == "missed":
+                # The user's answer beats the sweep's guess (#207).
+                await planner_service.mark_missed_session_done(db, user_id, ref)
+        elif status == "dropped":
+            if ref.status in ("planned", "in_progress"):
+                await planner_service.cancel_slot(db, user_id, ref, reason=note or reason)
+            # A missed block is already off the plan; the disposition is the record.
+        elif destination is None:
+            # Android's check-back path still sends `moved` with nowhere to go.
+            logger.warning(
+                "Deprecated moved disposition without a destination user=%s ref=time_block/%s; "
+                "the item is recorded but not rescheduled.",
+                user_id,
+                ref.id,
+            )
+        else:
+            await _move_block(db, user_id, ref, destination)
     else:
         assert isinstance(ref, Task)
-        if status == "done" and ref.status != "done":
-            await tasks_service.complete_task(db, ref)
-        # moved/dropped: tasks have no reason-bearing state of their own today, so
-        # the disposition row is the record and the task is left as it stands.
+        if status == "done":
+            if ref.status != "done":
+                await tasks_service.complete_task(db, ref)
+        elif status == "dropped":
+            if ref.status != "skipped":
+                await tasks_service.skip_task(db, ref, reason=note or reason)
+        elif destination is None:
+            logger.warning(
+                "Deprecated moved disposition without a destination user=%s ref=task/%s; "
+                "the item is recorded but not rescheduled.",
+                user_id,
+                ref.id,
+            )
+        else:
+            await _move_task(db, ref, destination)
+    await _cancel_checkins(db, user_id, ref.id)
+
+
+async def _resolution_day_for(
+    db: AsyncSession, user_id: str, ref_type: str, ref: TimeBlock | Task, day: date | None
+) -> date:
+    """The day the outcome belongs to, resolved **before** a move is applied.
+
+    A caller that names the day wins. Otherwise the item's own local day is the
+    day the outcome belongs to: for a task that is its ``scheduled_date``; for a
+    block it is the local date of its start. A task with no scheduled date (a
+    backlog item resolved by id) falls back to the user's today.
+    """
+    if day is not None:
+        return day
+    if ref_type == "time_block":
+        assert isinstance(ref, TimeBlock)
+        return to_local(ref.starts_at, await user_tz(db, user_id)).date()
+    assert isinstance(ref, Task)
+    if ref.scheduled_date is not None:
+        return ref.scheduled_date
+    return await user_today(db, user_id)
+
+
+def _same_outcome(
+    existing: CoachingDisposition,
+    *,
+    status: str,
+    reason: str | None,
+    note: str | None,
+    destination: Destination | None,
+) -> bool:
+    """Whether re-asking would change nothing (the loop is idempotent)."""
+    return (
+        existing.status == status
+        and existing.reason == reason
+        and existing.note == note
+        and existing.destination == destination
+    )
 
 
 async def set_disposition(
     db: AsyncSession,
     user_id: str,
     *,
-    ref_type: RefType | str,
+    ref_type: RefType | str | None = None,
     ref_id: str,
     status: str,
     reason: str | Reason | None,
     note: str | None = None,
     day: date | None = None,
+    destination: Destination | None = None,
 ) -> CoachingDisposition:
     """Resolve one day item with an outcome and a reason; one row per item.
 
     ``day`` is optional: the capabilities resolve items by id from any day's
     review, while a surface that is showing a specific day passes it so an item
-    from another day cannot be resolved by mistake. Writes declare the
-    ``coaching`` effect and, when the day is known, ``dayPlan:<day>``.
+    from another day cannot be resolved by mistake. ``ref_type`` may be omitted
+    when the item's own type is enough to tell (the web sheet knows it; the phone
+    sends only the id).
+
+    A ``moved`` item that carries a ``destination`` is rescheduled through the
+    planner or tasks service; one without a destination is the deprecated
+    Android shape and is recorded without rescheduling. Writes declare the
+    ``coaching`` effect and ``dayPlan:<resolution_day>`` — the resolution's own
+    day, even when the caller did not pass one.
     """
+    if ref_type is None:
+        ref_type = await infer_ref_type(db, user_id, ref_id)
     if ref_type not in REF_TYPES:
         raise ValueError(f"Unknown disposition ref_type: {ref_type!r}")
     if status not in DISPOSITION_STATUSES:
         raise ValueError(f"Unknown disposition status: {status!r}")
     reason_value = _validate_reason(reason, status)
+    destination_value = await _prepare_destination(db, user_id, ref_type, destination, status)
 
     ref = await _load_ref(db, user_id, ref_type, ref_id)
-    if day is not None:
+    existing = await _get_disposition(db, user_id, ref_type, ref_id)
+    if existing is not None and _same_outcome(
+        existing,
+        status=status,
+        reason=reason_value,
+        note=note,
+        destination=destination_value,
+    ):
+        # Same outcome, same reason, same place: not chatty, not a second write.
+        return existing
+
+    # A move takes the item off the day it was on, so a follow-up edit on that
+    # same resolution day is still legitimate; any other day must match.
+    already_this_day = existing is not None and day is not None and existing.resolution_day == day
+    if day is not None and not already_this_day:
         await _assert_ref_on_day(db, user_id, ref_type, ref, day)
 
-    existing = await _get_disposition(db, user_id, ref_type, ref_id)
-    if (
-        existing is not None
-        and existing.status == status
-        and existing.reason == reason_value
-        and existing.note == note
-    ):
-        # Same outcome, same reason: the day loop is idempotent, not chatty.
-        return existing
+    resolution_day = await _resolution_day_for(db, user_id, ref_type, ref, day)
 
     resolved_at = datetime.now(UTC).replace(tzinfo=None)
     if existing is None:
@@ -447,6 +740,8 @@ async def set_disposition(
     existing.reason = reason_value
     existing.note = note
     existing.resolved_at = resolved_at
+    existing.resolution_day = resolution_day
+    existing.destination = destination_value
     await db.flush()
 
     await _apply_outcome(
@@ -457,28 +752,32 @@ async def set_disposition(
         status=status,
         reason=reason_value,
         note=note,
+        destination=destination_value,
     )
 
     write_effect(EffectResource.coaching)
-    if day is not None:
-        write_effect(EffectResource.day_plan, day.isoformat())
+    write_effect(EffectResource.day_plan, resolution_day.isoformat())
     logger.info(
-        "Disposition set user=%s ref=%s/%s status=%s reason=%s",
+        "Disposition set user=%s ref=%s/%s status=%s reason=%s day=%s",
         user_id,
         ref_type,
         ref_id,
         status,
         reason_value,
+        resolution_day.isoformat(),
     )
     return existing
 
 
 __all__ = [
+    "CHECKIN_NOTIFICATION_KINDS",
     "DISPOSITION_STATUSES",
+    "MOVE_SCOPES",
     "REF_TYPES",
     "DayItem",
     "PlanVsActual",
     "RefType",
+    "infer_ref_type",
     "list_day_items",
     "plan_vs_actual",
     "set_disposition",

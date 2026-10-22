@@ -21,8 +21,12 @@ A deterministic observation about the user's recorded behavior — a missed bloc
 _Avoid_: Alert, push, insight (reserve "insight" for `GET /api/tasks/insights`).
 
 **Disposition**:
-The user's stated ending for one item the day asked of them — `done`, `moved` or `dropped` — with one of the eight reasons whenever the ending is not `done`, and an optional note. One shared referenced row (`ref_type` = time block or task), because the same item can be ended twice for different reasons. The auto-miss sweep never writes one: a disposition is the user's statement, not the sweep's guess. Domain: `backend/app/domains/coaching/` (#182).
+The user's stated ending for one item the day asked of them — `done`, `moved` or `dropped` — with one of the eight reasons whenever the ending is not `done` and an optional one for a move, plus an optional note. One shared referenced row (`ref_type` = time block or task), because the same item can be ended twice for different reasons. The row is scoped to the local day the outcome belongs to (`resolution_day`), so a moved item is unresolved again on its destination day, and a Move records where it went (`destination`) and reschedules it. The auto-miss sweep never writes one: a disposition is the user's statement, not the sweep's guess. Domain: `backend/app/domains/coaching/` (#182, #207).
 _Avoid_: Resolution (that is the umbrella), status (that is the item's own state), outcome (fine in prose).
+
+**Check-in**:
+The one automatic end-of-slot prompt: a planned focus or task block that ends without a disposition gets a single push at `ends_at + 10 minutes`, and tapping it opens the resolution sheet for that item; dismissing writes nothing and the item stays unresolved. Done, cancelled, moved, dispositioned and in-progress blocks get none, all-day tasks get none, and it replaces the batch day close rather than asking about every item at once. Scheduling lives in `backend/app/domains/planner/service.py` (#209); the sheet is `frontend/src/components/ResolutionSheet.tsx` (#208).
+_Avoid_: Reminder (that is `task_reminder`/`slot_lead`), check-back (bell only), day close.
 
 **Check-back**:
 An overdue task surfaced as a bell item the day after its due date, which opens a user-initiated conversation when the user taps it and is never a push or a reply prefix. Opening is not consuming: the task resolves only through completion or a disposition, and two ignored check-backs silence it for 30 days. Domain: `backend/app/domains/suggestions/check_backs.py` (#183).
@@ -37,7 +41,7 @@ One quiet line of coach state composed by the server from the day's dispositions
 _Avoid_: Status bar, banner, ticker.
 
 **Weekly review**:
-The four-step weekly surface: the week's counts (never a score), one pattern with its sample size, exactly one change, and next week's behaviour (behaviour, anchor, bad-day minimum, if–then). It is resumable, has no milestone rung and no fifth step, and the behaviour is an ordinary slot series with a separate contract row. Domain: `backend/app/domains/coaching/review.py` (#188).
+The four-step weekly surface: the week's counts (never a score), one pattern with its sample size, exactly one change, and next week's behaviour (behaviour, anchor, bad-day minimum, if–then). It is resumable, has no milestone rung and no fifth step, and the behaviour is an ordinary slot series with a separate contract row. It is offered only at the weekly moment — beside the week's reflection, where the moment's week is the one under review — and a started review stays resumable on later days; a plain read never creates one. Domain: `backend/app/domains/coaching/review.py` (#188).
 _Avoid_: Retrospective, weekly report, WOOP wizard.
 
 **Coach Method**:

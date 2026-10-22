@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -51,6 +51,19 @@ class User(Base):
 
 class InputSource(Base):
     __tablename__ = "input_sources"
+    # Journal has one entry per day; other input-source types (fitness capture,
+    # generic inputs) may legitimately hold several rows per day, so the unique
+    # guarantee is partial to journal rows.
+    __table_args__ = (
+        Index(
+            "uq_input_sources_user_type_date",
+            "user_id",
+            "type",
+            "date",
+            unique=True,
+            sqlite_where=text("type = 'journal'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -58,6 +71,9 @@ class InputSource(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     date: Mapped[date] = mapped_column(Date, nullable=False)
     extraction_status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending")
+    # Snapshot of `content` as it was when extraction last succeeded. Staleness is a
+    # comparison against this, so editing back to the extracted text recovers "extracted".
+    extracted_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     metadata_: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

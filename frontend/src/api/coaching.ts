@@ -2,7 +2,6 @@ import type {
   CoachingReason,
   DailyDigest,
   DayLine,
-  DayReview,
   DeviceToday,
   DispositionOutcome,
   DispositionRefType,
@@ -26,18 +25,11 @@ async function getOrNull<T>(path: string, params?: object): Promise<T | null> {
 }
 
 export async function getDayLine(date?: string): Promise<DayLine | null> {
-  return getOrNull<DayLine>(
-    "/coaching/day-line",
-    date ? { date } : undefined,
-  );
+  return getOrNull<DayLine>("/coaching/day-line", date ? { date } : undefined);
 }
 
 export async function getDeviceToday(): Promise<DeviceToday | null> {
   return getOrNull<DeviceToday>("/coaching/device/today");
-}
-
-export async function getDayReview(date?: string): Promise<DayReview | null> {
-  return getOrNull<DayReview>("/coaching/day", date ? { date } : undefined);
 }
 
 export async function getPlanVsActual(
@@ -49,6 +41,24 @@ export async function getPlanVsActual(
   );
 }
 
+/** Where a move sends the item (#207). */
+export type MoveDestinationScope = "this" | "following" | "all";
+
+/**
+ * The structured destination of a move. A block sends offset-free local
+ * `starts_at`/`ends_at` and its recurrence scope; a task sends its
+ * `scheduled_date`/`scheduled_time`, or `backlog: true`. Only the fields the
+ * item's own type reads are sent.
+ */
+export interface MoveDestinationInput {
+  starts_at?: string;
+  ends_at?: string;
+  scope?: MoveDestinationScope;
+  scheduled_date?: string;
+  scheduled_time?: string | null;
+  backlog?: boolean;
+}
+
 export interface DispositionInput {
   ref_type: DispositionRefType;
   ref_id: string;
@@ -57,12 +67,19 @@ export interface DispositionInput {
   note?: string;
   /** Makes a retry safe: the server dedupes on it. */
   client_action_id?: string;
+  /** Where the item went; required by the web for a move. */
+  destination?: MoveDestinationInput;
+  /** The user-local day the outcome belongs to (#207). */
+  day?: string;
 }
 
 export async function createDisposition(
   input: DispositionInput,
 ): Promise<DispositionResult> {
-  const res = await api.post<DispositionResult>("/coaching/dispositions", input);
+  const res = await api.post<DispositionResult>(
+    "/coaching/dispositions",
+    input,
+  );
   return res.data;
 }
 

@@ -223,8 +223,8 @@ function registerDefaultViewComponents(): void {
       },
     },
   });
-  // Read-only on purpose: a disposition is written through the day-close
-  // surface, where the reason picker lives (#182). The Pane shows the honest
+  // Read-only on purpose: a disposition is written through the resolution
+  // sheet, where the reason picker lives (#208). The Pane shows the honest
   // numbers and never offers an action it cannot carry a reason for.
   registerViewComponent<PlanVsActualPayload>({
     id: "coaching.planVsActual",

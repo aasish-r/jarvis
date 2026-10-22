@@ -4,7 +4,6 @@ import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
 import { ConversationSpineProvider } from "./ConversationSpine";
 import { PanelSet } from "./PanelSet";
-import { SessionResolutionStarter } from "./SessionResolutionStarter";
 import { TopNav } from "./TopNav";
 import { useConversationSpine } from "./useConversationSpine";
 
@@ -54,7 +53,6 @@ export function AppShell({ userName, onLogout }: Props) {
         onToggleRail={toggleConversation}
       />
       <ConversationSpineProvider>
-        <SessionResolutionStarter />
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <aside
             className={`${conversationCollapsed ? "hidden md:flex md:w-14" : "flex md:w-[min(42%,440px)]"} min-h-0 shrink-0 border-b border-border-subtle bg-bg-card transition-[width] md:border-b-0 md:border-r`}

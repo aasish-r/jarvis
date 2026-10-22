@@ -129,8 +129,7 @@ async def test_day_line_hides_entirely_at_zero(db, sample_user):
 
 async def test_day_line_counts_a_drop(db, sample_user):
     # A dropped block leaves the planner's day list when it is cancelled, so the
-    # count comes from the disposition's resolved_at — which the service stamps
-    # with the real clock. Read the user's actual local day for this one.
+    # count comes from its disposition's resolution_day.
     today = await user_today(db, sample_user.id)
     block = _block(sample_user.id, day=today)
     db.add(block)
@@ -148,6 +147,34 @@ async def test_day_line_counts_a_drop(db, sample_user):
 
     assert line is not None
     assert line.text == "1 dropped"
+
+
+async def test_a_real_move_counts_moved_on_the_source_day(db, sample_user):
+    """The move belongs to the day it was made on; the destination day is plan."""
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+    tomorrow = TODAY + timedelta(days=1)
+
+    await dispositions.set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination={
+            "starts_at": _local(tomorrow, 11),
+            "ends_at": _local(tomorrow, 11, 45),
+        },
+    )
+
+    source = await day_line(db, sample_user.id, today=TODAY)
+    assert source is not None
+    assert source.text == "1 moved"
+    # The destination day has ordinary unresolved plan, not a moved count.
+    assert await day_line(db, sample_user.id, today=tomorrow) is None
 
 
 async def test_day_line_never_asks_a_question_or_raises_a_signal(db, sample_user):

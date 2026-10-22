@@ -6,9 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
 import type { TimeBlockOut } from "../../types/planner";
 
-function makeBlock(
-  overrides: Partial<TimeBlockOut> = {},
-): TimeBlockOut {
+function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
   return {
     id: "slot-1",
     title: "Morning focus",
@@ -252,5 +250,63 @@ describe("SlotEditor", () => {
         "Linked tasks include both work and personal. This block is marked Personal.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("offers Resolve for a block that has ended and is unresolved", () => {
+    const onResolve = vi.fn();
+    const block = makeBlock({ status: "missed" });
+
+    render(
+      <SlotEditor
+        block={block}
+        anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
+        tasks={[]}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onResolve={onResolve}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+
+    expect(onResolve).toHaveBeenCalledWith(block);
+  });
+
+  it("hides Resolve for a done block and for one that has not ended", () => {
+    render(
+      <SlotEditor
+        block={makeBlock({ status: "done" })}
+        anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
+        tasks={[]}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onResolve={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
+  });
+
+  it("hides Resolve for a block that has not ended yet", () => {
+    render(
+      <SlotEditor
+        block={makeBlock({
+          status: "planned",
+          starts_at: "2099-01-01T09:00:00",
+          ends_at: "2099-01-01T10:00:00",
+        })}
+        anchorRect={{ top: 10, left: 10, width: 260 }}
+        goals={[]}
+        tasks={[]}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onResolve={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
   });
 });
