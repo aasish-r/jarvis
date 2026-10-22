@@ -3,7 +3,11 @@ import { useConversation } from "../hooks/useConversation";
 import { ViewActionsProvider } from "../viewComponents";
 import { ConversationSpineContext } from "./useConversationSpine";
 
-export function ConversationSpineProvider({ children }: { children: ReactNode }) {
+export function ConversationSpineProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const conversation = useConversation();
 
   return (

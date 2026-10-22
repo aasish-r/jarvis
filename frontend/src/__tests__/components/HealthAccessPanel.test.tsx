@@ -1,12 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { inviteMock, listAccessMock, revokeMock, updateMock } = vi.hoisted(() => ({
-  inviteMock: vi.fn(),
-  listAccessMock: vi.fn(),
-  revokeMock: vi.fn(),
-  updateMock: vi.fn(),
-}));
+const { inviteMock, listAccessMock, revokeMock, updateMock } = vi.hoisted(
+  () => ({
+    inviteMock: vi.fn(),
+    listAccessMock: vi.fn(),
+    revokeMock: vi.fn(),
+    updateMock: vi.fn(),
+  }),
+);
 
 vi.mock("../../api/health", () => ({
   inviteHealthAccess: inviteMock,
@@ -58,7 +60,11 @@ describe("HealthAccessPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Invite" }));
 
     expect(await screen.findByText("Invitation sent")).toBeVisible();
-    expect(inviteMock).toHaveBeenCalledWith("aram@example.com", "contributor", "none");
+    expect(inviteMock).toHaveBeenCalledWith(
+      "aram@example.com",
+      "contributor",
+      "none",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Revoke Maya" }));
     expect(revokeMock).toHaveBeenCalledWith("grant-1");
   });
@@ -66,13 +72,19 @@ describe("HealthAccessPanel", () => {
   it("updates period access without changing health access", async () => {
     render(<HealthAccessPanel />);
     await screen.findByText("Maya");
-    fireEvent.change(screen.getByLabelText("Period access for Maya"), { target: { value: "viewer" } });
+    fireEvent.change(screen.getByLabelText("Period access for Maya"), {
+      target: { value: "viewer" },
+    });
     expect(updateMock).toHaveBeenCalledWith("grant-1", "viewer", "viewer");
   });
 
   it("disables both grant role selects until the update refreshes", async () => {
     let resolveUpdate!: () => void;
-    updateMock.mockReturnValueOnce(new Promise<void>((resolve) => { resolveUpdate = resolve; }));
+    updateMock.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveUpdate = resolve;
+      }),
+    );
     render(<HealthAccessPanel />);
     await screen.findByText("Maya");
 
@@ -89,38 +101,67 @@ describe("HealthAccessPanel", () => {
   it("locks only the grant being updated", async () => {
     listAccessMock.mockResolvedValue([
       {
-        id: "grant-1", owner_user_id: "self-1", member_user_id: "member-1", member_name: "Maya",
-        role: "viewer", period_role: "none", status: "active", invited_at: "2026-09-01T00:00:00Z",
-        accepted_at: "2026-09-01T00:00:00Z", revoked_at: null,
+        id: "grant-1",
+        owner_user_id: "self-1",
+        member_user_id: "member-1",
+        member_name: "Maya",
+        role: "viewer",
+        period_role: "none",
+        status: "active",
+        invited_at: "2026-09-01T00:00:00Z",
+        accepted_at: "2026-09-01T00:00:00Z",
+        revoked_at: null,
       },
       {
-        id: "grant-2", owner_user_id: "self-1", member_user_id: "member-2", member_name: "Nina",
-        role: "viewer", period_role: "none", status: "active", invited_at: "2026-09-01T00:00:00Z",
-        accepted_at: "2026-09-01T00:00:00Z", revoked_at: null,
+        id: "grant-2",
+        owner_user_id: "self-1",
+        member_user_id: "member-2",
+        member_name: "Nina",
+        role: "viewer",
+        period_role: "none",
+        status: "active",
+        invited_at: "2026-09-01T00:00:00Z",
+        accepted_at: "2026-09-01T00:00:00Z",
+        revoked_at: null,
       },
     ]);
     const resolvers = new Map<string, () => void>();
-    updateMock.mockImplementation((id: string) => new Promise<void>((resolve) => { resolvers.set(id, resolve); }));
+    updateMock.mockImplementation(
+      (id: string) =>
+        new Promise<void>((resolve) => {
+          resolvers.set(id, resolve);
+        }),
+    );
     render(<HealthAccessPanel />);
     await screen.findByText("Nina");
 
-    fireEvent.change(screen.getByLabelText("Period access for Maya"), { target: { value: "viewer" } });
-    fireEvent.change(screen.getByLabelText("Period access for Nina"), { target: { value: "viewer" } });
+    fireEvent.change(screen.getByLabelText("Period access for Maya"), {
+      target: { value: "viewer" },
+    });
+    fireEvent.change(screen.getByLabelText("Period access for Nina"), {
+      target: { value: "viewer" },
+    });
     expect(screen.getByLabelText("Access for Maya")).toBeDisabled();
     expect(screen.getByLabelText("Period access for Maya")).toBeDisabled();
     expect(screen.getByLabelText("Access for Nina")).toBeDisabled();
     expect(screen.getByLabelText("Period access for Nina")).toBeDisabled();
 
     resolvers.get("grant-1")?.();
-    await vi.waitFor(() => expect(screen.getByLabelText("Access for Maya")).not.toBeDisabled());
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Access for Maya")).not.toBeDisabled(),
+    );
     expect(screen.getByLabelText("Access for Nina")).toBeDisabled();
     resolvers.get("grant-2")?.();
-    await vi.waitFor(() => expect(screen.getByLabelText("Access for Nina")).not.toBeDisabled());
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Access for Nina")).not.toBeDisabled(),
+    );
   });
 
   it("does not show owner controls to collaborators", () => {
     render(<HealthAccessPanel isOwner={false} />);
 
-    expect(screen.queryByRole("button", { name: "Invite" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Invite" }),
+    ).not.toBeInTheDocument();
   });
 });

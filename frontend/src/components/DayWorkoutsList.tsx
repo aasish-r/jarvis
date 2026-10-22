@@ -52,17 +52,29 @@ export function DayWorkoutsList({
                 ) : (
                   <div className="flex justify-between items-baseline px-3 py-2 text-sm">
                     <span className="text-text-primary capitalize">
-                      {label}{imported && <span className="ml-2 text-xs normal-case text-text-muted">{w.source_label ?? "Health Connect"}</span>}
+                      {label}
+                      {imported && (
+                        <span className="ml-2 text-xs normal-case text-text-muted">
+                          {w.source_label ?? "Health Connect"}
+                        </span>
+                      )}
                     </span>
                     <span className="flex items-center gap-3">
-                      <span className="text-text-muted">{w.started_at ? `${new Date(w.started_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · ` : ""}{summary || "—"}</span>
-                      {!imported && <button
-                        type="button"
-                        onClick={() => setEditingId(w.id)}
-                        className="text-xs text-text-muted hover:text-text-primary"
-                      >
-                        Edit
-                      </button>}
+                      <span className="text-text-muted">
+                        {w.started_at
+                          ? `${new Date(w.started_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · `
+                          : ""}
+                        {summary || "—"}
+                      </span>
+                      {!imported && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(w.id)}
+                          className="text-xs text-text-muted hover:text-text-primary"
+                        >
+                          Edit
+                        </button>
+                      )}
                       {!imported && <DeleteWorkoutButton workoutId={w.id} />}
                     </span>
                   </div>

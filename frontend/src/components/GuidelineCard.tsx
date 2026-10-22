@@ -60,7 +60,11 @@ export function GuidelineCard({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <DowChipPicker mask={guideline.dow_mask} onChange={() => {}} size="sm" />
+          <DowChipPicker
+            mask={guideline.dow_mask}
+            onChange={() => {}}
+            size="sm"
+          />
           <button
             type="button"
             aria-pressed={guideline.is_hard}

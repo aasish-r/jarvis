@@ -34,7 +34,9 @@ function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
 
 describe("TaskCard comment count chip", () => {
   it("shows its task reference", () => {
-    render(<TaskCard task={makeTask()} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />);
+    render(
+      <TaskCard task={makeTask()} onUpdate={vi.fn()} onOpenDetail={vi.fn()} />,
+    );
     expect(screen.getByText("#1000")).toBeInTheDocument();
   });
 

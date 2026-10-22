@@ -9,9 +9,7 @@ import {
 } from "../../lib/plannerSlots";
 import type { TaskSummaryOut } from "../../types/planner";
 
-function makeTask(
-  overrides: Partial<TaskSummaryOut> = {},
-): TaskSummaryOut {
+function makeTask(overrides: Partial<TaskSummaryOut> = {}): TaskSummaryOut {
   return {
     id: "task-1",
     title: "Write launch notes",

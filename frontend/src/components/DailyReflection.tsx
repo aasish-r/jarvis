@@ -1,7 +1,11 @@
 import type { DailyReflection as DailyReflectionData } from "../types/journal";
 import { SectionLabel, Text } from "../ui";
 
-export function DailyReflection({ reflection }: { reflection: DailyReflectionData }) {
+export function DailyReflection({
+  reflection,
+}: {
+  reflection: DailyReflectionData;
+}) {
   return (
     <section className="border-t border-border-default mt-7 pt-6">
       <SectionLabel as="p">Your day</SectionLabel>

@@ -52,7 +52,9 @@ describe("DailyDigest", () => {
     expect(
       screen.getByText("5 of the last 8 misses said work got heavy."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Carried over from 2026-10-19/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Carried over from 2026-10-19/),
+    ).toBeInTheDocument();
   });
 
   it("answers Done in one tap without a reason", () => {
@@ -67,7 +69,9 @@ describe("DailyDigest", () => {
   it("asks for a reason before Moved or Dropped", async () => {
     render(<DailyDigest date="2026-10-20" />);
     fireEvent.click(screen.getAllByRole("button", { name: "Moved" })[0]);
-    fireEvent.click(await screen.findByRole("radio", { name: /Things changed/ }));
+    fireEvent.click(
+      await screen.findByRole("radio", { name: /Things changed/ }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(mutateMock).toHaveBeenCalledWith(

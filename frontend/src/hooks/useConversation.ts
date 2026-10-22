@@ -45,8 +45,12 @@ export function useConversation() {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [livePanelSet, setLivePanelSet] = useState<ViewReference[] | null>(null);
-  const [liveConfirmations, setLiveConfirmations] = useState<ViewReference[]>([]);
+  const [livePanelSet, setLivePanelSet] = useState<ViewReference[] | null>(
+    null,
+  );
+  const [liveConfirmations, setLiveConfirmations] = useState<ViewReference[]>(
+    [],
+  );
 
   // Reload rebuilds the Panel Set from the most recent assistant turn that
   // rendered views — every view it emitted, in order, not just the last one.
@@ -67,8 +71,7 @@ export function useConversation() {
   const panelSet = livePanelSet ?? persistedPanelSet;
 
   const refreshConversation = useCallback(
-    () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.conversation() }),
+    () => queryClient.invalidateQueries({ queryKey: queryKeys.conversation() }),
     [queryClient],
   );
 

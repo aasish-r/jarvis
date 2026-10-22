@@ -11,7 +11,14 @@ interface Props {
   testId?: string;
 }
 
-export function Drawer({ open, onClose, title, children, className, testId }: Props) {
+export function Drawer({
+  open,
+  onClose,
+  title,
+  children,
+  className,
+  testId,
+}: Props) {
   if (!open) return null;
 
   return (

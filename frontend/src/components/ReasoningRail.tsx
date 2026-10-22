@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import type { GuidelineProgress, PlannerDigitalWellbeing, ProposedDayPlan, TaskSummaryOut } from "../types/planner";
+import type {
+  GuidelineProgress,
+  PlannerDigitalWellbeing,
+  ProposedDayPlan,
+  TaskSummaryOut,
+} from "../types/planner";
 import { DigitalWellbeingRailCard } from "./DigitalWellbeingRailCard";
 import { GuidelinesProgress } from "./GuidelinesProgress";
 import { PlanMyDayButton } from "./PlanMyDayButton";
@@ -31,7 +36,10 @@ interface Props {
   /** Whether a proposal exists */
   hasProposal?: boolean;
   softWarnings?: Array<{ guideline_id: string; detail: string }>;
-  question?: { prompt: string; choices: Array<{ id: string; label: string }> } | null;
+  question?: {
+    prompt: string;
+    choices: Array<{ id: string; label: string }>;
+  } | null;
   onAnswerQuestion?: (answer: string) => void;
   /**
    * The composed `planner.dayPlan` View Component. When provided (the Planner
@@ -81,9 +89,22 @@ export function ReasoningRail({
         )}
         {question ? (
           <div className="rounded-md border border-accent-gold-pale bg-accent-gold/5 p-3">
-            <div className="text-tiny uppercase tracking-wider text-accent-gold">Jarvis needs your call</div>
+            <div className="text-tiny uppercase tracking-wider text-accent-gold">
+              Jarvis needs your call
+            </div>
             <p className="mt-2 text-xs text-text-primary">{question.prompt}</p>
-            <div className="mt-3 space-y-2">{question.choices.map((choice) => <button key={choice.id} type="button" onClick={() => onAnswerQuestion?.(choice.id)} className="w-full rounded border border-border-default px-2 py-2 text-left text-xs text-text-primary hover:bg-bg-page">{choice.label}</button>)}</div>
+            <div className="mt-3 space-y-2">
+              {question.choices.map((choice) => (
+                <button
+                  key={choice.id}
+                  type="button"
+                  onClick={() => onAnswerQuestion?.(choice.id)}
+                  className="w-full rounded border border-border-default px-2 py-2 text-left text-xs text-text-primary hover:bg-bg-page"
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
           </div>
         ) : hasActiveProposal ? (
           <>

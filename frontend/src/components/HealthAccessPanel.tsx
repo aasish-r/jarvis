@@ -5,7 +5,11 @@ import {
   revokeHealthAccess,
   updateHealthAccessRole,
 } from "../api/health";
-import type { HealthAccess, HealthAccessRole, PeriodAccessRole } from "../types/health";
+import type {
+  HealthAccess,
+  HealthAccessRole,
+  PeriodAccessRole,
+} from "../types/health";
 
 const roleCopy: Record<HealthAccessRole, string> = {
   viewer: "Can view health records",
@@ -19,7 +23,9 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
   const [role, setRole] = useState<HealthAccessRole>("viewer");
   const [periodRole, setPeriodRole] = useState<PeriodAccessRole>("none");
   const [notice, setNotice] = useState("");
-  const [pendingGrantIds, setPendingGrantIds] = useState<Set<string>>(new Set());
+  const [pendingGrantIds, setPendingGrantIds] = useState<Set<string>>(
+    new Set(),
+  );
   const refresh = async () => {
     if (isOwner) setGrants(await listHealthAccess());
   };
@@ -36,7 +42,11 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
     setNotice("Invitation sent");
     await refresh();
   };
-  const changeRole = async (grant: HealthAccess, nextRole: HealthAccessRole, nextPeriodRole: PeriodAccessRole) => {
+  const changeRole = async (
+    grant: HealthAccess,
+    nextRole: HealthAccessRole,
+    nextPeriodRole: PeriodAccessRole,
+  ) => {
     setPendingGrantIds((ids) => new Set(ids).add(grant.id));
     try {
       await updateHealthAccessRole(grant.id, nextRole, nextPeriodRole);
@@ -92,8 +102,18 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
         </label>
         <label className="text-xs font-medium text-text-muted">
           Period
-          <select aria-label="Period access" value={periodRole} onChange={(event) => setPeriodRole(event.currentTarget.value as PeriodAccessRole)} className="mt-1 block rounded border border-border-default bg-bg-page px-2 py-1.5 text-sm text-text-primary">
-            <option value="none">None</option><option value="viewer">Viewer</option><option value="contributor">Contributor</option><option value="manager">Manager</option>
+          <select
+            aria-label="Period access"
+            value={periodRole}
+            onChange={(event) =>
+              setPeriodRole(event.currentTarget.value as PeriodAccessRole)
+            }
+            className="mt-1 block rounded border border-border-default bg-bg-page px-2 py-1.5 text-sm text-text-primary"
+          >
+            <option value="none">None</option>
+            <option value="viewer">Viewer</option>
+            <option value="contributor">Contributor</option>
+            <option value="manager">Manager</option>
           </select>
         </label>
         <button
@@ -148,7 +168,13 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
                 aria-label={`Period access for ${grant.member_name}`}
                 disabled={pendingGrantIds.has(grant.id)}
                 value={grant.period_role}
-                onChange={(event) => void changeRole(grant, grant.role, event.currentTarget.value as PeriodAccessRole)}
+                onChange={(event) =>
+                  void changeRole(
+                    grant,
+                    grant.role,
+                    event.currentTarget.value as PeriodAccessRole,
+                  )
+                }
                 className="rounded border border-border-default bg-bg-page px-2 py-1 text-xs text-text-primary"
               >
                 <option value="none">Period: None</option>

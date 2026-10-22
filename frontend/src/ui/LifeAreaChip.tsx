@@ -18,7 +18,12 @@ interface Props {
 
 export function LifeAreaChip({ lifeArea, className }: Props) {
   return (
-    <Chip variant="plain" size="sm" micro className={cn(CLASSES[lifeArea], className)}>
+    <Chip
+      variant="plain"
+      size="sm"
+      micro
+      className={cn(CLASSES[lifeArea], className)}
+    >
       {lifeAreaLabel(lifeArea)}
     </Chip>
   );

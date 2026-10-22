@@ -113,140 +113,138 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       initialFocusRef={inputRef}
     >
       <div className="space-y-4">
-          <div className="flex gap-2 items-stretch">
-            <input
-              ref={inputRef}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                if (preview) setPreview(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !preview) handleParse();
-                if (e.key === "Enter" && preview) handleConfirm();
-              }}
-              placeholder='Type naturally: "call amma tomorrow ~15m"'
-              className="flex-1 border border-border-default rounded px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
-            />
-            {!preview && (
-              <Button
-                onClick={handleParse}
-                disabled={!text.trim() || parsing}
-                loading={parsing}
-              >
-                Parse
-              </Button>
+        <div className="flex gap-2 items-stretch">
+          <input
+            ref={inputRef}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (preview) setPreview(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !preview) handleParse();
+              if (e.key === "Enter" && preview) handleConfirm();
+            }}
+            placeholder='Type naturally: "call amma tomorrow ~15m"'
+            className="flex-1 border border-border-default rounded px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
+          />
+          {!preview && (
+            <Button
+              onClick={handleParse}
+              disabled={!text.trim() || parsing}
+              loading={parsing}
+            >
+              Parse
+            </Button>
+          )}
+        </div>
+
+        {preview && (
+          <div className="bg-bg-page border border-border-subtle rounded-lg p-4 space-y-3">
+            <p className="text-sm text-text-primary font-medium">
+              {preview.title}
+            </p>
+
+            {preview.description && (
+              <p className="text-xs text-text-muted">{preview.description}</p>
             )}
-          </div>
 
-          {preview && (
-            <div className="bg-bg-page border border-border-subtle rounded-lg p-4 space-y-3">
-              <p className="text-sm text-text-primary font-medium">
-                {preview.title}
-              </p>
-
-              {preview.description && (
-                <p className="text-xs text-text-muted">
-                  {preview.description}
-                </p>
-              )}
-
-              <div className="flex flex-wrap gap-1.5 items-center">
-                <CyclePill
-                  value={priority}
-                  options={PRIORITIES}
-                  format={(v) => `P${v}`}
-                  onChange={setPriority}
-                />
-                <EstimatePill value={estimate} onChange={setEstimate} />
-                <SelectPill
-                  value={effortLevel as (typeof EFFORT_LEVELS)[number] | null}
-                  options={EFFORT_LEVELS}
-                  format={(v) => v}
-                  onChange={setEffortLevel}
-                />
-                <SelectPill
-                  value={
-                    effortCategory as (typeof EFFORT_CATEGORIES)[number] | null
+            <div className="flex flex-wrap gap-1.5 items-center">
+              <CyclePill
+                value={priority}
+                options={PRIORITIES}
+                format={(v) => `P${v}`}
+                onChange={setPriority}
+              />
+              <EstimatePill value={estimate} onChange={setEstimate} />
+              <SelectPill
+                value={effortLevel as (typeof EFFORT_LEVELS)[number] | null}
+                options={EFFORT_LEVELS}
+                format={(v) => v}
+                onChange={setEffortLevel}
+              />
+              <SelectPill
+                value={
+                  effortCategory as (typeof EFFORT_CATEGORIES)[number] | null
+                }
+                options={EFFORT_CATEGORIES}
+                format={formatCategory}
+                onChange={setEffortCategory}
+              />
+              <GoalSelectPill
+                goals={activeGoals}
+                value={goalId}
+                onChange={(nextGoalId) => {
+                  setGoalId(nextGoalId);
+                  if (!lifeAreaTouched) {
+                    setLifeArea(defaultLifeAreaForGoal(nextGoalId));
                   }
-                  options={EFFORT_CATEGORIES}
-                  format={formatCategory}
-                  onChange={setEffortCategory}
+                }}
+                placeholder="goal"
+              />
+              <SelectPill
+                value={lifeArea}
+                options={LIFE_AREAS}
+                format={lifeAreaLabel}
+                onChange={(nextLifeArea) => {
+                  setLifeArea(nextLifeArea);
+                  setLifeAreaTouched(true);
+                }}
+              />
+              <div className="relative">
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className={`${pillBase} bg-bg-chip text-text-muted w-[110px] border-none outline-none`}
+                  title="Due date"
                 />
-                <GoalSelectPill
-                  goals={activeGoals}
-                  value={goalId}
-                  onChange={(nextGoalId) => {
-                    setGoalId(nextGoalId);
-                    if (!lifeAreaTouched) {
-                      setLifeArea(defaultLifeAreaForGoal(nextGoalId));
-                    }
-                  }}
-                  placeholder="goal"
-                />
-                <SelectPill
-                  value={lifeArea}
-                  options={LIFE_AREAS}
-                  format={lifeAreaLabel}
-                  onChange={(nextLifeArea) => {
-                    setLifeArea(nextLifeArea);
-                    setLifeAreaTouched(true);
-                  }}
-                />
-                <div className="relative">
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className={`${pillBase} bg-bg-chip text-text-muted w-[110px] border-none outline-none`}
-                    title="Due date"
-                  />
-                </div>
-              </div>
-
-              {preview.ai_reasoning && (
-                <p className="text-label text-text-dim italic">
-                  {preview.ai_reasoning}
-                </p>
-              )}
-
-              <div className="border-t border-border-subtle pt-3 space-y-2">
-                <p className="text-tiny uppercase tracking-wider text-text-dim">
-                  Schedule (optional)
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="date"
-                    value={scheduleDate}
-                    onChange={(e) => setScheduleDate(e.target.value)}
-                    className="flex-1 border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
-                  />
-                  <input
-                    type="time"
-                    value={scheduleTime}
-                    onChange={(e) => setScheduleTime(e.target.value)}
-                    className="w-[120px] border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-1">
-                <Button onClick={handleConfirm}>
-                  {scheduleDate ? "Add & Schedule" : "Add to Backlog"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setPreview(null);
-                    setScheduleDate("");
-                    setScheduleTime("");
-                  }}
-                >
-                  Re-edit
-                </Button>
               </div>
             </div>
-          )}
+
+            {preview.ai_reasoning && (
+              <p className="text-label text-text-dim italic">
+                {preview.ai_reasoning}
+              </p>
+            )}
+
+            <div className="border-t border-border-subtle pt-3 space-y-2">
+              <p className="text-tiny uppercase tracking-wider text-text-dim">
+                Schedule (optional)
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="date"
+                  value={scheduleDate}
+                  onChange={(e) => setScheduleDate(e.target.value)}
+                  className="flex-1 border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
+                />
+                <input
+                  type="time"
+                  value={scheduleTime}
+                  onChange={(e) => setScheduleTime(e.target.value)}
+                  className="w-[120px] border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <Button onClick={handleConfirm}>
+                {scheduleDate ? "Add & Schedule" : "Add to Backlog"}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setPreview(null);
+                  setScheduleDate("");
+                  setScheduleTime("");
+                }}
+              >
+                Re-edit
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
   );

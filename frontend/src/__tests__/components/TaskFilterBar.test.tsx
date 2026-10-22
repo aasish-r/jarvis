@@ -57,9 +57,7 @@ describe("TaskFilterBar two-row controls", () => {
     renderBar();
 
     expect(screen.getByLabelText("Search tasks")).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: /Ask Jarvis/ }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: /Ask Jarvis/ })).toBeVisible();
     expect(screen.getByRole("button", { name: "Priority" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Due" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Scheduled" })).toBeVisible();

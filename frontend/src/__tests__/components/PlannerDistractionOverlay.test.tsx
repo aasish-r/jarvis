@@ -82,7 +82,8 @@ describe("PlannerDistractionOverlay", () => {
     const start = "2026-07-08T10:00:00Z";
     const end = "2026-07-08T10:04:00Z";
     const expectedTop =
-      new Date(start).getHours() * 96 + (new Date(start).getMinutes() / 30) * 48;
+      new Date(start).getHours() * 96 +
+      (new Date(start).getMinutes() / 30) * 48;
 
     render(
       <PlannerDistractionOverlay

@@ -5,7 +5,11 @@ import {
   markSessionDone,
   markSessionMissed,
 } from "../api/sessionFeedback";
-import type { SessionFeedbackOut, SessionMissedReason, TimeBlockOut } from "../types/planner";
+import type {
+  SessionFeedbackOut,
+  SessionMissedReason,
+  TimeBlockOut,
+} from "../types/planner";
 
 export interface SessionResolutionSubmission {
   outcome: "done" | "missed";
@@ -98,7 +102,9 @@ export function SessionFeedbackForm({
     ? !saving
     : !saving &&
       outcome !== null &&
-      (outcome === "done" ? focus !== null && work !== null : missedReason !== null);
+      (outcome === "done"
+        ? focus !== null && work !== null
+        : missedReason !== null);
 
   async function handleSubmit() {
     if (!canSubmit || (!isFocusCheckin && outcome === null)) return;
@@ -119,10 +125,16 @@ export function SessionFeedbackForm({
       if (!isFocusCheckin && outcome === "done" && blockStatus === "planned") {
         await markSessionDone(blockId);
       }
-      if (!isFocusCheckin && outcome === "missed" && blockStatus === "planned") {
+      if (
+        !isFocusCheckin &&
+        outcome === "missed" &&
+        blockStatus === "planned"
+      ) {
         await markSessionMissed(blockId);
       }
-      const feedback = await (isFocusCheckin ? createFocusCheckin : createSessionFeedback)(
+      const feedback = await (
+        isFocusCheckin ? createFocusCheckin : createSessionFeedback
+      )(
         blockId,
         isFocusCheckin
           ? {
@@ -131,15 +143,15 @@ export function SessionFeedbackForm({
               note: note.trim() || null,
             }
           : outcome === "done"
-          ? {
-              focus_rating: focus!,
-              work_rating: work!,
-              note: note.trim() || null,
-            }
-          : {
-              missed_reason: missedReason!,
-              note: note.trim() || null,
-            },
+            ? {
+                focus_rating: focus!,
+                work_rating: work!,
+                note: note.trim() || null,
+              }
+            : {
+                missed_reason: missedReason!,
+                note: note.trim() || null,
+              },
       );
       onSaved?.(feedback);
     } catch {
@@ -151,32 +163,35 @@ export function SessionFeedbackForm({
 
   return (
     <div className="rounded-lg border border-border-default bg-bg-card p-4 md:p-5">
-      {!isFocusCheckin && <div className="flex flex-wrap items-center gap-2">
-        <span className="text-micro uppercase tracking-label text-text-dim">
-          Outcome
-        </span>
-        <div className="flex gap-2">
-          {(["done", "missed"] as const).map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              disabled={lockedOutcome !== null && lockedOutcome !== choice}
-              onClick={() => {
-                if (lockedOutcome !== null && lockedOutcome !== choice) return;
-                setOutcome(choice);
-                setError(null);
-              }}
-                    className={`rounded-full border px-3 py-1 text-label transition-colors ${
-                outcome === choice
-                  ? "border-accent-gold bg-accent-gold-pale text-text-primary"
-                  : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
-              } ${lockedOutcome !== null && lockedOutcome !== choice ? "opacity-50" : ""}`}
-            >
-              {choice === "done" ? "Done" : "Missed"}
-            </button>
-          ))}
+      {!isFocusCheckin && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-micro uppercase tracking-label text-text-dim">
+            Outcome
+          </span>
+          <div className="flex gap-2">
+            {(["done", "missed"] as const).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                disabled={lockedOutcome !== null && lockedOutcome !== choice}
+                onClick={() => {
+                  if (lockedOutcome !== null && lockedOutcome !== choice)
+                    return;
+                  setOutcome(choice);
+                  setError(null);
+                }}
+                className={`rounded-full border px-3 py-1 text-label transition-colors ${
+                  outcome === choice
+                    ? "border-accent-gold bg-accent-gold-pale text-text-primary"
+                    : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
+                } ${lockedOutcome !== null && lockedOutcome !== choice ? "opacity-50" : ""}`}
+              >
+                {choice === "done" ? "Done" : "Missed"}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>}
+      )}
 
       <div className="mt-4 space-y-4">
         {isFocusCheckin || outcome === "done" ? (
@@ -215,7 +230,7 @@ export function SessionFeedbackForm({
                       setMissedReason(reason.value);
                       setError(null);
                     }}
-              className={`rounded-full border px-3 py-1 text-label transition-colors ${
+                    className={`rounded-full border px-3 py-1 text-label transition-colors ${
                       missedReason === reason.value
                         ? "border-accent-gold bg-accent-gold-pale text-text-primary"
                         : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"

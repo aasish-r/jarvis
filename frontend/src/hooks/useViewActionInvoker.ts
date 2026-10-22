@@ -75,10 +75,7 @@ export function useViewActionInvoker(
     [viewActions, componentId, actions],
   );
 
-  const resultFor = useCallback(
-    (id: string) => resultsById[id],
-    [resultsById],
-  );
+  const resultFor = useCallback((id: string) => resultsById[id], [resultsById]);
 
   return useMemo(
     () => ({ invoke, busyKey, pendingById, resultFor }),

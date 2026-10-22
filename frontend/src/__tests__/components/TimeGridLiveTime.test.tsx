@@ -8,11 +8,7 @@ vi.mock("../../hooks/useOpenTasks", () => ({
 
 function renderTodayGrid() {
   return render(
-    <TimeGrid
-      scheduledBlocks={[]}
-      gcalEvents={[]}
-      selectedDate="2026-05-28"
-    />,
+    <TimeGrid scheduledBlocks={[]} gcalEvents={[]} selectedDate="2026-05-28" />,
   );
 }
 

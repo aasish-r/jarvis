@@ -90,11 +90,19 @@ describe("SessionFeedbackForm", () => {
     const onSaved = vi.fn();
 
     render(
-      <SessionFeedbackForm blockId="b1" mode="focus_checkin" onSaved={onSaved} />,
+      <SessionFeedbackForm
+        blockId="b1"
+        mode="focus_checkin"
+        onSaved={onSaved}
+      />,
     );
 
-    expect(screen.queryByRole("button", { name: /^done$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^missed$/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^done$/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^missed$/i }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /save/i })).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: /save/i }));

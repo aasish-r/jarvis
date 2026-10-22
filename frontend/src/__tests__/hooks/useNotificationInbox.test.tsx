@@ -22,25 +22,52 @@ function wrapper(client: QueryClient) {
 }
 
 function inbox() {
-  return [{
-    id: "weekly-1", kind: "weekly_reflection_ready", title: "Weekly reflection",
-    body: "Ready", deep_link: null, created_at: "2026-08-24T00:00:00Z", read_at: null,
-  }];
+  return [
+    {
+      id: "weekly-1",
+      kind: "weekly_reflection_ready",
+      title: "Weekly reflection",
+      body: "Ready",
+      deep_link: null,
+      created_at: "2026-08-24T00:00:00Z",
+      read_at: null,
+    },
+  ];
 }
 
 describe("useNotificationInbox", () => {
   it("removes a dismissed notification immediately and restores it if the request fails", async () => {
     let reject!: (error: Error) => void;
-    dismissMock.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    dismissMock.mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
     listInboxMock.mockResolvedValue(inbox());
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
     client.setQueryData(["notificationInbox"], inbox());
-    const { result } = renderHook(() => useNotificationInbox(), { wrapper: wrapper(client) });
+    const { result } = renderHook(() => useNotificationInbox(), {
+      wrapper: wrapper(client),
+    });
 
-    act(() => { void result.current.dismiss("weekly-1").catch(() => {}); });
-    await waitFor(() => expect(client.getQueryData(["notificationInbox"])).toEqual([]));
+    act(() => {
+      void result.current.dismiss("weekly-1").catch(() => {});
+    });
+    await waitFor(() =>
+      expect(client.getQueryData(["notificationInbox"])).toEqual([]),
+    );
 
-    await act(async () => { reject(new Error("offline")); });
-    await waitFor(() => expect(client.getQueryData(["notificationInbox"])).toEqual(inbox()));
+    await act(async () => {
+      reject(new Error("offline"));
+    });
+    await waitFor(() =>
+      expect(client.getQueryData(["notificationInbox"])).toEqual(inbox()),
+    );
   });
 });

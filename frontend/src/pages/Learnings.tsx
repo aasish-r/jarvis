@@ -549,9 +549,7 @@ function EvidenceColumn({
               className="mt-1 w-full rounded-md border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold resize-none"
             />
           </label>
-          {error ? (
-            <p className="text-label text-accent-red">{error}</p>
-          ) : null}
+          {error ? <p className="text-label text-accent-red">{error}</p> : null}
           <div className="flex justify-end gap-2">
             <button
               type="button"

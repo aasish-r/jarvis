@@ -131,6 +131,8 @@ describe("planner.sessionResolution View Component", () => {
     expect(screen.getByTestId("session-resolution-saved")).toHaveTextContent(
       "Marked done",
     );
-    expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /save/i }),
+    ).not.toBeInTheDocument();
   });
 });

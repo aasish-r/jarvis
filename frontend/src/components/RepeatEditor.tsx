@@ -7,10 +7,7 @@ import {
   validateRecurrence,
   type RecurrenceEndMode,
 } from "../lib/recurrence";
-import type {
-  RecurrenceFreq,
-  RecurrenceInput,
-} from "../types/planner";
+import type { RecurrenceFreq, RecurrenceInput } from "../types/planner";
 
 const FREQUENCIES: Array<{ value: RecurrenceFreq; label: string }> = [
   { value: "daily", label: "Daily" },
@@ -95,7 +92,11 @@ export function RepeatEditor({
       return;
     }
     if (mode === "on") {
-      onChange({ ...value, count: null, until: value.until ?? startDate ?? null });
+      onChange({
+        ...value,
+        count: null,
+        until: value.until ?? startDate ?? null,
+      });
       return;
     }
     onChange({ ...value, until: null, count: value.count ?? 10 });

@@ -12,9 +12,7 @@ function submitEvent(): FormEvent {
   return { preventDefault: vi.fn() } as unknown as FormEvent;
 }
 
-function makeBlock(
-  overrides: Partial<TimeBlockOut> = {},
-): TimeBlockOut {
+function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
   return {
     id: "slot-1",
     title: "Morning focus",
@@ -31,9 +29,7 @@ function makeBlock(
   };
 }
 
-function makeTask(
-  overrides: Partial<TaskSummaryOut> = {},
-): TaskSummaryOut {
+function makeTask(overrides: Partial<TaskSummaryOut> = {}): TaskSummaryOut {
   return {
     id: "task-1",
     title: "Write launch notes",
@@ -212,11 +208,7 @@ describe("slot form position helpers", () => {
   });
 
   it("clamps the create popover above the viewport bottom", () => {
-    const style = computePopoverPosition(
-      { bottom: 900 } as DOMRect,
-      null,
-      768,
-    );
+    const style = computePopoverPosition({ bottom: 900 } as DOMRect, null, 768);
 
     expect(style).toEqual(
       expect.objectContaining({ bottom: 0, maxHeight: "calc(100vh - 32px)" }),

@@ -61,7 +61,9 @@ describe("WeeklyReviewCoach", () => {
     render(<WeeklyReviewCoach weeklyMoment />);
     expect(screen.getByText("What happened")).toBeInTheDocument();
     expect(screen.getByText("Done")).toBeInTheDocument();
-    expect(screen.getByText("These are counts, not a score.")).toBeInTheDocument();
+    expect(
+      screen.getByText("These are counts, not a score."),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(answerMock).toHaveBeenCalledWith({
       weekStart: "2026-10-12",

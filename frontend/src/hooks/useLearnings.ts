@@ -9,7 +9,13 @@ import {
   updateLearning,
 } from "../api/learnings";
 import { queryKeys } from "../lib/queryKeys";
-import type { Learning, LearningCreate, LearningDetail, LearningEvidenceCreate, LearningPatch } from "../types/learnings";
+import type {
+  Learning,
+  LearningCreate,
+  LearningDetail,
+  LearningEvidenceCreate,
+  LearningPatch,
+} from "../types/learnings";
 
 const LIST_KEY = queryKeys.learnings.active();
 

@@ -10,7 +10,11 @@ import { Text } from "../ui";
  * window or a comparison of its own. `DayLineText` is the pure half so the
  * hide-at-zero rule is testable without a query client.
  */
-export function DayLineText({ line }: { line: DayLineData | null | undefined }) {
+export function DayLineText({
+  line,
+}: {
+  line: DayLineData | null | undefined;
+}) {
   if (!line || line.zero || !line.line) return null;
   return (
     <Text

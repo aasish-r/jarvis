@@ -75,7 +75,9 @@ describe("goals.list View Component", () => {
   });
 
   it("renders an empty state", () => {
-    render(<ViewComponentHost componentId="goals.list" payload={{ goals: [] }} />);
+    render(
+      <ViewComponentHost componentId="goals.list" payload={{ goals: [] }} />,
+    );
     expect(screen.getByText(/No goals to show/i)).toBeInTheDocument();
   });
 
@@ -111,7 +113,9 @@ describe("goals.list View Component", () => {
         goal_id: "g1",
       }),
     );
-    expect(await screen.findByText("Confirm in the panel.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Confirm in the panel."),
+    ).toBeInTheDocument();
   });
 
   it("reflects a completed status change", async () => {

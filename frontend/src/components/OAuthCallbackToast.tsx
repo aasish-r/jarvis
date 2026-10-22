@@ -64,7 +64,14 @@ export function OAuthCallbackToast() {
     params.delete("gcal");
     params.delete("reason");
     setSearchParams(params, { replace: true });
-  }, [incomingKey, gcalParam, reasonParam, searchParams, setSearchParams, toast]);
+  }, [
+    incomingKey,
+    gcalParam,
+    reasonParam,
+    searchParams,
+    setSearchParams,
+    toast,
+  ]);
 
   return null;
 }

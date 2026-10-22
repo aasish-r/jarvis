@@ -53,7 +53,9 @@ export function parseSseFrame(frame: string): ConversationEvent | null {
     }
     case "data_changed": {
       const effects = Array.isArray(payload.effects)
-        ? payload.effects.filter((token): token is string => typeof token === "string")
+        ? payload.effects.filter(
+            (token): token is string => typeof token === "string",
+          )
         : [];
       return { type: "data_changed", effects };
     }

@@ -1,4 +1,12 @@
-import type { Learning, LearningCreate, LearningDetail, LearningEvidence, LearningEvidenceCreate, LearningEvidenceWithLearning, LearningPatch } from "../types/learnings";
+import type {
+  Learning,
+  LearningCreate,
+  LearningDetail,
+  LearningEvidence,
+  LearningEvidenceCreate,
+  LearningEvidenceWithLearning,
+  LearningPatch,
+} from "../types/learnings";
 import api from "./client";
 
 // Re-export for use by ProgressCalendar
@@ -50,10 +58,15 @@ export async function createLearningEvidence(
  * List learning evidence for a specific date.
  * Used by the progress calendar to show learning outcomes for a selected day.
  */
-export async function listLearningEvidenceByDate(date: string): Promise<LearningEvidenceWithLearning[]> {
-  const res = await api.get<LearningEvidenceWithLearning[]>("/learnings/evidence", {
-    params: { date },
-  });
+export async function listLearningEvidenceByDate(
+  date: string,
+): Promise<LearningEvidenceWithLearning[]> {
+  const res = await api.get<LearningEvidenceWithLearning[]>(
+    "/learnings/evidence",
+    {
+      params: { date },
+    },
+  );
   return res.data;
 }
 
@@ -64,8 +77,11 @@ export async function listLearningEvidence(params: {
   start: string;
   end: string;
 }): Promise<LearningEvidenceWithLearning[]> {
-  const res = await api.get<LearningEvidenceWithLearning[]>("/learnings/evidence", {
-    params: { start: params.start, end: params.end },
-  });
+  const res = await api.get<LearningEvidenceWithLearning[]>(
+    "/learnings/evidence",
+    {
+      params: { start: params.start, end: params.end },
+    },
+  );
   return res.data;
 }

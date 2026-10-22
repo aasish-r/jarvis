@@ -120,10 +120,7 @@ function NoteEditor({
         />
       </Field>
       <Field label="Link (optional)">
-        <Input
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-        />
+        <Input value={url} onChange={(event) => setUrl(event.target.value)} />
       </Field>
       <Field label="List">
         <Select
@@ -328,10 +325,7 @@ function ListSettingsPopover({
     <div className="w-80 space-y-3">
       <Heading variant="rail">{list.name}</Heading>
       <Field label="Name">
-        <Input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
+        <Input value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
       <Field label="Description">
         <Input
@@ -583,7 +577,9 @@ export function Notes() {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
           {!selectedList ? (
-            <EmptyState>Choose a list, or create one to start collecting notes.</EmptyState>
+            <EmptyState>
+              Choose a list, or create one to start collecting notes.
+            </EmptyState>
           ) : notesLoading ? (
             <LoadingText />
           ) : notes.length === 0 ? (
@@ -606,8 +602,7 @@ export function Notes() {
                   padding="sm"
                   className={cn(
                     "flex items-start gap-3",
-                    note.is_favourite &&
-                      "border-l-[3px] border-l-accent-gold",
+                    note.is_favourite && "border-l-[3px] border-l-accent-gold",
                   )}
                 >
                   <IconButton
@@ -618,7 +613,9 @@ export function Notes() {
                         : `Add “${note.title}” to favourites`
                     }
                     onClick={() => void toggleFavourite(note)}
-                    className={note.is_favourite ? "text-accent-gold" : undefined}
+                    className={
+                      note.is_favourite ? "text-accent-gold" : undefined
+                    }
                   >
                     <span aria-hidden="true">
                       {note.is_favourite ? "★" : "☆"}

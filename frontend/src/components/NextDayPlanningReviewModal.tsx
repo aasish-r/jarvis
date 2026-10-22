@@ -131,7 +131,9 @@ export function NextDayPlanningReviewModal({
               className="w-full rounded-md border border-border-default p-3 text-left hover:bg-bg-page"
             >
               <span className="text-micro uppercase tracking-label text-text-dim">
-                {s.type === "task_update" ? "Task update" : "Tomorrow candidate"}
+                {s.type === "task_update"
+                  ? "Task update"
+                  : "Tomorrow candidate"}
               </span>
               <span className="mt-1 block text-sm text-text-primary">
                 {s.body_text}

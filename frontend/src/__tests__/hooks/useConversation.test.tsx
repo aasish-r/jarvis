@@ -10,7 +10,10 @@ import {
 } from "../../api/conversation";
 import { useConversation } from "../../hooks/useConversation";
 import { queryKeys } from "../../lib/queryKeys";
-import type { ConversationEvent, ViewReference } from "../../types/conversation";
+import type {
+  ConversationEvent,
+  ViewReference,
+} from "../../types/conversation";
 
 vi.mock("../../api/conversation", () => ({
   getConversation: vi.fn(async () => ({
@@ -94,10 +97,10 @@ describe("useConversation", () => {
 
   it("rebuilds the last Panel Set from the most recent assistant turn on reload", async () => {
     vi.mocked(getConversation).mockResolvedValue(
-      persistedConversation([view("goals.list")], [
-        view("tasks.list"),
-        view("fitness.weight_trend"),
-      ]),
+      persistedConversation(
+        [view("goals.list")],
+        [view("tasks.list"), view("fitness.weight_trend")],
+      ),
     );
 
     const { result } = renderHook(() => useConversation(), { wrapper });
@@ -322,9 +325,7 @@ describe("useConversation", () => {
     vi.mocked(seedSessionResolution).mockResolvedValue({
       status: "executed",
       message_id: "m-seed",
-      views: [
-        view("planner.sessionResolution", "Session check-in"),
-      ],
+      views: [view("planner.sessionResolution", "Session check-in")],
     });
 
     const { result } = renderHook(() => useConversation(), { wrapper });

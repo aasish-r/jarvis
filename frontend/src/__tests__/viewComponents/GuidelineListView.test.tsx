@@ -68,7 +68,10 @@ describe("guidelines.list View Component", () => {
 
   it("renders an empty state", () => {
     render(
-      <ViewComponentHost componentId="guidelines.list" payload={{ guidelines: [] }} />,
+      <ViewComponentHost
+        componentId="guidelines.list"
+        payload={{ guidelines: [] }}
+      />,
     );
     expect(screen.getByText(/No guidelines to show/i)).toBeInTheDocument();
   });

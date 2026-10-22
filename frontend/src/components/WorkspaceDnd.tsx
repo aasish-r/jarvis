@@ -91,9 +91,9 @@ export function WorkspaceDnd({
       {children}
       <DragOverlay>
         {activeDragData
-          ? renderOverlay?.(activeDragData) ?? (
+          ? (renderOverlay?.(activeDragData) ?? (
               <DefaultTaskOverlay active={activeDragData} />
-            )
+            ))
           : null}
       </DragOverlay>
     </DndContext>

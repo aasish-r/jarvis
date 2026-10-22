@@ -62,9 +62,8 @@ describe("useViewActionInvoker", () => {
       { wrapper: wrapper(makeActions(invokeAction)) },
     );
 
-    let promise: Promise<InvokeActionResult | undefined> = Promise.resolve(
-      undefined,
-    );
+    let promise: Promise<InvokeActionResult | undefined> =
+      Promise.resolve(undefined);
     act(() => {
       promise = result.current.invoke("complete", "t1", { task_id: "t1" });
     });
@@ -164,13 +163,18 @@ describe("useViewActionInvoker", () => {
 
   it("no-ops when the component has no id to invoke through", async () => {
     const invokeAction = vi.fn(async () => ({ status: "executed" }));
-    const { result } = renderHook(() => useViewActionInvoker(undefined, ACTIONS), {
-      wrapper: wrapper(makeActions(invokeAction)),
-    });
+    const { result } = renderHook(
+      () => useViewActionInvoker(undefined, ACTIONS),
+      {
+        wrapper: wrapper(makeActions(invokeAction)),
+      },
+    );
 
     let outcome: InvokeActionResult | undefined;
     await act(async () => {
-      outcome = await result.current.invoke("complete", "t1", { task_id: "t1" });
+      outcome = await result.current.invoke("complete", "t1", {
+        task_id: "t1",
+      });
     });
 
     expect(outcome).toBeUndefined();

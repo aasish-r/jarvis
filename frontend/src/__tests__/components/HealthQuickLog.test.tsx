@@ -1,15 +1,43 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createHealthOccurrenceMock, extractHealthQuickAddMock, findExactHealthIssueMock, signUploadMock, uploadFileToGcsMock, finalizeAttachmentMock, useHealthProfileMock } = vi.hoisted(() => ({ createHealthOccurrenceMock: vi.fn(), extractHealthQuickAddMock: vi.fn(), findExactHealthIssueMock: vi.fn(), signUploadMock: vi.fn(), uploadFileToGcsMock: vi.fn(), finalizeAttachmentMock: vi.fn(), useHealthProfileMock: vi.fn() }));
+const {
+  createHealthOccurrenceMock,
+  extractHealthQuickAddMock,
+  findExactHealthIssueMock,
+  signUploadMock,
+  uploadFileToGcsMock,
+  finalizeAttachmentMock,
+  useHealthProfileMock,
+} = vi.hoisted(() => ({
+  createHealthOccurrenceMock: vi.fn(),
+  extractHealthQuickAddMock: vi.fn(),
+  findExactHealthIssueMock: vi.fn(),
+  signUploadMock: vi.fn(),
+  uploadFileToGcsMock: vi.fn(),
+  finalizeAttachmentMock: vi.fn(),
+  useHealthProfileMock: vi.fn(),
+}));
 
 vi.mock("../../api/health", () => ({
   createHealthApi: (profileUserId?: string) => ({
     profileUserId,
-    createHealthOccurrence: (payload: unknown) => profileUserId ? createHealthOccurrenceMock(payload, profileUserId) : createHealthOccurrenceMock(payload),
-    extractHealthQuickAdd: (domain: string, text: string) => profileUserId ? extractHealthQuickAddMock(domain, text, profileUserId) : extractHealthQuickAddMock(domain, text),
-    findExactHealthIssue: (domain: string, name: string) => profileUserId ? findExactHealthIssueMock(domain, name, profileUserId) : findExactHealthIssueMock(domain, name),
-    errorMessage: (error: { response?: { status?: number } }) => profileUserId && error?.response?.status === 404 ? "Access changed. Choose another profile." : "Couldn’t save",
+    createHealthOccurrence: (payload: unknown) =>
+      profileUserId
+        ? createHealthOccurrenceMock(payload, profileUserId)
+        : createHealthOccurrenceMock(payload),
+    extractHealthQuickAdd: (domain: string, text: string) =>
+      profileUserId
+        ? extractHealthQuickAddMock(domain, text, profileUserId)
+        : extractHealthQuickAddMock(domain, text),
+    findExactHealthIssue: (domain: string, name: string) =>
+      profileUserId
+        ? findExactHealthIssueMock(domain, name, profileUserId)
+        : findExactHealthIssueMock(domain, name),
+    errorMessage: (error: { response?: { status?: number } }) =>
+      profileUserId && error?.response?.status === 404
+        ? "Access changed. Choose another profile."
+        : "Couldn’t save",
   }),
 }));
 vi.mock("../../api/comments", () => ({
@@ -17,7 +45,9 @@ vi.mock("../../api/comments", () => ({
   uploadFileToGcs: uploadFileToGcsMock,
   finalizeAttachment: finalizeAttachmentMock,
 }));
-vi.mock("../../contexts/HealthProfileContext", () => ({ useHealthProfile: useHealthProfileMock }));
+vi.mock("../../contexts/HealthProfileContext", () => ({
+  useHealthProfile: useHealthProfileMock,
+}));
 
 import { HealthQuickLog } from "../../components/HealthQuickLog";
 
@@ -25,7 +55,9 @@ describe("HealthQuickLog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     findExactHealthIssueMock.mockResolvedValue([]);
-    extractHealthQuickAddMock.mockImplementation(async (_domain, text) => ({ issue_name: text }));
+    extractHealthQuickAddMock.mockImplementation(async (_domain, text) => ({
+      issue_name: text,
+    }));
     createHealthOccurrenceMock.mockResolvedValue({});
     useHealthProfileMock.mockReturnValue({ role: "owner", canAdd: true });
   });
@@ -34,20 +66,26 @@ describe("HealthQuickLog", () => {
     render(<HealthQuickLog domain="physical" />);
 
     expect(screen.getByLabelText("What are you noticing?")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Review details" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Review details" }),
+    ).toBeDisabled();
   });
 
   it("uses mental-specific quick-log copy", () => {
     render(<HealthQuickLog domain="mental" />);
 
     expect(screen.getByLabelText("How are you feeling?")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Review details" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Review details" }),
+    ).toBeVisible();
   });
 
   it("uses mental-specific detail prompts after review", async () => {
     render(<HealthQuickLog domain="mental" />);
 
-    fireEvent.change(screen.getByLabelText("How are you feeling?"), { target: { value: "Overwhelmed" } });
+    fireEvent.change(screen.getByLabelText("How are you feeling?"), {
+      target: { value: "Overwhelmed" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
 
     expect(await screen.findByLabelText("Feeling or concern")).toBeVisible();
@@ -56,7 +94,10 @@ describe("HealthQuickLog", () => {
     expect(screen.getByLabelText("Related experiences")).toBeVisible();
     expect(screen.getByLabelText("What helped?")).toBeVisible();
     expect(screen.getByLabelText("Intensity")).toBeVisible();
-    expect(screen.getByLabelText("Category")).toHaveAttribute("list", "mental-categories");
+    expect(screen.getByLabelText("Category")).toHaveAttribute(
+      "list",
+      "mental-categories",
+    );
     expect(screen.queryByLabelText("Body area")).not.toBeInTheDocument();
   });
 
@@ -69,16 +110,23 @@ describe("HealthQuickLog", () => {
     createHealthOccurrenceMock.mockResolvedValue({ status: "saved" });
     render(<HealthQuickLog domain="physical" />);
 
-    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Legs swelling after workout" } });
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), {
+      target: { value: "Legs swelling after workout" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
 
     expect(await screen.findByDisplayValue("legs")).toBeVisible();
     expect(screen.getByDisplayValue("after workout")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Body area"), { target: { value: "both calves" } });
+    fireEvent.change(screen.getByLabelText("Body area"), {
+      target: { value: "both calves" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
 
     expect(createHealthOccurrenceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ issue_name: "Leg swelling", body_area: "both calves" }),
+      expect.objectContaining({
+        issue_name: "Leg swelling",
+        body_area: "both calves",
+      }),
     );
   });
 
@@ -88,57 +136,88 @@ describe("HealthQuickLog", () => {
     ]);
     render(<HealthQuickLog domain="mental" />);
 
-    fireEvent.change(screen.getByLabelText("How are you feeling?"), { target: { value: "Headache" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Use existing: Headache" }));
+    fireEvent.change(screen.getByLabelText("How are you feeling?"), {
+      target: { value: "Headache" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use existing: Headache" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
     await screen.findByRole("button", { name: "Save feeling" });
     fireEvent.click(screen.getByRole("button", { name: "Save feeling" }));
 
     expect(createHealthOccurrenceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ domain: "mental", issue_id: "existing", issue_name: undefined }),
+      expect.objectContaining({
+        domain: "mental",
+        issue_id: "existing",
+        issue_name: undefined,
+      }),
     );
-    expect(createHealthOccurrenceMock.mock.calls[0][0]).not.toHaveProperty("category");
+    expect(createHealthOccurrenceMock.mock.calls[0][0]).not.toHaveProperty(
+      "category",
+    );
   });
 
   it("retains entered data after save failure", async () => {
     createHealthOccurrenceMock.mockRejectedValue(new Error("offline"));
     render(<HealthQuickLog domain="physical" />);
 
-    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Swollen legs" } });
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), {
+      target: { value: "Swollen legs" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
     await screen.findByRole("button", { name: "Save issue" });
     fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t save");
-    expect(screen.getByLabelText("What are you noticing?")).toHaveValue("Swollen legs");
+    expect(screen.getByLabelText("What are you noticing?")).toHaveValue(
+      "Swollen legs",
+    );
   });
 
   it("shows access changed and preserves a shared draft after a 404", async () => {
-    useHealthProfileMock.mockReturnValue({ profile: { user_id: "owner-2" }, role: "contributor", canAdd: true });
+    useHealthProfileMock.mockReturnValue({
+      profile: { user_id: "owner-2" },
+      role: "contributor",
+      canAdd: true,
+    });
     createHealthOccurrenceMock.mockRejectedValue({ response: { status: 404 } });
     render(<HealthQuickLog domain="physical" />);
 
-    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Swollen legs" } });
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), {
+      target: { value: "Swollen legs" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
     await screen.findByRole("button", { name: "Save issue" });
     fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Access changed. Choose another profile.");
-    expect(screen.getByLabelText("What are you noticing?")).toHaveValue("Swollen legs");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Access changed. Choose another profile.",
+    );
+    expect(screen.getByLabelText("What are you noticing?")).toHaveValue(
+      "Swollen legs",
+    );
   });
 
   it("offers to use an uncertain existing issue or save separately", async () => {
     createHealthOccurrenceMock
-      .mockResolvedValueOnce({ status: "review", candidate: { id: "headache", display_name: "Headache" } })
+      .mockResolvedValueOnce({
+        status: "review",
+        candidate: { id: "headache", display_name: "Headache" },
+      })
       .mockResolvedValue({ status: "saved" });
     render(<HealthQuickLog domain="physical" />);
 
-    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Head pressure" } });
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), {
+      target: { value: "Head pressure" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
     await screen.findByRole("button", { name: "Save issue" });
     fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
 
-    expect(await screen.findByText("Is this the same as Headache?")).toBeVisible();
+    expect(
+      await screen.findByText("Is this the same as Headache?"),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Use existing issue" }));
 
     expect(createHealthOccurrenceMock).toHaveBeenLastCalledWith(
@@ -148,42 +227,66 @@ describe("HealthQuickLog", () => {
 
   it("saves separately after an uncertain match", async () => {
     createHealthOccurrenceMock
-      .mockResolvedValueOnce({ status: "review", candidate: { id: "headache", display_name: "Headache" } })
+      .mockResolvedValueOnce({
+        status: "review",
+        candidate: { id: "headache", display_name: "Headache" },
+      })
       .mockResolvedValue({ status: "saved" });
     render(<HealthQuickLog domain="physical" />);
 
-    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Head pressure" } });
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), {
+      target: { value: "Head pressure" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
     await screen.findByRole("button", { name: "Save issue" });
     fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save separately" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save separately" }),
+    );
 
     expect(createHealthOccurrenceMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ issue_name: "Head pressure", merge_resolution: "separate" }),
+      expect.objectContaining({
+        issue_name: "Head pressure",
+        merge_resolution: "separate",
+      }),
     );
   });
 
   it("keeps text after a failed image upload and sends only a retried finalized image", async () => {
     signUploadMock
       .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ attachment_id: "image-1", upload_url: "https://upload" });
+      .mockResolvedValueOnce({
+        attachment_id: "image-1",
+        upload_url: "https://upload",
+      });
     uploadFileToGcsMock.mockResolvedValue(undefined);
     finalizeAttachmentMock.mockResolvedValue(undefined);
     render(<HealthQuickLog domain="physical" />);
 
-    fireEvent.change(screen.getByLabelText("What are you noticing?"), { target: { value: "Rash" } });
+    fireEvent.change(screen.getByLabelText("What are you noticing?"), {
+      target: { value: "Rash" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review details" }));
     await screen.findByRole("button", { name: "Save issue" });
     fireEvent.change(screen.getByLabelText("Add image"), {
-      target: { files: [new File(["image"], "rash.jpg", { type: "image/jpeg" })] },
+      target: {
+        files: [new File(["image"], "rash.jpg", { type: "image/jpeg" })],
+      },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Retry rash.jpg" }));
-    await waitFor(() => expect(finalizeAttachmentMock).toHaveBeenCalledWith("image-1"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry rash.jpg" }),
+    );
+    await waitFor(() =>
+      expect(finalizeAttachmentMock).toHaveBeenCalledWith("image-1"),
+    );
     expect(screen.getByLabelText("What are you noticing?")).toHaveValue("Rash");
 
     fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
     expect(createHealthOccurrenceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ issue_name: "Rash", attachment_ids: ["image-1"] }),
+      expect.objectContaining({
+        issue_name: "Rash",
+        attachment_ids: ["image-1"],
+      }),
     );
   });
 });

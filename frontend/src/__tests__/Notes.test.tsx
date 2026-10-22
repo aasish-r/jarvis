@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note, NoteList } from "../types/notes";
@@ -21,7 +27,13 @@ vi.mock("../api/tasks", () => ({
   listOpenTasks: vi.fn(async () => ({ data: [] })),
 }));
 
-import { createNote, getTags, listNoteLists, listNotes, updateNote } from "../api/notes";
+import {
+  createNote,
+  getTags,
+  listNoteLists,
+  listNotes,
+  updateNote,
+} from "../api/notes";
 import { Notes } from "../pages/Notes";
 
 const LISTS: NoteList[] = [

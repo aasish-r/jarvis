@@ -1,4 +1,24 @@
-import type { CaptureRequest, CaptureResponse, DeficitSeries, DeficitWindow, FitnessDashboard, FitnessDaysResponse, FitnessLogUpdate, KcalSeries, KcalWindow, MealsResponse, MilestonesResponse, NutritionLogUpdate, NutritionLogWithIngredients, NutritionSkipCreate, PatchMealRequest, WeightLog, WeightSeries, WeightWindow, WorkoutHeatmapResponse } from "../types/fitness";
+import type {
+  CaptureRequest,
+  CaptureResponse,
+  DeficitSeries,
+  DeficitWindow,
+  FitnessDashboard,
+  FitnessDaysResponse,
+  FitnessLogUpdate,
+  KcalSeries,
+  KcalWindow,
+  MealsResponse,
+  MilestonesResponse,
+  NutritionLogUpdate,
+  NutritionLogWithIngredients,
+  NutritionSkipCreate,
+  PatchMealRequest,
+  WeightLog,
+  WeightSeries,
+  WeightWindow,
+  WorkoutHeatmapResponse,
+} from "../types/fitness";
 import api from "./client";
 
 export async function postCapture(

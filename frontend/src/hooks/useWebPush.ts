@@ -41,7 +41,8 @@ export function useWebPush() {
 
       const { public_key: publicKey } = await getVapidPublicKey();
       const registration = await navigator.serviceWorker.ready;
-      const existingSubscription = await registration.pushManager.getSubscription();
+      const existingSubscription =
+        await registration.pushManager.getSubscription();
       await existingSubscription?.unsubscribe();
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
