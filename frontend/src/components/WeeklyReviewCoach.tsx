@@ -31,17 +31,21 @@ const STEP_TITLES = [
  * the draft and the step; this surface answers one step at a time and can be
  * left and resumed.
  *
+ * The card is offered at the weekly moment (the weekly reflection on screen),
+ * the only place a review may be started. A review the user actually started
+ * keeps its card on later days so it can be resumed; an untouched draft (step 1)
+ * and a finished one (step 5) are hidden away from the moment, so the journal
+ * does not carry the card as permanent noise.
+ *
  * There is no milestone rung and no fifth WOOP turn.
  */
-export function WeeklyReviewCoach({ allowStart = false }: { allowStart?: boolean }) {
+export function WeeklyReviewCoach({ weeklyMoment = false }: { weeklyMoment?: boolean }) {
   const { data: draft } = useWeeklyReview();
   const start = useStartWeeklyReview();
   const answer = useWeeklyReviewAnswer();
 
   if (!draft) {
-    // The on-demand trigger lives with the weekly reflection (the Sunday
-    // moment); without that context the card would be permanent noise.
-    if (!allowStart) return null;
+    if (!weeklyMoment) return null;
     return (
       <Card as="section" padding="lg">
         <SectionLabel>Weekly review</SectionLabel>
@@ -63,6 +67,13 @@ export function WeeklyReviewCoach({ allowStart = false }: { allowStart?: boolean
       </Card>
     );
   }
+
+  // Off the weekly surface the card is only a resume affordance: step 1 is an
+  // untouched draft and step 5 is already finished, so neither has anything to
+  // resume. The server never creates a draft on a plain read, so an untouched
+  // one can only come from an explicit start that was then left.
+  const canResume = draft.step > 1 && draft.step < 5;
+  if (!weeklyMoment && !canResume) return null;
 
   return (
     <Card as="section" padding="lg" aria-labelledby="coach-review-heading">
@@ -106,7 +117,7 @@ function StepNumbers({
   if (!numbers) return null;
   const rows: Array<[string, number]> = [
     ["Planned", numbers.planned],
-    ["Kept", numbers.kept],
+    ["Done", numbers.done],
     ["Moved", numbers.moved],
     ["Dropped", numbers.dropped],
     ["Still open", numbers.open],

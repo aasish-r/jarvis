@@ -213,7 +213,7 @@ export function Journal() {
         <WeeklyReflection reflection={reflections.weekly} />
       )}
       <div className="mt-8">
-        <WeeklyReviewCoach allowStart={Boolean(reflections?.weekly)} />
+        <WeeklyReviewCoach weeklyMoment={Boolean(reflections?.weekly)} />
       </div>
       {reflections?.monthly && (
         <MonthlyReflection reflection={reflections.monthly} />
