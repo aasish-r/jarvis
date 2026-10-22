@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, patch
@@ -6,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from pydantic import BaseModel
 
+from app.ai.capabilities.contract import CapabilityContext
 from app.ai.llm import ChatChunk, LiteLLMClient, LLMClient, ToolCall, get_llm_client
 from app.ai.schemas import FullExtractionResult
 from app.config import settings
@@ -208,3 +210,47 @@ async def test_stream_chat_bad_tool_arguments_degrade_to_empty_dict(mock_acomple
     chunks = [chunk async for chunk in client.stream_chat([{"role": "user", "content": "hi"}])]
 
     assert chunks == [ChatChunk(tool_call=ToolCall(id="call_1", name="log_weight", arguments={}))]
+
+
+class _SeamClient:
+    """A protocol-only fake: no adapter and no ``model`` alias (ADR-0010)."""
+
+    async def complete(self, prompt, response_model=None, system_prompt=None, temperature=None):
+        return "ok"
+
+    def stream(self, prompt, system_prompt=None):
+        raise NotImplementedError
+
+    def stream_chat(self, messages, system_prompt=None, tools=None):
+        raise NotImplementedError
+
+
+def test_capability_context_uses_the_injected_llm_factory():
+    client = _SeamClient()
+    aliases: list[str | None] = []
+    context = CapabilityContext(
+        db=None,
+        user_id="u-1",
+        today=date.today(),
+        llm_factory=lambda alias: aliases.append(alias) or client,
+    )
+
+    assert isinstance(client, LLMClient)
+    assert context.llm("planning") is client
+    assert aliases == ["planning"]
+
+
+def test_capability_context_defaults_to_the_patchable_production_factory(monkeypatch):
+    client = _SeamClient()
+    aliases: list[str | None] = []
+
+    def fake_factory(alias=None):
+        aliases.append(alias)
+        return client
+
+    monkeypatch.setattr("app.ai.llm.get_llm_client", fake_factory)
+    context = CapabilityContext(db=None, user_id="u-1", today=date.today())
+
+    assert context.llm() is client
+    assert context.llm("extraction") is client
+    assert aliases == [None, "extraction"]

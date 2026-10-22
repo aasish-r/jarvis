@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
 from app.core.time import to_local
 from app.domains.planner.schemas import RuleViolation
 
@@ -32,7 +32,7 @@ class GenericRealityAuditResponse(BaseModel):
 
 
 class GuidelineEvaluator:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def validate_generic_plan(
@@ -232,7 +232,7 @@ class GuidelineEvaluator:
 
 
 async def validate_generic_plan(
-    llm: LiteLLMClient,
+    llm: LLMClient,
     proposed_blocks: list[Any],
     generic_guidelines: list[Any],
 ) -> list[RuleViolation]:
@@ -241,7 +241,7 @@ async def validate_generic_plan(
 
 
 async def audit_generic_reality(
-    llm: LiteLLMClient,
+    llm: LLMClient,
     day_blocks: list[Any],
     sleep_logs: Any,
     generic_guidelines: list[Any],

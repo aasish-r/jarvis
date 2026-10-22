@@ -8,6 +8,8 @@ The namespaces are derived from the registry at call time, so a sibling branch
 that registers a new domain is covered without editing this file.
 """
 
+from dataclasses import replace
+
 import pytest
 from pydantic import BaseModel
 
@@ -20,6 +22,10 @@ from app.ai.capabilities.contract import (
     PermissionScope,
 )
 from app.ai.capabilities.routing import CapabilityRouter
+from app.ai.capabilities.routing_keywords import (
+    NAMESPACE_ROUTING_KEYWORDS,
+    with_route_tokens,
+)
 from app.ai.llm import ChatChunk, ToolCall
 
 
@@ -313,3 +319,49 @@ async def test_assistant_still_resolves_a_request_in_each_namespace(
     ]
     assert tool_feedback
     assert all("Unknown capability" not in m["content"] for m in tool_feedback)
+
+
+def test_every_namespace_synonym_survives_even_when_capabilities_declare_tokens():
+    registry = build_default_registry()
+    for namespace, synonyms in NAMESPACE_ROUTING_KEYWORDS.items():
+        namespace_capabilities = [cap for cap in registry.all() if cap.namespace == namespace]
+        assert namespace_capabilities, f"routing table names unknown namespace {namespace!r}"
+        for capability in namespace_capabilities:
+            assert synonyms <= capability.route_tokens, capability.name
+
+    # The trap: a Capability declaring its own route_tokens must still receive
+    # its namespace's curated synonyms, and every namespace's entry must survive
+    # even when all of its Capabilities declare tokens of their own.
+    declaring = [
+        replace(capability, route_tokens=frozenset({"declared-token"}))
+        for capability in registry.all()
+    ]
+
+    projected = with_route_tokens(declaring)
+    for namespace, synonyms in NAMESPACE_ROUTING_KEYWORDS.items():
+        namespace_capabilities = [cap for cap in projected if cap.namespace == namespace]
+        assert namespace_capabilities, f"routing table names unknown namespace {namespace!r}"
+        for capability in namespace_capabilities:
+            assert synonyms <= capability.route_tokens, capability.name
+
+
+def test_a_capability_keeps_its_own_tokens_and_gains_its_namespace_synonyms():
+    meal = build_default_registry().get("nutrition.log_meal")
+    assert meal is not None
+    declaring = replace(meal, route_tokens=frozenset({"protein-shake"}))
+
+    projected = with_route_tokens([declaring])[0]
+
+    assert "protein-shake" in projected.route_tokens
+    assert NAMESPACE_ROUTING_KEYWORDS["nutrition"] <= projected.route_tokens
+
+
+def test_projected_route_tokens_contain_no_duplicates():
+    meal = build_default_registry().get("nutrition.log_meal")
+    assert meal is not None
+    declaring = replace(meal, route_tokens=frozenset({"dinner", "protein-shake"}))
+
+    tokens = with_route_tokens([declaring])[0].route_tokens
+
+    assert len(tokens) == len(set(tokens))
+    assert tokens == {"dinner", "protein-shake"} | NAMESPACE_ROUTING_KEYWORDS["nutrition"]

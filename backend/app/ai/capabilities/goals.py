@@ -16,9 +16,9 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.ai.serialization import jsonable
 from app.domains.goals import service as goals_service
 
@@ -79,9 +79,8 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
+            render(
                 component_id="goals.list",
-                title="Goal list",
                 params={"goals": payload["goals"]},
             )
         ],

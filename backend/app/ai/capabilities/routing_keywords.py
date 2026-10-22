@@ -246,16 +246,16 @@ def with_route_tokens(capabilities: Iterable[Capability]) -> tuple[Capability, .
 
     The router derives its vocabulary from ``Capability.route_tokens`` (ADR-0012)
     rather than reading this table, so the curated synonyms live on the
-    Capability the router already holds. A Capability that declares its own
-    ``route_tokens`` keeps them untouched.
+    Capability the router already holds. The projection is additive: a
+    Capability's own ``route_tokens`` are unioned with its namespace's curated
+    synonyms, so declaring its own tokens never drops the namespace vocabulary.
     """
 
     return tuple(
-        capability
-        if capability.route_tokens
-        else replace(
+        replace(
             capability,
-            route_tokens=NAMESPACE_ROUTING_KEYWORDS.get(
+            route_tokens=capability.route_tokens
+            | NAMESPACE_ROUTING_KEYWORDS.get(
                 capability.namespace or capability.name.split(".", 1)[0], frozenset()
             ),
         )

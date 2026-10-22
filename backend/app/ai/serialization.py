@@ -3,8 +3,9 @@
 Every Capability that declares an ``UndoSpec`` captures the prior state of the
 rows it touches, and every hidden ``*.restore`` Capability reverses a capture.
 Both halves must agree on how a model becomes a JSON-safe payload, so this
-module owns the single ``jsonable``, the single ``snapshot``, and the generator
-that derives a restore capability's input model from a row's own columns.
+module owns the single ``jsonable``, the single ``snapshot`` (plus its
+``snapshot_touched`` positive form), and the generator that derives a restore
+capability's input model from a row's own columns.
 """
 
 from datetime import date, datetime, time
@@ -59,6 +60,20 @@ def snapshot(model: Any, exclude: set[str] | frozenset[str]) -> dict[str, Any]:
         column.key: jsonable(getattr(model, column.key))
         for column in inspect(model).mapper.column_attrs
         if column.key not in _FRAMEWORK_COLUMNS | exclude
+    }
+
+
+def snapshot_touched(model: Any, touched: set[str] | frozenset[str]) -> dict[str, Any]:
+    """Capture only the restorable columns named in ``touched``.
+
+    The positive counterpart to ``snapshot``: a write names the columns it set
+    instead of inverting a "never restorable" set, so a caller cannot silently
+    drop a column it forgot to list. Framework columns are never captured.
+    """
+    return {
+        column.key: jsonable(getattr(model, column.key))
+        for column in inspect(model).mapper.column_attrs
+        if column.key in touched and column.key not in _FRAMEWORK_COLUMNS
     }
 
 

@@ -258,7 +258,7 @@ async def test_day_planner_generic_guideline_validation():
         patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
         patch("app.ai.day_planner.user_tz", new=AsyncMock(return_value=ZoneInfo("UTC"))),
     ):
-        result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
+        result = await planner.generate_from_db(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
 
         # Should fail validation because guideline is hard and was violated
         assert result["error"] is True
@@ -313,7 +313,7 @@ async def test_compute_day_evaluates_generic_guidelines(db, sample_user):
 
     with (
         patch(
-            "app.ai.guideline_evaluator.LiteLLMClient.complete",
+            "app.ai.llm.LiteLLMClient.complete",
             new=AsyncMock(return_value=mock_audit_response),
         ),
         patch("app.domains.planner.compute_day.list_slots_for_day", new=AsyncMock(return_value=[])),

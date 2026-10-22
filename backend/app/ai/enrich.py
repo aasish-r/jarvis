@@ -5,7 +5,7 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.food_lookup import FoodLookup
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
 from app.ai.schemas import ExtractedItem
 from app.ai.unit_conversion import UNIT_TO_GRAMS, to_grams_async
 
@@ -74,7 +74,7 @@ async def enrich_meal_extractions(
     db: AsyncSession,
     user_id: str,
     items: list[ExtractedItem],
-    llm: LiteLLMClient | None,
+    llm: LLMClient | None,
     usda_api_key: str,
 ) -> list[ExtractedItem]:
     lookup = FoodLookup(db=db, user_id=user_id, llm=llm, usda_api_key=usda_api_key)

@@ -236,6 +236,5 @@ def get_capability_registry() -> CapabilityRegistry:
 
 
 # Import-time guard (ADR-0012): a View Component that points at a missing
-# Capability, or a Capability pointing at a missing View Component, fails here
-# rather than at request time.
+# Capability fails here rather than at request time.
 validate_view_components(build_default_registry())

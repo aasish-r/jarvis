@@ -3,7 +3,10 @@
 Thin wrappers over `app.domains.tasks.service`; no domain logic lives here. The
 read capability renders list/board/backlog/today View Components, and every write
 capability returns an `UndoSpec` pointing at the hidden `tasks.restore` capability
-so the Conversation can offer a one-click undo (ADR-0001, ADR-0002).
+so the Conversation can offer a one-click undo (ADR-0001, ADR-0002). The write/
+undo cycle itself (load, snapshot, dispatch, reload, `UndoSpec`) lives once in
+`task_writes.py`; create and delete stay bespoke because their inverse is a
+different capability.
 """
 
 from datetime import date, time
@@ -19,11 +22,21 @@ from app.ai.capabilities.contract import (
     ConfirmationItem,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_previewer,
     typed_runner,
 )
-from app.ai.serialization import restorable_fields, restore_input_model, snapshot
+from app.ai.capabilities.task_writes import (
+    TASK_NON_RESTORABLE,
+    TaskMutationOutput,
+    TaskSummary,
+    load_task,
+    summarize_task,
+    task_output,
+    task_undo_params,
+    task_write,
+)
+from app.ai.capabilities.views import render
+from app.ai.serialization import restore_input_model
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
@@ -33,50 +46,8 @@ from app.domains.tasks.schemas import LifeArea, TaskFilter
 TaskView = Literal["list", "board", "backlog", "today"]
 
 
-class TaskSummary(BaseModel):
-    id: str
-    title: str
-    status: str
-    priority: int
-    life_area: str
-    due_date: date | None = None
-    scheduled_date: date | None = None
-    estimated_minutes: int | None = None
-
-
-class TaskMutationOutput(TaskSummary):
-    """A task write's result: the summary plus the id the model should act on."""
-
-    task_id: str
-
-
-def _summarize_task(task) -> TaskSummary:
-    return TaskSummary(
-        id=task.id,
-        title=task.title,
-        status=task.status,
-        priority=task.priority,
-        life_area=task.life_area,
-        due_date=task.due_date,
-        scheduled_date=task.scheduled_date,
-        estimated_minutes=task.estimated_minutes,
-    )
-
-
 def _task_payloads(tasks) -> list[dict]:
-    return [_summarize_task(task).model_dump(mode="json") for task in tasks]
-
-
-def _task_output(task) -> dict:
-    summary = _summarize_task(task)
-    return TaskMutationOutput(task_id=summary.id, **summary.model_dump()).model_dump(mode="json")
-
-
-async def _load_task(context: CapabilityContext, task_id: str):
-    task = await tasks_service.get_task(context.db, context.user_id, task_id)
-    if task is None:
-        raise LookupError(f"Task not found: {task_id}")
-    return task
+    return [summarize_task(task).model_dump(mode="json") for task in tasks]
 
 
 # --- tasks.list: one read capability, four task views -----------------------
@@ -153,13 +124,12 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             context.db, context.user_id, filters=narrowing
         )
         board = {
-            name: [_summarize_task(task) for task in bucket] for name, bucket in buckets.items()
+            name: [summarize_task(task) for task in bucket] for name, bucket in buckets.items()
         }
         flat = [task for bucket in board.values() for task in bucket]
         output = ListTasksOutput(view="board", tasks=flat, board=board)
-        view = ViewReference(
+        view = render(
             component_id="tasks.board",
-            title="Task board",
             params={
                 "board": {
                     name: [task.model_dump(mode="json") for task in bucket]
@@ -169,10 +139,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         )
     elif params.view == "backlog":
         tasks = await tasks_service.list_backlog(context.db, context.user_id, filters=narrowing)
-        output = ListTasksOutput(view="backlog", tasks=[_summarize_task(t) for t in tasks])
-        view = ViewReference(
+        output = ListTasksOutput(view="backlog", tasks=[summarize_task(t) for t in tasks])
+        view = render(
             component_id="tasks.backlog",
-            title="Task backlog",
             params={"tasks": _task_payloads(tasks)},
         )
     elif params.view == "today":
@@ -181,10 +150,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             context.db, context.user_id, today_d, filters=narrowing
         )
         tasks = [task for task in week if task.scheduled_date == today_d]
-        output = ListTasksOutput(view="today", tasks=[_summarize_task(t) for t in tasks])
-        view = ViewReference(
+        output = ListTasksOutput(view="today", tasks=[summarize_task(t) for t in tasks])
+        view = render(
             component_id="tasks.today",
-            title="Today's tasks",
             params={"date": today_d.isoformat(), "tasks": _task_payloads(tasks)},
         )
     else:
@@ -193,10 +161,9 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             context.user_id,
             filters=narrowing.model_copy(update={"status": params.status}),
         )
-        output = ListTasksOutput(view="list", tasks=[_summarize_task(t) for t in tasks])
-        view = ViewReference(
+        output = ListTasksOutput(view="list", tasks=[summarize_task(t) for t in tasks])
+        view = render(
             component_id="tasks.list",
-            title="Task list",
             params={"tasks": _task_payloads(tasks)},
         )
     return CapabilityResult(output=output.model_dump(mode="json"), views=[view])
@@ -356,28 +323,6 @@ restore_deleted_tasks_capability = Capability(
 )
 
 
-# The task columns a write cannot restore, declared once. The restorable set is
-# derived from the model, so a new column is restored without editing a tuple.
-_TASK_NON_RESTORABLE = frozenset(
-    {
-        "reference_number",
-        "source_id",
-        "goal_id",
-        "ai_reasoning",
-        "effort_level",
-        "effort_category",
-    }
-)
-_TASK_RESTORABLE = restorable_fields(Task, _TASK_NON_RESTORABLE)
-
-
-def _task_undo(task, touched: set[str]) -> dict:
-    """Snapshot the restorable fields this write touched."""
-    params = snapshot(task, exclude=set(_TASK_RESTORABLE) - touched)
-    params["task_id"] = task.id
-    return params
-
-
 class UpdateTaskInput(BaseModel):
     task_id: str = Field(description="Id of the task to update.")
     title: str | None = Field(default=None, min_length=1, max_length=500)
@@ -390,22 +335,12 @@ class UpdateTaskInput(BaseModel):
 
 @typed_runner(UpdateTaskInput)
 async def _run_update(context: CapabilityContext, params: UpdateTaskInput) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
-    changed = set(params.model_fields_set) - {"task_id"}
-    if "priority" in changed:
-        changed.add("sort_rank")
-    undo = _task_undo(task, changed)
-    data = params.model_dump(exclude_unset=True, exclude={"task_id"})
-    await apply_task_action(
-        context.db,
-        context.user_id,
-        action="update",
-        target_task_id=params.task_id,
-        payload=data,
-        record_audit=False,
+    return await task_write(
+        context,
+        "update",
+        task_id=params.task_id,
+        payload=params.model_dump(exclude_unset=True, exclude={"task_id"}),
     )
-    updated = await _load_task(context, params.task_id)
-    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 update_task_capability = Capability(
@@ -431,21 +366,15 @@ class RescheduleTaskInput(BaseModel):
 async def _run_reschedule(
     context: CapabilityContext, params: RescheduleTaskInput
 ) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
-    undo = _task_undo(task, {"status", "scheduled_date", "scheduled_time"})
-    await apply_task_action(
-        context.db,
-        context.user_id,
-        action="schedule",
-        target_task_id=params.task_id,
+    return await task_write(
+        context,
+        "schedule",
+        task_id=params.task_id,
         payload={
             "schedule_date": params.scheduled_date,
             "schedule_time": params.scheduled_time,
         },
-        record_audit=False,
     )
-    updated = await _load_task(context, params.task_id)
-    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 reschedule_task_capability = Capability(
@@ -467,17 +396,7 @@ class CompleteTaskInput(BaseModel):
 
 @typed_runner(CompleteTaskInput)
 async def _run_complete(context: CapabilityContext, params: CompleteTaskInput) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
-    undo = _task_undo(task, {"status", "completed_at"})
-    await apply_task_action(
-        context.db,
-        context.user_id,
-        action="complete",
-        target_task_id=params.task_id,
-        record_audit=False,
-    )
-    updated = await _load_task(context, params.task_id)
-    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
+    return await task_write(context, "complete", task_id=params.task_id)
 
 
 complete_task_capability = Capability(
@@ -497,18 +416,12 @@ class SkipTaskInput(BaseModel):
 
 @typed_runner(SkipTaskInput)
 async def _run_skip(context: CapabilityContext, params: SkipTaskInput) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
-    undo = _task_undo(task, {"status"})
-    await apply_task_action(
-        context.db,
-        context.user_id,
-        action="skip",
-        target_task_id=params.task_id,
+    return await task_write(
+        context,
+        "skip",
+        task_id=params.task_id,
         payload={"skip_reason": params.reason},
-        record_audit=False,
     )
-    updated = await _load_task(context, params.task_id)
-    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 skip_task_capability = Capability(
@@ -527,17 +440,7 @@ class StartTaskInput(BaseModel):
 
 @typed_runner(StartTaskInput)
 async def _run_start(context: CapabilityContext, params: StartTaskInput) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
-    undo = _task_undo(task, {"status"})
-    await apply_task_action(
-        context.db,
-        context.user_id,
-        action="start",
-        target_task_id=params.task_id,
-        record_audit=False,
-    )
-    updated = await _load_task(context, params.task_id)
-    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
+    return await task_write(context, "start", task_id=params.task_id)
 
 
 start_task_capability = Capability(
@@ -563,18 +466,12 @@ class DeferTaskInput(BaseModel):
 
 @typed_runner(DeferTaskInput)
 async def _run_defer(context: CapabilityContext, params: DeferTaskInput) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
-    undo = _task_undo(task, {"status", "scheduled_date", "scheduled_time", "deferred_count"})
-    await apply_task_action(
-        context.db,
-        context.user_id,
-        action="defer",
-        target_task_id=params.task_id,
+    return await task_write(
+        context,
+        "defer",
+        task_id=params.task_id,
         payload={"defer_until": params.new_date, "defer_reason": params.reason},
-        record_audit=False,
     )
-    updated = await _load_task(context, params.task_id)
-    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 defer_task_capability = Capability(
@@ -602,21 +499,15 @@ class ReorderTaskInput(BaseModel):
 
 @typed_runner(ReorderTaskInput)
 async def _run_reorder(context: CapabilityContext, params: ReorderTaskInput) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
-    undo = _task_undo(task, {"priority", "sort_rank"})
-    await apply_task_action(
-        context.db,
-        context.user_id,
-        action="reorder",
-        target_task_id=params.task_id,
+    return await task_write(
+        context,
+        "reorder",
+        task_id=params.task_id,
         payload={
             "before_task_id": params.before_task_id,
             "after_task_id": params.after_task_id,
         },
-        record_audit=False,
     )
-    updated = await _load_task(context, params.task_id)
-    return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
 reorder_task_capability = Capability(
@@ -639,16 +530,16 @@ RestoreTaskInput = restore_input_model(
     Task,
     id_field="task_id",
     name="RestoreTaskInput",
-    exclude=_TASK_NON_RESTORABLE,
+    exclude=TASK_NON_RESTORABLE,
 )
 
 
 @typed_runner(RestoreTaskInput)
 async def _run_restore(context: CapabilityContext, params: RestoreTaskInput) -> CapabilityResult:
-    task = await _load_task(context, params.task_id)
+    task = await load_task(context, params.task_id)
     data = params.model_dump(exclude_unset=True, exclude={"task_id"})
     task = await tasks_service.restore_task(context.db, task, data)
-    return CapabilityResult(output=_task_output(task))
+    return CapabilityResult(output=task_output(task))
 
 
 restore_task_capability = Capability(
@@ -812,7 +703,7 @@ async def _run_bulk_complete(
     tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
-    snapshots = [_task_undo(task, {"status", "completed_at"}) for task in tasks]
+    snapshots = [task_undo_params("complete", task) for task in tasks]
     await tasks_service.complete_tasks(context.db, tasks)
     output = _bulk_output(tasks)
     return CapabilityResult(
@@ -889,21 +780,15 @@ async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) 
     )
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
-    changed: set[str] = set()
     data: dict = {}
     for source, target in _BULK_UPDATE_TARGETS.items():
         if source in params.model_fields_set:
             data[target] = getattr(params, source)
-            changed.add(target)
     for field in params.clear_fields or []:
         data[field] = None
-        changed.add(field)
     if not data:
         raise ValueError("bulk_update requires at least one field to change")
-    if "priority" in changed:
-        # A priority change re-ranks the task within its new band.
-        changed.add("sort_rank")
-    snapshots = [_task_undo(task, changed) for task in tasks]
+    snapshots = [task_undo_params("update", task, data) for task in tasks]
     await tasks_service.update_tasks(context.db, tasks, data)
     output = _bulk_output(tasks)
     return CapabilityResult(
@@ -944,7 +829,7 @@ async def _run_bulk_reschedule(
     tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
-    snapshots = [_task_undo(task, {"status", "scheduled_date", "scheduled_time"}) for task in tasks]
+    snapshots = [task_undo_params("schedule", task) for task in tasks]
     await tasks_service.reschedule_tasks(
         context.db, tasks, params.scheduled_date, params.scheduled_time
     )
@@ -988,8 +873,7 @@ async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) ->
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [
-        _task_undo(task, {"status", "scheduled_date", "scheduled_time", "deferred_count"})
-        for task in tasks
+        task_undo_params("defer", task, {"defer_until": params.new_date}) for task in tasks
     ]
     await tasks_service.defer_tasks(
         context.db, tasks, new_date=params.new_date, reason=params.reason
@@ -1036,7 +920,7 @@ async def _run_restore_batch(
 ) -> CapabilityResult:
     restored: list[str] = []
     for item in params.tasks:
-        task = await _load_task(context, item.task_id)
+        task = await load_task(context, item.task_id)
         data = item.model_dump(exclude_unset=True, exclude={"task_id"})
         # One domain restore per task, so each runs the same obligations
         # (transition log, reminder resync, ``tasks`` Effect) as its forward write.

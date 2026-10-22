@@ -17,12 +17,11 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.ai.enrich import enrich_meal_extractions, is_low_quality_meal_extraction
 from app.ai.extractors.meal import MealExtractor
-from app.ai.llm import LiteLLMClient
 from app.config import settings
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.service import (
@@ -34,8 +33,6 @@ from app.domains.nutrition.service import (
     list_nutrition_logs_for_day,
     update_nutrition_log,
 )
-
-NUTRITION_LOG_COMPONENT_ID = "nutrition.log"
 
 
 class MealSummary(BaseModel):
@@ -83,9 +80,8 @@ async def _build_log_view(context: CapabilityContext, day: Date) -> CapabilityRe
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
-                component_id=NUTRITION_LOG_COMPONENT_ID,
-                title="Nutrition log",
+            render(
+                component_id="nutrition.log",
                 params=payload,
             )
         ],
@@ -174,7 +170,7 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
         log = await create_nutrition_log(context.db, context.user_id, data)
     else:
         qualifiers = _preparation_qualifiers(params.description)
-        llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
+        llm = context.llm(settings.extraction_model)
         extracted = await MealExtractor(llm).extract(
             params.description, today=day, db=context.db, user_id=context.user_id
         )

@@ -6,14 +6,19 @@ delegates to an existing domain service (ADR-0003). The Assistant resolves
 Capabilities from a registry by namespaced name.
 """
 
+from __future__ import annotations
+
 import enum
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from app.ai.llm import LLMClient
 
 
 class PermissionScope(enum.StrEnum):
@@ -53,20 +58,6 @@ class UndoSpec:
     params: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass(frozen=True)
-class ViewSpec:
-    """The View Component a Capability renders, as a dependency-free pointer.
-
-    The views registry (``app.ai.capabilities.views``) imports this contract, so
-    the pointer names a registered ``component_id`` and its preferred side-panel
-    ``form`` instead of importing the registry back. Routing and views derive
-    the renderable surface from this metadata.
-    """
-
-    component_id: str
-    form: str = "both"
-
-
 @dataclass
 class CapabilityContext:
     """The ambient dependencies a Capability runs against."""
@@ -84,6 +75,28 @@ class CapabilityContext:
     the user's message exists before the turn's tool calls, so the trust seam
     threads its id through. ``None`` for approved pending
     actions and undos, whose provenance is the pending/action row (#176 I4)."""
+    llm_factory: Callable[[str | None], LLMClient] | None = None
+    """Builds the model client for a Capability's own model call (ADR-0010).
+
+    The trust seam injects ``get_llm_client`` here, so a Capability asks this
+    context for a client instead of constructing an adapter mid-run. ``None``
+    means the context was built directly (tests, scripts); ``llm`` then falls
+    back to the production factory lazily."""
+
+    def llm(self, alias: str | None = None) -> LLMClient:
+        """Resolve a model client through the injected seam (ADR-0010).
+
+        ``alias`` is a settings model alias (for example
+        ``settings.planning_model``); ``None`` means the default model. The
+        fallback imports ``get_llm_client`` inside the call so it stays
+        patchable at ``app.ai.llm.get_llm_client`` and this contract keeps its
+        module-load import graph free of app modules.
+        """
+        if self.llm_factory is not None:
+            return self.llm_factory(alias)
+        from app.ai.llm import get_llm_client
+
+        return get_llm_client(alias)
 
 
 @dataclass
@@ -101,8 +114,8 @@ class ConfirmationItem:
 
     The inline card lists these under the summary (mockup B4), so a bulk action
     shows exactly which rows it will touch. ``id`` is the record's identifier;
-    ``label`` is its human name (a task title). Kept dependency-free like
-    ``ViewSpec`` so the contract does not import any domain model.
+    ``label`` is its human name (a task title). Kept dependency-free so the
+    contract does not import any domain model.
     """
 
     id: str
@@ -216,9 +229,6 @@ class Capability:
     route_tokens: frozenset[str] = field(default_factory=frozenset)
     """Extra routing vocabulary beyond the tokens of ``name`` (e.g. domain
     synonyms such as ``dinner`` for nutrition). Empty means name-tokens only."""
-
-    view_spec: ViewSpec | None = None
-    """The View Component this Capability renders, when it renders one."""
 
     def __post_init__(self) -> None:
         if self.namespace is None:

@@ -15,9 +15,9 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.domains.guidelines import service as guidelines_service
 
 
@@ -59,9 +59,8 @@ async def _run_list(context: CapabilityContext, params: ListGuidelinesInput) -> 
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
+            render(
                 component_id="guidelines.list",
-                title="Guideline list",
                 params={"guidelines": payload["guidelines"]},
             )
         ],
