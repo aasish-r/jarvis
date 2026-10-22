@@ -53,6 +53,11 @@ _FEEDBACK_STATUSES = ("done", "missed")
 AUTO_MISS_GRACE_MINUTES = 90
 _AUTO_MISSABLE_TYPES = ("focus", "task")
 _SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin")
+# A focus session created from a duration and/or window: the maximum length and
+# how far the end may sit past "now" and still count as already ended (clock skew
+# between the client and the server, not a real future session).
+MAX_FOCUS_SESSION_MINUTES = 24 * 60
+_FOCUS_SESSION_END_TOLERANCE = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)
@@ -835,6 +840,76 @@ async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock)
     await db.refresh(block)
     logger.info("Focus session finished id=%s user=%s", block.id, user_id)
     await _emit_day_effects(db, user_id, block, momentum=True)
+    return block
+
+
+async def create_focus_session(
+    db: AsyncSession,
+    user_id: str,
+    data: dict,
+    *,
+    now: datetime | None = None,
+) -> TimeBlock:
+    """Create one focus session from a duration and/or a time window.
+
+    ``data`` carries ``duration_minutes`` plus any of ``starts_at`` / ``ends_at``
+    (offset-free values are read in the user's timezone). Missing pieces are
+    derived: a duration with only ``starts_at`` ends later, a duration with only
+    ``ends_at`` started earlier, and a bare duration starts now. A window that
+    has already ended — "a 1 hour focus session ending now" — is recorded as
+    ``done``; a window that ends later is planned. Everything else (title,
+    tasks, goal, life area) goes through the ordinary slot create seam.
+    """
+    resolved_now = _as_utc(now) if now is not None else datetime.now(UTC)
+    await _normalize_slot_datetimes(db, user_id, data)
+    duration = data.pop("duration_minutes", None)
+    starts_at: datetime | None = data.pop("starts_at", None)
+    ends_at: datetime | None = data.pop("ends_at", None)
+
+    if duration is None and starts_at is None and ends_at is None:
+        raise ValueError("Give a duration, a start time, or an end time for the focus session.")
+    if duration is not None and not 1 <= duration <= MAX_FOCUS_SESSION_MINUTES:
+        raise ValueError("A focus session must be between 1 minute and 24 hours.")
+
+    if starts_at is not None and ends_at is not None:
+        if _as_utc(ends_at) <= _as_utc(starts_at):
+            raise ValueError("A focus session must end after it starts.")
+        actual = int((_as_utc(ends_at) - _as_utc(starts_at)).total_seconds() // 60)
+        if duration is not None and abs(actual - duration) > 1:
+            raise ValueError(
+                f"That window is {actual} minutes, not the {duration} minutes given. "
+                "Pass the times or the duration, and make them agree."
+            )
+    elif starts_at is not None:
+        if duration is None:
+            raise ValueError("Give a duration with the start time, or pass both times.")
+        ends_at = _as_utc(starts_at) + timedelta(minutes=duration)
+    elif ends_at is not None:
+        if duration is None:
+            raise ValueError("Give a duration with the end time, or pass both times.")
+        starts_at = _as_utc(ends_at) - timedelta(minutes=duration)
+    else:
+        assert duration is not None
+        starts_at = resolved_now
+        ends_at = resolved_now + timedelta(minutes=duration)
+
+    assert starts_at is not None and ends_at is not None
+    already_ended = _as_utc(ends_at) <= resolved_now + _FOCUS_SESSION_END_TOLERANCE
+    data["starts_at"] = starts_at
+    data["ends_at"] = ends_at
+    data["block_type"] = "focus"
+    data.setdefault("source", "manual")
+    if not (data.get("title") or "").strip():
+        data["title"] = "Focus session"
+
+    block = await create_slot(db, user_id, data)
+    if already_ended:
+        block.status = "done"
+        await db.flush()
+        await sync_slot_notifications(db, block)
+        await db.refresh(block)
+        logger.info("Focus session logged id=%s user=%s", block.id, user_id)
+        await _emit_day_effects(db, user_id, block, momentum=True)
     return block
 
 

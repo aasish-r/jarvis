@@ -77,6 +77,10 @@ _Avoid_: Page, full-screen view.
 The set of View Components the Assistant currently shows in the Side Panel for the current line of thought. A turn that renders any View Component replaces it; a turn that renders none leaves it in place.
 _Avoid_: Focus, view set, results (Focus collides with focus sessions).
 
+**Focus session**:
+A `focus` time block the user worked through rather than only planned. It can be started and ended live (`planner.start_focus` / `planner.finish_focus`), or logged after the fact with a length and an end time — "a 1 hour focus session ending now" — through `planner.create_focus_session`; a window that has not ended yet is a planned focus block. Logged sessions are recorded `done` with their real start and end.
+_Avoid_: Pomodoro, timer, countdown (it is not a timer), focus block (that is the planned kind).
+
 **Limitation**:
 A distinct user intent the assistant could not fulfil because no Capability matched. Similar Limitations are auto-merged and counted by frequency to signal demand.
 _Avoid_: Error, bug, failure.

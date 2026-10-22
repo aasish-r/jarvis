@@ -1,8 +1,10 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+
+from app.domains.planner.service import create_focus_session
 
 _TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
@@ -139,6 +141,99 @@ async def test_in_progress_focus_sessions_do_not_schedule_notifications(client, 
     notifications = (await db.execute(select(Notification))).scalars().all()
     assert response.status_code == 200, response.text
     assert notifications == []
+
+
+async def test_create_focus_session_logs_an_ended_window_as_done(db, sample_user):
+    now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
+    block = await create_focus_session(
+        db,
+        sample_user.id,
+        {
+            "duration_minutes": 60,
+            "ends_at": now,
+            "title": "Writing",
+        },
+        now=now,
+    )
+
+    assert block.status == "done"
+    assert block.block_type == "focus"
+    assert block.title == "Writing"
+    assert block.ends_at is not None
+    assert block.ends_at - block.starts_at == timedelta(minutes=60)
+    assert block.starts_at.replace(tzinfo=UTC) == now - timedelta(minutes=60)
+
+
+async def test_create_focus_session_schedules_a_future_window_as_planned(db, sample_user):
+    now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
+    block = await create_focus_session(
+        db,
+        sample_user.id,
+        {
+            "duration_minutes": 45,
+            "starts_at": now + timedelta(hours=1),
+        },
+        now=now,
+    )
+
+    assert block.status == "planned"
+    assert block.ends_at is not None
+    assert block.ends_at - block.starts_at == timedelta(minutes=45)
+
+
+async def test_create_focus_session_with_two_past_times_is_done(db, sample_user):
+    now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
+    block = await create_focus_session(
+        db,
+        sample_user.id,
+        {
+            "starts_at": now - timedelta(hours=2),
+            "ends_at": now - timedelta(hours=1),
+        },
+        now=now,
+    )
+
+    assert block.status == "done"
+    assert block.ends_at - block.starts_at == timedelta(minutes=60)
+
+
+async def test_create_focus_session_with_only_a_duration_starts_now(db, sample_user):
+    now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
+    block = await create_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=now)
+
+    assert block.status == "planned"
+    assert block.starts_at.replace(tzinfo=UTC) == now
+    assert block.ends_at - block.starts_at == timedelta(minutes=30)
+
+
+async def test_create_focus_session_rejects_a_window_shorter_than_its_duration(db, sample_user):
+    now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
+    with pytest.raises(ValueError, match="not the 60 minutes"):
+        await create_focus_session(
+            db,
+            sample_user.id,
+            {
+                "duration_minutes": 60,
+                "starts_at": now - timedelta(minutes=30),
+                "ends_at": now,
+            },
+            now=now,
+        )
+
+
+async def test_create_focus_session_rejects_an_unusable_window(db, sample_user):
+    now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
+    with pytest.raises(ValueError, match="Give a duration"):
+        await create_focus_session(db, sample_user.id, {}, now=now)
+    with pytest.raises(ValueError, match="end after it starts"):
+        await create_focus_session(
+            db,
+            sample_user.id,
+            {"duration_minutes": 30, "starts_at": now, "ends_at": now - timedelta(hours=1)},
+            now=now,
+        )
+    with pytest.raises(ValueError, match="1 minute and 24 hours"):
+        await create_focus_session(db, sample_user.id, {"duration_minutes": 0}, now=now)
 
 
 async def test_slot_update_rejects_a_null_end_time(client, auth_and_user):
