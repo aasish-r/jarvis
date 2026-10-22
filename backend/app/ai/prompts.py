@@ -34,10 +34,13 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         "about an ongoing goal — positive OR negative "
         '(e.g. "made great progress on X", "struggling with Y lately").\n'
         "- has_task_action: TRUE when the message references an EXISTING task and "
-        "asks to mutate it or add information to it. Examples: "
+        "asks to mutate it, add information to it, or changes how it should be "
+        "prioritised. Examples: "
         '"mark X as done", "skip the gym today", "push laundry to next monday", '
         '"budget for the redesign is 10k" (a comment on an existing task), '
-        '"complete the report", "schedule the dentist for tomorrow 3pm".\n'
+        '"complete the report", "schedule the dentist for tomorrow 3pm", '
+        '"the taxes thing is getting urgent" (priority/effort talk about an '
+        "existing task).\n"
         "- has_journal_reflection: TRUE when the user's text reflects on their "
         "day, energy, focus, distractions, or how they spent their time/attention "
         '(e.g. "burned out today", "scrolled too much", "felt scattered", '
@@ -153,6 +156,21 @@ def extraction_prompt(
         '"task_update", "tomorrow_candidate", '
         '"physical_health_issue", "mental_health_issue"'
     )
+    # A task_update is always a proposal about an EXISTING task (#217): the
+    # mention changes how much the task matters or how big it is, never what it
+    # is. Emitting a `task` for the same intent would duplicate the task, and
+    # editing the task directly would skip the user's approval.
+    task_update_guidance = (
+        "    Emit task_update when the entry changes how much an existing task matters "
+        "or how much effort it needs ('X is becoming urgent', 'X matters more than Y "
+        "now', 'I keep postponing X, it's the big one'). Take target_task_id from the "
+        "ACTIVE TASKS list; if that list is absent, emit nothing rather than guessing "
+        "an id.\n"
+        "    Never also emit a `task` item for that intent, and never edit the task "
+        "yourself — the user approves the proposal. If the mention carries no change "
+        "worth proposing, emit nothing.\n"
+    )
+
     learning_guidance = ""
     if journal_reflection:
         item_types += ', "learning", "learning_evidence"'
@@ -187,9 +205,11 @@ def extraction_prompt(
         "- parsed_data: structured fields relevant to the type\n"
         "- confidence: number from 0.0 to 1.0 indicating how confidently the item was extracted\n"
         f"{_TASK_PARSED_DATA_SPEC}"
-        "  - task_update: {target_task_id, priority (1-5 optional), "
+        "  - task_update: {target_task_id (id of an existing task), "
+        "priority (1-5 optional), effort_category (optional), "
         "due_date (YYYY-MM-DD optional), estimated_minutes (optional), "
         "prefer_tomorrow (boolean)}. Use only for a clear existing task.\n"
+        f"{task_update_guidance}"
         "  - tomorrow_candidate: {target_task_id (optional), prefer_tomorrow: true}. Use when the "
         "user says they want to do an existing task tomorrow but does not state it is due.\n"
         "  - workout: {log_type, date (YYYY-MM-DD, default today), "
