@@ -42,6 +42,7 @@ from app.domains.planner.schemas import CompletionOut, MissedReason, RecurrenceI
 from app.domains.planner.service import (
     _SLOT_NOTIFICATION_KINDS,
     complete_slot,
+    create_focus_session,
     create_session_feedback,
     create_slot,
     delete_slot,
@@ -438,7 +439,9 @@ create_slot_capability = Capability(
     description=(
         "Create a time slot (focus, task, break, personal, or meeting) on the "
         "user's planner. Optionally attach tasks and a goal. The write applies "
-        "immediately and can be undone."
+        "immediately and can be undone. For a focus session with a known length, "
+        "prefer planner.create_focus_session: it records a session that has "
+        "already ended as done."
     ),
     input_schema=CreateSlotInput,
     output_schema=SlotMutationOutput,
@@ -853,7 +856,8 @@ start_focus_capability = Capability(
     name="planner.start_focus",
     description=(
         "Start an ad-hoc, open-ended focus session now. Use when the user says "
-        "they are starting focus or getting to work."
+        "they are starting focus or getting to work. When a length or a time "
+        "window is named, use planner.create_focus_session instead."
     ),
     input_schema=StartFocusInput,
     output_schema=StartFocusOutput,
@@ -936,6 +940,68 @@ finish_focus_capability = Capability(
     output_schema=FinishFocusOutput,
     permission_scope=PermissionScope.write,
     run=_run_finish_focus,
+)
+
+
+class CreateFocusSessionInput(BaseModel):
+    duration_minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=1440,
+        description=(
+            "Session length in minutes. Optional when both starts_at and ends_at are given."
+        ),
+    )
+    starts_at: datetime | None = Field(
+        default=None,
+        description=(
+            "Start time (ISO datetime or local wall-clock time). Omit to derive it "
+            "from ends_at and duration_minutes. With no times at all, the session "
+            "starts now."
+        ),
+    )
+    ends_at: datetime | None = Field(
+        default=None,
+        description=(
+            "End time (ISO datetime or local wall-clock time). Omit to derive it from "
+            "starts_at and duration_minutes."
+        ),
+    )
+    title: str | None = Field(default=None, max_length=255, description="Optional session title.")
+    life_area: LifeArea | None = Field(default=None, description="'work' or 'personal'.")
+    effort_category: EffortCategory | None = None
+    notes: str | None = Field(default=None, description="Optional session notes.")
+    task_ids: list[str] = Field(default_factory=list, description="Tasks to attach.")
+    goal_id: str | None = Field(default=None, description="Optional goal to link to.")
+
+
+@typed_runner(CreateFocusSessionInput)
+async def _run_create_focus_session(
+    context: CapabilityContext, params: CreateFocusSessionInput
+) -> CapabilityResult:
+    block = await create_focus_session(context.db, context.user_id, params.model_dump())
+    day = await _local_day(context, block)
+    return CapabilityResult(
+        output=_slot_output(block),
+        views=[day_calendar_view(day)],
+        undo=UndoSpec(capability="planner.delete_slot", params={"block_id": block.id}),
+    )
+
+
+create_focus_session_capability = Capability(
+    name="planner.create_focus_session",
+    description=(
+        "Create a focus session with a known length: pass duration_minutes and, "
+        "when the user names them, a start and/or end time. A session that has "
+        "already ended — 'a 1 hour focus session ending now', or 'from 2 to 3' "
+        "when it is past 3 — is recorded as done. A session that ends later is "
+        "scheduled as a planned focus block. Use planner.start_focus instead "
+        "only when the user starts an open-ended session right now with no length."
+    ),
+    input_schema=CreateFocusSessionInput,
+    output_schema=SlotMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_create_focus_session,
 )
 
 

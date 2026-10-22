@@ -1,6 +1,6 @@
 """Planner capabilities for recurrence, completion, focus, and the day pane."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -8,6 +8,7 @@ from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext
 from app.ai.capabilities.planner import (
     CompleteSlotInput,
+    CreateFocusSessionInput,
     CreateSlotInput,
     FinishFocusInput,
     ShowDayInput,
@@ -42,6 +43,7 @@ def test_new_planner_capabilities_are_registered():
         "planner.uncomplete_slot",
         "planner.start_focus",
         "planner.finish_focus",
+        "planner.create_focus_session",
         "planner.undo_focus_start",
     ):
         assert registry.get(name) is not None, name
@@ -49,6 +51,7 @@ def test_new_planner_capabilities_are_registered():
     tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
     assert "planner__undo_focus_start" not in tool_names
     assert "planner__start_focus" in tool_names
+    assert "planner__create_focus_session" in tool_names
 
 
 def test_day_calendar_view_component_actions():
@@ -68,11 +71,80 @@ def test_focus_and_repeat_keywords_route_to_planner():
     for message, capability in (
         ("start focusing on my writing", "planner.start_focus"),
         ("end focus", "planner.finish_focus"),
+        ("create a 1 hour focus session ending now", "planner.create_focus_session"),
+        ("create a 1 hour focus session from 2pm to 3pm", "planner.create_focus_session"),
         ("repeat this on weekdays", "planner.update_slot"),
     ):
         decision = router.route(message, _registry())
         exposed = {candidate.name for candidate in decision.capabilities}
         assert capability in exposed, message
+
+
+async def test_create_focus_session_logs_a_session_that_ended_now(db, sample_user):
+    ended_at = datetime.now(UTC) - timedelta(minutes=1)
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.create_focus_session",
+        CreateFocusSessionInput(duration_minutes=60, ends_at=ended_at, title="Writing"),
+    )
+
+    assert result.output["status"] == "done"
+    assert result.output["block_type"] == "focus"
+    assert result.output["title"] == "Writing"
+    assert result.output["ends_at"] is not None
+    assert result.views[0].component_id == "planner.dayCalendar"
+    assert result.undo.capability == "planner.delete_slot"
+    assert result.undo.params == {"block_id": result.output["block_id"]}
+
+
+async def test_create_focus_session_plans_a_window_that_ends_later(db, sample_user):
+    result = await _run(
+        db,
+        sample_user,
+        "planner.create_focus_session",
+        CreateFocusSessionInput(
+            duration_minutes=45,
+            starts_at=datetime.now(UTC) + timedelta(hours=2),
+        ),
+    )
+
+    assert result.output["status"] == "planned"
+    assert result.output["title"] == "Focus session"
+    assert result.views[0].component_id == "planner.dayCalendar"
+
+
+async def test_logged_focus_session_undo_cancels_the_block(db, sample_user):
+    result = await _run(
+        db,
+        sample_user,
+        "planner.create_focus_session",
+        CreateFocusSessionInput(
+            duration_minutes=60, ends_at=datetime.now(UTC) - timedelta(minutes=1)
+        ),
+    )
+    undo = _registry().get(result.undo.capability)
+
+    await undo.run(_context(db, sample_user), undo.input_schema.model_validate(result.undo.params))
+
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert block is not None
+    assert block.status == "cancelled"
+
+
+async def test_create_focus_session_derives_the_end_from_a_past_start(db, sample_user):
+    starts_at = datetime.now(UTC) - timedelta(hours=2)
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.create_focus_session",
+        CreateFocusSessionInput(duration_minutes=90, starts_at=starts_at),
+    )
+
+    assert result.output["status"] == "done"
+    assert result.output["ends_at"] is not None
 
 
 async def test_show_day_renders_the_day_calendar(db, sample_user):
