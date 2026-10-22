@@ -23,7 +23,7 @@ Jarvis is a personal life-management product whose primary surface is a **Conver
                     │                       │                   │
                     │        ┌──────────────┼──────────────┐    │
                     │        ▼              ▼              ▼    │
-                    │   Domains (31)   AI services   Effects    │
+                    │   Domains (32)   AI services   Effects    │
                     └────────┬──────────────────────────────────┘
                              ▼
         SQLite (60+ tables, Alembic) · GCS backups · LLM via LiteLLM
@@ -34,7 +34,7 @@ Async work (notifications, scheduled extractions) runs on the in-process schedul
 ## The Conversation (primary interface)
 
 - **Agent loop** — `backend/app/ai/assistant.py::stream_turn`. Hand-rolled on the `LLMClient` protocol (`ai/llm.py`, ADR-0010), injected by the turn endpoint's `get_assistant_llm()`; no agent framework (ADR-0003). Each cross-cutting decision is a named policy (`ClaimCorrection`, `LimitationCapture`, `ViewDedup`) around the loop (ADR-0015), and the confirmation card is built by one `confirmation_view(pending)` shared with the invoke route. The loop is bounded to `MAX_CAPABILITY_STEPS` capability steps per turn, grounded in the user's local time via `core/time.py` (ADR-0008), and guarded against **unbacked write claims**: if a streamed reply claims a write no tool performed, it retracts and corrects (`MAX_CLAIM_CORRECTIONS`).
-- **Capability registry** — `backend/app/ai/capabilities/__init__.py::build_default_registry` registers 60+ capabilities across namespaces (`tasks`, `planner`, `goals`, `guidelines`, `settings`, `view`, `assistant`, `fitness`, `nutrition`, `sleep`, `mental`, `notes`, `journal`, …). Each `Capability` declares its own routing metadata (`namespace`, `route_tokens`, `view_spec`); the registry rejects duplicate names and routing/views are projected from that one declaration (ADR-0012). The contract (`capabilities/contract.py`) also defines `PermissionScope` (`read` / `write` / `destructive`), `CapabilityResult`, `UndoSpec`, `ViewReference`, and an optional `CapabilityContext.today` (the turn's user-local date).
+- **Capability registry** — `backend/app/ai/capabilities/__init__.py::build_default_registry` registers 60+ capabilities across namespaces (`tasks`, `planner`, `goals`, `guidelines`, `settings`, `view`, `assistant`, `fitness`, `nutrition`, `sleep`, `mental`, `notes`, `journal`, …). Each `Capability` declares its own routing metadata (`namespace`, `route_tokens`); the registry rejects duplicate names and routing is projected from that one declaration (ADR-0012); views render through `views.render()`. The contract (`capabilities/contract.py`) also defines `PermissionScope` (`read` / `write` / `destructive`), `CapabilityResult`, `UndoSpec`, `ViewReference`, and an optional `CapabilityContext.today` (the turn's user-local date).
 - **Routing** — `capabilities/routing.py::CapabilityRouter` deterministically exposes only the namespaces a turn needs, from capability-name tokens and the curated `route_tokens` metadata; `always_available` capabilities survive subsetting, and an unmatched turn falls back to the full catalog. One agent, not a specialist swarm (ADR-0002).
 - **Trust spine** — `backend/app/ai/trust.py::execute`. `read` runs freely; `write` auto-applies and, when it declares an `UndoSpec`, records an undoable `AssistantAction`; `destructive` always stages a `PendingAction` for explicit approval and records an undo when it declares one (ADR-0026). Undo captures and restores flow through the generated snapshot seam (`ai/serialization.py`, ADR-0009). Every mutating call is audited (`ai/audit.py`).
 - **Turn endpoint** — `POST /api/conversation/turn` → `stream_turn`, persisting the user message, streaming the model, executing capabilities, then persisting the assistant message. SSE event types: `thinking`, `token`, `reset`, `view`, `confirmation`, `data_changed`, `error`, `done`. The frontend consumes SSE with a raw `fetch` reader (`frontend/src/api/conversation.ts`) so it can send the Bearer token; `EventSource` is not used.
@@ -46,19 +46,19 @@ The Conversation **bypasses the extraction pipeline** (ADR-0004): it calls typed
 ## Side Panel and View Components
 
 - The shell (`frontend/src/components/AppShell.tsx`) is a persistent left Conversation plus a right zone. A module route renders the **Workspace** (expanded); the root route renders the **Panel Set**. Opening a Workspace collapses the Conversation to a slim rail but never dismisses it.
-- **View Components** are registered by id in `frontend/src/viewComponents/index.ts` against the registry in `viewComponents/registry.ts` (14 components: `tasks.list/board/backlog/today`, `planner.dayPlan/dayCalendar/sessionResolution`, `goals.list`, `guidelines.list`, `notes.list`, `assistant.confirmation`, `fitness.weight_trend/deficit`, `nutrition.log`). Each declares whether it renders as a Pane, a Workspace, or both, and an action allowlist naming the Capabilities it may invoke. The backend keeps the renderable surface in `backend/app/ai/capabilities/views.py` (`VIEW_COMPONENTS`, `view.show`), cross-checked against capability metadata at import time (ADR-0012).
+- **View Components** are registered by id in `frontend/src/viewComponents/index.ts` against the registry in `viewComponents/registry.ts` (15 components: `tasks.list/board/backlog/today`, `planner.dayPlan/dayCalendar/sessionResolution`, `goals.list`, `guidelines.list`, `notes.list`, `assistant.confirmation`, `fitness.weight_trend/deficit`, `nutrition.log`, `coaching.planVsActual`). Each declares whether it renders as a Pane, a Workspace, or both, and an action allowlist naming the Capabilities it may invoke. The backend keeps the renderable surface in `backend/app/ai/capabilities/views.py` (`VIEW_COMPONENTS`, 17 specs, `view.show`); `views.render()` is the one render seam, the import-time cross-check validates each spec's actions against the Capability registry, and backend↔web id parity is pinned by `backend/tests/test_view_component_ids.py` (ADR-0012).
 - **One host, both forms** — `viewComponents/ViewComponentHost.tsx` resolves a component id and renders it, injecting the id, its action allowlist, and (Workspace only) the optional affordances (`onOpenDetail`, `onEdit`, `nested`, `onActionComplete`). `hooks/useViewActionInvoker.ts` owns the shared busy/pending/result action state. Pane and Workspace therefore present one interface rather than per-form prop types (ADR-0013).
 - A turn that renders a View Component replaces the Panel Set; a turn that renders none leaves it in place. See `GLOSSARY.md` for the Pane/Workspace/Panel Set vocabulary.
 
 ## Server-declared cache effects (ADR-0005)
 
-Write endpoints declare the resources they made stale through one typed seam: `EffectResource` (24 closed `StrEnum` tokens) plus `write_effect(resource, identity)` in the service layer, collected per request via `backend/app/core/effects.py` (`emit_effect` / `drain_effects`). The wire format stays `resource` or `resource:identity` (ADR-0007). Pure-ASGI `EffectsMiddleware` attaches them as `X-Data-Effects` on non-streaming responses; the streaming `/turn` emits a `data_changed` SSE event after commit instead. The client maps each resource to its React Query keys in `frontend/src/lib/effects.ts` — built from the typed factories in `frontend/src/lib/queryKeys.ts` (ADR-0005 amendment) — and invalidates via the axios interceptor in `frontend/src/api/client.ts`.
+Write endpoints declare the resources they made stale through one typed seam: `EffectResource` (24 closed `StrEnum` tokens) plus `write_effect(resource, identity)` in the service layer, collected per request via `backend/app/core/effects.py` (`emit_effect` / `drain_effects`). The wire format stays `resource` or `resource:identity` (ADR-0007). Pure-ASGI `EffectsMiddleware` attaches them as `X-Data-Effects` on non-streaming responses; the streaming `/turn` emits a `data_changed` SSE event after commit instead. The client maps each resource to its React Query keys in `frontend/src/lib/effects.ts` — a typed literal union built from the factories in `frontend/src/lib/queryKeys.ts` (ADR-0005 amendment), contract-tested against the backend enum — and invalidates via the axios interceptor in `frontend/src/api/client.ts`. The interceptor keeps that invalidation as the response's `effectsSettled` promise, so a write that needs fresh data after it resolves awaits `awaitReconciled(response)` instead of hand-invalidating.
 
 ## Domains and data
 
-The backend is 33 vertical slices under `backend/app/domains/`, each with its own models, service, router, and schemas:
+The backend is 32 vertical slices under `backend/app/domains/`, each with its own models, service, router, and schemas:
 
-`assistant_actions`, `audit`, `comments`, `conversation`, `daily_reflections`, `events`, `fitness`, `foods`, `gcal`, `goals`, `guidelines`, `health`, `health_connect`, `journal`, `learnings`, `limitations`, `mental`, `monthly_reflections`, `notes`, `notifications`, `nutrition`, `planner`, `profiles`, `progress`, `settings`, `sleep`, `suggestions`, `tasks`, `timetable`, `weekly_summaries`, `wellbeing`.
+`assistant_actions`, `audit`, `coaching`, `comments`, `conversation`, `daily_reflections`, `events`, `fitness`, `foods`, `gcal`, `goals`, `guidelines`, `health`, `health_connect`, `journal`, `learnings`, `limitations`, `mental`, `monthly_reflections`, `notes`, `notifications`, `nutrition`, `planner`, `profiles`, `progress`, `settings`, `sleep`, `suggestions`, `tasks`, `timetable`, `weekly_summaries`, `wellbeing`.
 
 The data layer is **60+ user-scoped tables** built by **Alembic migrations** (`backend/alembic/versions/`). User-owned rows share one model base: `OwnedBase` (UUID `id`, `user_id` FK, `created_at`) plus `TimestampMixin` (`updated_at`) in `backend/app/core/models.py` (ADR-0011). Cross-cutting infrastructure lives in `backend/app/core/`:
 
@@ -75,11 +75,11 @@ Each domain keeps its own README describing current behavior; see `backend/app/d
 
 ## AI stack
 
-- **LLM abstraction:** one `LLMClient` protocol (`backend/app/ai/llm.py`, ADR-0010) with `LiteLLMClient` as the production adapter and `get_llm_client(model)` as the settings-reading factory; tests satisfy it with a fake. Used both for structured outputs and for streaming tool calls. Model aliases `extraction_model` / `planning_model` / `simple_model` all default to `llm_model` (`backend/app/config.py`).
+- **LLM abstraction:** one `LLMClient` protocol (`backend/app/ai/llm.py`, ADR-0010) with `LiteLLMClient` as the production adapter and `get_llm_client(model)` as the settings-reading factory; tests satisfy it with a fake. Used both for structured outputs and for streaming tool calls. Nested model calls resolve through `CapabilityContext.llm(alias)` — the trust spine injects the factory — so a Capability never constructs its own adapter (ADR-0010 amendment). Model aliases `extraction_model` / `planning_model` / `simple_model` all default to `llm_model` (`backend/app/config.py`).
 - **Structured outputs:** Pydantic models validated at the boundary; repair retries in the client. The eight same-shaped prompt wrappers run through one `LLMTask[Input, Output]` (`ai/runner.py`, ADR-0014).
 - **Undo protocol:** `ai/serialization.py` owns `jsonable`, `snapshot`, and `restore_input_model`, deriving a hidden `*.restore` Capability from a model's own columns rather than retyping the field set per write (ADR-0009).
 - **Orchestration:** none beyond the hand-rolled loop — no LangGraph or framework magic. Revisit only if orchestration becomes a genuinely graph-shaped, durable workflow (ADR-0003).
-- **AI services:** the legacy `ExtractionEngine` (`ai/extraction.py`) and the still-used `DayPlanner` (`ai/day_planner.py`, invoked by both the planner domain and the `planner.plan_day` capability), plus the feedback→learning extractor.
+- **AI services:** the legacy `ExtractionEngine` (`ai/extraction.py`) and the still-used `DayPlanner` (`ai/day_planner.py`, invoked by both the planner domain and the `planner.plan_day` capability — with `assemble_day_plan_context` now split from `DayPlanner.generate`, which returns a typed `PlanOutcome`), plus the feedback→learning extractor.
 
 ## Frozen seams
 
@@ -87,12 +87,12 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 
 | Seam | Where | ADR |
 | --- | --- | --- |
-| Effect tokens | `core/effects.py` — `EffectResource` (23 tokens) + `write_effect`; wire format `resource:identity` | 0007 |
+| Effect tokens | `core/effects.py` — `EffectResource` (24 tokens) + `write_effect`; wire format `resource:identity` | 0007 |
 | User-local clock | `core/time.py` — `today` / `now` / `day_bounds` / `week_bounds`; an optional `CapabilityContext.today` carries the turn's user-local date | 0008 |
 | Generated undo snapshots | `ai/serialization.py` — `jsonable`, `snapshot`, `restorable_fields`, `restore_input_model` | 0009 |
 | LLM access | `ai/llm.py` — `LLMClient` protocol (`complete` / `stream` / `stream_chat`), `LiteLLMClient`, `get_llm_client()` | 0010 |
 | Owned-row model base | `core/models.py` — `OwnedBase` + `TimestampMixin` | 0011 |
-| Capability metadata | `ai/capabilities/contract.py` — `namespace`, `route_tokens`, `view_spec`; duplicate-name guard | 0012 |
+| Capability metadata | `ai/capabilities/contract.py` — `namespace`, `route_tokens`; duplicate-name guard | 0012 |
 | View Component host | `viewComponents/ViewComponentHost.tsx`, `ViewComponentAffordances`, `hooks/useViewActionInvoker.ts` | 0013 |
 | Structured LLM calls | `ai/runner.py` — `LLMTask[Input, Output]` | 0014 |
 | Turn policies | `ai/assistant.py` — `ClaimCorrection`, `LimitationCapture`, `ViewDedup`, `confirmation_view`, `persist_turn` | 0015 |
@@ -102,6 +102,13 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 | Pending actions | `core/pending.py::PendingStore` (Conversation) | 0022 |
 | Typed query keys | `frontend/src/lib/queryKeys.ts`; `lib/effects.ts` maps resources to those keys | 0005 amendment |
 | Task status/presentation | `frontend/src/lib/taskStatus.ts` + `taskPresentation.ts` (single source for the four task renderers) | — |
+| Task-filter state | `frontend/src/hooks/useTaskFilterState.ts` + `lib/taskFilterUrl.ts` (the URL ⇄ Task Filter codec) | 0024 |
+| Planner slot rules | `frontend/src/lib/slotStatus.ts` + `lib/plannerSlots.ts` (one legality table and one wall clock for every planner renderer) | — |
+| Effects reconciliation | `frontend/src/api/client.ts` — `awaitReconciled` / `effectsSettled`; typed `EFFECT_RESOURCES` in `lib/effects.ts`, contract-tested against the backend enum | 0005 amendment |
+| Task writes | `ai/capabilities/task_writes.py` — `TASK_WRITE_RULES` + `task_write`; `ai/serialization.py::snapshot_touched` | 0009 |
+| Plannable day read | `domains/tasks/service.py::plannable_tasks` — the one OR-shaped day read (the documented ADR-0024 named-read exception) | 0024 |
+| Session pairing | `domains/wellbeing/sessions.py` — `group_sessions` / `session_seconds` / `source_label` | 0020 |
+| View Component ids | `ai/capabilities/views.py` — `VIEW_COMPONENTS` + `render()`; backend↔web parity pinned by `backend/tests/test_view_component_ids.py` | 0012 amendment |
 | React Query task board | `frontend/src/hooks/useBoardTasks.ts` — `useQuery(queryKeys.tasks.board())`; refreshed only by the `tasks` effect | 0005 |
 
 ## Input surfaces
