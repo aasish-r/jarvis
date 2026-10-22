@@ -28,6 +28,8 @@ interface Props {
   onResize?: (id: string, newEndsAt: string) => void;
   onUpdate?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
   onComplete?: (id: string) => void;
+  /** Opens the resolution sheet for an ended, unresolved block (#208). */
+  onResolve?: (block: TimeBlockOut) => void;
   openEditor?: boolean;
   onFinishedEditorClosed?: () => void;
   now?: Date;
@@ -99,7 +101,10 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
 }
 
 function formatElapsed(startsAt: string, now: Date): string {
-  const seconds = Math.max(0, Math.floor((now.getTime() - new Date(startsAt).getTime()) / 1000));
+  const seconds = Math.max(
+    0,
+    Math.floor((now.getTime() - new Date(startsAt).getTime()) / 1000),
+  );
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
@@ -183,6 +188,7 @@ export function GridBlock({
   onResize,
   onUpdate,
   onComplete,
+  onResolve,
   openEditor = false,
   onFinishedEditorClosed,
   now = new Date(),
@@ -194,16 +200,14 @@ export function GridBlock({
   const blockTypeLabel = isPlannerBlock(type)
     ? formatBlockType(block as TimeBlockOut)
     : null;
-  const plannerBlock = isPlannerBlock(type)
-    ? (block as TimeBlockOut)
-    : null;
+  const plannerBlock = isPlannerBlock(type) ? (block as TimeBlockOut) : null;
   const lifeArea =
     plannerBlock?.life_area ?? (isPlannerBlock(type) ? "personal" : undefined);
   const status = plannerBlock?.status ?? "planned";
   const isRunning = status === "in_progress";
   const isDone = status === "done";
   const isMissed = status === "missed";
-  const endsAt = isRunning ? now.toISOString() : persistedEndsAt ?? startsAt;
+  const endsAt = isRunning ? now.toISOString() : (persistedEndsAt ?? startsAt);
   const recurrence = plannerBlock?.recurrence ?? null;
   const canComplete = isTask && status === "planned" && Boolean(onComplete);
   const isResolved =
@@ -330,7 +334,12 @@ export function GridBlock({
     }
     if (autoOpenedRef.current || isRunning || !blockRef.current) return;
     const rect = blockRef.current.getBoundingClientRect();
-    setEditorRect({ top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width });
+    setEditorRect({
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      width: rect.width,
+    });
     setShowEditor(true);
     autoOpenedRef.current = true;
   }, [isRunning, openEditor]);
@@ -483,7 +492,9 @@ export function GridBlock({
             </div>
           )}
         <span className="relative z-10 mt-0.5 text-tiny text-text-dim">
-          {isRunning ? formatElapsed(startsAt, now) : formatTimeRange(startsAt, endsAt)}
+          {isRunning
+            ? formatElapsed(startsAt, now)
+            : formatTimeRange(startsAt, endsAt)}
         </span>
 
         {/* Delete icon — visible on hover, task blocks only */}
@@ -553,6 +564,14 @@ export function GridBlock({
               }
             }}
             onDelete={handleDelete}
+            onResolve={
+              onResolve
+                ? (target) => {
+                    setShowEditor(false);
+                    onResolve(target);
+                  }
+                : undefined
+            }
             onClose={() => {
               setShowEditor(false);
               if (openEditor) onFinishedEditorClosed?.();

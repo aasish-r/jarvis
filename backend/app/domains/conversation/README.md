@@ -23,7 +23,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `GET ""` — active Conversation with messages and their recorded actions, plus the user's pending bell suggestions; returns an empty shell when none exists.
 - `POST /clear` — archive active Conversations and start a fresh one.
 - `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects. The JSON body is `{message, attachment?}`; `attachment` is an optional `{media_type, data}` image (base64, no data-URL prefix) persisted on the user message so it renders in the transcript (#147). A turn without `attachment` is unchanged.
-- `POST /session-resolution` — seed a session-resolution Pane for a `focus_checkin` slot (idempotent per slot).
+- `POST /session-resolution` — seed a session-resolution Pane for a slot, used by Android's `focus_checkin` tap (idempotent per slot). Web's check-in tap opens the Planner resolution sheet instead since #209.
 - `POST /coaching/check-backs/{suggestion_id}/seed` — open a coaching check-back (#179): appends the coach's persisted question to the active Conversation and leaves the bell item pending. User-initiated by definition (the bell only pulls), idempotent while the question is the last message; `404` unknown, `409` wrong type / already resolved / expired / task no longer open. No LLM, no View Component, no notification.
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
 - `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action **or** a bell suggestion (see below).

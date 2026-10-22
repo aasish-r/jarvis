@@ -121,6 +121,7 @@ export function useSlotCompletion({
     handleFinishedSlotUpdate,
     finishedBlockId,
     focusCheckinBlockId,
+    beginFocusCheckin: (blockId: string) => setFocusCheckinBlockId(blockId),
     clearFinishedBlock: () => setFinishedBlockId(null),
     clearFocusCheckin: () => setFocusCheckinBlockId(null),
   };

@@ -34,7 +34,9 @@ export function usePlannerNotificationActions({
     if (
       !notificationSlotId ||
       !notificationAction ||
-      notificationAction === "checkin"
+      notificationAction === "checkin" ||
+      // `resolve` belongs to the resolution sheet (#208), not to snooze/cancel.
+      notificationAction === "resolve"
     )
       return;
     if (notificationAction !== "snooze" && notificationAction !== "cancel") {

@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, time, timedelta
 import pytest
 from sqlalchemy import select
 
-from app.core.time import day_bounds
+from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as user_today
 from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.review import (
@@ -57,6 +57,7 @@ async def _block(db, user_id: str, day: date, *, title: str, status: str = "plan
 async def _disposition(
     db, user_id: str, block: TimeBlock, *, status: str, reason: str | None
 ) -> CoachingDisposition:
+    tz = await user_tz(db, user_id)
     row = CoachingDisposition(
         user_id=user_id,
         ref_type="time_block",
@@ -64,6 +65,7 @@ async def _disposition(
         status=status,
         reason=reason,
         resolved_at=datetime.now(UTC).replace(tzinfo=None),
+        resolution_day=to_local(block.starts_at, tz).date(),
     )
     db.add(row)
     await db.flush()

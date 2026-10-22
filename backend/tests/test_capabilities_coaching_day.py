@@ -194,9 +194,36 @@ async def test_disposition_capability_rejects_a_reason_off_the_taxonomy(db, samp
         )
 
 
-async def test_disposition_capability_rejects_a_missing_reason(db, sample_user):
-    with pytest.raises(ValueError):
-        DispositionInput(ref_type="time_block", ref_id="block-1", status="done")
+async def test_disposition_capability_makes_a_move_reason_optional(db, sample_user):
+    """A move's reason is optional; a drop still needs one (#207)."""
+
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    result = await disposition_capability.run(
+        _ctx(db, sample_user),
+        DispositionInput(
+            ref_type="time_block",
+            ref_id=block.id,
+            status="moved",
+        ),
+    )
+    assert result.output["status"] == "moved"
+    assert result.output["reason"] is None
+
+    other = _block(sample_user.id, hour=11)
+    db.add(other)
+    await db.flush()
+    with pytest.raises(ValueError, match="reason"):
+        await disposition_capability.run(
+            _ctx(db, sample_user),
+            DispositionInput(
+                ref_type="time_block",
+                ref_id=other.id,
+                status="dropped",
+            ),
+        )
 
 
 async def test_disposition_capability_rejects_a_status_outside_the_three(db, sample_user):
