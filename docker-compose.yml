@@ -6,7 +6,10 @@ services:
     volumes:
       - jarvis-data:/data
     environment:
-      - DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
+      # Four slashes → absolute /data/jarvis.db inside the container, matching
+      # the jarvis-data volume and alembic.ini. Three slashes would be relative
+      # to /app and split the app from its migrations.
+      - DATABASE_URL=sqlite+aiosqlite:////data/jarvis.db
       - JWT_SECRET=${JWT_SECRET}
       - LLM_MODEL=${LLM_MODEL:-deepseek/deepseek-chat}
       - LLM_API_KEY=${LLM_API_KEY}
