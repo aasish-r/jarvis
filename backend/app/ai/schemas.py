@@ -204,6 +204,9 @@ class JudgeDecision(BaseModel):
     new_index: int
     match_id: str | None = None
     merge_preferred: Literal["new", "existing"] | None = None
+    # {"kind": <kind>, "id": <row id>} when the item duplicates an already
+    # materialized record for the journal day (or an active task, kind "task").
+    matched_record: dict | None = None
 
 
 class JudgeResult(BaseModel):

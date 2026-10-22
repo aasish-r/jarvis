@@ -12,12 +12,18 @@ from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.domains.goals.service import list_goals
-from app.domains.suggestions.service import (
-    dismiss_by_input_source,
-    materialize_or_stage_extracted_item,
-)
+from app.domains.journal.diff import compute_extraction_targets
+from app.domains.suggestions.service import materialize_or_stage_extracted_item
 
 logger = logging.getLogger(__name__)
+
+# Judge retry policy: a transient judge outage must not silently recreate every
+# item. Three attempts total, then the run aborts with nothing created.
+JUDGE_MAX_ATTEMPTS = 3
+
+# Record kinds a corrected (edited) item may replace outright. Everything else
+# is skipped when it duplicates an already-materialized record.
+MEASUREMENT_KINDS = {"sleep", "weight", "meal", "workout", "mood"}
 
 # One lock per (user_id, entry_date) serializes the SELECT-then-write section of
 # upsert/append inside this process; the DB unique index is the real backstop. Keyed
@@ -189,8 +195,144 @@ async def _clear_direct_records_for_journal_source(
     await db.flush()
 
 
+def _record_specs():
+    """(kind, model, source_column, summarize) for every materialized record kind.
+
+    Late-bound imports keep this module's import graph unchanged. ``LearningEvidence``
+    is intentionally absent: it has no ``matched_record`` kind (a re-extracted
+    evidence item is deduped as ``learning``).
+    """
+    from app.domains.events.models import GenericEvent
+    from app.domains.fitness.models import PhysicalFitnessLog
+    from app.domains.fitness.weight_models import WeightLog
+    from app.domains.goals.models import GoalProgress
+    from app.domains.health.models import HealthOccurrence
+    from app.domains.learnings.models import Learning
+    from app.domains.mental.models import MentalFitnessLog
+    from app.domains.nutrition.models import NutritionLog
+    from app.domains.sleep.models import SleepLog
+    from app.domains.tasks.models import Task
+
+    return (
+        ("task", Task, Task.source_id, lambda r: f"{r.title} — {r.status}"),
+        (
+            "workout",
+            PhysicalFitnessLog,
+            PhysicalFitnessLog.source_id,
+            lambda r: f"{r.date} {r.exercise_name or r.log_type}",
+        ),
+        ("weight", WeightLog, WeightLog.source_id, lambda r: f"{r.date} {r.weight_kg}kg"),
+        (
+            "meal",
+            NutritionLog,
+            NutritionLog.source_id,
+            lambda r: f"{r.date} {r.meal_type} {r.description}",
+        ),
+        (
+            "sleep",
+            SleepLog,
+            SleepLog.source_id,
+            lambda r: f"{r.date} bed {r.bed_time or '—'} wake {r.wake_time or '—'}",
+        ),
+        (
+            "mood",
+            MentalFitnessLog,
+            MentalFitnessLog.source_id,
+            lambda r: f"{r.date} {r.session_type}",
+        ),
+        ("event", GenericEvent, GenericEvent.source_id, lambda r: f"{r.date} {r.title}"),
+        (
+            "goal_progress",
+            GoalProgress,
+            GoalProgress.source_id,
+            lambda r: f"goal {r.goal_id} {r.date} {(r.note or '')[:80]}",
+        ),
+        ("learning", Learning, Learning.input_source_id, lambda r: r.title),
+        (
+            "health",
+            HealthOccurrence,
+            HealthOccurrence.source_journal_id,
+            lambda r: (r.note or r.source_excerpt or "")[:80],
+        ),
+    )
+
+
+async def _dedup_records_context(
+    db: AsyncSession, user_id: str, input_source_id: str
+) -> list[dict]:
+    """Compact summaries of every record already materialized for this journal day.
+
+    The judge uses these to recognise a re-extracted item that is already a real
+    row (a task, a sleep log, …) rather than a pending suggestion.
+    """
+    context: list[dict] = []
+    for kind, model, source_column, summarize in _record_specs():
+        rows = (
+            await db.scalars(
+                select(model).where(
+                    model.user_id == user_id,
+                    source_column == input_source_id,
+                )
+            )
+        ).all()
+        for row in rows:
+            context.append({"kind": kind, "id": row.id, "summary": summarize(row)})
+    return context
+
+
+async def _fetch_owned_record(
+    db: AsyncSession, user_id: str, input_source_id: str, kind: str, record_id: str
+):
+    """Re-fetch a record by id, scoped to the user and this journal source.
+
+    Guards a targeted replace against a stale id the judge may have echoed: a row
+    that moved to another source (a manual takeover) must never be deleted.
+    """
+    for spec_kind, model, source_column, _summarize in _record_specs():
+        if spec_kind != kind:
+            continue
+        return await db.scalar(
+            select(model).where(
+                model.id == record_id,
+                model.user_id == user_id,
+                source_column == input_source_id,
+            )
+        )
+    return None
+
+
+def _normalize_body(text: str | None) -> str:
+    return " ".join((text or "").lower().split())
+
+
+def _dedupe_items(items: list) -> list:
+    """Drop later items that repeat an earlier (type + normalized body_text)."""
+    seen: set[tuple[str, str]] = set()
+    deduped: list = []
+    for item in items:
+        key = (item.type, _normalize_body(item.body_text))
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(item)
+    return deduped
+
+
 async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
-    logger.info("Extraction triggered entry=%s user=%s", entry.id, user_id)
+    # Cheap single-flight guard; a later ticket hardens this with scheduling.
+    if entry.extraction_status == "extracting":
+        logger.info("Extraction already in flight entry=%s user=%s", entry.id, user_id)
+        return 0
+
+    targets = compute_extraction_targets(entry.extracted_content, entry.content)
+    if not targets:
+        if entry.extraction_status == "stale":
+            entry.extraction_status = "extracted"
+            await db.flush()
+        logger.info("Extraction skipped (no new content) entry=%s user=%s", entry.id, user_id)
+        return 0
+
+    logger.info("Extraction triggered entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
     content_at_start = entry.content
     entry.extraction_status = "extracting"
     await db.flush()
@@ -208,6 +350,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
             entry.content,
             goals=goals_context,
             today=entry.date,
+            targets=targets,
             db=db,
             user_id=user_id,
         )
@@ -231,34 +374,58 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     result.items = await enrich_meal_extractions(
         db, user_id, result.items, llm=llm, usda_api_key=settings.usda_api_key
     )
+    result.items = _dedupe_items(result.items)
 
-    await _clear_direct_records_for_journal_source(db, user_id, entry.id)
-
-    # Dedup against existing suggestions for this entry
     from app.ai.schemas import JudgeDecision
     from app.ai.suggestion_judge import SuggestionJudge
     from app.domains.suggestions.service import list_by_input_source, update_suggestion
 
     existing = await list_by_input_source(db, user_id, entry.id)
+    records = await _dedup_records_context(db, user_id, entry.id)
+    active_tasks = None
+    if any(item.type == "task" for item in result.items):
+        from app.ai.active_tasks_context import get_active_tasks_context
 
-    if result.items and existing:
+        try:
+            active_tasks = await get_active_tasks_context(db, user_id)
+        except Exception:
+            logger.exception("Failed to load active tasks context user=%s", user_id)
+            active_tasks = None
+
+    judge_called = bool(result.items) and (bool(existing) or bool(records) or bool(active_tasks))
+    if judge_called:
         judge_llm = get_llm_client(settings.simple_model)
         judge = SuggestionJudge(judge_llm)
-        try:
-            decisions = await judge.judge(existing, result.items)
-            logger.info("Judge returned %d decisions", len(decisions))
-        except Exception:
-            logger.warning(
-                "Judge failed entry=%s user=%s; falling back to dismiss-and-recreate",
+        decisions = None
+        last_exc: Exception | None = None
+        for attempt in range(1, JUDGE_MAX_ATTEMPTS + 1):
+            try:
+                decisions = await judge.judge(
+                    existing, result.items, records=records, active_tasks=active_tasks
+                )
+                logger.info("Judge returned %d decisions", len(decisions))
+                break
+            except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    "Judge attempt %d/%d failed entry=%s user=%s",
+                    attempt,
+                    JUDGE_MAX_ATTEMPTS,
+                    entry.id,
+                    user_id,
+                    exc_info=True,
+                )
+        if decisions is None:
+            # No fallback: a judge outage aborts the run with nothing created.
+            logger.error(
+                "Judge failed after %d attempts entry=%s user=%s",
+                JUDGE_MAX_ATTEMPTS,
                 entry.id,
                 user_id,
-                exc_info=True,
             )
-            await dismiss_by_input_source(db, user_id, entry.id)
-            decisions = [
-                JudgeDecision(new_index=i, match_id=None, merge_preferred=None)
-                for i in range(len(result.items))
-            ]
+            entry.extraction_status = "failed"
+            await db.flush()
+            raise last_exc if last_exc is not None else RuntimeError("Judge failed")
     else:
         decisions = [
             JudgeDecision(new_index=i, match_id=None, merge_preferred=None)
@@ -272,7 +439,21 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         "skipped_pending": 0,
         "skipped_approved": 0,
         "skipped_dismissed": 0,
+        "skipped_record": 0,
+        "replaced_record": 0,
     }
+
+    valid_record_ids = {(r["kind"], r["id"]) for r in records}
+    valid_task_ids = {t["id"] for t in (active_tasks or [])}
+
+    def _matched_is_valid(matched: dict) -> bool:
+        kind = matched.get("kind")
+        record_id = matched.get("id")
+        if not kind or not record_id:
+            return False
+        if kind == "task":
+            return record_id in valid_task_ids or ("task", record_id) in valid_record_ids
+        return (kind, record_id) in valid_record_ids
 
     for i, item in enumerate(result.items):
         decision = decisions_by_index.get(i) or JudgeDecision(
@@ -280,38 +461,53 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         )
         match = next((s for s in existing if s.id == decision.match_id), None)
 
-        if match is None:
-            outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
-            if outcome.suggestion:
-                counters["new_created"] += 1
+        if match is not None:
+            if match.status == "approved":
+                counters["skipped_approved"] += 1
+                continue
+            if match.status == "dismissed":
+                counters["skipped_dismissed"] += 1
+                continue
+
+            # match is pending
+            if decision.merge_preferred == "new":
+                await update_suggestion(
+                    db,
+                    match,
+                    {
+                        "body_text": item.body_text,
+                        "parsed_data": item.parsed_data,
+                        "goal_id": item.goal_id,
+                        "confidence": item.confidence,
+                    },
+                )
+                counters["updated_in_place"] += 1
+            else:
+                counters["skipped_pending"] += 1
             continue
 
-        if match.status == "approved":
-            counters["skipped_approved"] += 1
-            continue
-        if match.status == "dismissed":
-            counters["skipped_dismissed"] += 1
+        matched = decision.matched_record
+        if matched and _matched_is_valid(matched):
+            kind = matched["kind"]
+            if kind in MEASUREMENT_KINDS and decision.merge_preferred == "new":
+                row = await _fetch_owned_record(db, user_id, entry.id, kind, matched["id"])
+                if row is not None:
+                    await db.delete(row)
+                    await db.flush()
+                    await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+                    counters["replaced_record"] += 1
+                    continue
+            counters["skipped_record"] += 1
             continue
 
-        # match is pending
-        if decision.merge_preferred == "new":
-            await update_suggestion(
-                db,
-                match,
-                {
-                    "body_text": item.body_text,
-                    "parsed_data": item.parsed_data,
-                    "goal_id": item.goal_id,
-                    "confidence": item.confidence,
-                },
-            )
-            counters["updated_in_place"] += 1
-        else:
-            counters["skipped_pending"] += 1
+        outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+        if outcome.suggestion:
+            counters["new_created"] += 1
 
     logger.info(
         "Extraction complete entry=%s user=%s created=%d updated=%d "
-        "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d",
+        "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d "
+        "skipped_record=%d replaced_record=%d",
         entry.id,
         user_id,
         counters["new_created"],
@@ -319,10 +515,12 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         counters["skipped_pending"],
         counters["skipped_approved"],
         counters["skipped_dismissed"],
+        counters["skipped_record"],
+        counters["replaced_record"],
     )
 
     # Only log a judge audit entry when we actually called the judge
-    if existing and result.items:
+    if judge_called:
         await log_llm_call(
             db,
             user_id,

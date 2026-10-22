@@ -182,9 +182,10 @@ async def test_extract_creates_suggestions(client, auth_headers):
 
 
 async def test_reextract_high_confidence_task_reconciles_source_record(client, auth_headers, db):
+    """A re-extracted high-confidence task already materialized is skipped, not recreated."""
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
     from app.core.models import User
     from app.domains.tasks.models import Task
 
@@ -193,45 +194,59 @@ async def test_reextract_high_confidence_task_reconciles_source_record(client, a
         headers=auth_headers,
         json={"text": "Need to call amma."},
     )
-    first = FullExtractionResult(
-        items=[
-            ExtractedItem(
-                type="task",
-                body_text="Call amma",
-                parsed_data={"title": "Call amma", "priority": 3},
-                confidence=0.70,
-            )
-        ]
+    task_item = ExtractedItem(
+        type="task",
+        body_text="Call amma",
+        parsed_data={"title": "Call amma", "priority": 3},
+        confidence=0.70,
     )
-    second = FullExtractionResult(
-        items=[
-            ExtractedItem(
-                type="task",
-                body_text="Call appa",
-                parsed_data={"title": "Call appa", "priority": 3},
-                confidence=0.70,
-            )
-        ]
-    )
+    extraction = FullExtractionResult(items=[task_item])
+
     with patch(
         "app.ai.extraction.ExtractionEngine.run",
-        AsyncMock(side_effect=[first, second]),
+        AsyncMock(return_value=extraction),
     ):
         first_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
-        await client.put(
-            "/api/journal/2026-05-02",
-            headers=auth_headers,
-            json={"text": "Need to call appa."},
-        )
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert [task.title for task in tasks] == ["Call amma"]
+    original_id = tasks[0].id
+
+    # Delta flow: append a segment so the second run has targets. The engine
+    # returns the same task, which the judge now recognises as the existing
+    # task record — so it is skipped and the row is neither deleted nor recreated.
+    await client.put(
+        "/api/journal/2026-05-02",
+        headers=auth_headers,
+        json={"text": "Need to call amma.\n\n---\nStill need to call amma."},
+    )
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=extraction),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(
+                        new_index=0,
+                        match_id=None,
+                        matched_record={"kind": "task", "id": original_id},
+                    )
+                ]
+            ),
+        ),
+    ):
         second_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
 
     assert first_response.status_code == 200
     assert second_response.status_code == 200
     assert second_response.json()["suggestion_count"] == 0
     assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
-    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
     tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
-    assert [task.title for task in tasks] == ["Call appa"]
+    assert [(task.id, task.title) for task in tasks] == [(original_id, "Call amma")]
 
 
 async def test_reextract_journal_weight_preserves_manual_same_day_record(client, auth_headers, db):
@@ -272,6 +287,13 @@ async def test_reextract_journal_weight_preserves_manual_same_day_record(client,
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-03/extract", headers=auth_headers)
+        # Delta flow: a content change gives the second run targets; the manual
+        # same-day row must still win over the journal's own weight item.
+        await client.put(
+            "/api/journal/2026-05-03",
+            headers=auth_headers,
+            json={"text": "Weight was 75kg.\n\n---\nWeighed again: 75kg."},
+        )
         await client.post("/api/journal/2026-05-03/extract", headers=auth_headers)
 
     rows = (await db.scalars(select(WeightLog).where(WeightLog.user_id == user_id))).all()
@@ -311,6 +333,12 @@ async def test_manual_weight_takeover_survives_journal_reextraction(client, auth
             headers=auth_headers,
             json={"weight_kg": 80, "date": "2026-05-04"},
         )
+        # Delta flow: change the text so the re-extract actually runs.
+        await client.put(
+            "/api/journal/2026-05-04",
+            headers=auth_headers,
+            json={"text": "Weight was 75kg.\n\n---\nWeighed again: 75kg."},
+        )
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
 
     assert manual_response.status_code == 200
@@ -326,7 +354,7 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
 ):
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
     from app.core.models import User
     from app.domains.learnings.models import Learning, LearningEvidence
 
@@ -358,22 +386,56 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
 
     with patch(
         "app.ai.extraction.ExtractionEngine.run",
-        AsyncMock(side_effect=[first_extraction, second_extraction]),
+        AsyncMock(return_value=first_extraction),
     ):
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
-        user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
-        first_rows = (await db.scalars(select(Learning).where(Learning.user_id == user_id))).all()
-        first_by_title = {row.title: row.id for row in first_rows}
-        close_loops_id = first_by_title["Close loops"]
-        evidence_response = await client.post(
-            f"/api/learnings/{close_loops_id}/evidence",
-            headers=auth_headers,
-            json={
-                "occurred_on": "2026-05-05",
-                "polarity": "followed",
-                "summary": "Closed a lingering loop manually.",
-            },
-        )
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    first_rows = (await db.scalars(select(Learning).where(Learning.user_id == user_id))).all()
+    first_by_title = {row.title: row.id for row in first_rows}
+    close_loops_id = first_by_title["Close loops"]
+    small_batches_id = first_by_title["Use small batches"]
+    evidence_response = await client.post(
+        f"/api/learnings/{close_loops_id}/evidence",
+        headers=auth_headers,
+        json={
+            "occurred_on": "2026-05-05",
+            "polarity": "followed",
+            "summary": "Closed a lingering loop manually.",
+        },
+    )
+
+    # Delta flow: append text so the re-extract has targets. The judge matches
+    # each item against its materialized Learning record, so identity survives
+    # without a delete-and-recreate.
+    await client.put(
+        "/api/journal/2026-05-04",
+        headers=auth_headers,
+        json={"text": "Small batches help me finish work.\n\n---\nClosing loops lowers my stress."},
+    )
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=second_extraction),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(
+                        new_index=0,
+                        match_id=None,
+                        matched_record={"kind": "learning", "id": close_loops_id},
+                    ),
+                    JudgeDecision(
+                        new_index=1,
+                        match_id=None,
+                        matched_record={"kind": "learning", "id": small_batches_id},
+                    ),
+                ]
+            ),
+        ),
+    ):
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
 
     assert evidence_response.status_code == 200
@@ -425,6 +487,12 @@ async def test_reextract_preserves_approved_low_confidence_learning(client, auth
         user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
         suggestion = await db.scalar(select(Suggestion).where(Suggestion.user_id == user_id))
         approved = await approve_suggestion(db, suggestion)
+        # Delta flow: change the text so the re-extract has targets.
+        await client.put(
+            "/api/journal/2026-05-05",
+            headers=auth_headers,
+            json={"text": "Small starts count.\n\n---\nSmall starts still count."},
+        )
         with patch(
             "app.ai.suggestion_judge.SuggestionJudge.judge",
             AsyncMock(
@@ -498,6 +566,13 @@ async def test_re_extract_preserves_existing_pending_via_judge(client, auth_head
     suggestions = await client.get("/api/suggestions", headers=auth_headers)
     assert len(suggestions.json()) == 1
     original_id = suggestions.json()[0]["id"]
+
+    # Delta flow: append text so the second run has targets.
+    await client.put(
+        "/api/journal/2026-05-01",
+        headers=auth_headers,
+        json={"text": "Need to call amma.\n\n---\nStill need to call amma."},
+    )
 
     # Second extract: triage + extract + judge (match, prefer existing) → still 1
     judge_json = json.dumps(
@@ -924,6 +999,12 @@ async def test_re_extract_skips_duplicate_of_pending(client, auth_headers):
 
         call_count = 0
         first_extract_done = True
+        # Delta flow: append text so the second run has targets.
+        await client.put(
+            "/api/journal/2026-05-11",
+            headers=auth_headers,
+            json={"text": "Call dentist tomorrow.\n\n---\nStill need the dentist."},
+        )
         await client.post("/api/journal/2026-05-11/extract", headers=auth_headers)
 
         sugs2 = await client.get("/api/suggestions", headers=auth_headers)
@@ -1021,6 +1102,12 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
 
         call_count = 0
         first_extract_done = True
+        # Delta flow: append text so the second run has targets.
+        await client.put(
+            "/api/journal/2026-05-12",
+            headers=auth_headers,
+            json={"text": "Run 3 miles.\n\n---\nActually, run 5 miles instead."},
+        )
         await client.post("/api/journal/2026-05-12/extract", headers=auth_headers)
 
         sugs2 = await client.get("/api/suggestions", headers=auth_headers)
@@ -1108,6 +1195,12 @@ async def test_re_extract_does_not_resurrect_dismissed(client, auth_headers):
 
         # Re-extract
         call_count = 0
+        # Delta flow: append text so the re-extract has targets.
+        await client.put(
+            "/api/journal/2026-05-13",
+            headers=auth_headers,
+            json={"text": "Take vitamins.\n\n---\nStill taking vitamins."},
+        )
         await client.post("/api/journal/2026-05-13/extract", headers=auth_headers)
 
         sugs_final = await client.get("/api/suggestions", headers=auth_headers)
@@ -1216,6 +1309,12 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
 
         call_count = 0
         first_extract_done = True
+        # Delta flow: append text so the second run has targets.
+        await client.put(
+            "/api/journal/2026-05-14",
+            headers=auth_headers,
+            json={"text": "Meditate. Walk.\n\n---\nWalked outside too."},
+        )
         await client.post("/api/journal/2026-05-14/extract", headers=auth_headers)
 
         sugs2 = await client.get("/api/suggestions", headers=auth_headers)
@@ -1277,6 +1376,13 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
     before = await client.get("/api/suggestions", headers=auth_headers)
     pending_id = before.json()[0]["id"]
 
+    # Delta flow: append text so the re-extract has targets.
+    await client.put(
+        "/api/journal/2026-05-08",
+        headers=auth_headers,
+        json={"text": "Call amma.\n\n---\nStill need to call amma."},
+    )
+
     judge_json = json.dumps(
         {"decisions": [{"new_index": 0, "match_id": pending_id, "merge_preferred": "existing"}]}
     )
@@ -1300,6 +1406,424 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
     output = judge_logs[0].output_data
     assert output["skipped_pending"] == 1
     assert output["new_created"] == 0
+
+
+# ---- Delta extraction (#213) ----
+
+
+async def test_reextract_with_unchanged_content_is_a_noop(client, auth_headers):
+    """Unchanged content yields no targets, so no LLM call happens at all."""
+    await client.put(
+        "/api/journal/2026-05-30",
+        headers=auth_headers,
+        json={"text": "Just a quiet day."},
+    )
+    with patch(
+        "app.ai.llm.acompletion", return_value=_mock_llm_response(_NO_ITEMS_TRIAGE)
+    ) as first_mock:
+        first = await client.post("/api/journal/2026-05-30/extract", headers=auth_headers)
+
+    assert first.status_code == 200
+    assert first_mock.call_count == 1  # triage only
+
+    with patch("app.ai.llm.acompletion") as second_mock:
+        second = await client.post("/api/journal/2026-05-30/extract", headers=auth_headers)
+
+    assert second.status_code == 200
+    assert second.json()["suggestion_count"] == 0
+    assert second_mock.call_count == 0
+    assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
+
+
+async def test_same_intent_in_two_appends_creates_one_suggestion(client, auth_headers):
+    """A second run whose item duplicates a pending suggestion adds no new row."""
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+
+    await client.put(
+        "/api/journal/2026-05-31",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+    item = ExtractedItem(
+        type="task", body_text="Call amma", parsed_data={"title": "Call amma"}, confidence=0.69
+    )
+    extraction = FullExtractionResult(items=[item])
+
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extraction),
+    ):
+        await client.post("/api/journal/2026-05-31/extract", headers=auth_headers)
+
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(suggestions.json()) == 1
+    original_id = suggestions.json()[0]["id"]
+
+    await client.put(
+        "/api/journal/2026-05-31",
+        headers=auth_headers,
+        json={"text": "Need to call amma.\n\n---\nCall amma again tonight."},
+    )
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=extraction),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(
+                        new_index=0,
+                        match_id=original_id,
+                        merge_preferred="existing",
+                    )
+                ]
+            ),
+        ),
+    ):
+        res = await client.post("/api/journal/2026-05-31/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json()["suggestion_count"] == 0
+    final = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(final.json()) == 1
+    assert final.json()[0]["id"] == original_id
+
+
+async def test_high_confidence_item_matching_existing_record_is_skipped(client, auth_headers, db):
+    """A high-confidence task is a real row; a repeat must not create a second one."""
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.core.models import User
+    from app.domains.tasks.models import Task
+
+    await client.put(
+        "/api/journal/2026-06-03",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+    item = ExtractedItem(
+        type="task", body_text="Call amma", parsed_data={"title": "Call amma"}, confidence=0.85
+    )
+    extraction = FullExtractionResult(items=[item])
+
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extraction),
+    ):
+        await client.post("/api/journal/2026-06-03/extract", headers=auth_headers)
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert [task.title for task in tasks] == ["Call amma"]
+    task_id = tasks[0].id
+
+    await client.put(
+        "/api/journal/2026-06-03",
+        headers=auth_headers,
+        json={"text": "Need to call amma.\n\n---\nCalled amma - will call again."},
+    )
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=extraction),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(
+                        new_index=0,
+                        match_id=None,
+                        matched_record={"kind": "task", "id": task_id},
+                    )
+                ]
+            ),
+        ),
+    ):
+        res = await client.post("/api/journal/2026-06-03/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json()["suggestion_count"] == 0
+    assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert [(task.id, task.title) for task in tasks] == [(task_id, "Call amma")]
+
+
+async def test_cross_day_task_match_is_skipped(client, auth_headers, db):
+    """A task from an earlier day is matched through the active-tasks section."""
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.core.models import User
+    from app.domains.tasks.models import Task
+
+    created = await client.post("/api/tasks", headers=auth_headers, json={"title": "Call amma"})
+    assert created.status_code == 200
+    task_id = created.json()["id"]
+
+    await client.put(
+        "/api/journal/2026-06-04",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+    item = ExtractedItem(
+        type="task", body_text="Call amma", parsed_data={"title": "Call amma"}, confidence=0.69
+    )
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=FullExtractionResult(items=[item])),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(
+                        new_index=0,
+                        match_id=None,
+                        matched_record={"kind": "task", "id": task_id},
+                    )
+                ]
+            ),
+        ),
+    ):
+        res = await client.post("/api/journal/2026-06-04/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json()["suggestion_count"] == 0
+    assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert [(task.id, task.title) for task in tasks] == [(task_id, "Call amma")]
+
+
+async def test_edited_measurement_replaces_the_existing_row(client, auth_headers, db):
+    """Editing a measured value replaces the materialized row instead of duplicating it."""
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.core.models import User
+    from app.domains.sleep.models import SleepLog
+
+    await client.put(
+        "/api/journal/2026-06-05",
+        headers=auth_headers,
+        json={"text": "Slept 8 hours."},
+    )
+    first_item = ExtractedItem(
+        type="sleep",
+        body_text="Slept 8 hours",
+        parsed_data={"bed_time": "23:00", "wake_time": "07:00"},
+        confidence=0.90,
+    )
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=FullExtractionResult(items=[first_item])),
+    ):
+        await client.post("/api/journal/2026-06-05/extract", headers=auth_headers)
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    rows = (await db.scalars(select(SleepLog).where(SleepLog.user_id == user_id))).all()
+    assert len(rows) == 1
+    original_id = rows[0].id
+
+    await client.put(
+        "/api/journal/2026-06-05",
+        headers=auth_headers,
+        json={"text": "Slept 5 hours."},
+    )
+    second_item = ExtractedItem(
+        type="sleep",
+        body_text="Slept 5 hours",
+        parsed_data={"bed_time": "01:00", "wake_time": "06:00"},
+        confidence=0.90,
+    )
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=FullExtractionResult(items=[second_item])),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(
+                        new_index=0,
+                        match_id=None,
+                        matched_record={"kind": "sleep", "id": original_id},
+                        merge_preferred="new",
+                    )
+                ]
+            ),
+        ),
+    ):
+        res = await client.post("/api/journal/2026-06-05/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    rows = (await db.scalars(select(SleepLog).where(SleepLog.user_id == user_id))).all()
+    assert len(rows) == 1
+    assert rows[0].id != original_id
+    assert rows[0].bed_time.strftime("%H:%M") == "01:00"
+    assert rows[0].wake_time.strftime("%H:%M") == "06:00"
+
+
+async def test_judge_failure_retries_then_aborts_without_creating_anything(
+    client, auth_headers, db
+):
+    """A judge outage is retried three times, then aborts with nothing created."""
+    from sqlalchemy import select
+
+    from app.core.models import InputSource
+
+    await client.put(
+        "/api/journal/2026-06-06",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+
+    triage = json.dumps(
+        {
+            "has_tasks": True,
+            "has_fitness": False,
+            "has_nutrition": False,
+            "has_sleep": False,
+            "has_mental": False,
+            "has_events": False,
+        }
+    )
+    extract_v1 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"title": "Call amma"},
+                    "goal_id": None,
+                    "confidence": 0.69,
+                },
+            ]
+        }
+    )
+    extract_v2 = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Email bhabhi",
+                    "parsed_data": {"title": "Email bhabhi"},
+                    "goal_id": None,
+                    "confidence": 0.69,
+                },
+            ]
+        }
+    )
+
+    judge_attempts = 0
+
+    async def failing_llm(**kwargs):
+        nonlocal judge_attempts
+        prompt_text = json.dumps(kwargs.get("messages", []))
+        if "existing:" in prompt_text and "new_items:" in prompt_text:
+            judge_attempts += 1
+            raise RuntimeError("judge boom")
+        if "has_tasks" in prompt_text:
+            return _mock_llm_response(triage)
+        return _mock_llm_response(extract_v1)
+
+    with patch("app.ai.llm.acompletion", side_effect=failing_llm):
+        first = await client.post("/api/journal/2026-06-06/extract", headers=auth_headers)
+    assert first.status_code == 200
+    assert first.json()["suggestion_count"] == 1
+    assert judge_attempts == 0
+
+    await client.put(
+        "/api/journal/2026-06-06",
+        headers=auth_headers,
+        json={"text": "Need to call amma.\n\n---\nNeed to email bhabhi."},
+    )
+
+    async def failing_judge(**kwargs):
+        nonlocal judge_attempts
+        prompt_text = json.dumps(kwargs.get("messages", []))
+        if "existing:" in prompt_text and "new_items:" in prompt_text:
+            judge_attempts += 1
+            raise RuntimeError("judge boom")
+        if "has_tasks" in prompt_text:
+            return _mock_llm_response(triage)
+        return _mock_llm_response(extract_v2)
+
+    # The unhandled exception is re-raised by ASGITransport by default; opt out
+    # so the 500 response the app produced can be asserted. The dependency
+    # override (shared `db` session) is installed on the app itself, so this
+    # client sees the same state as `client`.
+    from httpx import ASGITransport, AsyncClient
+
+    from app.main import app as fastapi_app
+
+    with patch("app.ai.llm.acompletion", side_effect=failing_judge):
+        transport = ASGITransport(app=fastapi_app, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://test") as raw_client:
+            failed = await raw_client.post("/api/journal/2026-06-06/extract", headers=auth_headers)
+
+    assert failed.status_code == 500
+    assert judge_attempts == 3  # 3 attempts total, then abort
+
+    entry = await db.scalar(
+        select(InputSource).where(
+            InputSource.type == "journal",
+            InputSource.date == date(2026, 6, 6),
+        )
+    )
+    await db.refresh(entry)
+    assert entry.extraction_status == "failed"
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(suggestions.json()) == 1  # nothing new was created
+    assert suggestions.json()[0]["body_text"] == "Call amma"
+
+    async def succeeding_llm(**kwargs):
+        nonlocal judge_attempts
+        prompt_text = json.dumps(kwargs.get("messages", []))
+        if "existing:" in prompt_text and "new_items:" in prompt_text:
+            judge_attempts += 1
+            return _mock_llm_response(json.dumps({"decisions": [{"new_index": 0}]}))
+        if "has_tasks" in prompt_text:
+            return _mock_llm_response(triage)
+        return _mock_llm_response(extract_v2)
+
+    with patch("app.ai.llm.acompletion", side_effect=succeeding_llm):
+        retry = await client.post("/api/journal/2026-06-06/extract", headers=auth_headers)
+
+    assert retry.status_code == 200
+    assert retry.json()["suggestion_count"] == 1
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    assert sorted(s["body_text"] for s in suggestions.json()) == ["Call amma", "Email bhabhi"]
+
+
+async def test_intra_run_duplicate_items_are_deduped(client, auth_headers):
+    """The engine returning the same item twice creates one suggestion."""
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+
+    await client.put(
+        "/api/journal/2026-06-07",
+        headers=auth_headers,
+        json={"text": "Buy milk."},
+    )
+    item = ExtractedItem(
+        type="task", body_text="Buy milk", parsed_data={"title": "Buy milk"}, confidence=0.69
+    )
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=FullExtractionResult(items=[item, item])),
+    ):
+        res = await client.post("/api/journal/2026-06-07/extract", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json()["suggestion_count"] == 1
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    assert len(suggestions.json()) == 1
 
 
 # ---- Declared effects ----

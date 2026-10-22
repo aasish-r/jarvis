@@ -78,6 +78,7 @@ def extraction_prompt(
     active_tasks: list[dict] | None = None,
     wellbeing_context: dict | None = None,
     active_learnings: list[dict] | None = None,
+    targets: list[str] | None = None,
 ) -> tuple[str, str]:
     active_domains = [k.replace("has_", "") for k, v in triaged_domains.items() if v]
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
@@ -159,6 +160,19 @@ def extraction_prompt(
             "  - learning: {title, lesson, trigger_pattern, reframe, jarvis_reminder, tags}\n"
             "  - learning_evidence: {learning_id, occurred_on (YYYY-MM-DD or null), "
             "polarity ('followed'|'drifted'|'noticed'), summary, quote}\n"
+        )
+
+    # Delta extraction: the entry is supplied in full only as context so that
+    # references like "same as this morning" still resolve, but only the target
+    # segments may yield items. ``targets is None`` keeps the original prompt
+    # byte-for-byte for callers such as fitness capture.
+    delta_block = ""
+    if targets is not None:
+        delta_block = (
+            "\n\nIMPORTANT — DELTA EXTRACTION: the entry below is shown in full only as "
+            "context, so references like 'same as this morning' can be resolved. Extract "
+            "items ONLY from the TARGET SEGMENTS. Never extract an item that appears only "
+            "in the full entry and not in a target segment.\n"
         )
 
     system = (
@@ -316,8 +330,20 @@ def extraction_prompt(
         f"{task_action_block}"
         f"{wellbeing_block}"
         f"{learnings_block}"
+        f"{delta_block}"
     )
-    user = f"Journal entry:\n---\n{journal_text}\n---"
+    if targets is not None:
+        segments = "\n".join(
+            f"### SEGMENT {i}\n{segment}" for i, segment in enumerate(targets, start=1)
+        )
+        user = (
+            "FULL ENTRY (context only — do NOT extract from this):\n"
+            f"{journal_text}\n\n"
+            "TARGET SEGMENTS — extract ONLY from these (verbatim, in order):\n"
+            f"{segments}"
+        )
+    else:
+        user = f"Journal entry:\n---\n{journal_text}\n---"
     return system, user
 
 
@@ -509,7 +535,56 @@ def weekly_summary_prompt(
 def suggestion_judge_prompt(
     existing: list[dict],
     new_items: list[dict],
+    records: list[dict] | None = None,
+    active_tasks: list[dict] | None = None,
 ) -> tuple[str, str]:
+    records = records or []
+    active_tasks = active_tasks or []
+    extended = bool(records) or bool(active_tasks)
+
+    decision_lines = [
+        "- new_index: the item's index in the new_items list",
+        "- match_id: the id of an existing item it duplicates, or null if it is genuinely new",
+    ]
+    if extended:
+        decision_lines.append(
+            '- matched_record: {"kind": <kind>, "id": <row id>} when the item '
+            "duplicates a record already materialized for this journal day (see "
+            "EXISTING RECORDS) or an ACTIVE TASK, or null. kind is one of task, "
+            "workout, weight, meal, sleep, mood, event, goal_progress, learning, "
+            'health. An item that duplicates an ACTIVE TASK uses kind "task" and '
+            "that task's id."
+        )
+    merge_line = (
+        "- merge_preferred: when match_id is set and the matched item is "
+        "pending, set this to 'new' if the new item has more/better "
+        "information (richer parsed_data, more specific scheduling, clearer "
+        "title), 'existing' if the existing item has more/better info, or "
+        "null if they are roughly equivalent. Ignored for approved/dismissed "
+        "matches."
+    )
+    if extended:
+        merge_line += (
+            " For a matched_record, set 'new' when the new item's data is "
+            "fresher/better than the stored record (e.g. a corrected measurement)."
+        )
+    decision_lines.append(merge_line)
+
+    constraints = [
+        "- Every new_index MUST appear exactly once in decisions.",
+        "- match_id MUST be one of the ids in the existing list, or null. Never invent ids.",
+    ]
+    if extended:
+        constraints.append(
+            "- matched_record MUST reference a kind:id that appears in the "
+            "EXISTING RECORDS or ACTIVE TASKS sections below, or be null. Never "
+            "invent ids."
+        )
+        constraints.append(
+            "- Only match items of the same type/kind. Set at most one of "
+            "match_id and matched_record; if neither applies, leave both null."
+        )
+
     system = (
         f"{WITNESS_FRAMING}\n\n"
         "You decide whether newly-extracted items from a journal entry are "
@@ -518,23 +593,22 @@ def suggestion_judge_prompt(
         "or activity, even if reworded. Only match items of the same `type`. "
         "Never match across types (e.g. do not match a task to a workout).\n\n"
         "For each new item, return a decision:\n"
-        "- new_index: the item's index in the new_items list\n"
-        "- match_id: the id of an existing item it duplicates, or null if "
-        "it is genuinely new\n"
-        "- merge_preferred: when match_id is set and the matched item is "
-        "pending, set this to 'new' if the new item has more/better "
-        "information (richer parsed_data, more specific scheduling, clearer "
-        "title), 'existing' if the existing item has more/better info, or "
-        "null if they are roughly equivalent. Ignored for approved/dismissed "
-        "matches.\n\n"
-        "Constraints:\n"
-        "- Every new_index MUST appear exactly once in decisions.\n"
-        "- match_id MUST be one of the ids in the existing list, or null. "
-        "Never invent ids.\n\n"
+        + "\n".join(decision_lines)
+        + "\n\nConstraints:\n"
+        + "\n".join(constraints)
+        + "\n\n"
         'Return JSON: {"decisions": [...]}'
     )
     user = (
         f"existing:\n{json.dumps(existing, indent=2, default=str)}\n\n"
         f"new_items:\n{json.dumps(new_items, indent=2, default=str)}"
     )
+    if records:
+        lines = [f"[{r.get('kind')}:{r.get('id')}] | {r.get('summary')}" for r in records]
+        user += "\n\nEXISTING RECORDS already materialized for this journal day:\n" + "\n".join(
+            lines
+        )
+    if active_tasks:
+        lines = [f"{t.get('id')} | {t.get('title')} | {t.get('status')}" for t in active_tasks]
+        user += "\n\nACTIVE TASKS (cross-day, for task items):\n" + "\n".join(lines)
     return system, user

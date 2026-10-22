@@ -433,3 +433,43 @@ async def test_orchestrator_returns_empty_on_empty_triage():
     engine.triage = AsyncMock(return_value=TriageResult())
     result = await engine.run("nothing notable")
     assert result.items == []
+
+
+async def test_run_with_targets_uses_full_entry_as_context_and_segments_as_targets():
+    """A delta run keeps the full entry as context but targets only the segments."""
+    client = LiteLLMClient(model="test-model")
+    engine = ExtractionEngine(client)
+
+    triage_json = json.dumps({"has_tasks": True})
+    extract_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"title": "Call amma"},
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+
+    prompts: list[str] = []
+
+    async def mock_acompletion(**kwargs):
+        prompts.append(kwargs["messages"][-1]["content"])
+        if len(prompts) == 1:
+            return _mock_llm_response(triage_json)
+        return _mock_llm_response(extract_json)
+
+    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
+        result = await engine.run("First.\n\n---\nCall amma.", goals=[], targets=["Call amma."])
+
+    assert len(result.items) == 1
+    assert len(prompts) == 2  # triage + the generic extractor's delta run
+    extraction_user = prompts[1]
+    assert "FULL ENTRY (context only — do NOT extract from this):" in extraction_user
+    assert "First.\n\n---\nCall amma." in extraction_user
+    assert "TARGET SEGMENTS — extract ONLY from these (verbatim, in order):" in extraction_user
+    assert "### SEGMENT 1\nCall amma." in extraction_user
+    assert "### SEGMENT 2" not in extraction_user

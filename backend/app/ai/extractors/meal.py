@@ -32,13 +32,16 @@ class MealExtractor:
         self,
         text: str,
         today: date | None = None,
+        targets: list[str] | None = None,
         *,
         db=None,
         user_id: str | None = None,
     ) -> FullExtractionResult:
         resolved_today = await _resolve_today(today, db, user_id)
         triage_dict = {"has_nutrition": True}
-        system, user = extraction_prompt(text, triage_dict, [], today=resolved_today)
+        system, user = extraction_prompt(
+            text, triage_dict, [], today=resolved_today, targets=targets
+        )
         return await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
         )
