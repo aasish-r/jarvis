@@ -1,11 +1,10 @@
 """Persistence for the weekly review and the behaviour contract (#188).
 
 Kept out of ``coaching/models.py`` deliberately: the review is a *draft* — one
-row per user and completed week, resumed across visits — while the commitment
-table next door is the durable promise. The draft stores what the user has
-answered so far, never a score: ``numbers`` is a set of counts, ``pattern`` is
-one observation with its sample size, ``change`` is one sentence, and
-``behaviour`` is the WOOP contract that step four sets.
+row per user and completed week, resumed across visits. The draft stores what the
+user has answered so far, never a score: ``numbers`` is a set of counts,
+``pattern`` is one observation with its sample size, ``change`` is one sentence,
+and ``behaviour`` is the WOOP contract that step four sets.
 
 ``CoachBehaviourContract`` is the missing piece the design record names in §5.5:
 a behaviour is an ordinary ``SlotSeries`` (no second behaviour object), and the
@@ -43,9 +42,8 @@ class CoachWeeklyReview(OwnedBase, TimestampMixin):
     ``step`` is the only progress marker, so an answered step is persisted by
     moving it forward. ``numbers`` and ``pattern`` are computed once when the
     draft is created (the reviewed week is over, so they cannot drift), while
-    ``change`` and ``behaviour`` are the user's own answers. ``commitment_id``
-    is the single promise step four creates; keeping it here is what makes a
-    re-answer idempotent.
+    ``change`` and ``behaviour`` are the user's own answers. The contract row
+    keeps step four idempotent, so a re-answer cannot create a second behaviour.
     """
 
     __tablename__ = "coach_weekly_reviews"
@@ -68,9 +66,6 @@ class CoachWeeklyReview(OwnedBase, TimestampMixin):
     # the attribute matches the wire field.
     change: Mapped[str | None] = mapped_column("change_text", Text, nullable=True)
     behaviour: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    commitment_id: Mapped[str | None] = mapped_column(
-        ForeignKey("coaching_commitments.id", ondelete="SET NULL"), nullable=True
-    )
 
 
 class CoachBehaviourContract(OwnedBase, TimestampMixin):
@@ -100,9 +95,6 @@ class CoachBehaviourContract(OwnedBase, TimestampMixin):
     if_then: Mapped[str] = mapped_column(Text, nullable=False)
     series_id: Mapped[str | None] = mapped_column(
         ForeignKey("slot_series.id", ondelete="SET NULL"), nullable=True
-    )
-    commitment_id: Mapped[str | None] = mapped_column(
-        ForeignKey("coaching_commitments.id", ondelete="SET NULL"), nullable=True
     )
 
 

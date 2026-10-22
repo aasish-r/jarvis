@@ -2,14 +2,14 @@
 
 The follow-up loop is measured, not asserted: a check-back is *sent* when it is
 staged, *opened* when the bell seeds the conversation, *answered* when the
-promise is resolved, *changed* when that answer moves or drops it, and
+overdue task is resolved, *changed* when that answer moves or drops it, and
 *ignored* when the user dismisses the bell item. One append-only row per event
 keeps that history readable without parsing the conversation or inferring it
 from a ``Suggestion``'s current status (a row is overwritten as it is resolved,
 so it cannot answer "how often did this get ignored").
 
 This sits beside ``models.py`` rather than inside it so the delivery slice adds
-no edit to the commitment/signal-state module. ``ref_type``/``ref_id`` use the
+no edit to the signal-state module. ``ref_type``/``ref_id`` use the
 empty-string sentinel the signal state uses, so a ref-less signal still has a
 stable identity on both SQLite and Postgres.
 """

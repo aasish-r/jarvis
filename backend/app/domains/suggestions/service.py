@@ -24,12 +24,9 @@ from app.core.cross_domain_reads import (
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
-from app.domains.coaching import commitments as coaching_commitments
 from app.domains.coaching import service as coaching_service
-from app.domains.coaching.commitments import commitment_due_signal
 from app.domains.coaching.delivery_models import record_delivery_event
-from app.domains.coaching.reasons import CommitmentStatus
-from app.domains.coaching.signals import COMMITMENT_DUE_SIGNAL_KIND
+from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation import service as conversation_service
 from app.domains.events.schemas import GenericEventCreate
 from app.domains.goals.models import Goal, GoalProgress
@@ -89,9 +86,9 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
         for suggestion in suggestions
         if not coaching_suggestions.is_expired(suggestion, on)
     ]
-    # A promise resolved elsewhere (the conversation, another device, the day
-    # loop) must not keep asking: the check-back is only live while its promise
-    # is open. Suggestions may read coaching; the edge is one-way.
+    # A task resolved elsewhere (the conversation, another device, the day
+    # loop) must not keep asking: the check-back is only live while its task
+    # is open. Suggestions may read the tasks domain; the edge is one-way.
     fresh = await _without_resolved_check_backs(db, user_id, fresh)
     ordered = coaching_suggestions.sort_bell_order(fresh)
     logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(ordered))
@@ -101,25 +98,23 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
 async def _without_resolved_check_backs(
     db: AsyncSession, user_id: str, suggestions: list[Suggestion]
 ) -> list[Suggestion]:
-    """Drop check-backs whose commitment is no longer waiting for an answer."""
-    from app.domains.coaching.models import Commitment
-    from app.domains.coaching.reasons import CommitmentStatus
-
+    """Drop check-backs whose task is no longer open (done, skipped or deleted)."""
     ids = [
-        str((suggestion.parsed_data or {}).get("commitment_id"))
+        str((suggestion.parsed_data or {}).get("task_id"))
         for suggestion in suggestions
         if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK
-        and (suggestion.parsed_data or {}).get("commitment_id")
+        and (suggestion.parsed_data or {}).get("task_id")
     ]
     if not ids:
         return suggestions
     open_ids = set(
         (
             await db.execute(
-                select(Commitment.id).where(
-                    Commitment.user_id == user_id,
-                    Commitment.id.in_(ids),
-                    Commitment.status == CommitmentStatus.open.value,
+                select(Task.id).where(
+                    Task.user_id == user_id,
+                    Task.id.in_(ids),
+                    Task.deleted_at.is_(None),
+                    Task.status.not_in(coaching_suggestions.CHECK_BACK_EXCLUDED_TASK_STATUSES),
                 )
             )
         )
@@ -130,7 +125,7 @@ async def _without_resolved_check_backs(
         suggestion
         for suggestion in suggestions
         if suggestion.type != coaching_suggestions.COACHING_CHECK_BACK
-        or str((suggestion.parsed_data or {}).get("commitment_id")) in open_ids
+        or str((suggestion.parsed_data or {}).get("task_id")) in open_ids
     ]
 
 
@@ -238,25 +233,32 @@ async def _ignore_check_back(db: AsyncSession, suggestion: Suggestion) -> None:
 
     It is instrumented and fed to the signal framework so the coach uses the
     channel *less*: the next raise loses its priority, and the second ignore
-    suppresses the promise for 30 days. A promise that is already resolved is
-    not an ignore — dismissing its leftover bell row costs the coach nothing.
+    suppresses the item for 30 days. A task that is already resolved is not an
+    ignore — dismissing its leftover bell row costs the coach nothing.
     """
-    commitment_id = str((suggestion.parsed_data or {}).get("commitment_id") or "")
-    if not commitment_id:
+    from app.domains.suggestions.check_backs import task_overdue_signal
+    from app.domains.tasks.service import get_task
+
+    task_id = str((suggestion.parsed_data or {}).get("task_id") or "")
+    if not task_id:
         return
-    commitment = await coaching_commitments.get_commitment(db, suggestion.user_id, commitment_id)
-    if commitment is None or commitment.status != CommitmentStatus.open.value:
+    task = await get_task(db, suggestion.user_id, task_id)
+    if (
+        task is None
+        or task.deleted_at is not None
+        or task.status in coaching_suggestions.CHECK_BACK_EXCLUDED_TASK_STATUSES
+    ):
         return
     await record_delivery_event(
         db,
         suggestion.user_id,
-        kind=COMMITMENT_DUE_SIGNAL_KIND,
+        kind=TASK_OVERDUE_SIGNAL_KIND,
         event="ignored",
-        ref_type="commitment",
-        ref_id=commitment_id,
+        ref_type="task",
+        ref_id=task.id,
     )
     await coaching_service.record_signal_outcome(
-        db, suggestion.user_id, commitment_due_signal(commitment), "ignored"
+        db, suggestion.user_id, task_overdue_signal(task), "ignored"
     )
 
 
@@ -954,23 +956,23 @@ def _validate_health(suggestion: Suggestion, source_date: date) -> None:
 # --- Coaching bell items (#179) --------------------------------------------
 #
 # The three coaching types are Suggestion rows, never notification kinds. A
-# candidate's approve materializes the promise; an offer's approve seeds the
-# planning conversation with the coach's own wording; a check-back is opened
-# from the bell (the conversation seed route) and is never "approved".
+# candidate's approve creates a task; an offer's approve seeds the planning
+# conversation with the coach's own wording; a check-back is opened from the
+# bell (the conversation seed route) and is never "approved".
 
 
 def _validate_coaching_check_back(suggestion: Suggestion, source_date: date) -> None:
     parsed = suggestion.parsed_data or {}
-    if not parsed.get("commitment_id"):
-        raise ValueError("A check-back requires a commitment_id")
-    if not parsed.get("check_back_at"):
-        raise ValueError("A check-back requires its check_back_at date")
+    if not parsed.get("task_id"):
+        raise ValueError("A check-back requires a task_id")
+    if not parsed.get("due_at"):
+        raise ValueError("A check-back requires the task's due date")
 
 
 def _validate_coaching_candidate(suggestion: Suggestion, source_date: date) -> None:
     parsed = suggestion.parsed_data or {}
     if not str(parsed.get("what") or "").strip():
-        raise ValueError("A candidate requires the promise it would create")
+        raise ValueError("A candidate requires the task it would create")
     if not str(parsed.get("quote") or "").strip():
         raise ValueError("A candidate requires the journal quote it came from")
 
@@ -992,19 +994,25 @@ async def _materialize_coaching_check_back(
 async def _materialize_coaching_candidate(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
+    """Approve a journalled intention by creating an ordinary task.
+
+    The task enters the user's real planning surface (board/backlog/today); no
+    second object is created. The journal source is kept as provenance, and a
+    date the sentence named becomes the task's ``due_date`` — an undated
+    intention lands in the backlog.
+    """
+    from app.domains.tasks.actions import apply_task_action
+    from app.domains.tasks.service import get_task
+
     parsed = suggestion.parsed_data or {}
-    commitment = await coaching_commitments.create_commitment(
-        db,
-        user_id,
-        what=str(parsed["what"]),
-        origin="journal",
-        due_at=coaching_suggestions.parse_date(parsed.get("due_at")),
-        check_back_at=coaching_suggestions.parse_date(parsed.get("check_back_at")),
-        source_id=suggestion.input_source_id,
-        source_quote=str(parsed.get("quote") or ""),
-        source_date=coaching_suggestions.parse_date(parsed.get("source_date")),
-    )
-    return _created(commitment)
+    data = {
+        "source_id": suggestion.input_source_id,
+        "title": str(parsed["what"]),
+        "due_date": coaching_suggestions.parse_date(parsed.get("due_at")),
+        "priority": 3,
+    }
+    detail = await apply_task_action(db, user_id, action="create", payload=data, record_audit=False)
+    return _created(await get_task(db, user_id, detail["task_id"]))
 
 
 async def _materialize_coaching_offer(
@@ -1087,7 +1095,7 @@ REGISTRY: dict[str, Materializer] = {
         "conversation", None, _validate_coaching_check_back, _materialize_coaching_check_back
     ),
     coaching_suggestions.COACHING_CANDIDATE: Materializer(
-        "coaching_commitments",
+        "tasks",
         None,
         _validate_coaching_candidate,
         _materialize_coaching_candidate,

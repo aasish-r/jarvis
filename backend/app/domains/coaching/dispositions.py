@@ -8,8 +8,8 @@ stops being the failure state — "unresolved" is.
 
 This module owns three things:
 
-- :func:`list_day_items` — the day's focus/task blocks, scheduled tasks and due
-  commitments, each joined to its disposition when one exists.
+- :func:`list_day_items` — the day's focus/task blocks and scheduled tasks,
+  each joined to its disposition when one exists.
 - :func:`set_disposition` — validate, upsert one row, and apply the write that
   makes the disposition true through the owning domain's own service.
 - :func:`plan_vs_actual` — planned minutes vs the minutes a cached calendar was
@@ -34,10 +34,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import to_local, user_tz
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching.disposition_models import CoachingDisposition
-from app.domains.coaching.models import Commitment
-from app.domains.coaching.reasons import CommitmentReason
+from app.domains.coaching.reasons import Reason
 from app.domains.gcal.busy import BusyDayStatus
 from app.domains.gcal.service import read_busy_for_day
 from app.domains.planner import service as planner_service
@@ -47,9 +45,9 @@ from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
 
-RefType = Literal["time_block", "task", "commitment"]
+RefType = Literal["time_block", "task"]
 
-REF_TYPES: tuple[str, ...] = ("time_block", "task", "commitment")
+REF_TYPES: tuple[str, ...] = ("time_block", "task")
 #: The three terminal outcomes the day loop offers. "Missed" is not one of them:
 #: it is the planner's guess about a block, never a resolution (§12 I10).
 DISPOSITION_STATUSES: tuple[str, ...] = ("done", "moved", "dropped")
@@ -62,7 +60,7 @@ _PLANNED_BLOCK_STATUSES = ("planned", "in_progress", "done", "missed")
 #: Task states that are already resolved by a deliberate act elsewhere.
 _TASK_EXCLUDED_STATUSES = ("skipped",)
 #: An item is resolved when its own state says so, or a disposition says so.
-_RESOLVED_STATUSES = frozenset({"done", "kept"})
+_RESOLVED_STATUSES = frozenset({"done"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,10 +68,10 @@ class DayItem:
     """One thing the day asked of the user, with its resolution if any.
 
     ``status`` is the item's own state (``planned``/``missed`` for a block,
-    ``open`` for a task, ``open``/``kept`` for a commitment, ``done`` when the
-    underlying record is done). ``disposition`` is the user's stated outcome and
-    reason, which may exist even when the record still reads ``missed`` — the
-    sweep's guess is never rewritten, the disposition is the truth of record.
+    ``open`` for a task, ``done`` when the underlying record is done).
+    ``disposition`` is the user's stated outcome and reason, which may exist even
+    when the record still reads ``missed`` — the sweep's guess is never
+    rewritten, the disposition is the truth of record.
     """
 
     ref_type: RefType
@@ -147,20 +145,6 @@ async def _scheduled_tasks(db: AsyncSession, user_id: str, day: date) -> list[Ta
     return list(result.scalars().all())
 
 
-async def _due_commitments(db: AsyncSession, user_id: str, day: date) -> list[Commitment]:
-    """Promises due on this day. Moved/dropped ones are resolved and off the agenda."""
-    result = await db.execute(
-        select(Commitment)
-        .where(
-            Commitment.user_id == user_id,
-            Commitment.due_at == day,
-            Commitment.status.in_(("open", "kept")),
-        )
-        .order_by(Commitment.created_at)
-    )
-    return list(result.scalars().all())
-
-
 async def _dispositions_by_ref(
     db: AsyncSession, user_id: str, refs: dict[str, set[str]]
 ) -> dict[tuple[str, str], CoachingDisposition]:
@@ -182,9 +166,8 @@ async def list_day_items(db: AsyncSession, user_id: str, day: date) -> list[DayI
     """Everything the user's local ``day`` asked of them, in plan order.
 
     Blocks come from the planner's own day read (so the local-day boundary is
-    the ADR-0008 clock's), tasks from their ``scheduled_date``, and commitments
-    from their ``due_at``. Each is attached to its disposition if one exists;
-    nothing here writes.
+    the ADR-0008 clock's) and tasks from their ``scheduled_date``. Each is
+    attached to its disposition if one exists; nothing here writes.
     """
     items: list[DayItem] = []
     for block in await planner_service.list_slots_for_day(db, user_id, day):
@@ -209,16 +192,6 @@ async def list_day_items(db: AsyncSession, user_id: str, day: date) -> list[DayI
                 minutes=task.estimated_minutes,
             )
         )
-    for commitment in await _due_commitments(db, user_id, day):
-        items.append(
-            DayItem(
-                ref_type="commitment",
-                ref_id=commitment.id,
-                title=commitment.what,
-                status=commitment.status,
-            )
-        )
-
     refs: dict[str, set[str]] = {ref_type: set() for ref_type in REF_TYPES}
     for item in items:
         refs[item.ref_type].add(item.ref_id)
@@ -238,7 +211,7 @@ async def unresolved_day_items(db: AsyncSession, user_id: str, day: date) -> lis
     """The day's items with no done/moved/dropped outcome — the day loop's work.
 
     A block the sweep marked ``missed`` is unresolved until the user says what
-    happened; so is a scheduled task still open and a promise still open.
+    happened; so is a scheduled task still open.
     """
     return [item for item in await list_day_items(db, user_id, day) if not _is_resolved(item)]
 
@@ -313,7 +286,7 @@ async def plan_vs_actual(db: AsyncSession, user_id: str, day: date) -> PlanVsAct
     done_items = sum(
         1
         for item in items
-        if item.status in ("done", "kept")
+        if item.status == "done"
         or (item.disposition is not None and item.disposition.status == "done")
     )
     return PlanVsActual(
@@ -330,10 +303,10 @@ async def plan_vs_actual(db: AsyncSession, user_id: str, day: date) -> PlanVsAct
 # --- writes ------------------------------------------------------------------
 
 
-def _validate_reason(reason: str | CommitmentReason | None, status: str) -> str | None:
+def _validate_reason(reason: str | Reason | None, status: str) -> str | None:
     """The reason for one outcome: required unless the outcome is ``done``.
 
-    Ruling 1 makes ``kept`` the only reason-free outcome, so a completed item is
+    Ruling 1 makes ``done`` the only reason-free outcome, so a completed item is
     one tap and a moved/dropped item must say why. Requiring a reason for
     ``done`` would make the honest one-tap confirmation impossible.
     """
@@ -342,19 +315,16 @@ def _validate_reason(reason: str | CommitmentReason | None, status: str) -> str 
             return None
         raise ValueError("A disposition needs one of the eight coaching reasons.")
     try:
-        return CommitmentReason(reason).value
+        return Reason(reason).value
     except ValueError as exc:
         raise ValueError(f"Unknown coaching reason: {reason!r}") from exc
 
 
-async def _load_ref(
-    db: AsyncSession, user_id: str, ref_type: str, ref_id: str
-) -> TimeBlock | Task | Commitment:
+async def _load_ref(db: AsyncSession, user_id: str, ref_type: str, ref_id: str) -> TimeBlock | Task:
     """Load the referenced record, scoped to its owner, or fail loudly."""
-    model: type[TimeBlock] | type[Task] | type[Commitment] = {
+    model: type[TimeBlock] | type[Task] = {
         "time_block": TimeBlock,
         "task": Task,
-        "commitment": Commitment,
     }[ref_type]
     record = (
         await db.execute(select(model).where(model.user_id == user_id, model.id == ref_id))
@@ -368,7 +338,7 @@ async def _assert_ref_on_day(
     db: AsyncSession,
     user_id: str,
     ref_type: str,
-    ref: TimeBlock | Task | Commitment,
+    ref: TimeBlock | Task,
     day: date,
 ) -> None:
     """Reject a disposition aimed at a day the item does not belong to."""
@@ -376,12 +346,9 @@ async def _assert_ref_on_day(
         assert isinstance(ref, TimeBlock)
         tz = await user_tz(db, user_id)
         actual = to_local(ref.starts_at, tz).date()
-    elif ref_type == "task":
+    else:
         assert isinstance(ref, Task)
         actual = ref.scheduled_date
-    else:
-        assert isinstance(ref, Commitment)
-        actual = ref.due_at
     if actual != day:
         raise ValueError(f"That {ref_type} is not on {day.isoformat()}.")
 
@@ -404,7 +371,7 @@ async def _apply_outcome(
     user_id: str,
     *,
     ref_type: str,
-    ref: TimeBlock | Task | Commitment,
+    ref: TimeBlock | Task,
     status: str,
     reason: str,
     note: str | None,
@@ -426,28 +393,12 @@ async def _apply_outcome(
             # A `missed` block stays missed: the sweep's history is not rewritten.
         elif ref.status == "planned":
             await planner_service.cancel_slot(db, user_id, ref, reason=note or reason)
-        if status == "done":
-            await commitments_service.resolve_from_ref(db, user_id, ref_type="slot", ref_id=ref.id)
-    elif ref_type == "task":
+    else:
         assert isinstance(ref, Task)
-        if status == "done":
-            if ref.status != "done":
-                await tasks_service.complete_task(db, ref)
-            await commitments_service.resolve_from_ref(db, user_id, ref_type="task", ref_id=ref.id)
+        if status == "done" and ref.status != "done":
+            await tasks_service.complete_task(db, ref)
         # moved/dropped: tasks have no reason-bearing state of their own today, so
         # the disposition row is the record and the task is left as it stands.
-    else:
-        assert isinstance(ref, Commitment)
-        if ref.status != "open":
-            return
-        if status == "done":
-            await commitments_service.resolve_commitment(
-                db, user_id, ref.id, status="kept", note=note
-            )
-        else:
-            await commitments_service.resolve_commitment(
-                db, user_id, ref.id, status=status, reason=reason, note=note
-            )
 
 
 async def set_disposition(
@@ -457,7 +408,7 @@ async def set_disposition(
     ref_type: RefType | str,
     ref_id: str,
     status: str,
-    reason: str | CommitmentReason | None,
+    reason: str | Reason | None,
     note: str | None = None,
     day: date | None = None,
 ) -> CoachingDisposition:

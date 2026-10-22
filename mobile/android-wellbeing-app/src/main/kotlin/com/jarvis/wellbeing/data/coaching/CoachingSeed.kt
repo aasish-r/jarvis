@@ -2,7 +2,7 @@ package com.jarvis.wellbeing.data.coaching
 
 /**
  * A request to open one check-back in Chat. The shell builds it from the bell
- * row (or a notification extra), so Chat knows the promise metadata without
+ * row (or a notification extra), so Chat knows the check-back metadata without
  * inventing any of it.
  */
 data class CoachingSeedRequest(
@@ -17,9 +17,9 @@ enum class DispositionPhase { Idle, Saving, Saved, Failed }
  * The disposition card rendered under the seeded assistant message (#190/#191).
  *
  * It is native app UI, not a View Component (ADR-0030), and it carries the same
- * honour rules as the bell: only `Kept` is one tap, and only when the server's
- * `one_tap_done` says the promise's ref makes it so. The card is never marked
- * kept before the server ACK.
+ * honour rules as the bell: only `Done` is one tap, and only when the server's
+ * `one_tap_done` says the linked task makes it so. The card is never marked done
+ * before the server ACK.
  */
 data class SeedDispositionCard(
     val checkBack: CoachingCheckBack?,
@@ -28,13 +28,13 @@ data class SeedDispositionCard(
     val outcomes: List<DispositionOutcome>,
     val phase: DispositionPhase = DispositionPhase.Idle,
     val resolvedOutcome: DispositionOutcome? = null,
-    val reason: CommitmentReason? = null,
+    val reason: DispositionReason? = null,
     val nextStep: String? = null,
     val error: String? = null,
 ) {
-    val commitmentId: String? get() = checkBack?.commitmentId
+    val taskId: String? get() = checkBack?.taskId
 
-    /** `Kept`, or `Moved — I forgot`, or `Dropped — Things changed`. */
+    /** `Done`, or `Moved — I forgot`, or `Dropped — Things changed`. */
     val resolvedLabel: String?
         get() {
             val outcome = resolvedOutcome ?: return null
@@ -42,7 +42,7 @@ data class SeedDispositionCard(
             return if (reasonLabel == null) outcome.label else "${outcome.label} — $reasonLabel"
         }
 
-    fun saving(outcome: DispositionOutcome, reason: CommitmentReason?): SeedDispositionCard =
+    fun saving(outcome: DispositionOutcome, reason: DispositionReason?): SeedDispositionCard =
         copy(
             phase = DispositionPhase.Saving,
             resolvedOutcome = outcome,

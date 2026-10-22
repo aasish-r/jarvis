@@ -226,7 +226,6 @@ export const queryKeys = {
         : (["coaching", "review"] as const),
     deviceToday: (): QueryKey => ["coaching", "device-today"] as const,
     preferences: (): QueryKey => ["coaching", "preferences"] as const,
-    calibration: (): QueryKey => ["coaching", "calibration"] as const,
   },
 } as const;
 

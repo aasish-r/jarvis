@@ -1,24 +1,26 @@
 """Journal mining (#181): deterministic classification, dedupe and batching.
 
 Ruling 9: the journal is a first-class capture source, but it is the only source
-that needs a filter. These tests pin the three-way split, the "at most one
-commitment and one candidate per entry" rule, the content-hash marker, and the
-batch pass's consent gate and per-entry error isolation.
+that needs a filter. Mining never creates a task silently — both explicit and
+ambiguous intentions become at most one ``coaching_candidate`` per entry, and an
+approval is what turns it into a task. These tests pin that split, the
+one-candidate rule, the content-hash marker, and the batch pass's consent gate
+and per-entry error isolation.
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from app.core.models import InputSource
-from app.domains.coaching.models import Commitment
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions import journal_mining
 from app.domains.suggestions.mining_models import JournalMineMarker
 from app.domains.suggestions.models import Suggestion
+from app.domains.tasks.models import Task
 
 TODAY = date(2026, 10, 19)  # Monday
 
@@ -43,8 +45,8 @@ async def _entry(
     return entry
 
 
-async def _commitments(db, user_id: str) -> list[Commitment]:
-    result = await db.execute(select(Commitment).where(Commitment.user_id == user_id))
+async def _tasks(db, user_id: str) -> list[Task]:
+    result = await db.execute(select(Task).where(Task.user_id == user_id))
     return list(result.scalars().all())
 
 
@@ -69,39 +71,42 @@ async def _marker(db, user_id: str, entry_id: str) -> JournalMineMarker | None:
 
 
 @pytest.mark.asyncio
-async def test_explicit_sentence_becomes_one_journal_commitment(db, sample_user):
-    entry = await _entry(db, sample_user.id, "A long day. I'll run tomorrow.")
+async def test_explicit_sentence_becomes_one_candidate_not_a_task(db, sample_user):
+    quote = "I'll run tomorrow."
+    entry = await _entry(db, sample_user.id, f"A long day. {quote}")
 
     outcome = await journal_mining.mine_entry(db, sample_user.id, entry, today=TODAY)
 
-    assert outcome.kind == "commitment"
-    assert outcome.quote == "I'll run tomorrow."
-    rows = await _commitments(db, sample_user.id)
-    assert len(rows) == 1
-    commitment = rows[0]
-    assert commitment.origin == "journal"
-    assert commitment.what == "I'll run tomorrow."
-    assert commitment.source_id == entry.id
-    assert commitment.source_quote == "I'll run tomorrow."
-    assert commitment.source_date == TODAY
-    assert commitment.due_at == date(2026, 10, 20)
-    assert commitment.check_back_at == date(2026, 10, 21)
-    assert commitment.status == "open"
+    assert outcome.kind == "candidate"
+    assert outcome.quote == quote
+    assert outcome.candidate is not None
+    assert await _tasks(db, sample_user.id) == []
+    candidates = await _candidates(db, sample_user.id)
+    assert len(candidates) == 1
+    assert candidates[0].body_text == coaching_suggestions.candidate_body(quote)
+    assert candidates[0].input_source_id == entry.id
+    parsed = candidates[0].parsed_data
+    assert parsed["quote"] == quote
+    assert parsed["what"] == "run tomorrow"
+    assert parsed["due_at"] == (TODAY + timedelta(days=1)).isoformat()
+    assert parsed["source_date"] == TODAY.isoformat()
+    assert parsed["signal_kind"] == "journal_candidate"
+    assert (await _marker(db, sample_user.id, entry.id)) is not None
 
 
 @pytest.mark.asyncio
-async def test_a_commitment_with_no_date_checks_back_the_day_after_it_was_written(db, sample_user):
+async def test_an_undated_intention_keeps_its_due_at_empty(db, sample_user):
     entry = await _entry(db, sample_user.id, "I'll call the dentist.")
 
     await journal_mining.mine_entry(db, sample_user.id, entry, today=TODAY)
 
-    commitment = (await _commitments(db, sample_user.id))[0]
-    assert commitment.due_at is None
-    assert commitment.check_back_at == date(2026, 10, 20)
+    candidate = (await _candidates(db, sample_user.id))[0]
+    assert candidate.parsed_data["due_at"] is None
+    assert await _tasks(db, sample_user.id) == []
 
 
 @pytest.mark.asyncio
-async def test_ambiguous_intention_becomes_one_candidate_not_a_commitment(db, sample_user):
+async def test_ambiguous_intention_becomes_one_candidate(db, sample_user):
     quote = "I should probably get back into running"
     entry = await _entry(db, sample_user.id, quote)
 
@@ -109,13 +114,12 @@ async def test_ambiguous_intention_becomes_one_candidate_not_a_commitment(db, sa
 
     assert outcome.kind == "candidate"
     assert outcome.quote == quote
-    assert await _commitments(db, sample_user.id) == []
+    assert await _tasks(db, sample_user.id) == []
     candidates = await _candidates(db, sample_user.id)
     assert len(candidates) == 1
     assert candidates[0].body_text == coaching_suggestions.candidate_body(quote)
     assert candidates[0].input_source_id == entry.id
     assert candidates[0].parsed_data["what"] == "get back into running"
-    assert candidates[0].parsed_data["source_date"] == TODAY.isoformat()
 
 
 @pytest.mark.asyncio
@@ -129,6 +133,20 @@ async def test_every_hedge_phrasing_is_recognised(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_an_explicit_intention_outranks_an_earlier_hedge(db, sample_user):
+    entry = await _entry(db, sample_user.id, "I should run more. I'll run Tuesday and Thursday.")
+
+    outcome = await journal_mining.mine_entry(db, sample_user.id, entry, today=TODAY)
+
+    assert outcome.kind == "candidate"
+    assert outcome.quote == "I'll run Tuesday and Thursday."
+    candidates = await _candidates(db, sample_user.id)
+    assert len(candidates) == 1
+    assert candidates[0].parsed_data["what"] == "run Tuesday and Thursday"
+    assert candidates[0].parsed_data["quote"] == "I'll run Tuesday and Thursday."
+
+
+@pytest.mark.asyncio
 async def test_reflection_only_entry_creates_nothing(db, sample_user):
     entry = await _entry(db, sample_user.id, "This week was brutal. Work ran late every night.")
 
@@ -136,8 +154,8 @@ async def test_reflection_only_entry_creates_nothing(db, sample_user):
 
     assert outcome.kind == "reflection"
     assert outcome.processed is True
-    assert await _commitments(db, sample_user.id) == []
     assert await _candidates(db, sample_user.id) == []
+    assert await _tasks(db, sample_user.id) == []
     marker = await _marker(db, sample_user.id, entry.id)
     assert marker is not None
 
@@ -158,17 +176,6 @@ async def test_one_candidate_at_most_per_entry(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_an_explicit_commitment_wins_over_an_earlier_hedge(db, sample_user):
-    entry = await _entry(db, sample_user.id, "I should run more. I'll run Tuesday and Thursday.")
-
-    outcome = await journal_mining.mine_entry(db, sample_user.id, entry, today=TODAY)
-
-    assert outcome.kind == "commitment"
-    assert await _candidates(db, sample_user.id) == []
-    assert len(await _commitments(db, sample_user.id)) == 1
-
-
-@pytest.mark.asyncio
 async def test_unchanged_text_is_never_mined_twice(db, sample_user):
     entry = await _entry(db, sample_user.id, "I'll run tomorrow.")
     first = await journal_mining.mine_entry(db, sample_user.id, entry, today=TODAY)
@@ -180,7 +187,7 @@ async def test_unchanged_text_is_never_mined_twice(db, sample_user):
     assert first.processed is True
     assert second.kind == "unchanged"
     assert second.processed is False
-    assert len(await _commitments(db, sample_user.id)) == 1
+    assert len(await _candidates(db, sample_user.id)) == 1
     assert (await _marker(db, sample_user.id, entry.id)).mined_at == mined_before
 
 
@@ -196,36 +203,13 @@ async def test_edited_text_re_mines_and_updates_the_marker(db, sample_user):
 
     outcome = await journal_mining.mine_entry(db, sample_user.id, entry, today=TODAY)
 
-    assert outcome.kind == "commitment"
+    assert outcome.kind == "candidate"
     marker = await _marker(db, sample_user.id, entry.id)
     assert marker.content_hash == journal_mining.content_hash("I'll run Thursday.")
     assert marker.content_hash != old_hash
-    commitments = await _commitments(db, sample_user.id)
-    assert [row.source_quote for row in commitments] == ["I'll run Thursday."]
-
-
-@pytest.mark.asyncio
-async def test_a_sentence_the_extractor_already_stored_is_not_duplicated(db, sample_user):
-    entry = await _entry(db, sample_user.id, "I'll run tomorrow.")
-    existing = Commitment(
-        user_id=sample_user.id,
-        what="I'll run tomorrow.",
-        origin="journal",
-        source_id=entry.id,
-        source_quote="I'll run tomorrow.",
-        source_date=TODAY,
-        check_back_at=date(2026, 10, 21),
-        status="open",
-    )
-    db.add(existing)
-    await db.flush()
-
-    outcome = await journal_mining.mine_entry(db, sample_user.id, entry, today=TODAY)
-
-    assert outcome.commitment is not None
-    assert outcome.commitment.id == existing.id
-    assert len(await _commitments(db, sample_user.id)) == 1
-    assert (await _marker(db, sample_user.id, entry.id)) is not None
+    quotes = [candidate.parsed_data["quote"] for candidate in await _candidates(db, sample_user.id)]
+    assert "I'll run Thursday." in quotes
+    assert await _tasks(db, sample_user.id) == []
 
 
 @pytest.mark.asyncio
@@ -246,8 +230,8 @@ async def test_batch_mines_changed_entries_and_isolates_per_entry_errors(
     mined = await journal_mining.mine_pending_journals(db)
 
     assert mined == 1
-    commitments = await _commitments(db, sample_user.id)
-    assert [row.source_id for row in commitments] == [good.id]
+    candidates = await _candidates(db, sample_user.id)
+    assert [row.input_source_id for row in candidates] == [good.id]
     assert (await _marker(db, sample_user.id, good.id)) is not None
     assert (await _marker(db, sample_user.id, bad.id)) is None
 
@@ -264,7 +248,7 @@ async def test_batch_respects_the_journal_consent_family(db, sample_user):
     mined = await journal_mining.mine_pending_journals(db)
 
     assert mined == 0
-    assert await _commitments(db, sample_user.id) == []
+    assert await _candidates(db, sample_user.id) == []
     assert (await _marker(db, sample_user.id, entry.id)) is None
 
 

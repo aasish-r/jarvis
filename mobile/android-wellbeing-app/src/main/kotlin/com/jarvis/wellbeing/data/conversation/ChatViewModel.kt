@@ -7,7 +7,7 @@ import com.jarvis.wellbeing.TodaySchedule
 import com.jarvis.wellbeing.data.cache.ConnectivityMonitor
 import com.jarvis.wellbeing.data.coaching.CoachingActionSource
 import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionPhase
 import com.jarvis.wellbeing.data.coaching.DispositionRequest
@@ -331,27 +331,27 @@ class ChatViewModel(
         startSeed(next)
     }
 
-    /** One tap on `Kept`, or the reason sheet's save for `Moved`/`Dropped`. */
+    /** One tap on `Done`, or the reason sheet's save for `Moved`/`Dropped`. */
     fun disposeSeed(
         outcome: DispositionOutcome,
-        reason: CommitmentReason? = null,
+        reason: DispositionReason? = null,
         note: String? = null,
     ) {
         val source = coachingSource ?: return
         val card = _state.value.seedCard ?: return
         if (card.phase == DispositionPhase.Saving) return
-        // A non-kept outcome cannot be written without a reason (Ruling 1); the
+        // A non-done outcome cannot be written without a reason (Ruling 1); the
         // sheet enforces it and this guard keeps the write honest too.
         if (outcome.requiresReason && reason == null) return
         if (outcome !in card.outcomes) return
-        val commitmentId = card.commitmentId ?: return
+        val taskId = card.taskId ?: return
         _state.update { it.copy(seedCard = card.saving(outcome, reason), seedNotice = null) }
         viewModelScope.launch {
             try {
                 val result = source.dispose(
                     DispositionRequest.forItem(
-                        refType = DispositionRefType.Commitment,
-                        refId = commitmentId,
+                        refType = DispositionRefType.Task,
+                        refId = taskId,
                         outcome = outcome,
                         reason = reason,
                         note = note,

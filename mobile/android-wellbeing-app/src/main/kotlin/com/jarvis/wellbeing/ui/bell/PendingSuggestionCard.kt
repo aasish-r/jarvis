@@ -47,7 +47,7 @@ import java.time.LocalDate
  *
  * Ordinary suggestions keep Approve/×. Coaching cards (#190) replace that pair
  * with `Resolve` / `Not now`: a check-back's body tap opens the seeded
- * conversation, and `Resolve` reveals the outcomes the server allows. `Kept` is
+ * conversation, and `Resolve` reveals the outcomes the server allows. `Done` is
  * one tap; `Moved`/`Dropped` hand off to the reason sheet, which the host owns so
  * the sheet is never nested inside this one.
  */
@@ -206,7 +206,7 @@ fun PendingSuggestionCard(
                         } else {
                             BellButton(
                                 label = when (suggestion.type) {
-                                    COACHING_CANDIDATE -> "Make it a promise"
+                                    COACHING_CANDIDATE -> "Add task"
                                     COACHING_OFFER -> "Talk it through"
                                     else -> "Approve"
                                 },

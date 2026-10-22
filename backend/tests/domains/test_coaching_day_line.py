@@ -13,7 +13,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from app.core.time import today as user_today
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions
 from app.domains.coaching.day_line import DayLineSegment, day_line
 from app.domains.coaching.disposition_models import CoachingDisposition
@@ -126,18 +125,6 @@ async def test_day_line_counts_resolutions_and_names_the_free_window(db, sample_
 
 async def test_day_line_hides_entirely_at_zero(db, sample_user):
     assert await day_line(db, sample_user.id, today=TODAY) is None
-
-
-async def test_a_kept_commitment_counts_as_done(db, sample_user):
-    commitment = await commitments_service.create_commitment(
-        db, sample_user.id, what="Run twice this week", due_at=TODAY, today=TODAY
-    )
-    await commitments_service.resolve_commitment(db, sample_user.id, commitment.id, status="kept")
-
-    line = await day_line(db, sample_user.id, today=TODAY)
-
-    assert line is not None
-    assert line.text == "1 done"
 
 
 async def test_day_line_counts_a_drop(db, sample_user):

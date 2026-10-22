@@ -23,8 +23,8 @@ def test_weekly_summary_prompt_separates_plans_from_wins():
     assert "outrun what was completed" in system
 
 
-def test_weekly_summary_prompt_does_not_extract_promises():
-    # #189: promises are a view over commitments, never prompt output.
+def test_weekly_summary_prompt_does_not_extract_commitments():
+    # The coach tracks tasks itself; the summary prompt must not extract them.
     system, _ = weekly_summary_prompt("A", 3, [], {}, [])
     assert "promises:" not in system
     assert "future self-commitments" not in system

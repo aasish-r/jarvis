@@ -36,7 +36,7 @@ Every copy-generating surface flexes to the user-configured push level (1–5). 
 
 Non-goals: push level does not change visuals, does not add urgency colors, does not add notifications, does not moralize.
 
-Implementation: every AI copy call includes `push_level` + self-promise data from past entries. Every rail widget and Today narration template in this spec ships with a Level 1 / Level 5 pair so we know what adaptation looks like.
+Implementation: every AI copy call includes `push_level` + the user's stated plans from past entries. Every rail widget and Today narration template in this spec ships with a Level 1 / Level 5 pair so we know what adaptation looks like.
 
 ## 2. Design Tokens
 
@@ -309,7 +309,7 @@ Click "Manage widgets" → rail flips in place. Main content is unchanged. No mo
 - Widget copy is **calm by default**. A "Patterns" widget may say "3rd late night this week" but never "You're ruining your sleep."
 - Observations use **"I notice"** or narrated-fact language, never second-person accusations.
 - Widgets do not live-update while a user reads or writes. Refresh on page load or explicit user save.
-- When push level rises (§1.3), widget copy adds references to the user's own self-promises, never external standards.
+- When push level rises (§1.3), widget copy adds references to the user's own stated plans, never external standards.
 
 Example — `patterns` widget at Level 1 vs Level 5:
 

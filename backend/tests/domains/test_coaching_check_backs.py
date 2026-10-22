@@ -1,10 +1,11 @@
-"""Check-back delivery (#183): a due promise surfaces once, in the bell.
+"""Check-back delivery (#183): an overdue task surfaces once, in the bell.
 
 The bell only pulls (Ruling 20). Staging a check-back writes one `Suggestion`
 and the deterministic signal/telemetry bookkeeping around it — never a
 `Notification` and never a conversation message. These tests pin the who-is-due
-read, one-per-day, the pending cap, the ignore → decay → suppression loop, the
-delivery events, and the no-interruption rule.
+read (open, overdue tasks), one-per-day, the pending cap, the ignore → decay →
+suppression loop, the delivery events, skip/snooze, and the no-interruption
+rule.
 """
 
 from __future__ import annotations
@@ -15,40 +16,43 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import User
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching.delivery_models import (
     DELIVERY_EVENTS,
     CoachingDeliveryEvent,
     record_delivery_event,
 )
 from app.domains.coaching.models import CoachingSignalState
-from app.domains.coaching.reasons import CommitmentReason, CommitmentStatus
 from app.domains.conversation.models import Conversation, Message
 from app.domains.notifications.models import Notification
 from app.domains.suggestions import check_backs
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.service import dismiss_suggestion
+from app.domains.tasks.models import Task
 
 TODAY = date(2026, 10, 20)  # Tuesday
 
 
-async def _commitment(
+async def _task(
     db,
     user_id: str,
     *,
-    check_back_at: date = TODAY,
-    what: str = "Run twice this week",
-):
-    """A promise whose check-back is due on ``check_back_at``."""
-    return await commitments_service.create_commitment(
-        db,
-        user_id,
-        what=what,
-        due_at=check_back_at - timedelta(days=1),
-        check_back_at=check_back_at,
-        today=check_back_at - timedelta(days=1),
+    due_date: date | None = None,
+    title: str = "Run twice this week",
+    status: str = "confirmed",
+    deleted_at: datetime | None = None,
+) -> Task:
+    """An open task that was due the day before ``TODAY`` unless overridden."""
+    task = Task(
+        user_id=user_id,
+        title=title,
+        due_date=due_date if due_date is not None else TODAY - timedelta(days=1),
+        status=status,
+        deleted_at=deleted_at,
     )
+    db.add(task)
+    await db.flush()
+    return task
 
 
 async def _suggestions(db, user_id: str) -> list[Suggestion]:
@@ -64,12 +68,12 @@ async def _events(db, user_id: str, event: str | None = None) -> list[CoachingDe
     return list(result.scalars().all())
 
 
-async def _state(db, user_id: str, commitment_id: str) -> CoachingSignalState:
+async def _state(db, user_id: str, task_id: str) -> CoachingSignalState:
     result = await db.execute(
         select(CoachingSignalState).where(
             CoachingSignalState.user_id == user_id,
-            CoachingSignalState.kind == "commitment_due",
-            CoachingSignalState.ref_id == commitment_id,
+            CoachingSignalState.kind == "task_overdue",
+            CoachingSignalState.ref_id == task_id,
         )
     )
     return result.scalar_one()
@@ -90,8 +94,8 @@ async def other_user(db):
 
 
 @pytest.mark.asyncio
-async def test_a_due_promise_is_staged_once_as_a_priority_bell_item(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
+async def test_an_overdue_task_is_staged_once_as_a_priority_bell_item(db, sample_user):
+    task = await _task(db, sample_user.id)
 
     suggestion = await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
 
@@ -100,26 +104,28 @@ async def test_a_due_promise_is_staged_once_as_a_priority_bell_item(db, sample_u
     assert suggestion.status == "pending"
     assert suggestion.body_text == "You said “Run twice this week”. How did it go?"
     parsed = suggestion.parsed_data
-    assert parsed["commitment_id"] == commitment.id
-    assert parsed["signal_kind"] == "commitment_due"
+    assert parsed["task_id"] == task.id
+    assert parsed["signal_kind"] == "task_overdue"
+    assert parsed["due_at"] == (TODAY - timedelta(days=1)).isoformat()
+    assert parsed["allowed_outcomes"] == ["done", "moved", "dropped"]
+    assert parsed["one_tap_done"] is True
     # Instant tier + bell-only directive: a priority bell item, never a push.
     assert parsed["delivery"] == "priority_bell"
-    # A check-back is stale the day after the promise's own check-back date.
+    # A check-back is stale the day after it is raised.
     assert parsed["expires_at"] == TODAY.isoformat()
-    assert parsed["check_back_at"] == TODAY.isoformat()
 
     sent = await _events(db, sample_user.id, "sent")
     assert [(row.kind, row.ref_type, row.ref_id) for row in sent] == [
-        ("commitment_due", "commitment", commitment.id)
+        ("task_overdue", "task", task.id)
     ]
-    state = await _state(db, sample_user.id, commitment.id)
+    state = await _state(db, sample_user.id, task.id)
     assert state.raised_count == 1
     assert state.last_raised_at is not None
 
 
 @pytest.mark.asyncio
 async def test_a_second_run_on_the_same_day_stages_nothing(db, sample_user):
-    await _commitment(db, sample_user.id)
+    await _task(db, sample_user.id)
 
     first = await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
     second = await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
@@ -128,13 +134,15 @@ async def test_a_second_run_on_the_same_day_stages_nothing(db, sample_user):
     assert second is None
     assert len(await _suggestions(db, sample_user.id)) == 1
     assert len(await _events(db, sample_user.id, "sent")) == 1
-    commitment = (await _suggestions(db, sample_user.id))[0]
-    assert (commitment.parsed_data or {}).get("commitment_id") == first.parsed_data["commitment_id"]
+    assert (await _suggestions(db, sample_user.id))[0].parsed_data["task_id"] == (
+        first.parsed_data["task_id"]
+    )
 
 
 @pytest.mark.asyncio
-async def test_only_due_promises_are_staged(db, sample_user):
-    await _commitment(db, sample_user.id, check_back_at=TODAY + timedelta(days=3))
+async def test_a_task_is_asked_about_only_after_its_due_date_passes(db, sample_user):
+    await _task(db, sample_user.id, due_date=TODAY, title="Due today")
+    await _task(db, sample_user.id, due_date=TODAY + timedelta(days=3), title="Due later")
 
     assert await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY) is None
     assert await _suggestions(db, sample_user.id) == []
@@ -142,10 +150,14 @@ async def test_only_due_promises_are_staged(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_a_resolved_promise_is_never_staged(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
-    await commitments_service.resolve_commitment(
-        db, sample_user.id, commitment.id, status=CommitmentStatus.kept
+async def test_done_skipped_and_deleted_tasks_are_never_staged(db, sample_user):
+    await _task(db, sample_user.id, status="done", title="Done")
+    await _task(db, sample_user.id, status="skipped", title="Skipped")
+    await _task(
+        db,
+        sample_user.id,
+        title="Deleted",
+        deleted_at=datetime(2026, 10, 19, 9, 0),
     )
 
     assert await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY) is None
@@ -154,16 +166,19 @@ async def test_a_resolved_promise_is_never_staged(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_the_oldest_due_promise_is_the_one_raised(db, sample_user):
-    older = await _commitment(
-        db, sample_user.id, check_back_at=TODAY - timedelta(days=2), what="Call the dentist"
+async def test_the_task_overdue_longest_is_the_one_raised(db, sample_user):
+    older = await _task(
+        db,
+        sample_user.id,
+        due_date=TODAY - timedelta(days=3),
+        title="Call the dentist",
     )
-    await _commitment(db, sample_user.id, check_back_at=TODAY, what="Run twice this week")
+    await _task(db, sample_user.id, due_date=TODAY - timedelta(days=1), title="Run twice")
 
     suggestion = await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
 
     assert suggestion is not None
-    assert suggestion.parsed_data["commitment_id"] == older.id
+    assert suggestion.parsed_data["task_id"] == older.id
     assert len(await _suggestions(db, sample_user.id)) == 1
 
 
@@ -181,14 +196,14 @@ async def test_the_pending_cap_is_respected(db, sample_user):
             today=TODAY,
         )
         assert created is not None
-    commitment = await _commitment(db, sample_user.id)
+    task = await _task(db, sample_user.id)
 
     assert await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY) is None
     assert await _events(db, sample_user.id, "sent") == []
     states = await db.execute(
         select(CoachingSignalState).where(
             CoachingSignalState.user_id == sample_user.id,
-            CoachingSignalState.ref_id == commitment.id,
+            CoachingSignalState.ref_id == task.id,
         )
     )
     assert states.scalars().all() == []
@@ -196,7 +211,7 @@ async def test_the_pending_cap_is_respected(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_staging_writes_no_notification_and_never_seeds_a_message(db, sample_user):
-    await _commitment(db, sample_user.id)
+    await _task(db, sample_user.id)
 
     await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
 
@@ -206,19 +221,21 @@ async def test_staging_writes_no_notification_and_never_seeds_a_message(db, samp
 
 
 @pytest.mark.asyncio
-async def test_two_ignores_suppress_the_promise_and_stop_the_raises(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
+async def test_two_ignores_suppress_the_check_and_stop_the_raises(db, sample_user):
+    task = await _task(db, sample_user.id)
 
     first = await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
     assert first is not None
     await dismiss_suggestion(db, first)
 
-    state = await _state(db, sample_user.id, commitment.id)
+    state = await _state(db, sample_user.id, task.id)
     assert state.last_outcome == "ignored"
     assert state.suppressed_until is None
     assert len(await _events(db, sample_user.id, "ignored")) == 1
+    # Dismissing is not resolving: the task is untouched.
+    assert task.status == "confirmed"
 
-    # The next local day: the cooldown has elapsed and the promise is still open.
+    # The next local day: the cooldown has elapsed and the task is still open.
     _rewind_raise(state)
     second = await check_backs.stage_due_check_backs(
         db, sample_user.id, today=TODAY + timedelta(days=1)
@@ -230,12 +247,12 @@ async def test_two_ignores_suppress_the_promise_and_stop_the_raises(db, sample_u
 
     await dismiss_suggestion(db, second)
 
-    state = await _state(db, sample_user.id, commitment.id)
+    state = await _state(db, sample_user.id, task.id)
     assert state.last_outcome == "ignored"
     assert state.suppressed_until is not None
     assert len(await _events(db, sample_user.id, "ignored")) == 2
 
-    # Two ignores silence the coach for 30 days: the promise stays open, but no
+    # Two ignores silence the coach for 30 days: the task stays open, but no
     # third bell item is raised.
     _rewind_raise(state)
     assert (
@@ -243,63 +260,54 @@ async def test_two_ignores_suppress_the_promise_and_stop_the_raises(db, sample_u
         is None
     )
     assert len(await _suggestions(db, sample_user.id)) == 2
-    assert commitment.status == "open"
+    assert task.status == "confirmed"
 
 
 @pytest.mark.asyncio
-async def test_dismissing_a_resolved_promise_is_not_an_ignore(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
+async def test_dismissing_a_resolved_task_is_not_an_ignore(db, sample_user):
+    task = await _task(db, sample_user.id)
     suggestion = await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
     assert suggestion is not None
 
-    await commitments_service.resolve_commitment(
-        db, sample_user.id, commitment.id, status=CommitmentStatus.kept
-    )
+    task.status = "done"
+    await db.flush()
     await dismiss_suggestion(db, suggestion)
 
     assert await _events(db, sample_user.id, "ignored") == []
-    state = await _state(db, sample_user.id, commitment.id)
-    assert state.last_outcome == "kept"
+    state = await _state(db, sample_user.id, task.id)
+    assert state.last_outcome is None
 
 
 @pytest.mark.asyncio
-async def test_resolving_instruments_answered_and_changed(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
+async def test_skipping_snoozes_the_check_without_touching_the_task(db, sample_user):
+    task = await _task(db, sample_user.id)
+    suggestion = await check_backs.stage_due_check_backs(db, sample_user.id, today=TODAY)
+    assert suggestion is not None
 
-    await commitments_service.resolve_commitment(
-        db,
-        sample_user.id,
-        commitment.id,
-        status=CommitmentStatus.moved,
-        reason=CommitmentReason.capacity,
-    )
+    until = await check_backs.skip_check_back(db, sample_user.id, suggestion, today=TODAY)
 
-    events = await _events(db, sample_user.id)
-    assert len(events) == 2
-    assert {row.event for row in events} == {"answered", "changed"}
-    assert {row.ref_id for row in events} == {commitment.id}
-    state = await _state(db, sample_user.id, commitment.id)
-    assert state.last_outcome == "moved"
-
-
-@pytest.mark.asyncio
-async def test_a_kept_answer_is_answered_but_not_changed(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
-
-    await commitments_service.resolve_commitment(
-        db, sample_user.id, commitment.id, status=CommitmentStatus.kept
-    )
-
-    assert [row.event for row in await _events(db, sample_user.id)] == ["answered"]
-    state = await _state(db, sample_user.id, commitment.id)
-    assert state.last_outcome == "kept"
+    assert suggestion.status == "dismissed"
+    assert task.status == "confirmed"
+    state = await _state(db, sample_user.id, task.id)
+    assert state.suppressed_until is not None
+    assert state.last_outcome is None
+    skipped = await _events(db, sample_user.id, "skipped")
+    assert [(row.kind, row.ref_type, row.ref_id) for row in skipped] == [
+        ("task_overdue", "task", task.id)
+    ]
+    assert datetime.fromisoformat(until).tzinfo is not None
 
 
 @pytest.mark.asyncio
 async def test_staging_for_all_users_counts_only_new_raises(db, sample_user, other_user):
-    await _commitment(db, sample_user.id, what="Run twice this week")
-    await _commitment(db, other_user.id, what="Call the dentist")
-    await _commitment(db, sample_user.id, check_back_at=TODAY + timedelta(days=4), what="Later")
+    await _task(db, sample_user.id, title="Run twice this week")
+    await _task(db, other_user.id, title="Call the dentist")
+    await _task(
+        db,
+        sample_user.id,
+        due_date=TODAY + timedelta(days=4),
+        title="Later",
+    )
 
     assert await check_backs.stage_due_check_backs_for_all_users(db, today=TODAY) == 2
     assert await check_backs.stage_due_check_backs_for_all_users(db, today=TODAY) == 0
@@ -313,39 +321,42 @@ async def test_delivery_event_helper_validates_and_declares_the_effect(db, sampl
 
     drain_effects()
     row = await record_delivery_event(
-        db, sample_user.id, kind="commitment_due", event="sent", ref_id="commitment-1"
+        db, sample_user.id, kind="task_overdue", event="sent", ref_type="task", ref_id="task-1"
     )
     assert row.event == "sent"
     assert "coaching" in current_effects()
     assert "sent" in DELIVERY_EVENTS
 
     with pytest.raises(ValueError, match="Unknown coaching delivery event"):
-        await record_delivery_event(db, sample_user.id, kind="commitment_due", event="pushed")
+        await record_delivery_event(db, sample_user.id, kind="task_overdue", event="pushed")
 
 
 def test_check_back_surface_keeps_an_ignored_item_in_the_bell():
     from app.domains.coaching.delivery import compute_delivery
     from app.domains.coaching.signals import (
-        COOLDOWN_DUE_COMMITMENT,
-        PRIORITY_DUE_COMMITMENT,
+        COOLDOWN_DUE_TASK,
+        PRIORITY_DUE_TASK,
+        TASK_OVERDUE_SIGNAL_KIND,
         Signal,
     )
 
     signal = Signal(
-        kind="commitment_due",
-        priority=PRIORITY_DUE_COMMITMENT,
+        kind=TASK_OVERDUE_SIGNAL_KIND,
+        priority=PRIORITY_DUE_TASK,
         severity="info",
         sample_size=1,
         minimum=1,
         statement="Run twice",
         question="How did it go?",
-        cooldown=COOLDOWN_DUE_COMMITMENT,
+        cooldown=COOLDOWN_DUE_TASK,
+        ref_type="task",
+        ref_id="t",
     )
     ignored = CoachingSignalState(
         user_id="u",
-        kind="commitment_due",
-        ref_type="commitment",
-        ref_id="c",
+        kind=TASK_OVERDUE_SIGNAL_KIND,
+        ref_type="task",
+        ref_id="t",
         last_outcome="ignored",
         last_raised_at=datetime(2026, 10, 19, 9, 0),
     )

@@ -58,7 +58,7 @@ export function suggestionProvenance(
   type: string,
   inputSourceId: string | null,
 ): string | null {
-  if (type === COACHING_CHECK_BACK) return "from a promise";
+  if (type === COACHING_CHECK_BACK) return "from your tasks";
   if (inputSourceId) return "from journal";
   return null;
 }
@@ -67,7 +67,7 @@ export function suggestionProvenance(
 export function coachingApproveLabel(type: string): string | null {
   switch (type) {
     case COACHING_CANDIDATE:
-      return "Make it a promise";
+      return "Add task";
     case COACHING_OFFER:
       return "Talk it through";
     default:
@@ -79,7 +79,7 @@ export function coachingApproveLabel(type: string): string | null {
 export function coachingReviewTitle(type: string): string | null {
   switch (type) {
     case COACHING_CANDIDATE:
-      return "Did you mean this as a promise?";
+      return "Add this as a task?";
     case COACHING_OFFER:
       return "Talk this through?";
     default:

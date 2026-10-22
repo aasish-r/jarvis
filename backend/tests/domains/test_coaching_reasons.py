@@ -18,13 +18,12 @@ from sqlalchemy import select
 from app.domains.coaching.context import CoachContext
 from app.domains.coaching.models import CoachingSignalState
 from app.domains.coaching.reasons import (
-    COMMITMENT_REASONS,
     LEGACY_MISSED_REASON_MAP,
     MISSED_REASON_MINIMUM,
     REASONS,
     Reason,
-    commitment_reason_from_legacy,
     read_missed_reason_mix,
+    reason_from_legacy,
 )
 from app.domains.coaching.service import select_signal
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN
@@ -109,7 +108,6 @@ async def _state_kinds(db, user_id: str) -> set[str]:
 def test_reason_taxonomy_is_the_closed_eight():
     assert {reason.value for reason in Reason} == EXPECTED_REASONS
     assert set(REASONS) == EXPECTED_REASONS
-    assert set(COMMITMENT_REASONS) == EXPECTED_REASONS
     assert len(REASONS) == len(set(REASONS)) == 8
 
 
@@ -119,23 +117,23 @@ def test_legacy_reasons_map_onto_the_eight():
 
 
 def test_four_legacy_reasons_have_fixed_mappings():
-    assert commitment_reason_from_legacy("tired") is Reason.capacity
-    assert commitment_reason_from_legacy("interrupted") is Reason.context_changed
-    assert commitment_reason_from_legacy("avoiding") is Reason.avoidance
-    assert commitment_reason_from_legacy("unclear_what_to_do") is Reason.unclear
+    assert reason_from_legacy("tired") is Reason.capacity
+    assert reason_from_legacy("interrupted") is Reason.context_changed
+    assert reason_from_legacy("avoiding") is Reason.avoidance
+    assert reason_from_legacy("unclear_what_to_do") is Reason.unclear
 
 
 def test_chose_something_else_maps_to_no_longer_matters():
     # Decided on issue #178: legacy rows never captured a replacement, so the
     # honest boundary value is "stopped mattering"; a named replacement is the
     # future disposition's ``replaced`` path instead.
-    assert commitment_reason_from_legacy("chose_something_else") is (Reason.no_longer_matters)
+    assert reason_from_legacy("chose_something_else") is (Reason.no_longer_matters)
 
 
 def test_unknown_or_missing_legacy_reason_maps_to_none():
-    assert commitment_reason_from_legacy(None) is None
-    assert commitment_reason_from_legacy("") is None
-    assert commitment_reason_from_legacy("burnout") is None
+    assert reason_from_legacy(None) is None
+    assert reason_from_legacy("") is None
+    assert reason_from_legacy("burnout") is None
 
 
 async def test_missed_reason_mix_returns_nothing_without_data(db, sample_user):

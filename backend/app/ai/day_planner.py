@@ -79,7 +79,7 @@ DAY_PLAN_SYSTEM = (
     "- Priority 1-2 tasks get the best focus windows (morning for deep work)\n"
     "- Respect estimated_minutes for each task\n"
     "- GCal events are immovable constraints — never overlap them\n"
-    "- Existing scheduled blocks are already accepted commitments — never move or replace them\n"
+    "- Existing scheduled blocks are already accepted plans — never move or replace them\n"
     "- You may leave tasks unscheduled if the day is too full — include them "
     "in skipped_tasks with reasoning\n"
     "- Mix effort categories within the day — alternate deep work with lighter tasks\n"

@@ -18,16 +18,16 @@ class CoachingJsonTest {
     fun parsesADispositionResultWithItsItemNextStepAndDayLine() {
         val result = CoachingJson.parseDispositionResult(
             JSONObject(
-                """{"item":{"ref_type":"commitment","ref_id":"c1","status":"moved",
+                """{"item":{"ref_type":"task","ref_id":"c1","status":"moved",
                     "reason":"capacity","title":"Run twice","minutes":null},
                    "next_step":"Shrink next week, or take a capacity week.",
                    "day_line":"3 planned · 1 done"}""",
             ),
         )
-        assertEquals(DispositionRefType.Commitment, result.item?.refType)
+        assertEquals(DispositionRefType.Task, result.item?.refType)
         assertEquals("c1", result.item?.refId)
         assertEquals("moved", result.item?.status)
-        assertEquals(CommitmentReason.Capacity, result.item?.reason)
+        assertEquals(DispositionReason.Capacity, result.item?.reason)
         assertEquals("Run twice", result.item?.title)
         assertNull(result.item?.minutes)
         assertEquals("Shrink next week, or take a capacity week.", result.nextStep)

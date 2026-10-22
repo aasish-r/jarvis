@@ -4,18 +4,18 @@ Ruling 20 and HANDOFF §10 blocker 3: the coach's non-urgent agenda is a
 ``Suggestion`` — never a notification kind, never a second inbox, never a push.
 Three types share this module:
 
-- ``coaching_check_back`` — a due promise asking what happened. Opening it seeds
-  the conversation; answering it resolves the commitment. The row itself is
-  created by the delivery slice (#183); this module owns its shape, copy,
-  ordering and expiry, plus the seeded-message seam.
-- ``coaching_candidate`` — an ambiguous journal intention ("did you mean this as
-  a promise?"). Approving it creates the commitment.
+- ``coaching_check_back`` — a coach check asking what happened. Opening it seeds
+  the conversation; answering it records the outcome. The row itself is created
+  by the delivery slice (#183); this module owns its shape, copy, ordering and
+  expiry, plus the seeded-message seam.
+- ``coaching_candidate`` — a journalled intention ("add this as a task?").
+  Approving it creates the task.
 - ``coaching_offer`` — a signal-driven plan change offered as a conversation.
 
 Everything here is stored in the existing ``Suggestion`` row: the coaching
 fields live in ``parsed_data``, so this slice needs no migration. Reads stay
 honest — an expired coaching item is hidden rather than shown stale — and no
-code path creates a ``Notification`` or writes commitment signal state (#183).
+code path creates a ``Notification`` or writes signal state (#183).
 """
 
 from __future__ import annotations
@@ -29,9 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
-from app.domains.coaching.models import Commitment
-from app.domains.coaching.signals import COMMITMENT_DUE_SIGNAL_KIND
+from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.suggestions.models import Suggestion
+from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +59,15 @@ _RANKS = {
 }
 
 # The signal kind a check-back is the bell form of (#177's instant allowlist).
-CHECK_BACK_SIGNAL_KIND = COMMITMENT_DUE_SIGNAL_KIND
+CHECK_BACK_SIGNAL_KIND = TASK_OVERDUE_SIGNAL_KIND
 CANDIDATE_SIGNAL_KIND = "journal_candidate"
 DEFAULT_OFFER_SIGNAL_KIND = "plan_offer"
 
-# A check-back may be answered with any terminal commitment outcome.
-ALLOWED_OUTCOMES: tuple[str, ...] = ("kept", "moved", "dropped")
+# A check-back may be answered with any terminal task outcome.
+ALLOWED_OUTCOMES: tuple[str, ...] = ("done", "moved", "dropped")
+
+# Task statuses that are no longer waiting for the coach's question.
+CHECK_BACK_EXCLUDED_TASK_STATUSES: tuple[str, ...] = ("done", "skipped")
 
 # The bell form of a check-back: a priority item on its first raise, an ordinary
 # bell item once the signal was ignored (the digest never carries one, #183).
@@ -131,22 +134,13 @@ def is_expired(suggestion: Suggestion, on: date) -> bool:
 
 
 def check_back_body(what: str) -> str:
-    """Deterministic check-back copy: quotes the promise, asks rather than asserts."""
+    """Deterministic check-back copy: quotes the task, asks rather than asserts."""
     return f"You said “{what.strip()}”. How did it go?"
 
 
 def candidate_body(quote: str) -> str:
-    """Candidates say "you wrote", never "you promised" (Ruling 9)."""
-    return f"You wrote: “{quote.strip()}” — did you mean that as a promise?"
-
-
-def one_tap_done_for(commitment: Commitment) -> bool:
-    """Computed from the commitment's ref, never chosen by the model.
-
-    A linked task or slot can be completed by the one-tap Done action; a bare
-    or goal promise needs the conversation.
-    """
-    return commitment.ref_type in ("task", "slot") and commitment.ref_id is not None
+    """Candidates quote what the user wrote; they never assert it on their behalf."""
+    return f"You wrote: “{quote.strip()}” — add this as a task?"
 
 
 async def _pending_coaching(db: AsyncSession, user_id: str) -> list[Suggestion]:
@@ -180,23 +174,27 @@ def _add(db: AsyncSession, suggestion: Suggestion) -> None:
 async def create_coaching_check_back(
     db: AsyncSession,
     user_id: str,
-    commitment: Commitment,
+    task: Task,
     *,
     today: date | None = None,
     delivery: str = "priority_bell",
 ) -> Suggestion | None:
-    """Raise (or refresh) the check-back for one open commitment.
+    """Raise (or refresh) the check-back for one open, overdue task.
 
-    The delivery slice (#183) calls this on the commitment's check-back date.
-    At most one pending check-back exists per commitment; a second call for the
-    same commitment-day is idempotent, and a stale pending row is hidden and
-    replaced rather than duplicated. ``delivery`` is the computed bell form —
-    priority on the first raise, ordinary after an ignore — never a push.
+    The delivery slice (#183) calls this the day after the task was due. At most
+    one pending check-back exists per task; a second call for the same task-day
+    is idempotent, and a stale pending row is hidden and replaced rather than
+    duplicated. ``delivery`` is the computed bell form — priority on the first
+    raise, ordinary after an ignore — never a push.
     """
-    if commitment.user_id != user_id:
-        raise ValueError("Commitment belongs to another user.")
-    if commitment.status != "open":
-        raise ValueError("Only an open commitment can raise a check-back.")
+    if task.user_id != user_id:
+        raise ValueError("Task belongs to another user.")
+    if task.deleted_at is not None:
+        raise ValueError("A deleted task cannot raise a check-back.")
+    if task.status in CHECK_BACK_EXCLUDED_TASK_STATUSES:
+        raise ValueError("Only an open task can raise a check-back.")
+    if task.due_date is None:
+        raise ValueError("A check-back needs a task that was due.")
     if delivery not in CHECK_BACK_DELIVERIES:
         raise ValueError(f"Unknown check-back delivery: {delivery!r}")
     on = today if today is not None else await user_today(db, user_id)
@@ -206,7 +204,7 @@ async def create_coaching_check_back(
             suggestion
             for suggestion in await _pending_coaching(db, user_id)
             if suggestion.type == COACHING_CHECK_BACK
-            and (suggestion.parsed_data or {}).get("commitment_id") == commitment.id
+            and (suggestion.parsed_data or {}).get("task_id") == task.id
         ),
         None,
     )
@@ -220,30 +218,29 @@ async def create_coaching_check_back(
         return None
 
     parsed: dict[str, Any] = {
-        "commitment_id": commitment.id,
-        "what": commitment.what,
-        "due_at": commitment.due_at.isoformat() if commitment.due_at else None,
-        "check_back_at": commitment.check_back_at.isoformat(),
+        "task_id": task.id,
+        "what": task.title,
+        "due_at": task.due_date.isoformat() if task.due_date else None,
         # The item is stale the day after it is raised. A raise that lands late
-        # (the job missed the check-back day) is still visible for that day,
-        # rather than being born expired.
-        "expires_at": max(commitment.check_back_at, on).isoformat(),
+        # (the job missed the day after the due date) is still visible for that
+        # day, rather than being born expired.
+        "expires_at": on.isoformat(),
         "signal_kind": CHECK_BACK_SIGNAL_KIND,
         "allowed_outcomes": list(ALLOWED_OUTCOMES),
-        "one_tap_done": one_tap_done_for(commitment),
+        "one_tap_done": True,
         "delivery": delivery,
     }
     suggestion = Suggestion(
         user_id=user_id,
         type=COACHING_CHECK_BACK,
-        body_text=check_back_body(commitment.what),
+        body_text=check_back_body(task.title),
         parsed_data=parsed,
-        input_source_id=commitment.source_id,
-        goal_id=commitment.ref_id if commitment.ref_type == "goal" else None,
+        input_source_id=task.source_id,
+        goal_id=task.goal_id,
     )
     _add(db, suggestion)
     await db.flush()
-    logger.info("Coaching check-back raised user=%s commitment=%s", user_id, commitment.id)
+    logger.info("Coaching check-back raised user=%s task=%s", user_id, task.id)
     return suggestion
 
 
@@ -254,16 +251,18 @@ async def create_coaching_candidate(
     input_source_id: str,
     quote: str,
     what: str,
-    source_date: date,
+    due_at: date | None = None,
+    source_date: date | None = None,
     today: date | None = None,
 ) -> Suggestion | None:
-    """Stage an ambiguous journal intention as a one-tap candidate.
+    """Stage a journalled intention as a one-tap candidate.
 
-    #181's journal mining calls this; the deterministic extraction is not part
-    of this slice. Dedupe is ``(journal source, quote)`` while pending.
+    Journal mining (#181) calls this for both explicit and ambiguous intentions;
+    approving the candidate creates a task. Dedupe is ``(journal source, quote)``
+    while pending.
     """
     if not quote.strip() or not what.strip():
-        raise ValueError("A candidate needs both the quote and what it would commit to.")
+        raise ValueError("A candidate needs both the quote and what it would add.")
     on = today if today is not None else await user_today(db, user_id)
 
     for suggestion in await _pending_coaching(db, user_id):
@@ -280,7 +279,8 @@ async def create_coaching_candidate(
     parsed = {
         "quote": quote,
         "what": what,
-        "source_date": source_date.isoformat(),
+        "due_at": due_at.isoformat() if due_at is not None else None,
+        "source_date": source_date.isoformat() if source_date is not None else None,
         "signal_kind": CANDIDATE_SIGNAL_KIND,
         "expires_at": (on + timedelta(days=CANDIDATE_TTL_DAYS)).isoformat(),
     }

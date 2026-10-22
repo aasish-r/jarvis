@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.jarvis.wellbeing.data.coaching.CoachingApiClient
 import com.jarvis.wellbeing.data.coaching.CoachingCheckBack
 import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.conversation.ConversationClient
 import com.jarvis.wellbeing.data.conversation.PendingSuggestion
@@ -97,7 +97,7 @@ fun JarvisApp(
     fun disposeFromBell(
         suggestion: PendingSuggestion,
         outcome: DispositionOutcome,
-        reason: CommitmentReason? = null,
+        reason: DispositionReason? = null,
         note: String? = null,
     ) {
         scope.launch {

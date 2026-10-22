@@ -226,5 +226,5 @@ async def test_daily_summary_prompt_receives_the_digest_and_forbids_inventing(db
     assert llm.system_prompt is not None
     assert item.statement in llm.user_message
     assert "must never invent" in llm.system_prompt
-    assert "you promised" in llm.system_prompt.lower()
+    assert "never say the user promised" in llm.system_prompt.lower()
     assert [entry["statement"] for entry in reflection.digest_items] == [item.statement]

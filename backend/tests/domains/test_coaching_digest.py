@@ -31,9 +31,9 @@ from app.domains.coaching.reads import SignalRead
 from app.domains.coaching.reasons import REASONS
 from app.domains.coaching.service import record_signal_outcome
 from app.domains.coaching.signals import (
-    COOLDOWN_DUE_COMMITMENT,
+    COOLDOWN_DUE_TASK,
     COOLDOWN_PATTERN,
-    PRIORITY_DUE_COMMITMENT,
+    PRIORITY_DUE_TASK,
     PRIORITY_PATTERN,
     Signal,
 )
@@ -68,9 +68,9 @@ def _read(*signals: Signal) -> SignalRead:
 
 def _instant_signal() -> Signal:
     return _signal(
-        "commitment_due",
-        priority=PRIORITY_DUE_COMMITMENT,
-        cooldown=COOLDOWN_DUE_COMMITMENT,
+        "task_overdue",
+        priority=PRIORITY_DUE_TASK,
+        cooldown=COOLDOWN_DUE_TASK,
     )
 
 
@@ -105,25 +105,25 @@ async def test_digest_is_capped_at_three_and_excludes_instant_signals(db, sample
 
     assert len(items) == DIGEST_CAP
     assert len(await _items(db, sample_user.id, DAY)) == DIGEST_CAP
-    assert all(item.kind != "commitment_due" for item in items)
+    assert all(item.kind != "task_overdue" for item in items)
     assert all(item.status == "pending" for item in items)
     assert all(item.carried_from is None for item in items)
 
 
 async def test_a_signal_demoted_to_quiet_is_not_in_the_digest(db, sample_user):
     demoted = _signal("demoted_pattern")
-    kept = _signal("kept_pattern")
+    done = _signal("done_pattern")
     await record_signal_outcome(db, sample_user.id, demoted, "ignored", now=NOW)
 
     items = await build_digest(
         db,
         sample_user.id,
         today=DAY,
-        reads=(_read(demoted, kept),),
+        reads=(_read(demoted, done),),
         now=NOW,
     )
 
-    assert [item.kind for item in items] == ["kept_pattern"]
+    assert [item.kind for item in items] == ["done_pattern"]
 
 
 async def test_same_day_build_is_idempotent_and_does_not_reraise(db, sample_user):
@@ -200,7 +200,7 @@ async def test_carried_items_consume_the_cap_before_fresh_signals(db, sample_use
 async def test_each_reason_resolves_an_item_and_teaches_the_framework(db, sample_user, reason):
     index = REASONS.index(reason)
     status = DIGEST_ANSWER_STATUSES[index % len(DIGEST_ANSWER_STATUSES)]
-    expected_outcome = {"done": "kept", "moved": "moved", "dropped": "dropped"}[status]
+    expected_outcome = {"done": "done", "moved": "moved", "dropped": "dropped"}[status]
 
     items = await build_digest(
         db,

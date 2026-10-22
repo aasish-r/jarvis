@@ -10,7 +10,7 @@ package com.jarvis.wellbeing.data.coaching
  * the picker never reads as a judgement. The order is the picker order: "I
  * forgot" is the most common reason and the most fixable, so it stays first.
  */
-enum class CommitmentReason(
+enum class DispositionReason(
     val wire: String,
     val label: String,
     val meaning: String,
@@ -68,10 +68,10 @@ enum class CommitmentReason(
 
     companion object {
         /** The picker order; never sorted, never re-ordered by the UI. */
-        val all: List<CommitmentReason> = entries.toList()
+        val all: List<DispositionReason> = entries.toList()
 
         /** Parse a wire value; an unknown or missing reason is null, never a default. */
-        fun fromWire(value: String?): CommitmentReason? =
+        fun fromWire(value: String?): DispositionReason? =
             value?.let { wire -> entries.firstOrNull { it.wire == wire } }
     }
 }
@@ -79,16 +79,16 @@ enum class CommitmentReason(
 /**
  * The three terminal outcomes a disposition may write (`done | moved | dropped`).
  *
- * `Done` is the wire spelling of the user-facing "Kept": `kept` is the only
- * reason-free outcome, which is what makes it one tap where a tap is honest.
+ * `Done` is the only reason-free outcome, which is what makes it one tap where a
+ * tap is honest.
  */
 enum class DispositionOutcome(val wire: String, val label: String) {
-    Done("done", "Kept"),
+    Done("done", "Done"),
     Moved("moved", "Moved"),
     Dropped("dropped", "Dropped"),
     ;
 
-    /** A non-kept outcome must carry a reason; the reason sheet enforces it. */
+    /** A non-done outcome must carry a reason; the reason sheet enforces it. */
     val requiresReason: Boolean get() = this != Done
 
     companion object {
@@ -104,7 +104,6 @@ enum class DispositionOutcome(val wire: String, val label: String) {
 enum class DispositionRefType(val wire: String) {
     TimeBlock("time_block"),
     Task("task"),
-    Commitment("commitment"),
     ;
 
     companion object {
@@ -118,7 +117,7 @@ data class DispositionRequest(
     val refType: DispositionRefType,
     val refId: String,
     val outcome: DispositionOutcome,
-    val reason: CommitmentReason? = null,
+    val reason: DispositionReason? = null,
     val note: String? = null,
     val clientActionId: String,
 ) {
@@ -131,7 +130,7 @@ data class DispositionRequest(
             refType: DispositionRefType,
             refId: String,
             outcome: DispositionOutcome,
-            reason: CommitmentReason? = null,
+            reason: DispositionReason? = null,
             note: String? = null,
         ): DispositionRequest = DispositionRequest(
             refType = refType,
@@ -149,7 +148,7 @@ data class DispositionItem(
     val refType: DispositionRefType?,
     val refId: String,
     val status: String,
-    val reason: CommitmentReason?,
+    val reason: DispositionReason?,
     val title: String,
     val minutes: Int?,
 )

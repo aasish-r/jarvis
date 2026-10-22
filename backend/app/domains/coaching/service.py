@@ -234,7 +234,7 @@ async def suppress_signal(
 ) -> CoachingSignalState:
     """Silence a signal until ``until`` without recording an outcome.
 
-    "Not now" is a deferral, not a judgement about the promise: it hides the
+    "Not now" is a deferral, not a judgement about the task: it hides the
     card and keeps the loop honest (Android design §3). The instant must be
     tz-aware UTC or the caller's local midnight converted through the clock
     seam; it is stored naive like every other coaching timestamp.

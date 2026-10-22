@@ -31,7 +31,6 @@ SUMMARY_JSON = json.dumps(
         "narrative": "A steady week of building.",
         "patterns": [{"observation": "Late nights 3 times", "domain": "sleep"}],
         "wins": ["Shipped auth system", "Ran twice"],
-        "promises": [{"text": "Bed by 11", "source_date": "2026-04-27"}],
         "reflection_question": "What would make next week feel lighter?",
     }
 )
@@ -48,7 +47,6 @@ async def seed_weeks(
                 narrative=narrative or f"Reflection for {week_start}",
                 patterns=[],
                 wins=[],
-                promises=[],
                 reflection_question="What next?",
                 push_level_used=1,
             )
@@ -153,7 +151,6 @@ async def test_regenerate_replaces_existing(client, auth_headers):
             "narrative": "Updated narrative.",
             "patterns": [],
             "wins": None,
-            "promises": [],
             "reflection_question": "What now?",
         }
     )

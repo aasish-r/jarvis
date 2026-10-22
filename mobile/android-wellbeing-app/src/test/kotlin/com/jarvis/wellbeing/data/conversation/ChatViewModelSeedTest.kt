@@ -3,7 +3,7 @@ package com.jarvis.wellbeing.data.conversation
 import com.jarvis.wellbeing.data.coaching.CoachingActionSource
 import com.jarvis.wellbeing.data.coaching.CoachingCheckBack
 import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionPhase
 import com.jarvis.wellbeing.data.coaching.DispositionRequest
@@ -64,7 +64,7 @@ class ChatViewModelSeedTest {
         assertEquals(seed.payload.message, state.messages.single().text)
         assertNotNull(state.seedCard)
         assertEquals("Run twice this week", state.seedCard!!.title)
-        assertEquals("check back today", state.seedCard!!.timingLine)
+        assertEquals("Due yesterday", state.seedCard!!.timingLine)
         assertEquals(
             listOf(
                 DispositionOutcome.Done,
@@ -149,7 +149,7 @@ class ChatViewModelSeedTest {
     }
 
     @Test
-    fun keptIsOneTapAndShowsTheServersNextStep() = runTest(dispatcher) {
+    fun doneIsOneTapAndShowsTheServersNextStep() = runTest(dispatcher) {
         val coaching = FakeCoaching()
         val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
         vm.requestSeed(request())
@@ -160,11 +160,11 @@ class ChatViewModelSeedTest {
 
         val card = vm.state.value.seedCard!!
         assertEquals(DispositionPhase.Saved, card.phase)
-        assertEquals("Kept", card.resolvedLabel)
+        assertEquals("Done", card.resolvedLabel)
         assertEquals("Shrink this week, or take a capacity week.", card.nextStep)
         assertEquals(DispositionOutcome.Done, coaching.disposed.single().outcome)
         assertNull(coaching.disposed.single().reason)
-        assertEquals("commitment:c1:done", coaching.disposed.single().clientActionId)
+        assertEquals("task:c1:done", coaching.disposed.single().clientActionId)
     }
 
     @Test
@@ -174,7 +174,7 @@ class ChatViewModelSeedTest {
         vm.requestSeed(request())
         advanceUntilIdle()
 
-        vm.disposeSeed(DispositionOutcome.Moved, CommitmentReason.Capacity, "work exploded")
+        vm.disposeSeed(DispositionOutcome.Moved, DispositionReason.Capacity, "work exploded")
         advanceUntilIdle()
 
         val card = vm.state.value.seedCard!!
@@ -182,13 +182,13 @@ class ChatViewModelSeedTest {
         assertEquals("Moved — Life got in the way", card.resolvedLabel)
         val request = coaching.disposed.single()
         assertEquals(DispositionOutcome.Moved, request.outcome)
-        assertEquals(CommitmentReason.Capacity, request.reason)
+        assertEquals(DispositionReason.Capacity, request.reason)
         assertEquals("work exploded", request.note)
-        assertEquals("commitment:c1:moved", request.clientActionId)
+        assertEquals("task:c1:moved", request.clientActionId)
     }
 
     @Test
-    fun aNonKeptOutcomeWithoutAReasonWritesNothing() = runTest(dispatcher) {
+    fun aNonDoneOutcomeWithoutAReasonWritesNothing() = runTest(dispatcher) {
         val coaching = FakeCoaching()
         val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
         vm.requestSeed(request())
@@ -269,12 +269,11 @@ class ChatViewModelSeedTest {
         suggestionId = "s1",
         checkBack = CoachingCheckBack(
             suggestionId = "s1",
-            commitmentId = "c1",
+            taskId = "c1",
             what = "Run twice this week",
-            dueAt = null,
-            checkBackAt = today,
+            dueAt = today.minusDays(1),
             expiresAt = today,
-            signalKind = "commitment_due",
+            signalKind = "task_overdue",
             allowedOutcomes = listOf(
                 DispositionOutcome.Done,
                 DispositionOutcome.Moved,
@@ -324,7 +323,7 @@ class ChatViewModelSeedTest {
         override suspend fun answerDigest(
             itemId: String,
             outcome: DispositionOutcome,
-            reason: CommitmentReason?,
+            reason: DispositionReason?,
             note: String?,
         ) = Unit
     }

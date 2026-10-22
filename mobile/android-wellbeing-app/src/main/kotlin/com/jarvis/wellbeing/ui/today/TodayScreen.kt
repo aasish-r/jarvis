@@ -193,7 +193,7 @@ fun TodayScreen(
     /** Write one coaching disposition (a day item) or digest answer. */
     fun disposeCoaching(
         target: CoachingReasonTarget,
-        reason: com.jarvis.wellbeing.data.coaching.CommitmentReason? = null,
+        reason: com.jarvis.wellbeing.data.coaching.DispositionReason? = null,
         note: String? = null,
     ) {
         if (reasonSaving) return
@@ -256,7 +256,7 @@ fun TodayScreen(
             busyRef = coachingBusy,
             notice = coachingNotice,
             nextStep = coachingNextStep,
-            onKept = { item ->
+            onDone = { item ->
                 item.refType?.let { refType ->
                     disposeCoaching(
                         CoachingReasonTarget.Item(
@@ -269,7 +269,7 @@ fun TodayScreen(
                 }
             },
             onReason = { reasonTarget = it },
-            onDigestKept = { item ->
+            onDigestDone = { item ->
                 disposeCoaching(
                     CoachingReasonTarget.Digest(
                         itemId = item.id,

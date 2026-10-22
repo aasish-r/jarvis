@@ -162,11 +162,10 @@ class MonthlyReflectionResult(BaseModel):
 
 
 class WeeklySummaryResult(BaseModel):
-    """The weekly narrative. Promises are no longer generated here (#189).
+    """The weekly narrative.
 
-    Older model output that still carries a ``promises`` list parses fine:
-    Pydantic ignores unknown fields, so the change is backward compatible on
-    persisted/replayed payloads.
+    The task list is the only record of what the user planned; the summary
+    does not extract or duplicate it.
     """
 
     narrative: str

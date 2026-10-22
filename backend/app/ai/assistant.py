@@ -20,7 +20,6 @@ from app.ai import trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
 from app.ai.capabilities.routing import CapabilityRouter
-from app.ai.commitment_capture import CommitmentCapture
 from app.ai.llm import LiteLLMClient, ToolCall
 from app.config import settings
 from app.core.time import now as local_now
@@ -372,7 +371,6 @@ async def stream_turn(
 
     claim_correction = ClaimCorrection()
     limitations = LimitationCapture()
-    commitment_capture = CommitmentCapture()
     views = ViewDedup()
     text_parts: list[str] = []
     applied_actions: list[AssistantAction] = []
@@ -440,11 +438,6 @@ async def stream_turn(
                     )
                     continue
 
-                if call.name == "coaching.commit":
-                    # The model stored the promise itself; the turn policy must
-                    # never add a second one for the same message.
-                    commitment_capture.record_explicit_commit()
-
                 if outcome.outcome is trust.TrustOutcome.noop:
                     # Nothing matched, so there is no confirmation to show; the
                     # model is told so it can report the count instead of
@@ -500,18 +493,6 @@ async def stream_turn(
         logger.exception("Assistant turn failed user=%s", user_id)
         yield AssistantEvent("error", text="Sorry, something went wrong. Please try again.")
         return
-
-    try:
-        await commitment_capture.capture_if_needed(
-            db,
-            user_id,
-            message_id=user_message.id,
-            text=message,
-            today=now_local.date(),
-        )
-    except Exception:
-        # Capture is a side effect; a failure must never cost the user's reply.
-        logger.exception("Commitment capture failed user=%s", user_id)
 
     assistant_message = await persist_turn(
         db, conversation.id, text_parts, views.references, applied_actions

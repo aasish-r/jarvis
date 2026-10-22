@@ -90,7 +90,7 @@ async def first_observation(
 
     Gates: the user must consent to the coach reading ``calendar_timetable``
     (#171) and the push level must allow unbidden initiation (#170). Zero data,
-    below-threshold data, all-kept weeks and detector failures all stay silent.
+    below-threshold data, weeks with nothing missed and detector failures all stay silent.
     """
     if not await may_read(db, user_id, ConsentFamily.CALENDAR_TIMETABLE):
         return None

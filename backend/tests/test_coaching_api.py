@@ -13,11 +13,11 @@ from sqlalchemy import select
 
 from app.core.auth.service import create_token
 from app.core.time import day_bounds
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions
 from app.domains.coaching.models import CoachingSignalState
 from app.domains.planner.models import TimeBlock
 from app.domains.suggestions import coaching as coaching_suggestions
+from app.domains.tasks.models import Task
 
 TODAY = datetime.now(UTC).date()
 
@@ -40,10 +40,23 @@ def _block(user_id: str, *, status: str = "planned") -> TimeBlock:
     )
 
 
-async def _open_commitment(db, user_id: str):
-    return await commitments_service.create_commitment(
-        db, user_id, what="Run twice this week", due_at=TODAY, today=TODAY
+def _task(
+    user_id: str, *, status: str = "confirmed", due_date=None, title: str = "Run twice this week"
+) -> Task:
+    return Task(
+        user_id=user_id,
+        title=title,
+        status=status,
+        scheduled_date=TODAY,
+        due_date=due_date,
     )
+
+
+async def _overdue_task(db, user_id: str) -> Task:
+    task = _task(user_id, due_date=TODAY - timedelta(days=1))
+    db.add(task)
+    await db.flush()
+    return task
 
 
 @pytest.mark.asyncio
@@ -76,7 +89,7 @@ async def test_day_review_lists_items_and_the_honest_label(client, db, sample_us
 
 
 @pytest.mark.asyncio
-async def test_done_is_one_tap_and_kept_is_reason_free(client, db, sample_user):
+async def test_done_is_one_tap_and_needs_no_reason(client, db, sample_user):
     block = TimeBlock(
         user_id=sample_user.id,
         title="Deep work",
@@ -105,16 +118,14 @@ async def test_done_is_one_tap_and_kept_is_reason_free(client, db, sample_user):
 
 @pytest.mark.asyncio
 async def test_moved_needs_a_reason_and_accepts_one(client, db, sample_user):
-    commitment = await _open_commitment(db, sample_user.id)
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
 
     without_reason = await client.post(
         "/api/coaching/dispositions",
         headers=_headers(sample_user.id),
-        json={
-            "ref_type": "commitment",
-            "ref_id": commitment.id,
-            "outcome": "moved",
-        },
+        json={"ref_type": "task", "ref_id": task.id, "outcome": "moved"},
     )
     assert without_reason.status_code == 400
     assert "reason" in without_reason.json()["detail"]
@@ -123,8 +134,8 @@ async def test_moved_needs_a_reason_and_accepts_one(client, db, sample_user):
         "/api/coaching/dispositions",
         headers=_headers(sample_user.id),
         json={
-            "ref_type": "commitment",
-            "ref_id": commitment.id,
+            "ref_type": "task",
+            "ref_id": task.id,
             "outcome": "moved",
             "reason": "capacity",
             "note": "work exploded",
@@ -138,10 +149,10 @@ async def test_moved_needs_a_reason_and_accepts_one(client, db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_skip_defers_one_day_without_resolving_the_promise(client, db, sample_user):
-    commitment = await _open_commitment(db, sample_user.id)
+async def test_skip_defers_one_day_without_touching_the_task(client, db, sample_user):
+    task = await _overdue_task(db, sample_user.id)
     suggestion = await coaching_suggestions.create_coaching_check_back(
-        db, sample_user.id, commitment, today=TODAY
+        db, sample_user.id, task, today=TODAY
     )
     assert suggestion is not None
 
@@ -161,14 +172,14 @@ async def test_skip_defers_one_day_without_resolving_the_promise(client, db, sam
 
     await db.refresh(suggestion)
     assert suggestion.status == "dismissed"
-    await db.refresh(commitment)
-    assert commitment.status == "open"
+    await db.refresh(task)
+    assert task.status != "done"
 
     state = (
         await db.execute(
             select(CoachingSignalState).where(
                 CoachingSignalState.user_id == sample_user.id,
-                CoachingSignalState.kind == "commitment_due",
+                CoachingSignalState.kind == "task_overdue",
             )
         )
     ).scalar_one()
@@ -183,9 +194,9 @@ async def test_skip_rejects_another_users_check_back(client, db, sample_user):
     other = User(email="other@e.com", password_hash="x", name="O")
     db.add(other)
     await db.flush()
-    commitment = await _open_commitment(db, other.id)
+    task = await _overdue_task(db, other.id)
     suggestion = await coaching_suggestions.create_coaching_check_back(
-        db, other.id, commitment, today=TODAY
+        db, other.id, task, today=TODAY
     )
     assert suggestion is not None
 
@@ -269,7 +280,6 @@ REVIEW_KEYS = {
     "pattern",
     "change",
     "behaviour",
-    "commitment",
     "as_of",
 }
 
@@ -282,7 +292,7 @@ async def test_current_review_is_created_with_the_exact_wire_shape(client, db, s
     body = response.json()
     assert set(body) == REVIEW_KEYS
     assert body["step"] == 1
-    assert set(body["numbers"]) == {"planned", "kept", "moved", "dropped", "open"}
+    assert set(body["numbers"]) == {"planned", "done", "moved", "dropped", "open"}
     assert body["pattern"]["sample_size"] >= 0
     assert body["week_end"] > body["week_start"]
     assert body["as_of"]
@@ -305,7 +315,7 @@ async def test_review_rejects_skipping_a_step(client, db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_review_answers_all_four_steps_and_sets_one_promise(client, db, sample_user):
+async def test_review_answers_all_four_steps_and_sets_one_behaviour(client, db, sample_user):
     started = await client.post(
         "/api/coaching/review/start", headers=_headers(sample_user.id), json={}
     )
@@ -338,9 +348,8 @@ async def test_review_answers_all_four_steps_and_sets_one_promise(client, db, sa
     assert body["change"] == "Run before work"
     assert body["behaviour"]["anchor"] == "After I pour my morning coffee"
     assert body["behaviour"]["series_id"]
-    assert body["commitment"]["what"] == "Run twice this week"
 
-    # A retry of step four is a correction, not a second promise.
+    # A retry of step four is a correction, not a second behaviour.
     retry = await client.post(
         "/api/coaching/review/answer",
         headers=headers,
@@ -356,7 +365,7 @@ async def test_review_answers_all_four_steps_and_sets_one_promise(client, db, sa
         },
     )
     assert retry.status_code == 200
-    assert retry.json()["commitment"]["what"] == "Walk ten minutes"
+    assert retry.json()["behaviour"]["text"] == "Walk ten minutes"
 
 
 @pytest.mark.asyncio
@@ -373,89 +382,6 @@ async def test_another_users_review_is_invisible_through_the_api(client, db, sam
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json()["id"] != second.json()["id"]
-
-
-# --- calibration (#193) ------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_calibration_route_is_honest_about_empty_data(client, db, sample_user):
-    response = await client.get("/api/coaching/calibration", headers=_headers(sample_user.id))
-
-    assert response.status_code == 200
-    body = response.json()
-    for readout in (body["task_duration"], body["confidence"]):
-        assert readout["sample_size"] == 0
-        assert readout["median_actual_over_planned"] is None
-        assert readout["wrong_count"] == 0
-        assert readout["definition"]
-    assert "score" not in str(body).lower()
-    assert "target" not in str(body).lower()
-
-
-@pytest.mark.asyncio
-async def test_calibration_route_returns_both_readouts_with_their_numbers(client, db, sample_user):
-    from app.domains.coaching import commitments as commitments_service
-    from app.domains.tasks.models import Task
-
-    task = Task(
-        user_id=sample_user.id,
-        title="Deep work",
-        status="done",
-        estimated_minutes=30,
-        completed_at=datetime.combine(TODAY, datetime.min.time()).replace(hour=12),
-    )
-    start = datetime.combine(TODAY, datetime.min.time()).replace(hour=9)
-    block = TimeBlock(
-        user_id=sample_user.id,
-        title="Deep work",
-        block_type="focus",
-        life_area="work",
-        source="manual",
-        starts_at=start,
-        ends_at=start + timedelta(minutes=60),
-        status="done",
-    )
-    db.add(task)
-    db.add(block)
-    block.tasks.append(task)
-    commitment = await commitments_service.create_commitment(
-        db, sample_user.id, what="Run twice this week", due_at=TODAY, today=TODAY, confidence=5
-    )
-    await commitments_service.resolve_commitment(
-        db, sample_user.id, commitment.id, status="dropped", reason="capacity"
-    )
-    await db.flush()
-
-    response = await client.get("/api/coaching/calibration", headers=_headers(sample_user.id))
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["task_duration"]["forecast"] == "task_duration"
-    assert body["task_duration"]["sample_size"] == 1
-    assert body["task_duration"]["median_actual_over_planned"] == 2.0
-    assert body["task_duration"]["wrong_count"] == 1
-    assert body["confidence"]["forecast"] == "commitment_confidence"
-    assert body["confidence"]["sample_size"] == 1
-    assert body["confidence"]["wrong_count"] == 1
-
-
-@pytest.mark.asyncio
-async def test_calibration_route_accepts_a_device_token(client, db, sample_user):
-    code = (await client.post("/api/wellbeing/link", headers=_headers(sample_user.id))).json()[
-        "code"
-    ]
-    exchange = await client.post(
-        "/api/wellbeing/exchange", json={"code": code, "device_name": "Pixel"}
-    )
-    token = exchange.json()["token"]
-
-    response = await client.get(
-        "/api/coaching/calibration", headers={"Authorization": f"Bearer {token}"}
-    )
-
-    assert response.status_code == 200
-    assert response.json()["task_duration"]["sample_size"] == 0
 
 
 @pytest.mark.asyncio

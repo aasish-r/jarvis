@@ -1,27 +1,25 @@
-"""The coaching Capabilities: the commitments, and the day loop (#182).
-
-``coaching.commit`` and ``coaching.resolve`` are ``always_available=True``
-(design record §12 B3). "I'll run Tuesday and Thursday" routes to the fitness
-namespace via "run" and drops "I'll", so a routing-scoped coaching tool would be
-absent on the most natural phrasing; the coach's own capture/resolve tools must
-survive per-turn namespace subsetting.
+"""The coaching Capabilities: the day loop (#182).
 
 The day-loop tools (``coaching.review_day``, ``coaching.disposition``,
-``coaching.plan_vs_actual``) are routing-scoped instead: they are ordinary day
-questions ("close my day", "what did I miss yesterday") whose vocabulary is
-carried in ``route_tokens``, and none of them writes a promise. Their dates
-always come from ``CapabilityContext.today`` (the ADR-0008 seam), never a server
-clock, so a turn that crosses local midnight stays on one day.
+``coaching.plan_vs_actual``) are routing-scoped: they are ordinary day questions
+("close my day", "what did I miss yesterday") whose vocabulary is carried in
+``route_tokens``. Their dates always come from ``CapabilityContext.today`` (the
+ADR-0008 seam), never a server clock, so a turn that crosses local midnight stays
+on one day.
 
 ``coaching.plan_vs_actual`` renders the ``coaching_plan_vs_actual`` Pane. The
 other two return structured JSON only: the day loop's confirmation is the
 coach's sentence, and the review is a list the conversation can read aloud.
+
+A promise the user makes is an ordinary task, so the assistant creates it with
+the ``tasks.*`` Capabilities; there is no separate commitment object to capture
+or resolve.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from datetime import date as date_type
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -34,156 +32,14 @@ from app.ai.capabilities.contract import (
     ViewReference,
     typed_runner,
 )
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions
 from app.domains.coaching import review as review_service
-from app.domains.coaching.calibration import (
-    CalibrationReadout,
-    confidence_calibration,
-    task_duration_forecast,
-)
-from app.domains.coaching.reasons import CommitmentReason
-
-CommitRefType = Literal["task", "slot", "series", "goal"]
-
-
-class CommitInput(BaseModel):
-    what: str = Field(
-        min_length=1,
-        max_length=2000,
-        description="The promise in the user's own words, e.g. 'run twice this week'.",
-    )
-    ref_type: CommitRefType | None = Field(
-        default=None,
-        description="Optional typed thing the promise hangs off: task, slot, series or goal.",
-    )
-    ref_id: str | None = Field(default=None, description="Id of the linked record.")
-    due_at: date | None = Field(
-        default=None, description="Optional local date the promise should be true."
-    )
-    check_back_at: date | None = Field(
-        default=None,
-        description=(
-            "Optional local date the coach may first ask about it. Defaults to the day "
-            "after due_at, or tomorrow when the promise has no date."
-        ),
-    )
-    confidence: int | None = Field(
-        default=None, ge=1, le=5, description="Optional 1-5, only if the user stated it."
-    )
-    note: str | None = Field(default=None, description="Optional free-text note.")
-
-
-class CommitOutput(BaseModel):
-    commitment_id: str
-    status: str
-    due_at: date | None
-    check_back_at: date
-
-
-@typed_runner(CommitInput)
-async def _run_commit(context: CapabilityContext, params: CommitInput) -> CapabilityResult:
-    commitment = await commitments_service.create_commitment(
-        context.db,
-        context.user_id,
-        what=params.what,
-        origin="conversation",
-        ref_type=params.ref_type,
-        ref_id=params.ref_id,
-        due_at=params.due_at,
-        check_back_at=params.check_back_at,
-        confidence=params.confidence,
-        note=params.note,
-        source_message_id=context.message_id,
-        today=context.today,
-    )
-    output = CommitOutput(
-        commitment_id=commitment.id,
-        status=commitment.status,
-        due_at=commitment.due_at,
-        check_back_at=commitment.check_back_at,
-    )
-    return CapabilityResult(output=output.model_dump(mode="json"))
-
-
-commit_capability = Capability(
-    name="coaching.commit",
-    description=(
-        "Store a promise the user made about the future, in their own words. Call it "
-        'as soon as the user commits to something ("I\'ll run Tuesday and Thursday"), '
-        "whether or not it is also scheduled; pass ref_type/ref_id when the promise "
-        "hangs off a task, slot, series or goal. Do not call it for a passing wish."
-    ),
-    input_schema=CommitInput,
-    output_schema=CommitOutput,
-    permission_scope=PermissionScope.write,
-    run=_run_commit,
-    always_available=True,
-)
-
-
-class ResolveInput(BaseModel):
-    commitment_id: str = Field(description="Id of the commitment to resolve.")
-    status: Literal["kept", "moved", "dropped"] = Field(
-        description="Terminal status: kept, moved or dropped."
-    )
-    reason: CommitmentReason | None = Field(
-        default=None,
-        description=(
-            "Required unless the promise was kept. One of: no-cue, capacity, too-hard, "
-            "unclear, avoidance, no-longer-matters, context-changed, replaced."
-        ),
-    )
-    note: str | None = Field(default=None, description="Optional free-text note.")
-    replaced_by: str | None = Field(
-        default=None, description="Optional id of the commitment that replaced this one."
-    )
-
-
-class ResolveOutput(BaseModel):
-    commitment_id: str
-    status: str
-    reason: str | None
-
-
-@typed_runner(ResolveInput)
-async def _run_resolve(context: CapabilityContext, params: ResolveInput) -> CapabilityResult:
-    commitment = await commitments_service.resolve_commitment(
-        context.db,
-        context.user_id,
-        params.commitment_id,
-        status=params.status,
-        reason=params.reason,
-        note=params.note,
-        replaced_by=params.replaced_by,
-    )
-    output = ResolveOutput(
-        commitment_id=commitment.id,
-        status=commitment.status,
-        reason=commitment.reason,
-    )
-    return CapabilityResult(output=output.model_dump(mode="json"))
-
-
-resolve_capability = Capability(
-    name="coaching.resolve",
-    description=(
-        "Close a promise the coach is tracking, with what happened: kept, or moved/"
-        "dropped plus the reason. A promise is never left silently lapsed. Use the "
-        "user's own reason; the reason selects the next coaching move."
-    ),
-    input_schema=ResolveInput,
-    output_schema=ResolveOutput,
-    permission_scope=PermissionScope.write,
-    run=_run_resolve,
-    always_available=True,
-)
-
+from app.domains.coaching.reasons import Reason
 
 # --- the day loop (#182) -----------------------------------------------------
 
 DispositionStatus = Literal["done", "moved", "dropped"]
-DispositionRefType = Literal["time_block", "task", "commitment"]
+DispositionRefType = Literal["time_block", "task"]
 
 
 class ReviewDayInput(BaseModel):
@@ -281,8 +137,8 @@ async def _run_review_day(context: CapabilityContext, params: ReviewDayInput) ->
 review_day_capability = Capability(
     name="coaching.review_day",
     description=(
-        "Review a day's plan and how it ended: the focus/task blocks, scheduled tasks "
-        "and promises due that day, each with its disposition, plus planned minutes "
+        "Review a day's plan and how it ended: the focus/task blocks and scheduled "
+        "tasks due that day, each with its disposition, plus planned minutes "
         "and calendar-away minutes. Use it whenever the user asks to close the day, "
         "review yesterday, or asks what is still unfinished. Resolve each unresolved "
         "item with coaching.disposition — an item is never left silently carried over."
@@ -298,12 +154,10 @@ review_day_capability = Capability(
 
 
 class DispositionInput(BaseModel):
-    ref_type: DispositionRefType = Field(
-        description="What is being resolved: time_block, task or commitment."
-    )
-    ref_id: str = Field(description="Id of the block, task or commitment from review_day.")
+    ref_type: DispositionRefType = Field(description="What is being resolved: time_block or task.")
+    ref_id: str = Field(description="Id of the block or task from review_day.")
     status: DispositionStatus = Field(description="Outcome: done, moved or dropped.")
-    reason: CommitmentReason = Field(
+    reason: Reason = Field(
         description=(
             "Required for every outcome. One of: no-cue, capacity, too-hard, unclear, "
             "avoidance, no-longer-matters, context-changed, replaced."
@@ -351,7 +205,7 @@ disposition_capability = Capability(
         "Resolve one day item with what happened and why: done, moved or dropped, plus "
         "one of the eight reasons. Call it once per unresolved item the user accounts "
         "for; never invent a reason the user did not give. Done also completes the "
-        "block/task/promise; moved or dropped closes the promise."
+        "block or task; moved or dropped closes it."
     ),
     input_schema=DispositionInput,
     output_schema=DispositionOutput,
@@ -415,7 +269,7 @@ NEXT_REVIEW_STEP: dict[int, str] = {
     3: "Ask what one thing they want to change next week.",
     4: (
         "Ask for the smallest behaviour, its anchor, its bad-day minimum and its "
-        "if–then. Step 4 sets the series and the one promise."
+        "if–then. Step 4 sets the series and the behaviour contract."
     ),
     5: "The week is set. The coach asks about this behaviour next week.",
 }
@@ -453,7 +307,7 @@ class ReviewWeekInput(BaseModel):
 
 class ReviewNumbersView(BaseModel):
     planned: int
-    kept: int
+    done: int
     moved: int
     dropped: int
     open: int
@@ -472,12 +326,6 @@ class ReviewBehaviourView(BaseModel):
     series_id: str | None
 
 
-class ReviewCommitmentView(BaseModel):
-    id: str
-    what: str
-    check_back_at: date_type | None
-
-
 class ReviewWeekOutput(BaseModel):
     id: str | None
     week_start: date_type
@@ -487,7 +335,6 @@ class ReviewWeekOutput(BaseModel):
     pattern: ReviewPatternView | None
     change: str | None
     behaviour: ReviewBehaviourView | None
-    commitment: ReviewCommitmentView | None
     as_of: datetime
     next_step: str
 
@@ -502,7 +349,7 @@ def _review_view(draft: review_service.WeeklyReviewDraft) -> ReviewWeekOutput:
         numbers=(
             ReviewNumbersView(
                 planned=draft.numbers.planned,
-                kept=draft.numbers.kept,
+                done=draft.numbers.done,
                 moved=draft.numbers.moved,
                 dropped=draft.numbers.dropped,
                 open=draft.numbers.open,
@@ -530,15 +377,6 @@ def _review_view(draft: review_service.WeeklyReviewDraft) -> ReviewWeekOutput:
             if draft.behaviour is not None
             else None
         ),
-        commitment=(
-            ReviewCommitmentView(
-                id=draft.commitment.id,
-                what=draft.commitment.what,
-                check_back_at=draft.commitment.check_back_at,
-            )
-            if draft.commitment is not None
-            else None
-        ),
         as_of=draft.as_of,
         next_step=NEXT_REVIEW_STEP.get(draft.step, NEXT_REVIEW_STEP[5]),
     )
@@ -564,9 +402,9 @@ review_week_capability = Capability(
     name="coaching.review_week",
     description=(
         "Run the weekly review: four steps and no more — 1 the week's numbers "
-        "(planned/kept/moved/dropped/open, never a score), 2 one pattern with its "
+        "(planned/done/moved/dropped/open, never a score), 2 one pattern with its "
         "sample size, 3 exactly one change, 4 next week's behaviour (the behaviour, "
-        "its anchor, its bad-day minimum and its if–then) plus the one promise. "
+        "its anchor, its bad-day minimum and its if–then). "
         "Call it to read the current draft; pass advance to answer the current step. "
         "Step 5 means complete. Never invent a pattern or a behaviour the user did "
         "not give."
@@ -576,73 +414,4 @@ review_week_capability = Capability(
     permission_scope=PermissionScope.write,
     run=_run_review_week,
     route_tokens=frozenset({"week", "review", "weekly", "woop", "behaviour", "anchor"}),
-)
-
-
-# --- calibration (#193) -------------------------------------------------------
-
-
-class CalibrationInput(BaseModel):
-    since: date_type | None = Field(
-        default=None,
-        description=(
-            "Optional earliest local completion date (YYYY-MM-DD) for the task-duration "
-            "forecast. Omit to read every completed task."
-        ),
-    )
-
-
-class CalibrationForecastView(BaseModel):
-    """One forecast's error with its sample size and the exact wrongness rule."""
-
-    forecast: str
-    sample_size: int
-    median_actual_over_planned: float | None
-    wrong_count: int
-    definition: str
-
-
-class CalibrationOutput(BaseModel):
-    task_duration: CalibrationForecastView
-    confidence: CalibrationForecastView
-
-
-def _calibration_view(readout: CalibrationReadout) -> CalibrationForecastView:
-    return CalibrationForecastView(
-        forecast=readout.forecast,
-        sample_size=readout.sample_size,
-        median_actual_over_planned=readout.median_actual_over_planned,
-        wrong_count=readout.wrong_count,
-        definition=readout.definition,
-    )
-
-
-@typed_runner(CalibrationInput)
-async def _run_calibration(
-    context: CapabilityContext, params: CalibrationInput
-) -> CapabilityResult:
-    duration = await task_duration_forecast(context.db, context.user_id, since=params.since)
-    confidence = await confidence_calibration(context.db, context.user_id)
-    output = CalibrationOutput(
-        task_duration=_calibration_view(duration),
-        confidence=_calibration_view(confidence),
-    )
-    return CapabilityResult(output=output.model_dump(mode="json"))
-
-
-calibration_capability = Capability(
-    name="coaching.calibration",
-    description=(
-        "Report the coach's own forecast error, not a grade: planned versus measured "
-        "task duration (median actual/planned, with the >50% wrongness rule) and stated "
-        "confidence versus whether the promise was kept. Every number carries its "
-        "sample size, and an empty readout means no data. There is no score, target or "
-        "kept-rate — say the numbers and the sample size, never an accuracy percentage "
-        "or a streak. Use it when the user asks how good the estimates are."
-    ),
-    input_schema=CalibrationInput,
-    output_schema=CalibrationOutput,
-    permission_scope=PermissionScope.read,
-    run=_run_calibration,
-    route_tokens=frozenset({"calibration", "forecast", "estimate", "accuracy"}),
 )

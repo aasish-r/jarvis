@@ -10,8 +10,8 @@ Design decisions enforced here:
 
 - **Digest tier only.** A signal reaches the digest when
   ``delivery.compute_delivery(...).tier`` is ``DIGEST``. An instant signal
-  (``commitment_due`` and friends) belongs in the priority bell and never
-  appears here; a quiet signal was demoted by silence and waits in the bell.
+  (``task_overdue`` and friends) belongs in the priority bell and never appears
+  here; a quiet signal was demoted by silence and waits in the bell.
 - **Cap.** At most ``DIGEST_CAP`` items per user-local day. Carried items take
   priority over fresh ones, so a busy carry-over day never exceeds the cap.
 - **Carry over once.** An unanswered item is copied to the next day with
@@ -62,10 +62,10 @@ DIGEST_STATUSES: tuple[str, ...] = ("pending", "answered", "expired")
 #: One-tap dispositions accepted by the answer endpoint.
 DIGEST_ANSWER_STATUSES: tuple[str, ...] = ("done", "moved", "dropped")
 
-# The framework outcome each answer feeds back. "done" is a kept promise in the
-# coaching vocabulary; moved/dropped are already shared names.
+# The framework outcome each answer feeds back. The three names are shared with
+# the disposition vocabulary.
 _OUTCOME_FOR_ANSWER: dict[str, str] = {
-    "done": "kept",
+    "done": "done",
     "moved": "moved",
     "dropped": "dropped",
 }
@@ -284,8 +284,8 @@ async def answer_digest_item(
 
     ``status`` is the disposition (done/moved/dropped); the stored item becomes
     ``answered`` with the closed eight-value ``reason``. ``done`` stays
-    reason-free (Ruling 1: kept is the only reason-free outcome); a moved or
-    dropped item must say why, because the reason is what selects the next move.
+    reason-free; a moved or dropped item must say why, because the reason is what
+    selects the next move.
     """
     if status not in DIGEST_ANSWER_STATUSES:
         raise ValueError(f"Unknown digest answer status: {status!r}")

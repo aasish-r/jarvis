@@ -71,7 +71,7 @@ describe("Journal", () => {
       },
       weekly: {
         id: "weekly-1", week_start: "2026-10-26", narrative: "Weekly narrative",
-        patterns: [], wins: [], promises: [], reflection_question: "Weekly question",
+        patterns: [], wins: [], reflection_question: "Weekly question",
         push_level_used: 2, generated_at: "2026-11-01T16:30:00Z", wellbeing_week: null,
       },
       monthly: {

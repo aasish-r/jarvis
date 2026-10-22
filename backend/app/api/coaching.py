@@ -23,11 +23,6 @@ from app.core.auth.dependencies import get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as user_today
-from app.domains.coaching.calibration import (
-    CalibrationReadout,
-    confidence_calibration,
-    task_duration_forecast,
-)
 from app.domains.coaching.day_line import day_line
 from app.domains.coaching.digest import pending_digest
 from app.domains.coaching.disposition_models import CoachingDisposition
@@ -161,7 +156,7 @@ class CoachPreferencesOut(BaseModel):
 
 class WeeklyReviewNumbersOut(BaseModel):
     planned: int
-    kept: int
+    done: int
     moved: int
     dropped: int
     open: int
@@ -180,12 +175,6 @@ class WeeklyReviewBehaviourOut(BaseModel):
     series_id: str | None
 
 
-class WeeklyReviewCommitmentOut(BaseModel):
-    id: str
-    what: str
-    check_back_at: date | None
-
-
 class WeeklyReviewDraftOut(BaseModel):
     """Exactly ``WeeklyReviewDraft`` in ``frontend/src/types/coaching.ts``.
 
@@ -201,7 +190,6 @@ class WeeklyReviewDraftOut(BaseModel):
     pattern: WeeklyReviewPatternOut | None = None
     change: str | None = None
     behaviour: WeeklyReviewBehaviourOut | None = None
-    commitment: WeeklyReviewCommitmentOut | None = None
     as_of: str
 
 
@@ -224,7 +212,7 @@ def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
         numbers=(
             WeeklyReviewNumbersOut(
                 planned=draft.numbers.planned,
-                kept=draft.numbers.kept,
+                done=draft.numbers.done,
                 moved=draft.numbers.moved,
                 dropped=draft.numbers.dropped,
                 open=draft.numbers.open,
@@ -252,30 +240,8 @@ def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
             if draft.behaviour is not None
             else None
         ),
-        commitment=(
-            WeeklyReviewCommitmentOut(
-                id=draft.commitment.id,
-                what=draft.commitment.what,
-                check_back_at=draft.commitment.check_back_at,
-            )
-            if draft.commitment is not None
-            else None
-        ),
         as_of=draft.as_of.isoformat(),
     )
-
-
-class CalibrationReadoutOut(BaseModel):
-    forecast: str
-    sample_size: int
-    median_actual_over_planned: float | None
-    wrong_count: int
-    definition: str
-
-
-class CalibrationOut(BaseModel):
-    task_duration: CalibrationReadoutOut
-    confidence: CalibrationReadoutOut
 
 
 NEXT_STEP: dict[str, str] = {
@@ -319,21 +285,6 @@ def _plan_out(plan: PlanVsActual) -> PlanVsActualOut:
         planned_items=plan.planned_items,
         done_items=plan.done_items,
         unresolved_items=plan.unresolved_items,
-    )
-
-
-def _calibration_out(readout: CalibrationReadout) -> CalibrationReadoutOut:
-    """The diagnostic readout, with the rule stated alongside the numbers.
-
-    Deliberately no score, target or kept-rate: the client renders what the
-    server computed and computes nothing itself.
-    """
-    return CalibrationReadoutOut(
-        forecast=readout.forecast,
-        sample_size=readout.sample_size,
-        median_actual_over_planned=readout.median_actual_over_planned,
-        wrong_count=readout.wrong_count,
-        definition=readout.definition,
     )
 
 
@@ -407,27 +358,6 @@ async def get_plan_vs_actual_route(
     return _plan_out(await plan_vs_actual(db, current_user.id, on))
 
 
-@router.get("/calibration", response_model=CalibrationOut)
-async def get_calibration_route(
-    since: date | None = Query(
-        default=None, description="Earliest local completion date for the duration forecast."
-    ),
-    current_user: User = Depends(get_user_from_jwt_or_device),
-    db: AsyncSession = Depends(get_db),
-) -> CalibrationOut:
-    """The coach's own forecast error: task duration and stated confidence (#193).
-
-    A read only. Both readouts are owner-scoped and honest about an empty
-    sample: ``sample_size=0`` and a ``null`` median, never a guessed number.
-    """
-    duration = await task_duration_forecast(db, current_user.id, since=since)
-    confidence = await confidence_calibration(db, current_user.id)
-    return CalibrationOut(
-        task_duration=_calibration_out(duration),
-        confidence=_calibration_out(confidence),
-    )
-
-
 @router.post("/dispositions", response_model=DispositionResultOut)
 async def create_disposition_route(
     payload: DispositionIn,
@@ -481,7 +411,7 @@ async def skip_check_back_route(
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ) -> SkipOut:
-    """Defer a check-back one day without resolving or ignoring the promise."""
+    """Defer a check-back one day without resolving or ignoring the task."""
     suggestion = await get_suggestion(db, current_user.id, suggestion_id)
     if suggestion is None:
         raise HTTPException(status_code=404, detail="Check-back not found")

@@ -8,7 +8,7 @@ import org.json.JSONObject
 /** One stored disposition on a day item, exactly as the server returns it. */
 data class DayItemDisposition(
     val status: String,
-    val reason: CommitmentReason?,
+    val reason: DispositionReason?,
     val note: String?,
 )
 
@@ -33,7 +33,7 @@ data class CoachingDayItem(
         return minutes?.let { "$base · $it min" } ?: base
     }
 
-    /** The one-tap `Kept` eligibility: a real ref and no decision yet. */
+    /** The one-tap `Done` eligibility: a real ref and no decision yet. */
     val canDispose: Boolean get() = refType != null && refId.isNotBlank() && isUnresolved
 }
 
@@ -45,7 +45,7 @@ data class CoachingDigestItem(
     val question: String,
     val status: String,
     val carriedFrom: LocalDate?,
-    val answerReason: CommitmentReason?,
+    val answerReason: DispositionReason?,
 ) {
     val isPending: Boolean get() = status == "pending"
 }
@@ -219,7 +219,7 @@ private fun JSONArray?.toDayItems(): List<CoachingDayItem> {
                 disposition = row.optJSONObject("disposition")?.let { disposition ->
                     DayItemDisposition(
                         status = disposition.optString("status"),
-                        reason = CommitmentReason.fromWire(disposition.optStringOrNull("reason")),
+                        reason = DispositionReason.fromWire(disposition.optStringOrNull("reason")),
                         note = disposition.optStringOrNull("note"),
                     )
                 },
@@ -243,7 +243,7 @@ private fun JSONArray?.toDigestItems(): List<CoachingDigestItem> {
                 question = row.optString("question"),
                 status = row.optString("status", "pending"),
                 carriedFrom = parseLocalDate(row.optStringOrNull("carried_from")),
-                answerReason = CommitmentReason.fromWire(row.optStringOrNull("answer_reason")),
+                answerReason = DispositionReason.fromWire(row.optStringOrNull("answer_reason")),
             ),
         )
     }

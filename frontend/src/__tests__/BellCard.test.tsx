@@ -68,7 +68,7 @@ describe("BellCard", () => {
 });
 
 describe("BellCard coaching items (#179)", () => {
-  it("labels a check-back and its promise provenance", () => {
+  it("labels a check-back and its task provenance", () => {
     render(
       <BellCard
         suggestion={makeSuggestion({
@@ -82,7 +82,7 @@ describe("BellCard coaching items (#179)", () => {
     );
 
     expect(screen.getByText("Check-back")).toBeInTheDocument();
-    expect(screen.getByText(/from a promise/)).toBeInTheDocument();
+    expect(screen.getByText(/from your tasks/)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /^Check-back: You said/ }),
     ).toBeInTheDocument();
@@ -93,8 +93,7 @@ describe("BellCard coaching items (#179)", () => {
       <BellCard
         suggestion={makeSuggestion({
           type: "coaching_candidate",
-          body_text:
-            "You wrote: “I should run more” — did you mean that as a promise?",
+          body_text: "You wrote: “I should run more”",
           input_source_id: "journal-1",
           parsed_data: { expires_at: "2099-01-01" },
         })}

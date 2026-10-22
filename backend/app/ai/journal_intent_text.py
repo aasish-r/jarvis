@@ -1,15 +1,14 @@
-"""Deterministic sentence and date parsing for first-person promises.
+"""Deterministic sentence and due-date parsing for journalled intentions.
 
-This module is deliberately dependency-free (stdlib only). Both the turn
-fallback (``app.ai.commitment_capture``) and journal mining (#181) need the same
-sentence split, the same "is this a first-person future claim?" test and the same
-small due-date parser. Keeping them here means the journal cannot drift from the
-conversation: a sentence captured from chat and the same sentence written in the
-journal resolve to the same wording and the same date.
+This module is deliberately dependency-free (stdlib only). Journal mining
+(``app/domains/suggestions/journal_mining.py``, #181) needs the sentence split,
+the "is this a first-person future claim?" test and the small due-date parser to
+turn a written line into a task candidate. Nothing here stores anything: a
+detected intention is only ever offered to the user as a candidate.
 
-"What is a promise" is a structural, deterministic signal, never an LLM
-judgement: ``should``/``want``/``maybe`` are ambiguous intentions (journal
-candidates, #181), not commitments.
+"What counts as an intention" is a structural, deterministic signal, never an
+LLM judgement: ``should``/``want``/``maybe`` are ambiguous intentions, not
+statements of fact.
 """
 
 from __future__ import annotations
@@ -18,14 +17,14 @@ import re
 from datetime import date, timedelta
 
 # First-person future phrasing. "should" is deliberately absent: that is an
-# ambiguous intention (a journal candidate, #181), not a promise.
+# ambiguous intention, which journal mining classifies separately.
 _FIRST_PERSON_FUTURE = re.compile(
     r"\b(?:i['’]ll|i will|i['’]m going to|i am going to|i plan to|i['’]m planning to"
     r"|i intend to|i promise)\b",
     re.IGNORECASE,
 )
-# "Maybe I'll…" contains a future form but is a hedge, not a promise: it belongs
-# to journal candidates (#181) and must not be captured as a commitment.
+# "Maybe I'll…" contains a future form but is a hedge, so it is an ambiguous
+# intention rather than an explicit one.
 _HEDGED_FUTURE = re.compile(r"\bmaybe\s+i(?:['’]ll| will)\b", re.IGNORECASE)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
@@ -52,7 +51,7 @@ def split_sentences(text: str) -> list[str]:
     ]
 
 
-def commitment_sentence(text: str) -> str | None:
+def intent_sentence(text: str) -> str | None:
     """Return the first non-question sentence that makes a first-person future claim."""
     for sentence in split_sentences(text):
         if sentence.endswith("?"):
@@ -64,12 +63,12 @@ def commitment_sentence(text: str) -> str | None:
     return None
 
 
-def parse_due_at(sentence: str, today: date) -> date | None:
-    """Resolve the promise's own date from the sentence, if it names one.
+def parse_due_date(sentence: str, today: date) -> date | None:
+    """Resolve the intention's own date from the sentence, if it names one.
 
     Deliberately small and deterministic: an explicit ISO date, "today",
-    "tomorrow", or the next occurrence of a weekday. A promise with no date
-    stays ``None`` (``check_back_at`` then defaults to tomorrow).
+    "tomorrow", or the next occurrence of a weekday. An intention with no date
+    stays ``None``; the candidate then creates an undated task.
     """
     iso = _ISO_DATE.search(sentence)
     if iso is not None:

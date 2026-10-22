@@ -93,7 +93,7 @@ async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
 
 
 async def mine_journal_for_user(user_id: str) -> None:
-    """Mine one user's journal promises after the local extraction pass (#181)."""
+    """Mine one user's journal intentions after the local extraction pass (#181)."""
     from app.core.db import async_session
     from app.domains.suggestions.journal_mining import mine_user_pending_journals
 
@@ -182,10 +182,11 @@ async def _gcal_busy_sync_job() -> None:
 
 
 async def _coaching_check_backs_job() -> None:
-    """Hourly: stage each user's one due check-back for their local day (#183).
+    """Hourly: stage each user's one overdue-task check for their local day (#183).
 
-    The staging function commits per user, so one bad row cannot roll back the
-    rest of the run.
+    A check-back is the coach's question about a task whose due date has passed,
+    never a push. The staging function commits per user, so one bad row cannot
+    roll back the rest of the run.
     """
     try:
         from app.core.db import async_session

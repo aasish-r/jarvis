@@ -20,22 +20,22 @@ SignalSeverity = Literal["info", "warning", "critical"]
 SIGNAL_SEVERITIES: tuple[SignalSeverity, ...] = ("info", "warning", "critical")
 
 # Priority families fixed by the design record (§12 B2). Lower wins.
-PRIORITY_DUE_COMMITMENT = 100
+PRIORITY_DUE_TASK = 100
 PRIORITY_FRESH_JOURNAL = 200
 PRIORITY_PATTERN = 300
 
 # Proposed family cooldowns and the two-ignore decay (confirmed at Gate A).
-COOLDOWN_DUE_COMMITMENT = timedelta(days=1)
+COOLDOWN_DUE_TASK = timedelta(days=1)
 COOLDOWN_FRESH_JOURNAL = timedelta(days=3)
 COOLDOWN_PATTERN = timedelta(days=14)
 TWO_IGNORES_SUPPRESSION = timedelta(days=30)
 
-SIGNAL_OUTCOMES: tuple[str, ...] = ("ignored", "answered", "kept", "moved", "dropped")
+SIGNAL_OUTCOMES: tuple[str, ...] = ("ignored", "answered", "done", "moved", "dropped")
 
-#: The signal kind a due commitment raises. Its one delivery form is the bell
-#: check-back (#183); it is on the instant allowlist, and the instant tier is
-#: bell-only in this wave, so the surface is a priority bell item and never a push.
-COMMITMENT_DUE_SIGNAL_KIND = "commitment_due"
+#: The signal kind an overdue task raises. Its one delivery form is the bell
+#: check-back; it is on the instant allowlist, and the instant tier is bell-only
+#: in this wave, so the surface is a priority bell item and never a push.
+TASK_OVERDUE_SIGNAL_KIND = "task_overdue"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,8 +45,8 @@ class Signal:
     ``kind`` identifies the detector and keys the state row; ``id`` is derived
     from ``(kind, ref_type, ref_id)`` so re-reading the same condition always
     maps to the same row. ``ref_type``/``ref_id`` are both-or-neither: a signal
-    either hangs off a record (a commitment, task, slot, journal entry) or it is
-    a ref-less pattern.
+    either hangs off a record (a task, slot, journal entry) or it is a ref-less
+    pattern.
     """
 
     kind: str
@@ -89,15 +89,15 @@ class Signal:
 
 
 __all__ = [
-    "COMMITMENT_DUE_SIGNAL_KIND",
-    "COOLDOWN_DUE_COMMITMENT",
+    "COOLDOWN_DUE_TASK",
     "COOLDOWN_FRESH_JOURNAL",
     "COOLDOWN_PATTERN",
-    "PRIORITY_DUE_COMMITMENT",
+    "PRIORITY_DUE_TASK",
     "PRIORITY_FRESH_JOURNAL",
     "PRIORITY_PATTERN",
     "SIGNAL_OUTCOMES",
     "SIGNAL_SEVERITIES",
+    "TASK_OVERDUE_SIGNAL_KIND",
     "TWO_IGNORES_SUPPRESSION",
     "Signal",
     "SignalSeverity",

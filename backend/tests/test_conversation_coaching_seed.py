@@ -13,11 +13,11 @@ import pytest
 from sqlalchemy import select
 
 from app.core.auth.service import create_token
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching.delivery_models import CoachingDeliveryEvent
 from app.domains.conversation.service import get_or_create_active, list_messages
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
+from app.domains.tasks.models import Task
 
 TODAY = datetime.now(UTC).date()
 
@@ -35,28 +35,30 @@ async def _pair_device(client, user_id: str) -> str:
     return exchange.json()["token"]
 
 
-async def _open_commitment(db, user_id: str) -> "object":
-    return await commitments_service.create_commitment(
-        db,
-        user_id,
-        what="Run twice this week",
-        due_at=TODAY,
-        today=TODAY,
+async def _open_task(db, user_id: str) -> Task:
+    task = Task(
+        user_id=user_id,
+        title="Run twice this week",
+        due_date=TODAY - timedelta(days=1),
+        status="confirmed",
     )
+    db.add(task)
+    await db.flush()
+    return task
 
 
-async def _check_back(db, user_id: str) -> tuple[object, object]:
-    commitment = await _open_commitment(db, user_id)
+async def _check_back(db, user_id: str) -> tuple[Task, Suggestion]:
+    task = await _open_task(db, user_id)
     suggestion = await coaching_suggestions.create_coaching_check_back(
-        db, user_id, commitment, today=TODAY
+        db, user_id, task, today=TODAY
     )
     assert suggestion is not None
-    return commitment, suggestion
+    return task, suggestion
 
 
 @pytest.mark.asyncio
 async def test_seed_route_persists_the_question_and_keeps_the_item_pending(client, db, sample_user):
-    _commitment, suggestion = await _check_back(db, sample_user.id)
+    _task, suggestion = await _check_back(db, sample_user.id)
 
     response = await client.post(
         f"/api/conversation/coaching/check-backs/{suggestion.id}/seed",
@@ -83,7 +85,7 @@ def message_id_matches(messages, message_id: str) -> bool:
 
 @pytest.mark.asyncio
 async def test_seed_route_instruments_the_open(client, db, sample_user):
-    commitment, suggestion = await _check_back(db, sample_user.id)
+    task, suggestion = await _check_back(db, sample_user.id)
 
     response = await client.post(
         f"/api/conversation/coaching/check-backs/{suggestion.id}/seed",
@@ -96,13 +98,13 @@ async def test_seed_route_instruments_the_open(client, db, sample_user):
     )
     events = list(result.scalars().all())
     assert [(row.kind, row.event, row.ref_type, row.ref_id) for row in events] == [
-        ("commitment_due", "opened", "commitment", commitment.id)
+        ("task_overdue", "opened", "task", task.id)
     ]
 
 
 @pytest.mark.asyncio
 async def test_seed_route_is_idempotent_for_the_same_check_back(client, db, sample_user):
-    _commitment, suggestion = await _check_back(db, sample_user.id)
+    _task, suggestion = await _check_back(db, sample_user.id)
     url = f"/api/conversation/coaching/check-backs/{suggestion.id}/seed"
 
     first = await client.post(url, headers=_headers(sample_user.id))
@@ -117,7 +119,7 @@ async def test_seed_route_is_idempotent_for_the_same_check_back(client, db, samp
 
 @pytest.mark.asyncio
 async def test_seed_route_accepts_a_paired_device_token(client, db, sample_user):
-    _commitment, suggestion = await _check_back(db, sample_user.id)
+    _task, suggestion = await _check_back(db, sample_user.id)
     token = await _pair_device(client, sample_user.id)
 
     response = await client.post(
@@ -130,7 +132,7 @@ async def test_seed_route_accepts_a_paired_device_token(client, db, sample_user)
 
 @pytest.mark.asyncio
 async def test_seed_route_rejects_unknown_wrong_type_and_resolved_items(client, db, sample_user):
-    _commitment, suggestion = await _check_back(db, sample_user.id)
+    _task, suggestion = await _check_back(db, sample_user.id)
     url = f"/api/conversation/coaching/check-backs/{suggestion.id}/seed"
 
     missing = await client.post(
@@ -142,7 +144,7 @@ async def test_seed_route_rejects_unknown_wrong_type_and_resolved_items(client, 
     candidate = Suggestion(
         user_id=sample_user.id,
         type=coaching_suggestions.COACHING_CANDIDATE,
-        body_text="You wrote: “I should run more” — did you mean that as a promise?",
+        body_text="You wrote: “I should run more” — add this as a task?",
         parsed_data={"expires_at": TODAY.isoformat()},
     )
     db.add(candidate)
@@ -162,18 +164,17 @@ async def test_seed_route_rejects_unknown_wrong_type_and_resolved_items(client, 
 
 
 @pytest.mark.asyncio
-async def test_seed_route_rejects_expired_check_backs_and_resolved_commitments(
-    client, db, sample_user
-):
-    commitment, suggestion = await _check_back(db, sample_user.id)
+async def test_seed_route_rejects_expired_check_backs_and_resolved_tasks(client, db, sample_user):
+    task, suggestion = await _check_back(db, sample_user.id)
     url = f"/api/conversation/coaching/check-backs/{suggestion.id}/seed"
 
-    await commitments_service.resolve_commitment(db, sample_user.id, commitment.id, status="kept")
+    task.status = "done"
+    await db.flush()
     resolved = await client.post(url, headers=_headers(sample_user.id))
     assert resolved.status_code == 409
     assert resolved.json()["error"] == "already_resolved"
 
-    _fresh_commitment, expired = await _check_back(db, sample_user.id)
+    _fresh_task, expired = await _check_back(db, sample_user.id)
     expired.parsed_data = {
         **expired.parsed_data,
         "expires_at": (TODAY - timedelta(days=1)).isoformat(),
@@ -189,7 +190,7 @@ async def test_seed_route_rejects_expired_check_backs_and_resolved_commitments(
 
 @pytest.mark.asyncio
 async def test_check_back_approve_is_rejected_on_both_approve_surfaces(client, db, sample_user):
-    _commitment, suggestion = await _check_back(db, sample_user.id)
+    _task, suggestion = await _check_back(db, sample_user.id)
 
     web = await client.post(
         f"/api/suggestions/{suggestion.id}/approve", headers=_headers(sample_user.id)
@@ -210,7 +211,7 @@ async def test_check_back_approve_is_rejected_on_both_approve_surfaces(client, d
 async def test_conversation_bell_lists_coaching_types_in_order_and_hides_expired(
     client, db, sample_user
 ):
-    _commitment, check_back = await _check_back(db, sample_user.id)
+    _task, check_back = await _check_back(db, sample_user.id)
     candidate = Suggestion(
         user_id=sample_user.id,
         type=coaching_suggestions.COACHING_CANDIDATE,

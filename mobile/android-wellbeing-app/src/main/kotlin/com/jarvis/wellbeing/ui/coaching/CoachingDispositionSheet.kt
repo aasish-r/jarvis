@@ -37,7 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
@@ -48,7 +48,7 @@ import com.jarvis.wellbeing.ui.theme.TextOncardDark
  * The eight-reason picker (#191), mirroring the web `ReasonSheet`.
  *
  * Eight rows in the design record's §5.11 order, no default selection, and
- * backing out writes nothing: a non-kept outcome without a reason is not a
+ * backing out writes nothing: a non-done outcome without a reason is not a
  * resolution, so `Save` cannot submit one. The note is optional and is the
  * user's own words.
  */
@@ -58,13 +58,13 @@ fun CoachingDispositionSheet(
     title: String,
     pending: Boolean,
     onDismiss: () -> Unit,
-    onSave: (CommitmentReason, String?) -> Unit,
+    onSave: (DispositionReason, String?) -> Unit,
     modifier: Modifier = Modifier,
     error: String? = null,
 ) {
     val tokens = LocalJarvisTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selected by remember { mutableStateOf<CommitmentReason?>(null) }
+    var selected by remember { mutableStateOf<DispositionReason?>(null) }
     var note by remember { mutableStateOf("") }
 
     ModalBottomSheet(
@@ -95,7 +95,7 @@ fun CoachingDispositionSheet(
                 color = tokens.textPrimary,
             )
             Spacer(Modifier.height(12.dp))
-            CommitmentReason.all.forEach { reason ->
+            DispositionReason.all.forEach { reason ->
                 ReasonRow(
                     reason = reason,
                     selected = selected == reason,
@@ -173,7 +173,7 @@ fun CoachingDispositionSheet(
 
 @Composable
 private fun ReasonRow(
-    reason: CommitmentReason,
+    reason: DispositionReason,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,

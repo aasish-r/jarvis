@@ -39,12 +39,12 @@ class CoachingTodayTest {
         assertFalse(done.isUnresolved)
         assertFalse(done.canDispose)
         assertEquals(DispositionOutcome.Done.wire, done.disposition?.status)
-        assertEquals(CommitmentReason.NoCue, done.disposition?.reason)
+        assertEquals(DispositionReason.NoCue, done.disposition?.reason)
 
         assertEquals(1, snapshot.unresolved.size)
         assertEquals(1, snapshot.digest.pending.size)
         assertEquals("A late start", snapshot.digest.items.first().statement)
-        assertEquals(CommitmentReason.NoCue, snapshot.digest.items.first().answerReason)
+        assertEquals(DispositionReason.NoCue, snapshot.digest.items.first().answerReason)
         assertEquals(3, snapshot.digest.cap)
     }
 
@@ -172,7 +172,7 @@ class CoachingTodayTest {
     @Test
     fun anItemWithoutMinutesReadsOnlyItsStatus() {
         val item = CoachingDayItem(
-            refType = DispositionRefType.Commitment,
+            refType = DispositionRefType.Task,
             refId = "c1",
             title = "Run twice",
             status = "open",
