@@ -8,7 +8,7 @@ So one row references the resolved thing by ``(ref_type, ref_id)`` and the item
 itself is never altered by this table.
 
 The row is deliberately outside ``coaching/models.py``: that module ships the
-wave-1 signal/commitment schema and is not part of the day-loop change. It is
+wave-1 signal-state schema and is not part of the day-loop change. It is
 imported from ``coaching/dispositions.py`` so ``Base.metadata`` sees the table
 whenever the day loop is imported.
 """
@@ -40,7 +40,7 @@ class CoachingDisposition(OwnedBase):
     __tablename__ = "coaching_dispositions"
     __table_args__ = (
         CheckConstraint(
-            "ref_type IN ('time_block', 'task', 'commitment')",
+            "ref_type IN ('time_block', 'task')",
             name="ck_coaching_dispositions_ref_type",
         ),
         CheckConstraint(

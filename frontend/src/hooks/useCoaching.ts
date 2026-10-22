@@ -3,7 +3,6 @@ import {
   answerDigestItem,
   answerWeeklyReview,
   createDisposition,
-  getCalibration,
   getDayLine,
   getDayReview,
   getDigest,
@@ -29,7 +28,6 @@ const COACHING_KEYS = () => [
   queryKeys.coaching.digest(),
   queryKeys.coaching.weeklyReview(),
   queryKeys.coaching.deviceToday(),
-  queryKeys.coaching.calibration(),
 ];
 
 export function useDayLine(date?: string) {
@@ -135,14 +133,5 @@ export function useStartWeeklyReview() {
   return useMutation({
     mutationFn: (weekStart?: string) => startWeeklyReview(weekStart),
     onSuccess: () => invalidate(),
-  });
-}
-
-export function useCalibration() {
-  return useQuery({
-    queryKey: queryKeys.coaching.calibration(),
-    queryFn: () => getCalibration(),
-    staleTime: 5 * 60_000,
-    retry: false,
   });
 }

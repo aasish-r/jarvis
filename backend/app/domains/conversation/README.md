@@ -24,7 +24,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `POST /clear` — archive active Conversations and start a fresh one.
 - `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects. The JSON body is `{message, attachment?}`; `attachment` is an optional `{media_type, data}` image (base64, no data-URL prefix) persisted on the user message so it renders in the transcript (#147). A turn without `attachment` is unchanged.
 - `POST /session-resolution` — seed a session-resolution Pane for a `focus_checkin` slot (idempotent per slot).
-- `POST /coaching/check-backs/{suggestion_id}/seed` — open a coaching check-back (#179): appends the coach's persisted question to the active Conversation and leaves the bell item pending. User-initiated by definition (the bell only pulls), idempotent while the question is the last message; `404` unknown, `409` wrong type / already resolved / expired / commitment no longer open. No LLM, no View Component, no notification.
+- `POST /coaching/check-backs/{suggestion_id}/seed` — open a coaching check-back (#179): appends the coach's persisted question to the active Conversation and leaves the bell item pending. User-initiated by definition (the bell only pulls), idempotent while the question is the last message; `404` unknown, `409` wrong type / already resolved / expired / task no longer open. No LLM, no View Component, no notification.
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
 - `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action **or** a bell suggestion (see below).
 - `POST /actions/{action_id}/undo` — reverse an applied action.
@@ -46,7 +46,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `approve` / `reject` consume through the atomic `PendingStore.consume` (`app/core/pending.py`, ADR-0022); a lost race returns `409`. Approve revalidates params and runs `trust.run_capability`; when the result carries an `UndoSpec` it records an `AssistantAction` linked to the confirmation message, so an approved destructive write offers undo exactly like an auto-applied one.
 - `approve` / `reject` resolve **two id spaces**: a staged destructive `PendingAction` first, then a bell `Suggestion` (delegating to the suggestions domain's `approve_suggestion` / `dismiss_suggestion`). This is what lets the Android bell (#132, #142) resolve suggestion cards through the device-token-reachable Conversation route; a suggestion resolve does not append a Conversation marker message. An id matching neither returns `404`, and an already-resolved suggestion returns `409 {"error":"already_resolved"}`.
 - Coaching check-backs are **opened, not approved** (#179): `POST /pending-actions/{id}/approve` answers `409 {"error":"opened_not_approved"}` for `coaching_check_back`; the seed route above opens it. Android's generic Approve affordance is replaced by #190's coaching cards.
-- The seeded check-back question is a plain persisted assistant message today. The richer `check_back` metadata block (commitment id, allowed outcomes, one-tap eligibility, expiry) and the persisted message-metadata field it needs land with #183 (migration M6).
+- The seeded check-back question is a plain persisted assistant message today. The richer `check_back` metadata block (task id, allowed outcomes, one-tap eligibility, expiry) and the persisted message-metadata field it needs land with #183 (migration M6).
 - `undo` only works for `status == "applied"` with an `undo_capability_name`; otherwise `409`.
 - Cross-domain reads: `assistant_actions` (actions per message), `planner` (slot + session feedback for session resolution), and `suggestions` (the pending bell list embedded in `GET ""`).
 
@@ -54,6 +54,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 - `frontend/src/components/AssistantConversation.tsx`, `ConversationSpine.tsx`, `useConversationSpine.ts`.
 - `frontend/src/hooks/useConversation.ts`, `frontend/src/api/conversation.ts`, `frontend/src/types/conversation.ts`.
+- Clearing ends the current line of thought, so the Side Panel returns to idle with it: the hook drops the Panel Set, and the Clear button goes back to `/`, closing a Workspace (the expanded Side Panel, which lives on a module route) instead of letting it outlive the cleared Conversation.
 - View Components registry: `frontend/src/viewComponents/registry.ts` (e.g. `ConfirmationCard`, `SessionResolutionView`).
 
 ## Tests

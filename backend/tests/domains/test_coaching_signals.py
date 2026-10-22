@@ -25,10 +25,10 @@ from app.domains.coaching.service import (
     select_signal,
 )
 from app.domains.coaching.signals import (
-    COOLDOWN_DUE_COMMITMENT,
+    COOLDOWN_DUE_TASK,
     COOLDOWN_FRESH_JOURNAL,
     COOLDOWN_PATTERN,
-    PRIORITY_DUE_COMMITMENT,
+    PRIORITY_DUE_TASK,
     PRIORITY_FRESH_JOURNAL,
     PRIORITY_PATTERN,
     TWO_IGNORES_SUPPRESSION,
@@ -79,7 +79,7 @@ async def _states(db, user_id: str) -> list[CoachingSignalState]:
 
 def test_signal_derives_a_stable_id_and_validates_its_fields():
     assert _signal().id == "pattern_demo::"
-    assert _signal(ref_type="commitment", ref_id="c1").id == "pattern_demo:commitment:c1"
+    assert _signal(ref_type="task", ref_id="t1").id == "pattern_demo:task:t1"
     assert _signal(sample_size=2, minimum=3).is_grounded is False
     assert _signal(sample_size=3, minimum=3).is_grounded is True
 
@@ -92,9 +92,9 @@ def test_signal_derives_a_stable_id_and_validates_its_fields():
     with pytest.raises(ValueError):
         _signal(severity="nope")  # type: ignore[arg-type]
     with pytest.raises(ValueError):
-        _signal(ref_type="commitment")
+        _signal(ref_type="task")
     with pytest.raises(ValueError):
-        _signal(ref_id="c1")
+        _signal(ref_id="t1")
 
 
 async def test_coach_context_uses_the_user_local_clock(db, sample_user):
@@ -121,14 +121,14 @@ async def test_ungrounded_or_not_yet_due_signals_are_never_selected(db, sample_u
     assert selected.id == due_today.id
 
 
-async def test_priority_order_is_commitment_then_journal_then_pattern(db, sample_user):
+async def test_priority_order_is_task_then_journal_then_pattern(db, sample_user):
     ctx = _ctx(db, sample_user)
     due = _signal(
-        kind="commitment_due",
-        priority=PRIORITY_DUE_COMMITMENT,
-        cooldown=COOLDOWN_DUE_COMMITMENT,
-        ref_type="commitment",
-        ref_id="c1",
+        kind="task_overdue",
+        priority=PRIORITY_DUE_TASK,
+        cooldown=COOLDOWN_DUE_TASK,
+        ref_type="task",
+        ref_id="t1",
     )
     journal = _signal(
         kind="journal_offer",
@@ -160,11 +160,11 @@ async def test_two_due_signals_raise_one_and_the_state_records_both(db, sample_u
     """DoD: two signals due on the same turn produce one raised signal."""
     ctx = _ctx(db, sample_user)
     first = _signal(
-        kind="commitment_due",
-        priority=PRIORITY_DUE_COMMITMENT,
-        cooldown=COOLDOWN_DUE_COMMITMENT,
-        ref_type="commitment",
-        ref_id="c1",
+        kind="task_overdue",
+        priority=PRIORITY_DUE_TASK,
+        cooldown=COOLDOWN_DUE_TASK,
+        ref_type="task",
+        ref_id="t1",
     )
     second = _signal(
         kind="journal_offer",
@@ -325,7 +325,7 @@ async def test_declared_reads_include_the_installed_detectors(db, sample_user):
 
 async def test_state_rows_are_unique_per_signal_condition(db, sample_user):
     ctx = _ctx(db, sample_user)
-    signal = _signal(kind="pattern_demo", ref_type="commitment", ref_id="c1")
+    signal = _signal(kind="pattern_demo", ref_type="task", ref_id="t1")
     await select_signal(ctx, reads=(_read(signal),), now=NOW)
     await select_signal(ctx, reads=(_read(signal),), now=NOW)
     await record_signal_raised(db, sample_user.id, signal, now=NOW)
@@ -335,7 +335,7 @@ async def test_state_rows_are_unique_per_signal_condition(db, sample_user):
     assert len(rows) == 1
     assert rows[0].raised_count == 2
 
-    other_ref = _signal(kind="pattern_demo", ref_type="commitment", ref_id="c2")
+    other_ref = _signal(kind="pattern_demo", ref_type="task", ref_id="t2")
     await record_signal_raised(db, sample_user.id, other_ref, now=NOW)
     assert len(await _states(db, sample_user.id)) == 2
 

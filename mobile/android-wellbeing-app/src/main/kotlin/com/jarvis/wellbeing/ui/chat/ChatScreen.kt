@@ -55,7 +55,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.jarvis.wellbeing.R
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.conversation.ChatMessage
 import com.jarvis.wellbeing.data.conversation.ChatUiState
@@ -108,7 +108,7 @@ fun ChatScreen(
     onAttachmentCleared: () -> Unit = {},
     onSeedConsumed: () -> Unit = {},
     onSeedRejected: (String) -> Unit = {},
-    onDisposeSeed: (DispositionOutcome, CommitmentReason?, String?) -> Unit = { _, _, _ -> },
+    onDisposeSeed: (DispositionOutcome, DispositionReason?, String?) -> Unit = { _, _, _ -> },
     onTalkItThroughSeed: () -> Unit = {},
     onDismissSeedCard: () -> Unit = {},
     modifier: Modifier = Modifier,

@@ -48,13 +48,13 @@ describe("SuggestionReviewModal coaching items (#179)", () => {
     };
   }
 
-  it("turns a candidate approval into a promise, without a prose editor", () => {
+  it("turns a candidate approval into a task, without a prose editor", () => {
     render(
       <MemoryRouter>
         <SuggestionReviewModal
           suggestion={coaching(
             "coaching_candidate",
-            "You wrote: “I should run more” — did you mean that as a promise?",
+            "You wrote: “I should run more”",
           )}
           onClose={vi.fn()}
           onApprove={vi.fn().mockResolvedValue(undefined)}
@@ -64,11 +64,9 @@ describe("SuggestionReviewModal coaching items (#179)", () => {
       </MemoryRouter>,
     );
 
+    expect(screen.getByText("Add this as a task?")).toBeInTheDocument();
     expect(
-      screen.getByText("Did you mean this as a promise?"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Make it a promise" }),
+      screen.getByRole("button", { name: "Add task" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument();
     expect(

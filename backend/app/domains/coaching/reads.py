@@ -26,7 +26,6 @@ Six real members are registered:
 
 Planned members, each landing with its own issue:
 
-- due commitments — #176
 - fresh journal observation — #181
 
 ``CoachContext`` is the only input a read gets, so adding a domain never means

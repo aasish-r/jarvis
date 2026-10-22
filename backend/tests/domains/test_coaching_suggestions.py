@@ -3,7 +3,7 @@
 The coaching agenda is `Suggestion` rows — never notification kinds — so these
 tests pin the wire shape in `parsed_data`, the deterministic creators/dedupe,
 the bell order (check-back > candidate > offer > everything else), expiry, and
-the materializers that turn a candidate into a promise and an offer into a
+the materializers that turn a candidate into a task and an offer into a
 conversation seed.
 """
 
@@ -13,7 +13,6 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import InputSource
-from app.domains.coaching.models import Commitment
 from app.domains.conversation.service import (
     get_or_create_active,
     list_messages,
@@ -28,20 +27,19 @@ from app.domains.suggestions.service import (
     dismiss_suggestion,
     list_pending,
 )
+from app.domains.tasks.models import Task
 
 TODAY = datetime.now(UTC).date()
 
 
-def _commitment(**overrides) -> Commitment:
+def _task(**overrides) -> Task:
     values = {
-        "what": "Run twice this week",
-        "origin": "conversation",
-        "due_at": TODAY,
-        "check_back_at": TODAY + timedelta(days=1),
-        "status": "open",
+        "title": "Run twice this week",
+        "due_date": TODAY - timedelta(days=1),
+        "status": "confirmed",
     }
     values.update(overrides)
-    return Commitment(**values)
+    return Task(**values)
 
 
 @pytest.fixture
@@ -59,15 +57,15 @@ async def other_user(db):
 
 @pytest.mark.asyncio
 async def test_check_back_shape_and_idempotency(db, sample_user):
-    commitment = _commitment(user_id=sample_user.id, ref_type="task", ref_id="task-1")
-    db.add(commitment)
+    task = _task(user_id=sample_user.id)
+    db.add(task)
     await db.flush()
 
     first = await coaching_suggestions.create_coaching_check_back(
-        db, sample_user.id, commitment, today=TODAY
+        db, sample_user.id, task, today=TODAY
     )
     second = await coaching_suggestions.create_coaching_check_back(
-        db, sample_user.id, commitment, today=TODAY
+        db, sample_user.id, task, today=TODAY
     )
 
     assert first is not None and second is not None
@@ -76,10 +74,11 @@ async def test_check_back_shape_and_idempotency(db, sample_user):
     assert first.status == "pending"
     assert first.body_text == "You said “Run twice this week”. How did it go?"
     parsed = first.parsed_data
-    assert parsed["commitment_id"] == commitment.id
-    assert parsed["signal_kind"] == "commitment_due"
-    assert parsed["expires_at"] == (TODAY + timedelta(days=1)).isoformat()
-    assert parsed["allowed_outcomes"] == ["kept", "moved", "dropped"]
+    assert parsed["task_id"] == task.id
+    assert parsed["signal_kind"] == "task_overdue"
+    assert parsed["due_at"] == (TODAY - timedelta(days=1)).isoformat()
+    assert parsed["expires_at"] == TODAY.isoformat()
+    assert parsed["allowed_outcomes"] == ["done", "moved", "dropped"]
     assert parsed["one_tap_done"] is True
     assert parsed["delivery"] == "priority_bell"
     assert first.goal_id is None
@@ -87,11 +86,9 @@ async def test_check_back_shape_and_idempotency(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_check_back_requires_an_open_commitment_owned_by_the_user(
-    db, sample_user, other_user
-):
-    closed = _commitment(user_id=sample_user.id, status="kept")
-    foreign = _commitment(user_id=other_user.id)
+async def test_check_back_requires_an_open_task_owned_by_the_user(db, sample_user, other_user):
+    closed = _task(user_id=sample_user.id, status="done")
+    foreign = _task(user_id=other_user.id)
     db.add_all([closed, foreign])
     await db.flush()
 
@@ -132,7 +129,7 @@ async def test_candidate_dedupes_on_source_and_quote_while_pending(db, sample_us
     assert first.id == second.id
     assert first.type == coaching_suggestions.COACHING_CANDIDATE
     assert first.body_text == (
-        "You wrote: “I should probably get back into running” — did you mean that as a promise?"
+        "You wrote: “I should probably get back into running” — add this as a task?"
     )
     assert first.parsed_data["signal_kind"] == "journal_candidate"
     assert first.parsed_data["expires_at"] == (TODAY + timedelta(days=14)).isoformat()
@@ -292,14 +289,15 @@ async def test_suggestions_are_user_scoped(db, sample_user, other_user):
 
 
 @pytest.mark.asyncio
-async def test_approving_candidate_creates_one_journal_commitment(db, sample_user):
+async def test_approving_candidate_creates_one_journal_task(db, sample_user):
     suggestion = Suggestion(
         user_id=sample_user.id,
         type=coaching_suggestions.COACHING_CANDIDATE,
-        body_text="You wrote: “I should run more” — did you mean that as a promise?",
+        body_text="You wrote: “I should run more” — add this as a task?",
         parsed_data={
             "quote": "I should run more",
             "what": "run more",
+            "due_at": (TODAY + timedelta(days=1)).isoformat(),
             "source_date": TODAY.isoformat(),
             "expires_at": (TODAY + timedelta(days=14)).isoformat(),
         },
@@ -310,16 +308,14 @@ async def test_approving_candidate_creates_one_journal_commitment(db, sample_use
     result = await approve_suggestion(db, suggestion)
 
     assert suggestion.status == "approved"
-    assert result["table"] == "coaching_commitments"
-    commitment = await db.get(Commitment, result["id"])
-    assert commitment is not None
-    assert commitment.what == "run more"
-    assert commitment.origin == "journal"
-    assert commitment.source_quote == "I should run more"
-    assert commitment.source_date == TODAY
-    assert commitment.status == "open"
-    # #176's default: ask the day after it was due, or tomorrow without a date.
-    assert commitment.check_back_at == TODAY + timedelta(days=1)
+    assert result["table"] == "tasks"
+    task = await db.get(Task, result["id"])
+    assert task is not None
+    assert task.title == "run more"
+    assert task.due_date == TODAY + timedelta(days=1)
+    assert task.status == "confirmed"
+    assert task.source_id is None
+    # A promise is captured as an ordinary task; no commitment object exists.
 
 
 @pytest.mark.asyncio
@@ -349,11 +345,11 @@ async def test_approving_offer_seeds_one_assistant_message(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_check_back_is_not_approved(db, sample_user):
-    commitment = _commitment(user_id=sample_user.id)
-    db.add(commitment)
+    task = _task(user_id=sample_user.id)
+    db.add(task)
     await db.flush()
     suggestion = await coaching_suggestions.create_coaching_check_back(
-        db, sample_user.id, commitment, today=TODAY
+        db, sample_user.id, task, today=TODAY
     )
     assert suggestion is not None
 
@@ -363,19 +359,19 @@ async def test_check_back_is_not_approved(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_dismissing_a_check_back_hides_it_without_resolving_the_promise(db, sample_user):
-    commitment = _commitment(user_id=sample_user.id)
-    db.add(commitment)
+async def test_dismissing_a_check_back_hides_it_without_touching_the_task(db, sample_user):
+    task = _task(user_id=sample_user.id)
+    db.add(task)
     await db.flush()
     suggestion = await coaching_suggestions.create_coaching_check_back(
-        db, sample_user.id, commitment, today=TODAY
+        db, sample_user.id, task, today=TODAY
     )
     assert suggestion is not None
 
     await dismiss_suggestion(db, suggestion)
 
     assert suggestion.status == "dismissed"
-    assert commitment.status == "open"
+    assert task.status == "confirmed"
     assert await list_pending(db, sample_user.id) == []
 
 
@@ -407,13 +403,11 @@ async def test_coaching_actions_create_no_notification_rows(db, sample_user):
     )
     db.add(source)
     await db.flush()
-    commitment = _commitment(user_id=sample_user.id)
-    db.add(commitment)
+    task = _task(user_id=sample_user.id)
+    db.add(task)
     await db.flush()
 
-    await coaching_suggestions.create_coaching_check_back(
-        db, sample_user.id, commitment, today=TODAY
-    )
+    await coaching_suggestions.create_coaching_check_back(db, sample_user.id, task, today=TODAY)
     candidate = await coaching_suggestions.create_coaching_candidate(
         db,
         sample_user.id,

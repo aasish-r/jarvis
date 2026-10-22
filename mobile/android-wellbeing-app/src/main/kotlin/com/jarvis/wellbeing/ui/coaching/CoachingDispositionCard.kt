@@ -27,7 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionPhase
 import com.jarvis.wellbeing.data.coaching.SeedDispositionCard
@@ -40,20 +40,20 @@ import com.jarvis.wellbeing.ui.theme.TextOncardDark
  * The native disposition card under the seeded check-back (#190/#191).
  *
  * It is app UI, not a View Component, and it never writes before the server
- * answers: `Kept` is one tap (only when the server allows it), `Moved` and
+ * answers: `Done` is one tap (only when the server allows it), `Moved` and
  * `Dropped` open the reason sheet, and the resolved line plus the server's next
  * step replace the actions once the disposition lands.
  */
 @Composable
 fun CoachingSeedDispositionCard(
     card: SeedDispositionCard,
-    onDispose: (DispositionOutcome, CommitmentReason?, String?) -> Unit,
+    onDispose: (DispositionOutcome, DispositionReason?, String?) -> Unit,
     onTalkItThrough: () -> Unit,
     onLater: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalJarvisTokens.current
-    var reasonFor by remember(card.commitmentId) { mutableStateOf<DispositionOutcome?>(null) }
+    var reasonFor by remember(card.taskId) { mutableStateOf<DispositionOutcome?>(null) }
     val shape = RoundedCornerShape(10.dp)
     val saving = card.phase == DispositionPhase.Saving
 

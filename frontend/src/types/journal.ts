@@ -51,7 +51,6 @@ export interface WeeklySummary {
   narrative: string;
   patterns: WeeklyPattern[];
   wins: string[] | null;
-  promises: Array<{ text: string; source_date: string }>;
   reflection_question: string;
   push_level_used: number;
   generated_at: string;

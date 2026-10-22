@@ -80,9 +80,9 @@ class CapabilityContext:
     message_id: str | None = None
     """The persisted user message this Capability is running under, when known.
 
-    Provenance for writes that claim "the user said this" (the coaching
-    commitment, first): the user's message exists before the turn's tool calls,
-    so the trust seam threads its id through. ``None`` for approved pending
+    Provenance for writes that claim "the user said this" (task capture, first):
+    the user's message exists before the turn's tool calls, so the trust seam
+    threads its id through. ``None`` for approved pending
     actions and undos, whose provenance is the pending/action row (#176 I4)."""
 
 

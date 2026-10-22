@@ -43,7 +43,7 @@ def test_gcal_busy_sync_registered_with_cron_and_safety_flags():
 
 
 def test_coaching_check_backs_registered_with_cron_and_safety_flags():
-    """#183: due promises are staged hourly, one run at a time."""
+    """#183: overdue-task checks are staged hourly, one run at a time."""
     register_jobs()
     job = scheduler.get_job("coaching_check_backs")
     assert job is not None

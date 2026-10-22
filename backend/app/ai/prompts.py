@@ -23,7 +23,7 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         "Classification guidance:\n"
         "- has_fitness: TRUE for workouts, exercise, AND body weight measurements "
         "(e.g. 'I weigh 72.4kg', 'down to 70kg this morning', 'weighed in at 165 lb').\n"
-        "- has_tasks: TRUE for FUTURE actionable commitments the user intends to do, "
+        "- has_tasks: TRUE for FUTURE actionable tasks the user intends to do, "
         "INCLUDING imperative meta-commands directed at Jarvis itself "
         '(e.g. "I need to call amma", "finish the report by Friday", '
         '"Add a task to X", "Remind me to X", "Todo: X", "Make a task for X"). '
@@ -409,8 +409,8 @@ def daily_reflection_prompt(
 
     ``digest_items`` is the coach-selected, already-worded observation list
     (#186). The prompt may reference at most these items; it must not turn a
-    number in ``day_data`` into a new observation, and it never attributes a
-    promise the user did not make.
+    number in ``day_data`` into a new observation, and it never attributes a plan
+    the user did not make.
     """
     system = (
         f"{WITNESS_FRAMING}\n\n"
@@ -423,9 +423,8 @@ def daily_reflection_prompt(
         "with the question it is asking. The narrative may reference at most those items "
         "and must never invent an observation of its own, add a pattern they do not "
         "state, or introduce a new number. If the list is empty, do not manufacture an "
-        "observation from the day's data. Never write 'you promised' or say the user "
-        "promised anything; a promise is only mentioned when it is one of the supplied "
-        "digest items.\n\n"
+        "observation from the day's data. Never say the user promised anything; a task "
+        "is only named when it is one of the supplied digest items.\n\n"
         "If a `wellbeing` block is present, `digital_entertainment_minutes` means time on "
         "social and entertainment sites or apps. `digital_distraction_minutes` means the "
         "portion overlapping planned focus or task blocks. Use those exact meanings; do not "
@@ -483,13 +482,13 @@ def weekly_summary_prompt(
         "Do not mention the `why` for every goal every week; surface it only when it "
         "meaningfully sharpens the narrative, a win, or the reflection question.\n\n"
         "Plans are not achievements. `wins` must hold only things actually completed — "
-        "never an intention or a 'tomorrow'. When the week's commitments clearly "
+        "never an intention or a 'tomorrow'. When the week's plans clearly "
         "outrun what was completed — more planned than the week's hours and energy "
-        "held — name that over-commitment plainly and warmly in the narrative or "
+        "held — name that over-planning plainly and warmly in the narrative or "
         "reflection_question (for example, 'you are planning for a version of you "
         "with more hours than the week actually had'). Observe it without scolding.\n\n"
-        "Do not extract promises or commitments: the coach tracks those itself, and a "
-        "second extraction would drift from the one the user can resolve.\n\n"
+        "Do not extract tasks or plans: the task list is the plan, and a second "
+        "extraction would drift from it.\n\n"
         "Return JSON with:\n"
         "- narrative: 3-5 sentences synthesizing the week (Fraunces tone — warm, reflective)\n"
         "- patterns: [{observation: str, domain: str}] — 2-4 observations\n"

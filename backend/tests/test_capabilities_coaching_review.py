@@ -70,7 +70,7 @@ async def test_the_capability_reads_the_current_draft(db, sample_user):
     assert (
         result.output["week_start"] == (await _current_week_start(db, sample_user.id)).isoformat()
     )
-    assert set(result.output["numbers"]) == {"planned", "kept", "moved", "dropped", "open"}
+    assert set(result.output["numbers"]) == {"planned", "done", "moved", "dropped", "open"}
     assert result.output["next_step"]
 
 
@@ -113,4 +113,3 @@ async def test_the_capability_completes_the_review(db, sample_user):
 
     assert result.output["step"] == 5
     assert result.output["behaviour"]["anchor"] == "After my morning coffee"
-    assert result.output["commitment"]["what"] == "Run twice this week"

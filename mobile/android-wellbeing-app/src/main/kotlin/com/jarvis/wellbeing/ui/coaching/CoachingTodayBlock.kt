@@ -85,9 +85,9 @@ fun CoachingTodayBlock(
     busyRef: String?,
     notice: String?,
     nextStep: CoachingNextStep?,
-    onKept: (CoachingDayItem) -> Unit,
+    onDone: (CoachingDayItem) -> Unit,
     onReason: (CoachingReasonTarget) -> Unit,
-    onDigestKept: (CoachingDigestItem) -> Unit,
+    onDigestDone: (CoachingDigestItem) -> Unit,
     onTalkItThrough: () -> Unit,
     onLater: () -> Unit,
     modifier: Modifier = Modifier,
@@ -147,7 +147,7 @@ fun CoachingTodayBlock(
                     item = item,
                     enabled = actionsEnabled && item.canDispose,
                     busy = busyRef == "${item.refType?.wire}:${item.refId}",
-                    onKept = { onKept(item) },
+                    onDone = { onDone(item) },
                     onReason = { outcome ->
                         val refType = item.refType ?: return@CoachingDayItemRow
                         onReason(
@@ -184,9 +184,9 @@ fun CoachingTodayBlock(
             digest = snapshot.digest,
             enabled = actionsEnabled,
             onDismiss = { digestOpen = false },
-            onKept = { item ->
+            onDone = { item ->
                 digestOpen = false
-                onDigestKept(item)
+                onDigestDone(item)
             },
             onReason = { item, outcome ->
                 digestOpen = false
@@ -233,7 +233,7 @@ private fun CoachingDayItemRow(
     item: CoachingDayItem,
     enabled: Boolean,
     busy: Boolean,
-    onKept: () -> Unit,
+    onDone: () -> Unit,
     onReason: (DispositionOutcome) -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
@@ -261,11 +261,11 @@ private fun CoachingDayItemRow(
         Spacer(Modifier.height(9.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CoachingAction(
-                label = "Kept",
+                label = "Done",
                 filled = true,
                 enabled = enabled && !busy,
-                onClick = onKept,
-                modifier = Modifier.testTag("coaching_item_kept_${item.refId}"),
+                onClick = onDone,
+                modifier = Modifier.testTag("coaching_item_done_${item.refId}"),
             )
             CoachingAction(
                 label = "Moved",
@@ -359,7 +359,7 @@ private fun DigestSheet(
     digest: CoachingDigest,
     enabled: Boolean,
     onDismiss: () -> Unit,
-    onKept: (CoachingDigestItem) -> Unit,
+    onDone: (CoachingDigestItem) -> Unit,
     onReason: (CoachingDigestItem, DispositionOutcome) -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
@@ -430,11 +430,11 @@ private fun DigestSheet(
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CoachingAction(
-                                label = "Kept",
+                                label = "Done",
                                 filled = true,
                                 enabled = enabled,
-                                onClick = { onKept(item) },
-                                modifier = Modifier.testTag("coaching_digest_kept_${item.id}"),
+                                onClick = { onDone(item) },
+                                modifier = Modifier.testTag("coaching_digest_done_${item.id}"),
                             )
                             CoachingAction(
                                 label = "Moved",

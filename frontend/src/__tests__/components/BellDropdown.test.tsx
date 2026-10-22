@@ -371,14 +371,13 @@ describe("coaching bell items (#179)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("shows the candidate review copy and approves it as a promise", async () => {
+  it("shows the candidate review copy and approves it as a task", async () => {
     const approveSpy = vi.fn().mockResolvedValue(undefined);
     hooks.suggestions = [
       make({
         id: "candidate-1",
         type: "coaching_candidate",
-        body_text:
-          "You wrote: “I should run more” — did you mean that as a promise?",
+        body_text: "You wrote: “I should run more”",
         parsed_data: { expires_at: "2099-01-01" },
       }),
     ];
@@ -392,7 +391,7 @@ describe("coaching bell items (#179)", () => {
         name: /review coaching_candidate suggestion/i,
       }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Make it a promise" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
     await waitFor(() => expect(approveSpy).toHaveBeenCalledWith("candidate-1"));
   });
 

@@ -1,5 +1,4 @@
 import type {
-  CalibrationReadout,
   CoachingReason,
   DailyDigest,
   DayLine,
@@ -125,8 +124,4 @@ export async function answerWeeklyReview(
     answer,
   });
   return res.data;
-}
-
-export async function getCalibration(): Promise<CalibrationReadout | null> {
-  return getOrNull<CalibrationReadout>("/coaching/calibration");
 }

@@ -76,7 +76,6 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
     queryKeys.coaching.weeklyReview(),
     queryKeys.coaching.deviceToday(),
     queryKeys.coaching.preferences(),
-    queryKeys.coaching.calibration(),
   ],
 };
 

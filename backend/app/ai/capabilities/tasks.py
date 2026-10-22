@@ -6,7 +6,6 @@ capability returns an `UndoSpec` pointing at the hidden `tasks.restore` capabili
 so the Conversation can offer a one-click undo (ADR-0001, ADR-0002).
 """
 
-import logging
 from datetime import date, time
 from typing import Literal
 
@@ -26,44 +25,12 @@ from app.ai.capabilities.contract import (
 )
 from app.ai.serialization import restorable_fields, restore_input_model, snapshot
 from app.core.time import today as today_helper
-from app.domains.coaching import commitments as commitments_service
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task
 from app.domains.tasks.schemas import LifeArea, TaskFilter
 
-logger = logging.getLogger(__name__)
-
 TaskView = Literal["list", "board", "backlog", "today"]
-
-
-async def _capture_promise_for_scheduled_task(
-    context: CapabilityContext, *, task_id: str, title: str, scheduled_date: date | None
-) -> None:
-    """A task scheduled for a date is a promise; capture it as a side effect."""
-    if scheduled_date is None:
-        return
-    try:
-        await commitments_service.capture_from_task(
-            context.db,
-            context.user_id,
-            task_id=task_id,
-            what=title,
-            due_at=scheduled_date,
-            source_message_id=context.message_id,
-        )
-    except Exception:
-        logger.exception("Could not capture commitment for task=%s", task_id)
-
-
-async def _resolve_promises_for_task(context: CapabilityContext, task_id: str) -> None:
-    """Completing a linked task keeps its promise (the one resolver rule)."""
-    try:
-        await commitments_service.resolve_from_ref(
-            context.db, context.user_id, ref_type="task", ref_id=task_id
-        )
-    except Exception:
-        logger.exception("Could not resolve commitment for task=%s", task_id)
 
 
 class TaskSummary(BaseModel):
@@ -281,12 +248,6 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
         record_audit=False,
     )
     output = CreateTaskOutput(task_id=detail["task_id"], title=detail["title"])
-    await _capture_promise_for_scheduled_task(
-        context,
-        task_id=detail["task_id"],
-        title=detail["title"],
-        scheduled_date=params.scheduled_date,
-    )
     return CapabilityResult(
         output=output.model_dump(),
         undo=UndoSpec(capability="tasks.delete", params={"task_id": detail["task_id"]}),
@@ -484,12 +445,6 @@ async def _run_reschedule(
         record_audit=False,
     )
     updated = await _load_task(context, params.task_id)
-    await _capture_promise_for_scheduled_task(
-        context,
-        task_id=updated.id,
-        title=updated.title,
-        scheduled_date=params.scheduled_date,
-    )
     return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 
 
@@ -521,7 +476,6 @@ async def _run_complete(context: CapabilityContext, params: CompleteTaskInput) -
         target_task_id=params.task_id,
         record_audit=False,
     )
-    await _resolve_promises_for_task(context, params.task_id)
     updated = await _load_task(context, params.task_id)
     return CapabilityResult(output=_task_output(updated), undo=UndoSpec("tasks.restore", undo))
 

@@ -14,7 +14,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import select
 
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching.context import CoachContext
 from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.dispositions import (
@@ -23,9 +22,8 @@ from app.domains.coaching.dispositions import (
     set_disposition,
     unresolved_day_items,
 )
-from app.domains.coaching.models import Commitment
 from app.domains.coaching.reads import SIGNAL_READS
-from app.domains.coaching.reasons import REASONS, CommitmentReason
+from app.domains.coaching.reasons import REASONS
 from app.domains.coaching.service import record_signal_raised, select_signal
 from app.domains.gcal.models import GCalBusyDay, GCalBusyInterval, GCalConnection
 from app.domains.planner.models import TimeBlock
@@ -85,18 +83,6 @@ def _task(
         estimated_minutes=estimated_minutes,
     )
     return task
-
-
-async def _commitment(
-    db,
-    user_id: str,
-    *,
-    due: date = TODAY,
-    what: str = "Run twice this week",
-) -> Commitment:
-    return await commitments_service.create_commitment(
-        db, user_id, what=what, due_at=due, today=TODAY
-    )
 
 
 async def _dispositions(db, user_id: str) -> list[CoachingDisposition]:
@@ -159,10 +145,9 @@ def _ctx(db, user, *, today: date = TODAY) -> CoachContext:
 # --- the day's items ---------------------------------------------------------
 
 
-async def test_list_day_items_collects_blocks_tasks_and_commitments(db, sample_user):
+async def test_list_day_items_collects_blocks_and_tasks(db, sample_user):
     block = _block(sample_user.id)
     task = _task(sample_user.id)
-    commitment = await _commitment(db, sample_user.id)
     # Noise that must not be part of today's loop.
     other_day = _block(sample_user.id, day=TODAY + timedelta(days=1), title="Tomorrow")
     deleted = _task(sample_user.id, title="Deleted")
@@ -177,7 +162,6 @@ async def test_list_day_items_collects_blocks_tasks_and_commitments(db, sample_u
     ids = {(item.ref_type, item.ref_id) for item in items}
     assert ("time_block", block.id) in ids
     assert ("task", task.id) in ids
-    assert ("commitment", commitment.id) in ids
     assert not {other_day.id, deleted.id, skipped.id, break_block.id} & {
         item.ref_id for item in items
     }
@@ -186,7 +170,6 @@ async def test_list_day_items_collects_blocks_tasks_and_commitments(db, sample_u
     assert by_id[block.id].minutes == 45
     assert by_id[task.id].status == "open"
     assert by_id[task.id].minutes == 30
-    assert by_id[commitment.id].status == "open"
 
 
 async def test_missed_block_status_is_surfaced_as_missed(db, sample_user):
@@ -341,41 +324,6 @@ async def test_done_completes_the_linked_task(db, sample_user):
     assert task.completed_at is not None
 
 
-async def test_done_keeps_the_linked_commitment(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
-
-    await set_disposition(
-        db,
-        sample_user.id,
-        ref_type="commitment",
-        ref_id=commitment.id,
-        status="done",
-        reason="capacity",
-    )
-
-    assert commitment.status == "kept"
-    assert commitment.reason is None
-
-
-async def test_moved_resolves_the_commitment_with_the_reason(db, sample_user):
-    commitment = await _commitment(db, sample_user.id)
-
-    disposition = await set_disposition(
-        db,
-        sample_user.id,
-        ref_type="commitment",
-        ref_id=commitment.id,
-        status="moved",
-        reason=CommitmentReason.capacity,
-        note="work ran late",
-    )
-
-    assert commitment.status == "moved"
-    assert commitment.reason == "capacity"
-    assert commitment.note == "work ran late"
-    assert disposition.reason == "capacity"
-
-
 async def test_dropped_cancels_a_planned_block(db, sample_user):
     block = _block(sample_user.id)
     db.add(block)
@@ -458,8 +406,6 @@ async def test_unresolved_excludes_disposed_and_done_items(db, sample_user):
     disposed = _block(sample_user.id, hour=11, status="missed", title="Disposed block")
     open_task = _task(sample_user.id, title="Still open")
     done_task = _task(sample_user.id, status="done", title="Already done")
-    kept = await _commitment(db, sample_user.id, what="Kept promise")
-    await commitments_service.resolve_commitment(db, sample_user.id, kept.id, status="kept")
     db.add_all([done_block, disposed, open_task, done_task])
     await db.flush()
     await set_disposition(

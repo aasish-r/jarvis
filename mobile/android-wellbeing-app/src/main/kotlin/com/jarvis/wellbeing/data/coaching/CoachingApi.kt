@@ -34,7 +34,7 @@ interface CoachingActionSource {
     suspend fun answerDigest(
         itemId: String,
         outcome: DispositionOutcome,
-        reason: CommitmentReason? = null,
+        reason: DispositionReason? = null,
         note: String? = null,
     )
 }
@@ -82,7 +82,7 @@ class CoachingApiClient(
             .put("ref_id", request.refId)
             .put("outcome", request.outcome.wire)
             .put("client_action_id", request.clientActionId)
-        // The server accepts a reason on every outcome, but a kept outcome has
+        // The server accepts a reason on every outcome, but a done outcome has
         // none: the client sends one only for moved/dropped (§5.11).
         if (request.outcome.requiresReason) {
             request.reason?.let { body.put("reason", it.wire) }
@@ -103,7 +103,7 @@ class CoachingApiClient(
     override suspend fun answerDigest(
         itemId: String,
         outcome: DispositionOutcome,
-        reason: CommitmentReason?,
+        reason: DispositionReason?,
         note: String?,
     ) {
         val body = JSONObject()
@@ -258,7 +258,7 @@ object CoachingJson {
         refType = DispositionRefType.fromWire(json.optStringOrNull("ref_type")),
         refId = json.optString("ref_id"),
         status = json.optString("status"),
-        reason = CommitmentReason.fromWire(json.optStringOrNull("reason")),
+        reason = DispositionReason.fromWire(json.optStringOrNull("reason")),
         title = json.optString("title"),
         minutes = if (json.isNull("minutes")) null else json.optInt("minutes"),
     )

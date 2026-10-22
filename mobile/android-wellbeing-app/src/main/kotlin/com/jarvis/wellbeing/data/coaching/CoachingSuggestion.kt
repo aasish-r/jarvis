@@ -40,7 +40,7 @@ fun coachingTypeLabel(type: String): String = when (type) {
 
 /** The provenance line, or null when there is nothing honest to say. */
 fun coachingProvenance(type: String, inputSourceId: String?): String? = when (type) {
-    COACHING_CHECK_BACK -> "from a promise"
+    COACHING_CHECK_BACK -> "from your tasks"
     else -> inputSourceId?.takeIf { it.isNotBlank() }?.let { "from journal" }
 }
 
@@ -74,10 +74,9 @@ private fun createdAtMillis(suggestion: PendingSuggestion): Long =
 /** A parsed `coaching_check_back` suggestion; null when the row is not one. */
 data class CoachingCheckBack(
     val suggestionId: String,
-    val commitmentId: String,
+    val taskId: String,
     val what: String,
     val dueAt: LocalDate?,
-    val checkBackAt: LocalDate?,
     val expiresAt: LocalDate?,
     val signalKind: String?,
     val allowedOutcomes: List<DispositionOutcome>,
@@ -85,25 +84,24 @@ data class CoachingCheckBack(
     val delivery: String?,
 ) {
     /**
-     * The outcomes the phone may offer. `Kept` is one tap only when the server
-     * says the commitment's ref makes it honestly one tap; otherwise keeping it
-     * belongs to the conversation and only moved/dropped are offered.
+     * The outcomes the phone may offer. `Done` is one tap only when the server
+     * says the linked task makes it honestly one tap; otherwise only moved and
+     * dropped are offered inline.
      */
     val outcomes: List<DispositionOutcome>
         get() = allowedOutcomes.filter { it != DispositionOutcome.Done || oneTapDone }
 
-    val canOneTapKept: Boolean get() = oneTapDone && DispositionOutcome.Done in allowedOutcomes
+    val canOneTapDone: Boolean get() = oneTapDone && DispositionOutcome.Done in allowedOutcomes
 
     fun isExpiredAt(today: LocalDate): Boolean = expiresAt?.let { today > it } == true
 
     /**
-     * The promise's due/check-back line. Never a score, streak or count: only the
-     * two dates the server sent, in the device's zone.
+     * The task's due line. Never a score, streak or count: only the date the
+     * server sent, in the device's zone.
      */
     fun timingLine(today: LocalDate): String? {
         val parts = buildList {
             dueAt?.let { add("Due ${dayLabel(it, today)}") }
-            checkBackAt?.let { add("check back ${dayLabel(it, today)}") }
         }
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
@@ -112,14 +110,13 @@ data class CoachingCheckBack(
         fun from(suggestion: PendingSuggestion): CoachingCheckBack? {
             if (suggestion.type != COACHING_CHECK_BACK) return null
             val data = suggestion.parsedData
-            val commitmentId = data.string("commitment_id") ?: return null
+            val taskId = data.string("task_id") ?: return null
             val allowed = data.outcomes("allowed_outcomes")
             return CoachingCheckBack(
                 suggestionId = suggestion.id,
-                commitmentId = commitmentId,
+                taskId = taskId,
                 what = data.string("what").orEmpty(),
                 dueAt = data.date("due_at"),
-                checkBackAt = data.date("check_back_at"),
                 expiresAt = data.date("expires_at"),
                 signalKind = data.string("signal_kind"),
                 // The domain constant is the full set; an absent field is not a
@@ -233,8 +230,8 @@ sealed interface CoachingItem {
 
 /**
  * What a coaching card can do, derived once so the bell, the seeded card and the
- * Today items cannot drift. [keptOneTap] is the honour rule: only `Kept` is one
- * tap, and only when the server says the promise's ref makes it one.
+ * Today items cannot drift. [doneOneTap] is the honour rule: only `Done` is one
+ * tap, and only when the server says the linked task makes it one.
  */
 data class CoachingCardState(
     val suggestionId: String,
@@ -243,7 +240,7 @@ data class CoachingCardState(
     val bodyText: String,
     val contextLine: String?,
     val outcomes: List<DispositionOutcome>,
-    val keptOneTap: Boolean,
+    val doneOneTap: Boolean,
     val opensConversation: Boolean,
     val canNotNow: Boolean,
 ) {
@@ -259,7 +256,7 @@ data class CoachingCardState(
                         bodyText = suggestion.bodyText,
                         contextLine = checkBack.timingLine(today),
                         outcomes = checkBack.outcomes,
-                        keptOneTap = checkBack.canOneTapKept,
+                        doneOneTap = checkBack.canOneTapDone,
                         opensConversation = true,
                         canNotNow = true,
                     )
@@ -272,7 +269,7 @@ data class CoachingCardState(
                     bodyText = suggestion.bodyText,
                     contextLine = null,
                     outcomes = emptyList(),
-                    keptOneTap = false,
+                    doneOneTap = false,
                     opensConversation = false,
                     canNotNow = true,
                 )
@@ -284,7 +281,7 @@ data class CoachingCardState(
                     bodyText = suggestion.bodyText,
                     contextLine = null,
                     outcomes = emptyList(),
-                    keptOneTap = false,
+                    doneOneTap = false,
                     opensConversation = false,
                     canNotNow = true,
                 )
@@ -309,7 +306,7 @@ internal fun Map<String, Any?>.string(key: String): String? =
 
 /**
  * Parse a server date field, tolerantly. `parsed_data` carries plain dates for
- * commitment fields, but a datetime is accepted and truncated: every coaching
+ * coaching fields, but a datetime is accepted and truncated: every coaching
  * boundary is a user-local day (Ruling 12).
  */
 internal fun Map<String, Any?>.date(key: String): LocalDate? {
@@ -335,14 +332,7 @@ internal fun Map<String, Any?>.outcomes(key: String): List<DispositionOutcome> {
         is Array<*> -> raw.filterIsInstance<String>()
         else -> return emptyList()
     }
-    // `allowed_outcomes` speaks the commitment vocabulary (`kept`), while the
-    // disposition body speaks `done`; they are the same terminal outcome.
-    return values.mapNotNull { allowedOutcome(it) }.distinct()
-}
-
-private fun allowedOutcome(value: String): DispositionOutcome? = when (value) {
-    "kept" -> DispositionOutcome.Done
-    else -> DispositionOutcome.fromWire(value)
+    return values.mapNotNull { DispositionOutcome.fromWire(it) }.distinct()
 }
 
 private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())

@@ -1,5 +1,5 @@
 /**
- * Coaching wire types (#182, #185, #186, #188, #193, #199).
+ * Coaching wire types (#182, #185, #186, #188, #199).
  *
  * The server owns every number here: the day line, dispositions, plan-vs-actual
  * and the weekly review are reads, never client arithmetic. A component that
@@ -22,7 +22,7 @@ export type CoachingReason =
   | "replaced";
 
 /** One item a disposition can be written against. */
-export type DispositionRefType = "time_block" | "task" | "commitment";
+export type DispositionRefType = "time_block" | "task";
 
 export interface DayLineSegment {
   kind: string;
@@ -135,12 +135,6 @@ export interface WeeklyReviewBehaviour {
   series_id: string | null;
 }
 
-export interface WeeklyReviewCommitment {
-  id: string;
-  what: string;
-  check_back_at: string | null;
-}
-
 export interface WeeklyReviewDraft {
   id: string | null;
   week_start: string;
@@ -151,18 +145,5 @@ export interface WeeklyReviewDraft {
   pattern: WeeklyReviewPattern | null;
   change: string | null;
   behaviour: WeeklyReviewBehaviour | null;
-  commitment: WeeklyReviewCommitment | null;
   as_of: string;
-}
-
-/**
- * The calibration readout is diagnostic only (#193): it is never a score in
- * the UI and never a target. `wrong` is defined server-side.
- */
-export interface CalibrationReadout {
-  forecast: string;
-  sample_size: number;
-  median_actual_over_planned: number | null;
-  wrong_count: number;
-  definition: string;
 }

@@ -29,13 +29,12 @@ class CoachingSuggestionTest {
               "type": "coaching_check_back",
               "body_text": "You said “Run twice this week”. How did it go?",
               "parsed_data": {
-                "commitment_id": "c1",
+                "task_id": "t1",
                 "what": "Run twice this week",
                 "due_at": "2026-10-19",
-                "check_back_at": "2026-10-20",
                 "expires_at": "2026-10-20",
-                "signal_kind": "commitment_due",
-                "allowed_outcomes": ["kept", "moved", "dropped"],
+                "signal_kind": "task_overdue",
+                "allowed_outcomes": ["done", "moved", "dropped"],
                 "one_tap_done": true,
                 "delivery": "priority_bell"
               },
@@ -46,12 +45,11 @@ class CoachingSuggestionTest {
 
         assertEquals(COACHING_CHECK_BACK, suggestion.type)
         val checkBack = CoachingCheckBack.from(suggestion)!!
-        assertEquals("c1", checkBack.commitmentId)
+        assertEquals("t1", checkBack.taskId)
         assertEquals("Run twice this week", checkBack.what)
         assertEquals(LocalDate.parse("2026-10-19"), checkBack.dueAt)
-        assertEquals(today, checkBack.checkBackAt)
         assertEquals(today, checkBack.expiresAt)
-        assertEquals("commitment_due", checkBack.signalKind)
+        assertEquals("task_overdue", checkBack.signalKind)
         assertEquals("priority_bell", checkBack.delivery)
         assertEquals(
             listOf(
@@ -61,11 +59,11 @@ class CoachingSuggestionTest {
             ),
             checkBack.allowedOutcomes,
         )
-        assertTrue(checkBack.canOneTapKept)
+        assertTrue(checkBack.canOneTapDone)
     }
 
     @Test
-    fun aCheckBackWithoutACommitmentIdIsNotParsed() {
+    fun aCheckBackWithoutATaskIdIsNotParsed() {
         val suggestion = pending(
             """{"id":"s1","type":"coaching_check_back","body_text":"x",
                "parsed_data":{"what":"y"},"created_at":"2026-10-20T07:00:00Z"}""",
@@ -75,30 +73,30 @@ class CoachingSuggestionTest {
     }
 
     @Test
-    fun keptIsOfferedOnlyWhenTheServerSaysOneTapDone() {
+    fun doneIsOfferedOnlyWhenTheServerSaysOneTapDone() {
         val oneTap = checkBack(oneTapDone = true)
         assertEquals(DispositionOutcome.Done, oneTap.outcomes.first())
-        assertTrue(oneTap.canOneTapKept)
+        assertTrue(oneTap.canOneTapDone)
 
         val twoTap = checkBack(oneTapDone = false)
-        // The promise needs the conversation to be kept; only moved/dropped are
-        // honest inline outcomes.
+        // The task needs the conversation to be marked done; only moved/dropped
+        // are honest inline outcomes.
         assertEquals(
             listOf(DispositionOutcome.Moved, DispositionOutcome.Dropped),
             twoTap.outcomes,
         )
-        assertFalse(twoTap.canOneTapKept)
+        assertFalse(twoTap.canOneTapDone)
     }
 
     @Test
-    fun theCardStateCarriesThePromiseAndNeverACount() {
+    fun theCardStateCarriesTheTaskAndNeverACount() {
         val card = CoachingCardState.of(
             suggestion = pending(
                 """{"id":"s1","type":"coaching_check_back",
                     "body_text":"You said “Run twice”. How did it go?",
-                    "parsed_data":{"commitment_id":"c1","what":"Run twice",
-                      "due_at":"2026-10-19","check_back_at":"2026-10-20",
-                      "expires_at":"2026-10-20","one_tap_done":true},
+                    "parsed_data":{"task_id":"t1","what":"Run twice",
+                      "due_at":"2026-10-19","expires_at":"2026-10-20",
+                      "one_tap_done":true},
                     "created_at":"2026-10-20T07:00:00Z"}""",
             ),
             today = today,
@@ -106,7 +104,7 @@ class CoachingSuggestionTest {
         assertNotNull(card)
         assertEquals("Check-back", card!!.typeLabel)
         assertEquals("Run twice", checkBack(oneTapDone = true).what)
-        assertEquals("Due yesterday · check back today", card.contextLine)
+        assertEquals("Due yesterday", card.contextLine)
         assertTrue(card.opensConversation)
         assertTrue(card.canNotNow)
         // The timing line is dates only: no score, streak or count anywhere.
@@ -135,6 +133,13 @@ class CoachingSuggestionTest {
             ),
             bellOrder(suggestions).map { it.id },
         )
+    }
+
+    @Test
+    fun theProvenanceLinePointsAtTasks() {
+        assertEquals("from your tasks", coachingProvenance(COACHING_CHECK_BACK, null))
+        assertEquals("from journal", coachingProvenance(COACHING_CANDIDATE, "source-1"))
+        assertNull(coachingProvenance(COACHING_OFFER, null))
     }
 
     @Test
@@ -200,9 +205,9 @@ class CoachingSuggestionTest {
     private fun checkBack(oneTapDone: Boolean): CoachingCheckBack = CoachingCheckBack.from(
         pending(
             """{"id":"s1","type":"coaching_check_back","body_text":"x",
-                "parsed_data":{"commitment_id":"c1","what":"Run twice",
-                  "due_at":"2026-10-19","check_back_at":"2026-10-20",
-                  "expires_at":"2026-10-20","allowed_outcomes":["kept","moved","dropped"],
+                "parsed_data":{"task_id":"t1","what":"Run twice",
+                  "due_at":"2026-10-19","expires_at":"2026-10-20",
+                  "allowed_outcomes":["done","moved","dropped"],
                   "one_tap_done":$oneTapDone},
                 "created_at":"2026-10-20T07:00:00Z"}""",
         ),
@@ -217,7 +222,7 @@ class CoachingSuggestionTest {
         type = type,
         bodyText = "$type body",
         parsedData = buildMap {
-            put("commitment_id", "c-${type.removePrefix("coaching_")}")
+            put("task_id", "t-${type.removePrefix("coaching_")}")
             put("what", "Run twice")
             expiresAt?.let { put("expires_at", it) }
         },

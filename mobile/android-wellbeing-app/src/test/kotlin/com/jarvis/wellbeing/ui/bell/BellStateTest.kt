@@ -1,7 +1,7 @@
 package com.jarvis.wellbeing.ui.bell
 
 import com.jarvis.wellbeing.data.coaching.CoachingActionSource
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionRequest
 import com.jarvis.wellbeing.data.coaching.DispositionResult
@@ -123,7 +123,7 @@ class BellStateTest {
     }
 
     @Test
-    fun aCheckBackDispositionWritesTheCommitmentAndReReadsTheAgenda() = runTest {
+    fun aCheckBackDispositionWritesTheTaskAndReReadsTheAgenda() = runTest {
         val checkBack = checkBack("s1")
         val pending = FakePending(mutableListOf(checkBack))
         val coaching = FakeCoaching()
@@ -137,7 +137,7 @@ class BellStateTest {
         assertNotNull(result)
         assertTrue(result!!.exceptionOrNull().toString(), result.isSuccess)
         assertEquals(DispositionOutcome.Done, coaching.disposed.single().outcome)
-        assertEquals("commitment", coaching.disposed.single().refType.wire)
+        assertEquals("task", coaching.disposed.single().refType.wire)
         assertEquals("c1", coaching.disposed.single().refId)
         // The agenda is re-read after the write; the server owns the removal.
         assertTrue(pending.loads >= 2)
@@ -159,7 +159,7 @@ class BellStateTest {
 
     @Test
     fun anOutcomeTheServerDidNotAllowIsNotWritten() = runTest {
-        // one_tap_done=false: kept belongs to the conversation, not the card.
+        // one_tap_done=false: done belongs to the conversation, not the card.
         val checkBack = checkBack("s1", oneTapDone = false)
         val coaching = FakeCoaching()
         val state = bell(FakePending(mutableListOf(checkBack)), coaching)
@@ -167,11 +167,11 @@ class BellStateTest {
         advanceUntilIdle()
 
         assertNull(state.dispose(checkBack, DispositionOutcome.Done))
-        val moved = state.dispose(checkBack, DispositionOutcome.Moved, CommitmentReason.Capacity)
+        val moved = state.dispose(checkBack, DispositionOutcome.Moved, DispositionReason.Capacity)
         assertTrue(moved!!.isSuccess)
         assertEquals(1, coaching.disposed.size)
         assertEquals(DispositionOutcome.Moved, coaching.disposed.single().outcome)
-        assertEquals(CommitmentReason.Capacity, coaching.disposed.single().reason)
+        assertEquals(DispositionReason.Capacity, coaching.disposed.single().reason)
     }
 
     @Test
@@ -204,11 +204,10 @@ class BellStateTest {
         type = "coaching_check_back",
         bodyText = "You said “Run twice”. How did it go?",
         parsedData = mapOf(
-            "commitment_id" to "c1",
+            "task_id" to "c1",
             "what" to "Run twice",
-            "check_back_at" to "2026-10-20",
             "expires_at" to "2026-10-20",
-            "allowed_outcomes" to listOf("kept", "moved", "dropped"),
+            "allowed_outcomes" to listOf("done", "moved", "dropped"),
             "one_tap_done" to oneTapDone,
         ),
         createdAt = "2026-10-20T07:00:00Z",
@@ -273,7 +272,7 @@ class BellStateTest {
         override suspend fun answerDigest(
             itemId: String,
             outcome: DispositionOutcome,
-            reason: CommitmentReason?,
+            reason: DispositionReason?,
             note: String?,
         ) {
             digested += itemId

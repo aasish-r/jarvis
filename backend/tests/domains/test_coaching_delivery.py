@@ -35,7 +35,7 @@ from app.domains.suggestions.models import Suggestion
 
 NOW = datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
 # Nominal tiers for the two representative kinds used throughout.
-INSTANT_KIND = "commitment_due"
+INSTANT_KIND = "task_overdue"
 DIGEST_KIND = "pattern_demo"
 
 
@@ -68,7 +68,7 @@ def _state(outcome: str | None) -> CoachingSignalState:
 
 
 def test_allowlisted_kinds_are_instant_and_everything_else_defaults_to_digest():
-    assert frozenset({"commitment_due", "schedule_collision", "safety"}) == INSTANT_ALLOWLIST
+    assert frozenset({"task_overdue", "schedule_collision", "safety"}) == INSTANT_ALLOWLIST
     assert DEFAULT_TIER is DeliveryTier.DIGEST
 
     for kind in INSTANT_ALLOWLIST:
@@ -151,7 +151,7 @@ def test_engagement_restores_the_nominal_tier_but_never_above_it():
     instant = _signal(kind=INSTANT_KIND)
     digest = _signal(kind=DIGEST_KIND)
 
-    for outcome in ("answered", "kept", "moved", "dropped"):
+    for outcome in ("answered", "done", "moved", "dropped"):
         assert compute_delivery(instant, _state(outcome)).tier is DeliveryTier.INSTANT
         assert compute_delivery(digest, _state(outcome)).tier is DeliveryTier.DIGEST
 
@@ -164,7 +164,7 @@ def test_engagement_restores_the_nominal_tier_but_never_above_it():
 
 
 async def test_delivery_for_reads_the_persisted_outcome_without_writing(db, sample_user):
-    signal = _signal(kind=INSTANT_KIND, ref_type="commitment", ref_id="c1")
+    signal = _signal(kind=INSTANT_KIND, ref_type="task", ref_id="t1")
 
     drain_effects()
     assert (await delivery_for(db, sample_user.id, signal)).tier is DeliveryTier.INSTANT

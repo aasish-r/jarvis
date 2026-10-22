@@ -9,7 +9,7 @@ may legitimately prefer reminders, accountability, or just a clear list, so the
 Two layers are deliberately separate:
 
 - **Core rules** are fixed structure. They cannot be switched off, because they
-  are what keeps the coach honest: ask rather than prescribe, resolve a promise
+  are what keeps the coach honest: ask rather than prescribe, resolve an item
   with a reason, state real sample sizes, and never use shame (streaks, scores,
   debt). They live in code, not in ``UserSettings``.
 - **``CoachMethod`` values** are named optional strategies the user may enable or
@@ -115,7 +115,7 @@ COACH_METHOD_BY_KEY: dict[str, CoachMethod] = {method.key: method for method in 
 # imperative because the coach reads it as a constraint, not as advice.
 CORE_RULES: tuple[str, ...] = (
     "Ask, don't prescribe: offer a plan and ask; never hand one down.",
-    "Give every resolution a reason: kept, moved or dropped — never left to lapse.",
+    "Give every resolution a reason: done, moved or dropped — never left to lapse.",
     "Use honest numbers: any claim about behaviour states its sample size.",
     "No shame mechanics: no streaks, no scores, no debt.",
 )

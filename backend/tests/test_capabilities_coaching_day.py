@@ -25,9 +25,7 @@ from app.ai.capabilities.coaching import (
 from app.ai.capabilities.contract import CapabilityContext, CapabilityRegistry
 from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.capabilities.views import get_view_component_spec
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions
-from app.domains.coaching.models import Commitment
 from app.domains.planner.models import TimeBlock
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -209,25 +207,6 @@ async def test_disposition_capability_rejects_a_status_outside_the_three(db, sam
             status="missed",
             reason="capacity",
         )
-
-
-async def test_disposition_capability_moves_a_commitment_with_its_reason(db, sample_user):
-    commitment: Commitment = await commitments_service.create_commitment(
-        db, sample_user.id, what="Run twice this week", due_at=TODAY, today=TODAY
-    )
-
-    await disposition_capability.run(
-        _ctx(db, sample_user),
-        DispositionInput(
-            ref_type="commitment",
-            ref_id=commitment.id,
-            status="moved",
-            reason="capacity",
-        ),
-    )
-
-    assert commitment.status == "moved"
-    assert commitment.reason == "capacity"
 
 
 async def test_disposition_capability_is_owner_scoped(db, sample_user):

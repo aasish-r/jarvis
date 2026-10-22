@@ -18,7 +18,6 @@ class WeeklySummary(Base):
     narrative: Mapped[str] = mapped_column(Text, nullable=False)
     patterns: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     wins: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    promises: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     reflection_question: Mapped[str] = mapped_column(Text, nullable=False)
     push_level_used: Mapped[int] = mapped_column(Integer, nullable=False)
     generated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

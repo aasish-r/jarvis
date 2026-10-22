@@ -80,10 +80,6 @@ async def _resolved_refs(
             outcome = item.disposition.status
         elif item.status in DISPOSITION_STATUSES:
             outcome = item.status
-        elif item.status == "kept":
-            # A kept promise is a done item, even though its own status word is
-            # `kept` (commitments never say "done").
-            outcome = "done"
         else:
             outcome = None
         if outcome is not None:

@@ -24,7 +24,6 @@ const base = {
   pattern: { statement: "Thursday: 2 of the last 3 missed.", sample_size: 3 },
   change: null,
   behaviour: null,
-  commitment: null,
 };
 
 describe("WeeklyReviewCoach", () => {
@@ -115,7 +114,7 @@ describe("WeeklyReviewCoach", () => {
     );
   });
 
-  it("closes with the behaviour and the promise, and says the coach will ask", () => {
+  it("closes with the behaviour and says the coach will ask", () => {
     useWeeklyReviewMock.mockReturnValue({
       data: {
         ...base,
@@ -127,16 +126,10 @@ describe("WeeklyReviewCoach", () => {
           if_then: "it rains, treadmill",
           series_id: "series-1",
         },
-        commitment: {
-          id: "c-1",
-          what: "Run twice this week",
-          check_back_at: "2026-10-25",
-        },
       },
     });
     render(<WeeklyReviewCoach />);
     expect(screen.getByText("Run twice")).toBeInTheDocument();
-    expect(screen.getByText("Promise: Run twice this week")).toBeInTheDocument();
     expect(
       screen.getByText("The coach will ask about this next week."),
     ).toBeInTheDocument();

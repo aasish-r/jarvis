@@ -155,7 +155,7 @@ async def create_next_day_plan_ready(
         user_id,
         kind="next_day_plan",
         title="Plan tomorrow",
-        body="Your tasks and commitments are ready when you are.",
+        body="Your tasks and plans are ready when you are.",
         deep_link=(
             f"/planner?date={target_date.isoformat()}&from=journal"
             f"&journal_date={(target_date - timedelta(days=1)).isoformat()}"

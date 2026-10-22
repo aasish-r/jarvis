@@ -17,15 +17,15 @@ A discrete action or query the Assistant can perform on the user's behalf, spann
 _Avoid_: Tool, function, action (reserve "Tool" for the implementation mechanism).
 
 **Coaching Signal**:
-A deterministic observation about the user's recorded behavior — a missed block, a due promise, a busy journal week — produced by a read and stated with its sample size and one question. The coach decides how to say a signal, never whether it is true; at most one is raised per turn and a cooldown/suppression keeps it quiet afterwards. The framework lives in `backend/app/domains/coaching/` (#173); the notification channel and the tasks insights endpoint are not signals.
+A deterministic observation about the user's recorded behavior — a missed block, an overdue task, a busy journal week — produced by a read and stated with its sample size and one question. The coach decides how to say a signal, never whether it is true; at most one is raised per turn and a cooldown/suppression keeps it quiet afterwards. The framework lives in `backend/app/domains/coaching/` (#173); the notification channel and the tasks insights endpoint are not signals.
 _Avoid_: Alert, push, insight (reserve "insight" for `GET /api/tasks/insights`).
 
 **Disposition**:
-The user's stated ending for one item the day asked of them — `done`, `moved` or `dropped` — with one of the eight reasons whenever the ending is not `done`, and an optional note. One shared referenced row (`ref_type` = time block, task or commitment), because the same item can be ended twice for different reasons. The auto-miss sweep never writes one: a disposition is the user's statement, not the sweep's guess. Domain: `backend/app/domains/coaching/` (#182).
+The user's stated ending for one item the day asked of them — `done`, `moved` or `dropped` — with one of the eight reasons whenever the ending is not `done`, and an optional note. One shared referenced row (`ref_type` = time block or task), because the same item can be ended twice for different reasons. The auto-miss sweep never writes one: a disposition is the user's statement, not the sweep's guess. Domain: `backend/app/domains/coaching/` (#182).
 _Avoid_: Resolution (that is the umbrella), status (that is the item's own state), outcome (fine in prose).
 
 **Check-back**:
-A due promise surfaced as a bell item on its check-back date, which opens a user-initiated conversation when the user taps it and is never a push or a reply prefix. Opening is not consuming: the promise resolves only through a disposition, and two ignored check-backs silence it for 30 days. Domain: `backend/app/domains/suggestions/check_backs.py` (#183).
+An overdue task surfaced as a bell item the day after its due date, which opens a user-initiated conversation when the user taps it and is never a push or a reply prefix. Opening is not consuming: the task resolves only through completion or a disposition, and two ignored check-backs silence it for 30 days. Domain: `backend/app/domains/suggestions/check_backs.py` (#183).
 _Avoid_: Reminder, nudge, follow-up (in prose they are fine; the stored item is a check-back).
 
 **Daily digest**:
@@ -33,20 +33,17 @@ The coach's at-most-three observations for one local day, batched at journal tim
 _Avoid_: Inbox, feed, summary (the daily reflection is the summary's prose, not the digest).
 
 **Day line**:
-One quiet line of coach state composed by the server from the day's dispositions, commitments and declared free time, e.g. "2 done · 1 moved · free 15:00–17:00". It is a read, not a signal: hidden entirely at zero, never a card, never a drill-down, never duplicated by the digest. `GET /api/coaching/day-line` (#199/#200).
+One quiet line of coach state composed by the server from the day's dispositions, tasks and declared free time, e.g. "2 done · 1 moved · free 15:00–17:00". It is a read, not a signal: hidden entirely at zero, never a card, never a drill-down, never duplicated by the digest. `GET /api/coaching/day-line` (#199/#200).
 _Avoid_: Status bar, banner, ticker.
 
 **Weekly review**:
-The four-step weekly surface: the week's counts (never a score), one pattern with its sample size, exactly one change, and next week's behaviour (behaviour, anchor, bad-day minimum, if–then) plus exactly one commitment. It is resumable, has no milestone rung and no fifth step, and the behaviour is an ordinary slot series with a separate contract row. Domain: `backend/app/domains/coaching/review.py` (#188).
+The four-step weekly surface: the week's counts (never a score), one pattern with its sample size, exactly one change, and next week's behaviour (behaviour, anchor, bad-day minimum, if–then). It is resumable, has no milestone rung and no fifth step, and the behaviour is an ordinary slot series with a separate contract row. Domain: `backend/app/domains/coaching/review.py` (#188).
 _Avoid_: Retrospective, weekly report, WOOP wizard.
 
 **Coach Method**:
 One optional, named strategy the coach may use — anchor + if–then, smallest step, obstacle contrast, coping plan or fresh start — stored per user so the model never proposes one that is switched off. The four core rules (ask don't prescribe, reason-bearing resolution, honest numbers, no shame mechanics) are structure and cannot be switched off. Domain: `backend/app/domains/coaching/methods.py` (#184).
 _Avoid_: Style, persona, prompt.
 
-**Commitment**:
-One promise the user made about the future, stored in their own words with its origin (conversation, journal, slot series or scheduled task), an optional typed ref, a due date and a separate check-back date, and a status (`open` / `kept` / `moved` / `dropped`). Every terminal status carries a reason except `kept`; a committed promise is resolved explicitly, never left to lapse. Domain: `backend/app/domains/coaching/` (#176); the Assistant captures it through `coaching.commit`/`coaching.resolve` or deterministic turn capture.
-_Avoid_: Promise (fine in prose, but the stored object is a Commitment), task, goal.
 
 **Effect**:
 A declaration attached to a write naming the resources it made stale (for example `dayPlan:2026-09-16` or `tasks`), so every surface that reads them can reconcile. The write declares consequences through one typed seam (`EffectResource` + `write_effect`); the client owns which query keys each resource covers.

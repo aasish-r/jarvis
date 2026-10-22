@@ -23,9 +23,8 @@ from app.core.models import User
 from app.core.time import today as user_today
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
-from app.domains.coaching import commitments as coaching_commitments
 from app.domains.coaching.delivery_models import record_delivery_event
-from app.domains.coaching.signals import COMMITMENT_DUE_SIGNAL_KIND
+from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation.auth import get_conversation_user
 from app.domains.conversation.models import Conversation
 from app.domains.conversation.schemas import (
@@ -137,9 +136,7 @@ async def seed_coaching_check_back_route(
 
     The bell only pulls (Ruling 20). Opening a check-back seeds a
     user-initiated conversation with the deterministic question; it does not
-    resolve, consume or dismiss the commitment. The richer ``check_back``
-    metadata block (allowed outcomes, one-tap eligibility, expiry) and its
-    persisted message field land with #183.
+    resolve, consume or dismiss the overdue task.
     """
     suggestion = await suggestions_service.get_suggestion(db, current_user.id, suggestion_id)
     if suggestion is None:
@@ -164,18 +161,21 @@ async def seed_coaching_check_back_route(
             detail={"error": "expired", "message": "That check-back has expired."},
         )
     parsed = suggestion.parsed_data or {}
-    commitment_id = str(parsed.get("commitment_id") or "")
-    commitment = (
-        await coaching_commitments.get_commitment(db, current_user.id, commitment_id)
-        if commitment_id
-        else None
-    )
-    if commitment is None or commitment.status != "open":
+    task_id = str(parsed.get("task_id") or "")
+
+    from app.domains.tasks.service import get_task
+
+    task = await get_task(db, current_user.id, task_id) if task_id else None
+    if (
+        task is None
+        or task.deleted_at is not None
+        or task.status in coaching_suggestions.CHECK_BACK_EXCLUDED_TASK_STATUSES
+    ):
         raise HTTPException(
             status_code=409,
             detail={
                 "error": "already_resolved",
-                "message": "That promise is no longer waiting for an answer.",
+                "message": "That task is no longer waiting for an answer.",
             },
         )
     message = await seed_coaching_message(
@@ -190,10 +190,10 @@ async def seed_coaching_check_back_route(
     await record_delivery_event(
         db,
         current_user.id,
-        kind=COMMITMENT_DUE_SIGNAL_KIND,
+        kind=TASK_OVERDUE_SIGNAL_KIND,
         event="opened",
-        ref_type="commitment",
-        ref_id=commitment.id,
+        ref_type="task",
+        ref_id=task.id,
     )
     await db.commit()
     return InvokeActionResponse(status="executed", message_id=message.id, message=message.content)

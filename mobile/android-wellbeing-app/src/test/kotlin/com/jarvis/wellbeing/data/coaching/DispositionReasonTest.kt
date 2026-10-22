@@ -11,7 +11,7 @@ import org.junit.Test
  * web (#178, design record §5.11). The picker order is part of the contract: "I
  * forgot" is first because it is the most common and the most fixable reason.
  */
-class CommitmentReasonTest {
+class DispositionReasonTest {
 
     @Test
     fun reasonsAreExactlyTheEightInDesignOrder() {
@@ -26,25 +26,25 @@ class CommitmentReasonTest {
                 "context-changed",
                 "replaced",
             ),
-            CommitmentReason.all.map { it.wire },
+            DispositionReason.all.map { it.wire },
         )
     }
 
     @Test
     fun labelsAreWhatTheReasonSoundsLike() {
-        assertEquals("I forgot", CommitmentReason.NoCue.label)
-        assertEquals("Life got in the way", CommitmentReason.Capacity.label)
-        assertEquals("The step was too big", CommitmentReason.TooHard.label)
-        assertEquals("I didn't know where to start", CommitmentReason.Unclear.label)
-        assertEquals("I didn't want to", CommitmentReason.Avoidance.label)
-        assertEquals("It doesn't matter any more", CommitmentReason.NoLongerMatters.label)
-        assertEquals("Things changed", CommitmentReason.ContextChanged.label)
-        assertEquals("I did something else instead", CommitmentReason.Replaced.label)
+        assertEquals("I forgot", DispositionReason.NoCue.label)
+        assertEquals("Life got in the way", DispositionReason.Capacity.label)
+        assertEquals("The step was too big", DispositionReason.TooHard.label)
+        assertEquals("I didn't know where to start", DispositionReason.Unclear.label)
+        assertEquals("I didn't want to", DispositionReason.Avoidance.label)
+        assertEquals("It doesn't matter any more", DispositionReason.NoLongerMatters.label)
+        assertEquals("Things changed", DispositionReason.ContextChanged.label)
+        assertEquals("I did something else instead", DispositionReason.Replaced.label)
     }
 
     @Test
     fun everyReasonCarriesAMeaningAndANextStep() {
-        CommitmentReason.all.forEach { reason ->
+        DispositionReason.all.forEach { reason ->
             assertTrue(reason.meaning.isNotBlank())
             assertTrue(reason.nextStep.isNotBlank())
         }
@@ -52,15 +52,15 @@ class CommitmentReasonTest {
 
     @Test
     fun anUnknownOrMissingReasonIsNullNeverADefault() {
-        assertNull(CommitmentReason.fromWire(null))
-        assertNull(CommitmentReason.fromWire(""))
-        assertNull(CommitmentReason.fromWire("too-ambitious"))
-        assertEquals(CommitmentReason.TooHard, CommitmentReason.fromWire("too-hard"))
+        assertNull(DispositionReason.fromWire(null))
+        assertNull(DispositionReason.fromWire(""))
+        assertNull(DispositionReason.fromWire("too-ambitious"))
+        assertEquals(DispositionReason.TooHard, DispositionReason.fromWire("too-hard"))
     }
 
     @Test
-    fun keptIsDoneOnTheWireAndIsTheOnlyReasonFreeOutcome() {
-        assertEquals("Kept", DispositionOutcome.Done.label)
+    fun doneIsTheOnlyReasonFreeOutcome() {
+        assertEquals("Done", DispositionOutcome.Done.label)
         assertEquals("done", DispositionOutcome.Done.wire)
         assertFalse(DispositionOutcome.Done.requiresReason)
         assertTrue(DispositionOutcome.Moved.requiresReason)
@@ -72,18 +72,18 @@ class CommitmentReasonTest {
         assertEquals(DispositionOutcome.Done, DispositionOutcome.fromWire("done"))
         assertEquals(DispositionOutcome.Moved, DispositionOutcome.fromWire("moved"))
         assertEquals(DispositionOutcome.Dropped, DispositionOutcome.fromWire("dropped"))
-        assertNull(DispositionOutcome.fromWire("kept"))
+        assertNull(DispositionOutcome.fromWire("postponed"))
         assertNull(DispositionOutcome.fromWire(null))
     }
 
     @Test
     fun theClientActionIdMatchesTheWebSoRetriesDedupe() {
         val request = DispositionRequest.forItem(
-            refType = DispositionRefType.Commitment,
+            refType = DispositionRefType.Task,
             refId = "c1",
             outcome = DispositionOutcome.Moved,
-            reason = CommitmentReason.Capacity,
+            reason = DispositionReason.Capacity,
         )
-        assertEquals("commitment:c1:moved", request.clientActionId)
+        assertEquals("task:c1:moved", request.clientActionId)
     }
 }

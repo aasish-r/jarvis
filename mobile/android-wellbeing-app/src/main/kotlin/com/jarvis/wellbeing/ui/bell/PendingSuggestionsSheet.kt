@@ -36,7 +36,7 @@ import java.time.LocalDate
 /**
  * The bell is the agenda (#190): a modal sheet over the current tab with the
  * shell's one ordered list. A check-back's body tap seeds the conversation and
- * moves to Chat; `Resolve` stays here, `Kept` one tap, `Moved`/`Dropped` hand off
+ * moves to Chat; `Resolve` stays here, `Done` one tap, `Moved`/`Dropped` hand off
  * to the shell's reason sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)

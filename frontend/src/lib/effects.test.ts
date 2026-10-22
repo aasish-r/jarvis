@@ -57,7 +57,6 @@ const EXPECTED: Record<string, QueryKey[]> = {
     ["coaching", "review"],
     ["coaching", "device-today"],
     ["coaching", "preferences"],
-    ["coaching", "calibration"],
   ],
 };
 

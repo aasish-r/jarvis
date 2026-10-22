@@ -48,7 +48,7 @@ class DeliverySurface(StrEnum):
 
 #: Signals that may ask for the instant tier, by kind. Closed on purpose: a new
 #: instant kind is a policy change, not a model or detector decision.
-INSTANT_ALLOWLIST: frozenset[str] = frozenset({"commitment_due", "schedule_collision", "safety"})
+INSTANT_ALLOWLIST: frozenset[str] = frozenset({"task_overdue", "schedule_collision", "safety"})
 
 DEFAULT_TIER = DeliveryTier.DIGEST
 

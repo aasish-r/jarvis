@@ -1,9 +1,9 @@
-"""The weekly review (#188): four steps, one behaviour, one promise.
+"""The weekly review (#188): four steps, one behaviour.
 
 The review is a rewrite of the weekly surface, not a second review (design
 record §5.8, Slice 3). It is four steps and stops:
 
-1. **What happened** — counts of planned / kept / moved / dropped / open. It is
+1. **What happened** — counts of planned / done / moved / dropped / open. It is
    never a score, a rate or a streak.
 2. **One pattern** — a single observation with its sample size stated out loud
    (Ruling 3). The count is the honesty; there is no calendar window.
@@ -11,20 +11,19 @@ record §5.8, Slice 3). It is four steps and stops:
 4. **Next week's behaviour** — the smallest behaviour, its anchor, its bad-day
    minimum and its if–then (WOOP's last panel, Ruling 2). This step is the only
    write: it creates one ``SlotSeries`` (a behaviour *is* a series, not a new
-   object), one ``CoachBehaviourContract`` (anchor/minimum/if–then) and one
-   ``Commitment``. There is no fifth turn; step 5 means complete.
+   object) and one ``CoachBehaviourContract`` (anchor/minimum/if–then). There is
+   no fifth turn; step 5 means complete.
 
 A draft is resumable, because each answered step is persisted by moving
 ``step`` forward. Re-answering a step replaces that step's data; step four in
-particular reuses its own series, contract and commitment, so a retry can never
-produce a second behaviour or a second promise.
+particular reuses its own series and contract, so a retry can never produce a
+second behaviour.
 
 Why the series starts the following week: the draft always reviews a *completed*
-week, so the behaviour is the one the user is about to live. ``due_at`` is that
-week's Sunday and ``check_back_at`` the Monday after it, which is exactly when
-the coach asks. The series carries a placeholder Monday 09:00 slot — the anchor
-text is the real cue, and the user can retime the block; the contract row keeps
-the anchor, minimum and if–then that a recurrence rule cannot express.
+week, so the behaviour is the one the user is about to live. The series carries a
+placeholder Monday 09:00 slot — the anchor text is the real cue, and the user can
+retime the block; the contract row keeps the anchor, minimum and if–then that a
+recurrence rule cannot express.
 """
 
 from __future__ import annotations
@@ -40,10 +39,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
 from app.core.time import week_span
-from app.domains.coaching import commitments as commitments_service
 from app.domains.coaching import dispositions as dispositions_service
-from app.domains.coaching.models import Commitment
-from app.domains.coaching.reasons import REASON_MEANINGS, CommitmentReason
+from app.domains.coaching.reasons import REASON_MEANINGS, Reason
 from app.domains.coaching.review_models import (
     REVIEW_COMPLETE_STEP,
     REVIEW_FIRST_STEP,
@@ -74,7 +71,7 @@ class WeeklyReviewNumbers:
     """The week's counts. Deliberately no percentage, score or target."""
 
     planned: int
-    kept: int
+    done: int
     moved: int
     dropped: int
     open: int
@@ -100,15 +97,6 @@ class WeeklyReviewBehaviour:
 
 
 @dataclass(frozen=True, slots=True)
-class WeeklyReviewCommitment:
-    """The one promise the review made; ``None`` until step four is answered."""
-
-    id: str
-    what: str
-    check_back_at: date | None
-
-
-@dataclass(frozen=True, slots=True)
 class WeeklyReviewDraft:
     """Everything the surface needs to render one step and resume the next."""
 
@@ -120,7 +108,6 @@ class WeeklyReviewDraft:
     pattern: WeeklyReviewPattern | None
     change: str | None
     behaviour: WeeklyReviewBehaviour | None
-    commitment: WeeklyReviewCommitment | None
     as_of: datetime
 
 
@@ -148,7 +135,7 @@ def _bucket(item: dispositions_service.DayItem) -> str:
     """Exactly one bucket per item, matching the day loop's own resolution rule.
 
     A disposition wins over the planner's guess (a block the sweep marked
-    ``missed`` but the user resolved ``done`` counts as kept), mirroring
+    ``missed`` but the user resolved ``done`` counts as done), mirroring
     ``_is_resolved``.
     """
     if item.disposition is not None:
@@ -157,9 +144,9 @@ def _bucket(item: dispositions_service.DayItem) -> str:
         if item.disposition.status == "dropped":
             return "dropped"
         if item.disposition.status == "done":
-            return "kept"
-    if item.status in ("done", "kept"):
-        return "kept"
+            return "done"
+    if item.status == "done":
+        return "done"
     return "open"
 
 
@@ -170,12 +157,12 @@ async def _week_evidence(
 
     The pattern prefers the closed reason vocabulary (a dropped item always has
     one), then the weekday the unfinished items fell on, then the plain
-    kept-of-planned count. Every branch states its sample size; a silent week
+    done-of-planned count. Every branch states its sample size; a silent week
     says so instead of inventing an observation.
     """
-    counts = {"kept": 0, "moved": 0, "dropped": 0, "open": 0}
+    counts = {"done": 0, "moved": 0, "dropped": 0, "open": 0}
     planned = 0
-    reasons: list[CommitmentReason] = []
+    reasons: list[Reason] = []
     unfinished_by_weekday: dict[int, int] = {}
 
     for day in _week_days(week_start):
@@ -186,28 +173,28 @@ async def _week_evidence(
             disposition = item.disposition
             if bucket in ("moved", "dropped") and disposition is not None and disposition.reason:
                 try:
-                    reasons.append(CommitmentReason(disposition.reason))
+                    reasons.append(Reason(disposition.reason))
                 except ValueError:
                     logger.debug("Unknown stored reason %r", disposition.reason)
-            if bucket != "kept":
+            if bucket != "done":
                 unfinished_by_weekday[day.weekday()] = (
                     unfinished_by_weekday.get(day.weekday(), 0) + 1
                 )
 
     numbers = WeeklyReviewNumbers(
         planned=planned,
-        kept=counts["kept"],
+        done=counts["done"],
         moved=counts["moved"],
         dropped=counts["dropped"],
         open=counts["open"],
     )
-    return numbers, _pattern(planned, counts["kept"], reasons, unfinished_by_weekday)
+    return numbers, _pattern(planned, counts["done"], reasons, unfinished_by_weekday)
 
 
 def _pattern(
     planned: int,
-    kept: int,
-    reasons: list[CommitmentReason],
+    done: int,
+    reasons: list[Reason],
     unfinished_by_weekday: Mapping[int, int],
 ) -> WeeklyReviewPattern:
     """The single pattern, with its occurrence count, or a truthful fallback."""
@@ -218,7 +205,7 @@ def _pattern(
         )
 
     if len(reasons) >= PATTERN_MINIMUM:
-        tallies: dict[CommitmentReason, int] = {}
+        tallies: dict[Reason, int] = {}
         for reason in reasons:
             tallies[reason] = tallies.get(reason, 0) + 1
         dominant, count = max(tallies.items(), key=lambda pair: pair[1])
@@ -246,7 +233,7 @@ def _pattern(
             )
 
     return WeeklyReviewPattern(
-        statement=f"You kept {kept} of the {planned} items the week asked of you.",
+        statement=f"You completed {done} of the {planned} items the week asked of you.",
         sample_size=planned,
     )
 
@@ -272,7 +259,7 @@ async def _create_review(db: AsyncSession, user_id: str, week_start: date) -> Co
         step=REVIEW_FIRST_STEP,
         numbers={
             "planned": numbers.planned,
-            "kept": numbers.kept,
+            "done": numbers.done,
             "moved": numbers.moved,
             "dropped": numbers.dropped,
             "open": numbers.open,
@@ -291,7 +278,8 @@ def _numbers_from_row(row: CoachWeeklyReview) -> WeeklyReviewNumbers | None:
         return None
     return WeeklyReviewNumbers(
         planned=int(row.numbers.get("planned", 0)),
-        kept=int(row.numbers.get("kept", 0)),
+        # Pre-rename drafts stored the done count under "kept"; read it once.
+        done=int(row.numbers.get("done", row.numbers.get("kept", 0))),
         moved=int(row.numbers.get("moved", 0)),
         dropped=int(row.numbers.get("dropped", 0)),
         open=int(row.numbers.get("open", 0)),
@@ -319,21 +307,6 @@ def _behaviour_from_row(row: CoachWeeklyReview) -> WeeklyReviewBehaviour | None:
     )
 
 
-async def _commitment_from_row(
-    db: AsyncSession, user_id: str, row: CoachWeeklyReview
-) -> WeeklyReviewCommitment | None:
-    if row.commitment_id is None:
-        return None
-    commitment = await commitments_service.get_commitment(db, user_id, row.commitment_id)
-    if commitment is None:
-        return None
-    return WeeklyReviewCommitment(
-        id=commitment.id,
-        what=commitment.what,
-        check_back_at=commitment.check_back_at,
-    )
-
-
 async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> WeeklyReviewDraft:
     return WeeklyReviewDraft(
         id=row.id,
@@ -344,7 +317,6 @@ async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> W
         pattern=_pattern_from_row(row),
         change=row.change,
         behaviour=_behaviour_from_row(row),
-        commitment=await _commitment_from_row(db, user_id, row),
         as_of=datetime.now(UTC),
     )
 
@@ -377,19 +349,6 @@ def _required(answer: Mapping[str, object], key: str) -> str:
     if not text:
         raise ValueError(f"Step 4 needs '{key}'.")
     return text
-
-
-def _confidence(answer: Mapping[str, object]) -> int | None:
-    value = answer.get("confidence")
-    if value is None:
-        return None
-    try:
-        confidence = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("confidence must be a whole number from 1 to 5.") from exc
-    if not 1 <= confidence <= 5:
-        raise ValueError("confidence must be between 1 and 5.")
-    return confidence
 
 
 async def _load_contract(
@@ -471,63 +430,17 @@ async def _ensure_series(
     return series
 
 
-async def _ensure_commitment(
-    db: AsyncSession,
-    user_id: str,
-    row: CoachWeeklyReview,
-    *,
-    text: str,
-    series_id: str,
-    due_at: date,
-    check_back_at: date,
-    confidence: int | None,
-) -> Commitment:
-    """Exactly one promise per review, updated in place on a re-answer.
-
-    An already-resolved promise is left alone: a retry of step four is a
-    correction of that review, not a new commitment.
-    """
-    if row.commitment_id is not None:
-        existing = await commitments_service.get_commitment(db, user_id, row.commitment_id)
-        if existing is not None:
-            if existing.status == "open":
-                existing.what = text
-                existing.origin = "slot"
-                existing.ref_type = "series"
-                existing.ref_id = series_id
-                existing.due_at = due_at
-                existing.check_back_at = check_back_at
-                existing.confidence = confidence
-                await db.flush()
-                write_effect(EffectResource.coaching)
-            return existing
-
-    return await commitments_service.create_commitment(
-        db,
-        user_id,
-        what=text,
-        origin="slot",
-        ref_type="series",
-        ref_id=series_id,
-        due_at=due_at,
-        check_back_at=check_back_at,
-        confidence=confidence,
-        today=await user_today(db, user_id),
-    )
-
-
 async def _apply_behaviour(
     db: AsyncSession,
     user_id: str,
     row: CoachWeeklyReview,
     answer: Mapping[str, object],
 ) -> None:
-    """Step four: one series, one contract, one commitment — all idempotent."""
+    """Step four: one series and one contract — both idempotent."""
     text = _required(answer, "text")
     anchor = _required(answer, "anchor")
     bad_day_minimum = _required(answer, "bad_day_minimum")
     if_then = _required(answer, "if_then")
-    confidence = _confidence(answer)
 
     behaviour_start = row.week_start + timedelta(days=7)
     behaviour_end = row.week_start + timedelta(days=13)
@@ -543,17 +456,6 @@ async def _apply_behaviour(
         start_date=behaviour_start,
         end_date=behaviour_end,
     )
-    commitment = await _ensure_commitment(
-        db,
-        user_id,
-        row,
-        text=text,
-        series_id=series.id,
-        due_at=behaviour_end,
-        check_back_at=behaviour_end + timedelta(days=1),
-        confidence=confidence,
-    )
-
     if contract is None:
         contract = CoachBehaviourContract(
             user_id=user_id,
@@ -563,7 +465,6 @@ async def _apply_behaviour(
             bad_day_minimum=bad_day_minimum,
             if_then=if_then,
             series_id=series.id,
-            commitment_id=commitment.id,
         )
         db.add(contract)
     else:
@@ -572,7 +473,6 @@ async def _apply_behaviour(
         contract.bad_day_minimum = bad_day_minimum
         contract.if_then = if_then
         contract.series_id = series.id
-        contract.commitment_id = commitment.id
     await db.flush()
     write_effect(EffectResource.coaching)
 
@@ -583,7 +483,6 @@ async def _apply_behaviour(
         "if_then": if_then,
         "series_id": series.id,
     }
-    row.commitment_id = commitment.id
     await db.flush()
 
 
@@ -593,7 +492,7 @@ async def _ensure_numbers(db: AsyncSession, user_id: str, row: CoachWeeklyReview
     numbers, _ = await _week_evidence(db, user_id, row.week_start)
     row.numbers = {
         "planned": numbers.planned,
-        "kept": numbers.kept,
+        "done": numbers.done,
         "moved": numbers.moved,
         "dropped": numbers.dropped,
         "open": numbers.open,
@@ -669,7 +568,6 @@ __all__ = [
     "BEHAVIOUR_START_TIME",
     "BEHAVIOUR_WEEKDAY",
     "WeeklyReviewBehaviour",
-    "WeeklyReviewCommitment",
     "WeeklyReviewDraft",
     "WeeklyReviewNumbers",
     "WeeklyReviewPattern",

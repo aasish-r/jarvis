@@ -105,7 +105,7 @@ async def test_fewer_than_three_finished_blocks_is_silent(db, sample_user):
     assert await first_observation(db, sample_user.id, today=TODAY) is None
 
 
-async def test_all_kept_week_is_not_a_first_observation(db, sample_user):
+async def test_an_unfinished_week_is_not_a_first_observation(db, sample_user):
     db.add_all([_block(sample_user.id, days_ago=day, hour=10) for day in (1, 2, 3)])
     await db.flush()
 

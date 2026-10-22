@@ -9,7 +9,6 @@ class WeeklySummaryResponse(BaseModel):
     narrative: str
     patterns: list[dict]
     wins: list[str] | None
-    promises: list[dict]
     reflection_question: str
     push_level_used: int
     generated_at: datetime

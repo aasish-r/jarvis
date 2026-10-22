@@ -1,4 +1,4 @@
-"""The commitment status and reason vocabulary — the single source of reasons.
+"""The coaching reason vocabulary — the single source of reasons.
 
 The eight reasons are the closed set from design record §5.11: a reason is not a
 label, it selects the intervention. The planner already ships a five-value
@@ -30,16 +30,7 @@ from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.service import may_read
 
 
-class CommitmentStatus(enum.StrEnum):
-    """The lifecycle of one commitment. ``open`` is the only non-terminal state."""
-
-    open = "open"
-    kept = "kept"
-    moved = "moved"
-    dropped = "dropped"
-
-
-class CommitmentReason(enum.StrEnum):
+class Reason(enum.StrEnum):
     """The closed eight-reason taxonomy (design record §5.11)."""
 
     no_cue = "no-cue"
@@ -52,26 +43,21 @@ class CommitmentReason(enum.StrEnum):
     replaced = "replaced"
 
 
-# Canonical export name for the taxonomy used by reads and future surfaces;
-# ``CommitmentReason`` is #176's name for the same closed set.
-Reason = CommitmentReason
-
 # Declaration order is the deterministic tie-break for equal-count reasons.
-REASONS: tuple[str, ...] = tuple(reason.value for reason in CommitmentReason)
-COMMITMENT_REASONS: tuple[str, ...] = REASONS
+REASONS: tuple[str, ...] = tuple(reason.value for reason in Reason)
 
 # The five values ``SessionFeedbackForm`` already collects
 # (``SessionMissedReason``), translated at the boundary. Stored rows are never
 # rewritten.
-LEGACY_MISSED_REASON_MAP: Mapping[str, CommitmentReason] = {
-    "tired": CommitmentReason.capacity,
-    "interrupted": CommitmentReason.context_changed,
-    "avoiding": CommitmentReason.avoidance,
-    "unclear_what_to_do": CommitmentReason.unclear,
+LEGACY_MISSED_REASON_MAP: Mapping[str, Reason] = {
+    "tired": Reason.capacity,
+    "interrupted": Reason.context_changed,
+    "avoiding": Reason.avoidance,
+    "unclear_what_to_do": Reason.unclear,
     # Decided on issue #178: legacy rows never captured a replacement, so the
     # honest value is "stopped mattering"; a named replacement is the
-    # disposition path that resolves ``replaced`` (#176 ``replaced_by``).
-    "chose_something_else": CommitmentReason.no_longer_matters,
+    # disposition path that resolves ``replaced``.
+    "chose_something_else": Reason.no_longer_matters,
 }
 
 # Occurrence-count sample for the mix; no calendar window (Ruling 3).
@@ -81,67 +67,45 @@ MISSED_REASON_MINIMUM = 5
 # Mirrors the old 0.6 done-rate floor: a mix only speaks for a clear majority.
 MISSED_REASON_DOMINANCE = 0.6
 
-_REASON_ORDER: Mapping[CommitmentReason, int] = {
-    reason: index for index, reason in enumerate(CommitmentReason)
-}
+_REASON_ORDER: Mapping[Reason, int] = {reason: index for index, reason in enumerate(Reason)}
 
 
-def commitment_reason_from_legacy(value: str | None) -> CommitmentReason | None:
+def reason_from_legacy(value: str | None) -> Reason | None:
     """Translate one legacy session-missed reason; unknown values map to ``None``."""
     if not value:
         return None
     return LEGACY_MISSED_REASON_MAP.get(value)
 
 
-def reason_required_for(status: CommitmentStatus | str) -> bool:
-    """A reason is required whenever the status is not ``kept`` (§5.7)."""
-    return CommitmentStatus(status) is not CommitmentStatus.kept
-
-
-def validate_reason(status: CommitmentStatus | str, reason: CommitmentReason | str | None) -> None:
-    """Reject a resolution whose reason is missing, present, or off-taxonomy."""
-    status_value = CommitmentStatus(status)
-    if reason is None:
-        if reason_required_for(status_value):
-            raise ValueError(f"A reason is required when a commitment is {status_value.value}.")
-        return
-    try:
-        CommitmentReason(reason)
-    except ValueError as exc:
-        raise ValueError(f"Unknown commitment reason: {reason!r}") from exc
-    if status_value is CommitmentStatus.kept:
-        raise ValueError("A kept commitment carries no reason.")
-
-
 # The user-facing meaning of each reason (§5.11 "What it actually means").
-REASON_MEANINGS: Mapping[CommitmentReason, str] = {
-    CommitmentReason.no_cue: "you forgot — the cue was missing",
-    CommitmentReason.capacity: "the week was too heavy",
-    CommitmentReason.too_hard: "the step was too hard",
-    CommitmentReason.unclear: "you didn't know where to start",
-    CommitmentReason.avoidance: "you didn't want to face it",
-    CommitmentReason.no_longer_matters: "it stopped mattering",
-    CommitmentReason.context_changed: "your context changed",
-    CommitmentReason.replaced: "something else took its place",
+REASON_MEANINGS: Mapping[Reason, str] = {
+    Reason.no_cue: "you forgot — the cue was missing",
+    Reason.capacity: "the week was too heavy",
+    Reason.too_hard: "the step was too hard",
+    Reason.unclear: "you didn't know where to start",
+    Reason.avoidance: "you didn't want to face it",
+    Reason.no_longer_matters: "it stopped mattering",
+    Reason.context_changed: "your context changed",
+    Reason.replaced: "something else took its place",
 }
 
 # The reason selects the intervention (§5.11 "What the coach does"), asked as one
 # question because the coach's opener is one question per turn (§12 I10).
-REASON_QUESTIONS: Mapping[CommitmentReason, str] = {
-    CommitmentReason.no_cue: "Want to add or move the cue so it actually comes up?",
-    CommitmentReason.capacity: "Want to shrink next week or take a capacity week?",
-    CommitmentReason.too_hard: "Want to make the step permanently smaller?",
-    CommitmentReason.unclear: "Want to spell out the first two minutes?",
-    CommitmentReason.avoidance: "What makes it feel heavy?",
-    CommitmentReason.no_longer_matters: "Want to drop it and name what takes its place?",
-    CommitmentReason.context_changed: "Want to rebuild the cue for how your days look now?",
-    CommitmentReason.replaced: "Want to record what replaced it?",
+REASON_QUESTIONS: Mapping[Reason, str] = {
+    Reason.no_cue: "Want to add or move the cue so it actually comes up?",
+    Reason.capacity: "Want to shrink next week or take a capacity week?",
+    Reason.too_hard: "Want to make the step permanently smaller?",
+    Reason.unclear: "Want to spell out the first two minutes?",
+    Reason.avoidance: "What makes it feel heavy?",
+    Reason.no_longer_matters: "Want to drop it and name what takes its place?",
+    Reason.context_changed: "Want to rebuild the cue for how your days look now?",
+    Reason.replaced: "Want to record what replaced it?",
 }
 
 
 def _dominant_reason(
-    reasons: list[CommitmentReason],
-) -> tuple[CommitmentReason, int] | None:
+    reasons: list[Reason],
+) -> tuple[Reason, int] | None:
     """The most common reason, ties broken by declaration order, or ``None``."""
     if not reasons:
         return None
@@ -171,9 +135,7 @@ async def read_missed_reason_mix(ctx: CoachContext) -> list[Signal]:
         .limit(MISSED_REASON_SAMPLE_SIZE)
     )
     sample = [row[0] for row in result.all()]
-    mapped = [
-        reason for value in sample if (reason := commitment_reason_from_legacy(value)) is not None
-    ]
+    mapped = [reason for value in sample if (reason := reason_from_legacy(value)) is not None]
     if len(mapped) < MISSED_REASON_MINIMUM:
         return []
 
@@ -199,7 +161,6 @@ async def read_missed_reason_mix(ctx: CoachContext) -> list[Signal]:
 
 
 __all__ = [
-    "COMMITMENT_REASONS",
     "LEGACY_MISSED_REASON_MAP",
     "MISSED_REASON_DOMINANCE",
     "MISSED_REASON_MINIMUM",
@@ -207,11 +168,7 @@ __all__ = [
     "REASONS",
     "REASON_MEANINGS",
     "REASON_QUESTIONS",
-    "CommitmentReason",
-    "CommitmentStatus",
     "Reason",
-    "commitment_reason_from_legacy",
     "read_missed_reason_mix",
-    "reason_required_for",
-    "validate_reason",
+    "reason_from_legacy",
 ]

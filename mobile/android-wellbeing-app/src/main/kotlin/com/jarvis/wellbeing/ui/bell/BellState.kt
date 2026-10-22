@@ -8,7 +8,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.jarvis.wellbeing.data.coaching.CoachingActionSource
 import com.jarvis.wellbeing.data.coaching.CoachingCheckBack
-import com.jarvis.wellbeing.data.coaching.CommitmentReason
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionRequest
 import com.jarvis.wellbeing.data.coaching.DispositionRefType
@@ -160,7 +160,7 @@ class BellState(
     suspend fun dispose(
         suggestion: PendingSuggestion,
         outcome: DispositionOutcome,
-        reason: CommitmentReason? = null,
+        reason: DispositionReason? = null,
         note: String? = null,
     ): Result<DispositionResult>? {
         val checkBack = CoachingCheckBack.from(suggestion) ?: return null
@@ -171,14 +171,14 @@ class BellState(
         return try {
             val result = source.dispose(
                 DispositionRequest.forItem(
-                    refType = DispositionRefType.Commitment,
-                    refId = checkBack.commitmentId,
+                    refType = DispositionRefType.Task,
+                    refId = checkBack.taskId,
                     outcome = outcome,
                     reason = reason,
                     note = note,
                 ),
             )
-            // The server ACKed: the commitment this card asked about is resolved,
+            // The server ACKed: the task this card asked about is resolved,
             // so the card leaves now rather than after a second round-trip.
             suggestions = suggestions.filterNot { it.id == suggestion.id }
             Result.success(result)

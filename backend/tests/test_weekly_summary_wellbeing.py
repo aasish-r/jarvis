@@ -84,7 +84,6 @@ async def test_attach_wellbeing_sets_attribute(db, sample_user):
         narrative="x",
         patterns=[],
         wins=None,
-        promises=[],
         reflection_question="q",
         push_level_used=3,
     )
@@ -106,7 +105,6 @@ async def test_response_serializes_wellbeing_week_when_present(db, sample_user):
         narrative="x",
         patterns=[],
         wins=None,
-        promises=[],
         reflection_question="q",
         push_level_used=3,
     )

@@ -1,29 +1,29 @@
-"""Deterministic mining of promises from journal entries (#181, Ruling 9).
+"""Deterministic mining of journalled intentions into task candidates (#181).
 
-The journal is a first-class capture source: it is where a commitment often
+The journal is a first-class capture source: it is where an intention often
 appears before the calendar or the conversation knows about it. It is also the
-only source that needs a filter, because most journal sentences are not promises.
-A sentence is classified three ways, deterministically — no LLM here:
+only source that needs a filter, because most journal sentences are not
+intentions. A sentence is classified three ways, deterministically — no LLM
+here:
 
-- **explicit commitment** — a first-person future claim ("I'll run Tuesday").
-  It becomes a ``Commitment(origin="journal")`` with the entry id, the quoted
-  sentence and the entry date as provenance, so the coach can later say "you
-  wrote on Tuesday…" instead of "you promised".
+- **explicit intention** — a first-person future claim ("I'll run Tuesday").
 - **ambiguous intention** — a hedge ("I should", "I want to", "maybe I'll",
-  "I've been meaning to"). It becomes one bell candidate ("did you mean that as a
-  promise?"); approving it creates the commitment. A hedge must never be stored
-  as a promise: that is how reading the journal becomes grading it.
+  "I've been meaning to").
 - **reflection** — everything else. Reflection is valuable, but it is a signal
-  for the coach, never a promise.
+  for the coach, never a task.
 
-At most one commitment and one candidate come out of a single entry, and an
-unchanged entry is never mined twice. The marker in ``mining_models`` stores the
-content hash the last pass saw; editing the text re-mines only that entry.
+Both kinds of intention produce **at most one** ``coaching_candidate``
+Suggestion per entry, and nothing is created silently: the user approves the
+candidate before a task exists. An explicit intention outranks an earlier hedge
+in the same entry.
+
+An unchanged entry is never mined twice. The marker in ``mining_models`` stores
+the content hash the last pass saw; editing the text re-mines only that entry.
 
 The batch function is the scheduler seam. It lives here rather than in
 ``journal/`` so the journal domain keeps its one-way edge: nothing in
-``journal/`` imports coaching. The journal write path stays untouched, so saving
-an entry costs nothing extra and mining cannot block or fail a save.
+``journal/`` imports suggestions. The journal write path stays untouched, so
+saving an entry costs nothing extra and mining cannot block or fail a save.
 """
 
 from __future__ import annotations
@@ -32,18 +32,16 @@ import hashlib
 import logging
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.commitment_text import commitment_sentence, parse_due_at, split_sentences
+from app.ai.journal_intent_text import intent_sentence, parse_due_date, split_sentences
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
-from app.domains.coaching import commitments as commitments_service
-from app.domains.coaching.models import Commitment
 from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.service import may_read
 from app.domains.suggestions import coaching as coaching_suggestions
@@ -62,6 +60,11 @@ _AMBIGUOUS_INTENTION = re.compile(
 _HEDGE_PREFIX = re.compile(
     r"^(?:i should(?: probably)?|i want to|maybe i['’]ll|maybe i will"
     r"|i['’]ve been meaning to|i have been meaning to)\s+",
+    re.IGNORECASE,
+)
+_FUTURE_PREFIX = re.compile(
+    r"^(?:i['’]ll|i will|i['’]m going to|i am going to|i plan to"
+    r"|i['’]m planning to|i intend to|i promise)\s+",
     re.IGNORECASE,
 )
 
@@ -85,14 +88,15 @@ def ambiguous_sentence(text: str) -> str | None:
     return None
 
 
-def normalise_intention(sentence: str) -> str:
-    """Turn the hedge into the promise at its centre, in the user's own words.
+def normalise_intent(sentence: str) -> str:
+    """Turn the framing into the task at its centre, in the user's own words.
 
-    "I should probably get back into running" → "get back into running". The
-    original sentence is kept separately as the quote, so the bell can show what
-    the user actually wrote and the commitment can be readable on approval.
+    "I should probably get back into running" → "get back into running";
+    "I'll run Tuesday" → "run Tuesday". The original sentence is kept separately
+    as the quote, so the bell can show what the user actually wrote.
     """
-    remainder = _HEDGE_PREFIX.sub("", sentence.strip(), count=1).strip(" .")
+    remainder = _HEDGE_PREFIX.sub("", sentence.strip(), count=1)
+    remainder = _FUTURE_PREFIX.sub("", remainder.strip(), count=1).strip(" .")
     return remainder or sentence.strip()
 
 
@@ -100,21 +104,20 @@ def normalise_intention(sentence: str) -> str:
 class JournalMining:
     """What one mining pass found, and whether it recorded the entry as mined.
 
-    ``kind`` is one of ``commitment``, ``candidate``, ``reflection`` (processed,
-    nothing to track), ``unchanged`` (marker already matched) or ``deferred``
-    (a candidate was needed but the bell was full — retried next pass).
+    ``kind`` is one of ``candidate``, ``reflection`` (processed, nothing to
+    offer), ``unchanged`` (marker already matched) or ``deferred`` (a candidate
+    was wanted but the bell was full — retried next pass).
     """
 
     source_id: str
     kind: str
     quote: str | None = None
-    commitment: Commitment | None = None
     candidate: Any | None = None
 
     @property
     def processed(self) -> bool:
         """True when the pass recorded a marker for this content version."""
-        return self.kind in ("commitment", "candidate", "reflection")
+        return self.kind in ("candidate", "reflection")
 
 
 async def _marker(db: AsyncSession, user_id: str, input_source_id: str) -> JournalMineMarker | None:
@@ -122,25 +125,6 @@ async def _marker(db: AsyncSession, user_id: str, input_source_id: str) -> Journ
         select(JournalMineMarker).where(
             JournalMineMarker.user_id == user_id,
             JournalMineMarker.input_source_id == input_source_id,
-        )
-    )
-    return result.scalars().first()
-
-
-async def _journal_commitment(
-    db: AsyncSession, user_id: str, input_source_id: str, quote: str
-) -> Commitment | None:
-    """The promise for this exact sentence of this exact entry, if already stored.
-
-    The legacy extractor and an earlier mining pass can both have seen the same
-    sentence. Dedupe is ``(source_id, source_quote)``, not just the marker, so a
-    marker deleted or introduced later still cannot double-create the promise.
-    """
-    result = await db.execute(
-        select(Commitment).where(
-            Commitment.user_id == user_id,
-            Commitment.source_id == input_source_id,
-            Commitment.source_quote == quote,
         )
     )
     return result.scalars().first()
@@ -161,7 +145,9 @@ async def mine_entry(
     """Mine one journal entry once per content version.
 
     Deterministic by design: the same text always yields the same classification.
-    The caller owns the transaction; ``mine_pending_journals`` commits per entry.
+    Nothing is stored as a task; the best outcome is one candidate the user can
+    approve. The caller owns the transaction; ``mine_pending_journals`` commits
+    per entry.
     """
     if entry.user_id != user_id:
         raise ValueError("Journal entry belongs to another user.")
@@ -178,38 +164,16 @@ async def mine_entry(
         await _record_marker(db, user_id, entry.id, marker, digest)
         return JournalMining(source_id=entry.id, kind="reflection")
 
-    sentence = commitment_sentence(entry.content)
-    if sentence is not None:
-        commitment = await _journal_commitment(db, user_id, entry.id, sentence)
-        if commitment is None:
-            due_at = parse_due_at(sentence, entry.date)
-            commitment = await commitments_service.create_commitment(
-                db,
-                user_id,
-                what=sentence,
-                origin="journal",
-                source_id=entry.id,
-                source_quote=sentence,
-                source_date=entry.date,
-                due_at=due_at,
-                check_back_at=(due_at + timedelta(days=1))
-                if due_at is not None
-                else entry.date + timedelta(days=1),
-                today=on,
-            )
-        await _record_marker(db, user_id, entry.id, marker, digest)
-        return JournalMining(
-            source_id=entry.id, kind="commitment", quote=sentence, commitment=commitment
-        )
-
-    intention = ambiguous_sentence(entry.content)
+    # An explicit intention outranks an earlier hedge: one candidate per entry.
+    intention = intent_sentence(entry.content) or ambiguous_sentence(entry.content)
     if intention is not None:
         candidate = await coaching_suggestions.create_coaching_candidate(
             db,
             user_id,
             input_source_id=entry.id,
             quote=intention,
-            what=normalise_intention(intention),
+            what=normalise_intent(intention),
+            due_at=parse_due_date(intention, entry.date),
             source_date=entry.date,
             today=on,
         )
@@ -306,7 +270,7 @@ async def mine_pending_journals(db: AsyncSession, *, today: date | None = None) 
     processed (unchanged, consent-off and deferred entries are not counted).
 
     Consent is enforced here, once per user: switching the journal family off
-    stops new promises and candidates while keeping everything already stored.
+    stops new candidates while keeping everything already stored.
     """
     result = await db.execute(
         select(InputSource)

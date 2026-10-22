@@ -27,9 +27,9 @@ const STEP_TITLES = [
 
 /**
  * The weekly review (#188): four steps — numbers, one pattern with its sample
- * size, one change, and next week's behaviour with its if–then and one
- * commitment. The server owns the draft and the step; this surface answers one
- * step at a time and can be left and resumed.
+ * size, one change, and next week's behaviour with its if–then. The server owns
+ * the draft and the step; this surface answers one step at a time and can be
+ * left and resumed.
  *
  * There is no milestone rung and no fifth WOOP turn.
  */
@@ -308,11 +308,6 @@ function StepDone({ draft }: { draft: WeeklyReviewDraft }) {
             On a bad day: {draft.behaviour.bad_day_minimum}
           </Text>
         </div>
-      ) : null}
-      {draft.commitment ? (
-        <Text as="p" variant="body">
-          Promise: {draft.commitment.what}
-        </Text>
       ) : null}
       <Text as="p" variant="dim">
         The coach will ask about this next week.

@@ -9,7 +9,7 @@ of the entry text was already mined.
 The rule is "never mine an unchanged entry": if the stored hash matches the
 current content the pass is a no-op; editing the entry changes the hash, so the
 next pass re-mines only that entry. One row per entry is enough because mining
-takes at most one promise and one candidate from one entry.
+takes at most one task candidate from one entry.
 """
 
 from __future__ import annotations
