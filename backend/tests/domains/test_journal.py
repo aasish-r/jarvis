@@ -181,11 +181,11 @@ async def test_extract_creates_suggestions(client, auth_headers):
     assert len(suggestions.json()) == 2
 
 
-async def test_reextract_high_confidence_task_reconciles_source_record(client, auth_headers, db):
-    """A re-extracted high-confidence task already materialized is skipped, not recreated."""
+async def test_rebuild_recreates_a_high_confidence_record_once(client, auth_headers, db):
+    """A manual rebuild clears and re-extracts: one task, never a duplicate."""
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
     from app.domains.tasks.models import Task
 
@@ -211,42 +211,26 @@ async def test_reextract_high_confidence_task_reconciles_source_record(client, a
     user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
     tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
     assert [task.title for task in tasks] == ["Call amma"]
-    original_id = tasks[0].id
 
-    # Delta flow: append a segment so the second run has targets. The engine
-    # returns the same task, which the judge now recognises as the existing
-    # task record — so it is skipped and the row is neither deleted nor recreated.
+    # A manual rebuild is a deterministic replay of the whole entry: the derived
+    # row is cleared and re-materialized once. (Identity is not preserved for
+    # rows that came straight from extraction rather than an approved proposal.)
     await client.put(
         "/api/journal/2026-05-02",
         headers=auth_headers,
         json={"text": "Need to call amma.\n\n---\nStill need to call amma."},
     )
-    with (
-        patch(
-            "app.ai.extraction.ExtractionEngine.run",
-            AsyncMock(return_value=extraction),
-        ),
-        patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
-                return_value=[
-                    JudgeDecision(
-                        new_index=0,
-                        match_id=None,
-                        matched_record={"kind": "task", "id": original_id},
-                    )
-                ]
-            ),
-        ),
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extraction),
     ):
         second_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
 
     assert first_response.status_code == 200
     assert second_response.status_code == 200
-    assert second_response.json()["suggestion_count"] == 0
     assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
     tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
-    assert [(task.id, task.title) for task in tasks] == [(original_id, "Call amma")]
+    assert [(task.title, task.priority) for task in tasks] == [("Call amma", 3)]
 
 
 async def test_reextract_journal_weight_preserves_manual_same_day_record(client, auth_headers, db):
@@ -1411,7 +1395,7 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
 # ---- Delta extraction (#213) ----
 
 
-async def test_reextract_with_unchanged_content_is_a_noop(client, auth_headers):
+async def test_automatic_reextract_with_unchanged_content_is_a_noop(client, auth_headers, db):
     """Unchanged content yields no targets, so no LLM call happens at all."""
     await client.put(
         "/api/journal/2026-05-30",
@@ -1426,11 +1410,20 @@ async def test_reextract_with_unchanged_content_is_a_noop(client, auth_headers):
     assert first.status_code == 200
     assert first_mock.call_count == 1  # triage only
 
-    with patch("app.ai.llm.acompletion") as second_mock:
-        second = await client.post("/api/journal/2026-05-30/extract", headers=auth_headers)
+    # The automatic path is what skips unchanged content; the endpoint below is
+    # a deliberate full rebuild, so pin the delta seam directly.
+    from sqlalchemy import select
 
-    assert second.status_code == 200
-    assert second.json()["suggestion_count"] == 0
+    from app.core.models import User
+    from app.domains.journal.service import get_entry, trigger_extraction
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    entry = await get_entry(db, user_id, date(2026, 5, 30))
+    assert entry is not None
+    with patch("app.ai.llm.acompletion") as second_mock:
+        count = await trigger_extraction(db, user_id, entry)
+
+    assert count == 0
     assert second_mock.call_count == 0
     assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
 
@@ -1525,6 +1518,12 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
         headers=auth_headers,
         json={"text": "Need to call amma.\n\n---\nCalled amma - will call again."},
     )
+    # The automatic (delta) path is what must recognise the record; the manual
+    # endpoint is a rebuild that clears and replays, so it is not the seam here.
+    from app.domains.journal.service import get_entry, trigger_extraction
+
+    entry = await get_entry(db, user_id, date(2026, 6, 3))
+    assert entry is not None
     with (
         patch(
             "app.ai.extraction.ExtractionEngine.run",
@@ -1543,10 +1542,10 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
             ),
         ),
     ):
-        res = await client.post("/api/journal/2026-06-03/extract", headers=auth_headers)
+        count = await trigger_extraction(db, user_id, entry)
+        await db.commit()
 
-    assert res.status_code == 200
-    assert res.json()["suggestion_count"] == 0
+    assert count == 0
     assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
     tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
     assert [(task.id, task.title) for task in tasks] == [(task_id, "Call amma")]
@@ -2163,3 +2162,223 @@ async def test_concurrent_upserts_converge_to_one_entry(db, sample_user):
         )
 
     assert count == 1
+
+
+async def test_rebuild_preserves_an_approved_task(client, auth_headers, db):
+    """AC-4: an approved proposal survives a manual rebuild, exactly once."""
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.core.models import User
+    from app.domains.tasks.models import Task
+
+    await client.put(
+        "/api/journal/2026-07-01",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+    item = ExtractedItem(
+        type="task",
+        body_text="Call amma",
+        parsed_data={"title": "Call amma"},
+        confidence=0.30,
+    )
+    extraction = FullExtractionResult(items=[item])
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extraction),
+    ):
+        await client.post("/api/journal/2026-07-01/extract", headers=auth_headers)
+
+    suggestions = (await client.get("/api/suggestions", headers=auth_headers)).json()
+    assert len(suggestions) == 1
+    approved = await client.post(
+        f"/api/suggestions/{suggestions[0]['id']}/approve", headers=auth_headers
+    )
+    assert approved.status_code == 200
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert [task.title for task in tasks] == ["Call amma"]
+
+    # The rebuild replays the stored parsed_data instead of re-judging the item,
+    # so the cleared task comes back once and never doubles.
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=extraction),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(return_value=[]),
+        ),
+    ):
+        rebuilt = await client.post("/api/journal/2026-07-01/extract", headers=auth_headers)
+
+    assert rebuilt.status_code == 200
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert [task.title for task in tasks] == ["Call amma"]
+
+
+async def test_rebuild_keeps_a_dismissed_proposal_gone(client, auth_headers, db):
+    """A dismissed proposal neither replays nor resurrects on a rebuild."""
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.core.models import User
+    from app.domains.tasks.models import Task
+
+    await client.put(
+        "/api/journal/2026-07-02",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+    item = ExtractedItem(
+        type="task",
+        body_text="Call amma",
+        parsed_data={"title": "Call amma"},
+        confidence=0.30,
+    )
+    extraction = FullExtractionResult(items=[item])
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=extraction),
+    ):
+        await client.post("/api/journal/2026-07-02/extract", headers=auth_headers)
+
+    suggestions = (await client.get("/api/suggestions", headers=auth_headers)).json()
+    assert len(suggestions) == 1
+    dismissed_id = suggestions[0]["id"]
+    response = await client.post(f"/api/suggestions/{dismissed_id}/dismiss", headers=auth_headers)
+    assert response.status_code == 200
+
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=extraction),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(new_index=0, match_id=dismissed_id, merge_preferred=None)
+                ]
+            ),
+        ),
+    ):
+        rebuilt = await client.post("/api/journal/2026-07-02/extract", headers=auth_headers)
+
+    assert rebuilt.status_code == 200
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
+    assert tasks == []
+
+
+async def test_rebuild_drops_the_row_of_a_deleted_paragraph(client, auth_headers, db):
+    """A paragraph the user deleted takes its derived row with it on rebuild."""
+    from sqlalchemy import func, select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.core.models import User
+    from app.domains.fitness.weight_models import WeightLog
+
+    await client.put(
+        "/api/journal/2026-07-03",
+        headers=auth_headers,
+        json={"text": "Weighed in at 75kg this morning."},
+    )
+    item = ExtractedItem(
+        type="weight",
+        body_text="Weighed in at 75kg",
+        parsed_data={"weight_kg": 75},
+        confidence=0.30,
+    )
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=FullExtractionResult(items=[item])),
+    ):
+        await client.post("/api/journal/2026-07-03/extract", headers=auth_headers)
+
+    suggestions = (await client.get("/api/suggestions", headers=auth_headers)).json()
+    assert len(suggestions) == 1
+    await client.post(f"/api/suggestions/{suggestions[0]['id']}/approve", headers=auth_headers)
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    count = await db.scalar(
+        select(func.count()).select_from(WeightLog).where(WeightLog.user_id == user_id)
+    )
+    assert count == 1
+
+    await client.put(
+        "/api/journal/2026-07-03",
+        headers=auth_headers,
+        json={"text": "Just a quiet day."},
+    )
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=FullExtractionResult(items=[])),
+    ):
+        rebuilt = await client.post("/api/journal/2026-07-03/extract", headers=auth_headers)
+
+    assert rebuilt.status_code == 200
+    count = await db.scalar(
+        select(func.count()).select_from(WeightLog).where(WeightLog.user_id == user_id)
+    )
+    assert count == 0
+
+
+async def test_rebuild_declares_effects_for_cleared_and_recreated_resources(
+    client, auth_headers, db
+):
+    """The rebuild tells every surface that its cleared rows were rebuilt."""
+    from datetime import date as Date
+
+    from sqlalchemy import select
+
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.core.effects import begin_effects, drain_effects
+    from app.core.models import InputSource, User
+    from app.domains.journal.service import get_entry, rebuild_extraction
+    from app.domains.suggestions.models import Suggestion
+
+    await client.put(
+        "/api/journal/2026-07-04",
+        headers=auth_headers,
+        json={"text": "Need to call amma."},
+    )
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    entry = await get_entry(db, user_id, Date(2026, 7, 4))
+    assert entry is not None
+    db.add(
+        Suggestion(
+            user_id=user_id,
+            input_source_id=entry.id,
+            type="task",
+            body_text="Call amma",
+            parsed_data={"title": "Call amma"},
+            confidence=0.30,
+            status="approved",
+        )
+    )
+    await db.flush()
+
+    item = ExtractedItem(
+        type="task",
+        body_text="Call amma",
+        parsed_data={"title": "Call amma"},
+        confidence=0.30,
+    )
+    begin_effects()
+    with patch(
+        "app.ai.extraction.ExtractionEngine.run",
+        AsyncMock(return_value=FullExtractionResult(items=[item])),
+    ):
+        await rebuild_extraction(db, user_id, entry)
+    effects = drain_effects()
+    await db.commit()
+
+    assert "journal" in effects
+    assert "tasks" in effects
+    assert (
+        await db.scalar(select(InputSource.extraction_status).where(InputSource.id == entry.id))
+    ) == "extracted"

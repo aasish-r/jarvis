@@ -127,10 +127,10 @@ export function Journal() {
 
   const manualExtractionLabel =
     extractionStatus === "failed" ? "Retry extraction" : "Extract now";
+  // A manual extraction is a full rebuild, so it is safe at any hour of any
+  // day; the button only needs text and something left to rebuild.
   const canManuallyExtract =
-    (!isToday || new Date().getHours() >= 23) &&
-    text.trim().length > 0 &&
-    ["pending", "stale", "failed"].includes(extractionStatus);
+    text.trim().length > 0 && ["pending", "stale", "failed"].includes(extractionStatus);
 
   function setSelectedDate(next: string) {
     const nextParams = new URLSearchParams(searchParams);

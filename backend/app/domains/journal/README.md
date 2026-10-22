@@ -5,7 +5,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 ## Files
 
 - `schemas.py` — `JournalSave`, `JournalSaveResponse`, `JournalEntryResponse`, `ExtractResponse`, `JournalDatesResponse`.
-- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction`, the per-entry `extraction_lock`, and the debounced-scheduling hook on every write.
+- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction` (delta), `rebuild_extraction` (manual full rebuild), the per-entry `extraction_lock`, and the debounced-scheduling hook on every write.
 - `diff.py` — `compute_extraction_targets`, the pure seam that decides which parts of an entry a future extraction run may read.
 - `router.py` — HTTP surface mounted at `/api/journal`.
 - No `models.py` — uses `app.core.models.InputSource` and the legacy AI extraction pipeline.
@@ -18,7 +18,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 - `extraction_status` transitions: `extracted` → `stale` when the text diverges from the snapshot; `extracting` while a run is in flight; `failed` when the engine (or the dedup judge) raises and the run aborts. A cheap single-flight guard returns early when a run is already `extracting`; the debounced scheduler and the per-entry extraction lock below are the real scheduling layer.
 - Extraction is delta-based: `diff.compute_extraction_targets(previously_extracted, current)` decides what a run may read. A pure append yields only the new segment (the `---` separator is split off), an in-place edit yields the changed lines, removals yield nothing, and an empty result means the entry is unchanged — the run is a no-op and makes **no LLM call at all** (an already-`stale` entry is reset to `extracted`).
 - The engine receives the full entry as context but only the target segments as extraction targets, so references like "same as this morning" still resolve without re-extracting old text. `ExtractionEngine.run(..., targets=[...])` renders a `FULL ENTRY (context only)` block plus numbered `### SEGMENT n` targets; without `targets` (the fitness-capture path) the prompt is unchanged.
-- A re-extraction never blanket-deletes derived records. Each new item is deduped against **all** prior outputs of the day: existing suggestions, records already materialized for this journal day (tasks, fitness, weight, nutrition, sleep, mental, events, goal progress, learnings, health) and — for task items — the user's active tasks from any day. The judge returns `match_id` for a suggestion, `matched_record` (`{kind, id}`) for a record or active task, or neither. Duplicates are skipped; an edited measurement (sleep, weight, meal, workout, mood) with a fresher value is replaced in place (the old row is re-fetched, re-checked against the user and this source, then deleted and re-materialized). `_clear_direct_records_for_journal_source` still exists but is no longer called by the automatic path — a later ticket reuses it for a manual rebuild.
+- A re-extraction never blanket-deletes derived records. Each new item is deduped against **all** prior outputs of the day: existing suggestions, records already materialized for this journal day (tasks, fitness, weight, nutrition, sleep, mental, events, goal progress, learnings, health) and — for task items — the user's active tasks from any day. The judge returns `match_id` for a suggestion, `matched_record` (`{kind, id}`) for a record or active task, or neither. Duplicates are skipped; an edited measurement (sleep, weight, meal, workout, mood) with a fresher value is replaced in place (the old row is re-fetched, re-checked against the user and this source, then deleted and re-materialized). The automatic path never clears; only the manual rebuild below calls `_clear_direct_records_for_journal_source`.
 - Items repeated verbatim within one engine response are deduped by `(type, normalized body_text)` before the judge runs.
 - A judge failure is retried up to three attempts total; if all fail the entry is marked `failed` and the error re-raised with **nothing created** (there is no dismiss-and-recreate fallback).
 
@@ -30,10 +30,18 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 - `extraction_lock(user_id, entry_date)` in `service.py` serializes runs per entry (the debounced job and the nightly sweep both hold it), so two runs never interleave. Writes do **not** take it — a save must never queue behind an LLM call — and `trigger_extraction` itself stays lock-free and commit-free.
 - The nightly sweep (`extract_journal_for_user` in `app/core/scheduler.py`) is **today-only**: the caller passes the user's local date, there is no multi-day sweep. It runs entries whose status is `pending`, `stale` or `failed` (a failed run keeps its pre-run snapshot, so it retries the same delta) and skips `extracting`. It commits on the failure path too, so a `failed` marker survives the run instead of being rolled back with the job session.
 
+## Manual rebuild
+
+- `POST /{entry_date}/extract` is a deterministic full rebuild, not a delta run. It holds `extraction_lock` for the entry, then `rebuild_extraction` (`service.py`) runs the engine over the whole entry **first**, clears this entry's derived rows (`_clear_direct_records_for_journal_source`), replays the approved suggestions whose item is still present from their stored `parsed_data` (no LLM), and finally reconciles the remaining items exactly like a normal run.
+- Replay is what keeps approved work alive: a task created from an approved proposal would otherwise be cleared and never re-created, because the judge only stages proposals. Only an approved suggestion whose `(type, normalized body_text)` still extracts is replayed, so deleting a paragraph takes its derived row with it, and `task_action`/`task_update` are never replayed — they mutate an existing row that the rebuild does not own.
+- Rows that came straight from extraction (high confidence, no proposal) are cleared and re-materialized, which means a rebuild can hand them a new id. The automatic path never does this; only the explicit rebuild does.
+- A failure anywhere in the rebuild rolls the whole transaction back (the clear and the replay included), then records `extraction_status = "failed"` and re-raises, so a failed rebuild loses nothing. The rebuild declares the `journal` Effect for the cleared rows, plus whatever the replayed materializers declare (e.g. `tasks`).
+- The button is available whenever the entry has text and its status is `pending`, `stale` or `failed`, at any hour of any day — no nightly gate, no polling and no live status chip.
+
 ## Endpoints (`/api/journal`)
 
 - `PUT /{entry_date}` — upsert the entry for a date; returns `input_source_id` and `saved_at`. Accepts **either** a user JWT **or** a paired wellbeing device token (ADR-0029), resolving to the same user; all writes are scoped by the resolved `user_id`. This is the route the #138 no-loss Android fallback calls.
-- `POST /{entry_date}/extract` — run extraction on an existing entry (`404` if none); returns `suggestion_count` of created/updated suggestions.
+- `POST /{entry_date}/extract` — manual **full rebuild** of an existing entry (`404` if none); returns `suggestion_count` of newly created/updated suggestions. See below.
 - `GET /recent?days=1..90` — most recent entries (default 7).
 - `GET /dates?from_date=&to_date=` — dates that have entries.
 - `GET /{entry_date}` — one entry (`404` if none).
@@ -51,7 +59,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 
 ## Frontend
 
-- `frontend/src/pages/Journal.tsx`, `api/journal.ts`, `types/journal.ts`, `hooks/useJournal.ts`, `components/JournalCalendar.tsx`.
+- `frontend/src/pages/Journal.tsx` — the editor and the "Extract insights" button, which is ungated (any day, any hour) and calls the rebuild endpoint; `api/journal.ts`, `types/journal.ts`, `hooks/useJournal.ts`, `components/JournalCalendar.tsx`.
 
 ## Tests
 
