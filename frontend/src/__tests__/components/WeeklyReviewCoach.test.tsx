@@ -20,7 +20,7 @@ const base = {
   week_start: "2026-10-12",
   week_end: "2026-10-18",
   as_of: "2026-10-20T09:00:00",
-  numbers: { planned: 9, kept: 6, moved: 2, dropped: 1, open: 0 },
+  numbers: { planned: 9, done: 6, moved: 2, dropped: 1, open: 0 },
   pattern: { statement: "Thursday: 2 of the last 3 missed.", sample_size: 3 },
   change: null,
   behaviour: null,
@@ -34,7 +34,7 @@ describe("WeeklyReviewCoach", () => {
   });
 
   it("offers to start the review at the weekly moment", () => {
-    render(<WeeklyReviewCoach allowStart />);
+    render(<WeeklyReviewCoach weeklyMoment />);
     fireEvent.click(screen.getByRole("button", { name: "Start the review" }));
     expect(startMock).toHaveBeenCalled();
   });
@@ -44,11 +44,23 @@ describe("WeeklyReviewCoach", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("hides an untouched draft outside the weekly moment", () => {
+    useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 1 } });
+    const { container } = render(<WeeklyReviewCoach />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("hides a finished review outside the weekly moment", () => {
+    useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 5 } });
+    const { container } = render(<WeeklyReviewCoach />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("shows counts, never a score", () => {
     useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 1 } });
-    render(<WeeklyReviewCoach />);
+    render(<WeeklyReviewCoach weeklyMoment />);
     expect(screen.getByText("What happened")).toBeInTheDocument();
-    expect(screen.getByText("Kept")).toBeInTheDocument();
+    expect(screen.getByText("Done")).toBeInTheDocument();
     expect(screen.getByText("These are counts, not a score.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(answerMock).toHaveBeenCalledWith({
@@ -128,7 +140,7 @@ describe("WeeklyReviewCoach", () => {
         },
       },
     });
-    render(<WeeklyReviewCoach />);
+    render(<WeeklyReviewCoach weeklyMoment />);
     expect(screen.getByText("Run twice")).toBeInTheDocument();
     expect(
       screen.getByText("The coach will ask about this next week."),

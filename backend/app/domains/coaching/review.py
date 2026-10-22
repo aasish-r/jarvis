@@ -119,9 +119,19 @@ def _normalise_week(week_start: date) -> date:
     return week_span(week_start)[0]
 
 
-def _last_completed_monday(today: date) -> date:
-    """The Monday of the most recently finished week (the default review)."""
-    return week_span(today)[0] - timedelta(days=7)
+def _default_review_week(today: date) -> date:
+    """The week the review defaults to.
+
+    Sunday is the weekly moment: the reflection for the week that is ending has
+    been generated and the review is offered beside it, so that week is already
+    the subject of the review. Every other day reviews the week that ended on
+    the previous Sunday.
+
+    Only the weekly moment looks at the current week; a review started any other
+    day is for a completed week, so its numbers cannot move under the draft.
+    """
+    monday = week_span(today)[0]
+    return monday if today.weekday() == 6 else monday - timedelta(days=7)
 
 
 def _week_days(week_start: date) -> list[date]:
@@ -321,22 +331,41 @@ async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> W
     )
 
 
+async def _resolve_week(db: AsyncSession, user_id: str, week_start: date | None) -> date:
+    """The week a read or a start is about: an explicit week, or the default."""
+    if week_start is not None:
+        return _normalise_week(week_start)
+    return _default_review_week(await user_today(db, user_id))
+
+
 async def current_review(
     db: AsyncSession, user_id: str, *, week_start: date | None = None
 ) -> WeeklyReviewDraft:
-    """The resumable draft for a week, created on first read.
+    """The resumable draft for a week, created when one does not exist yet.
 
-    Defaults to the most recently completed user-local week, because reviewing
-    the week that is still running would make every number a moving target.
+    This is the start path — the button, an answered step, or the Capability —
+    not a page read: reading must not conjure a review the user never opened.
+    Defaults to :func:`_default_review_week`.
     """
-    start = (
-        _normalise_week(week_start)
-        if week_start is not None
-        else _last_completed_monday(await user_today(db, user_id))
-    )
+    start = await _resolve_week(db, user_id, week_start)
     row = await _load_review(db, user_id, start)
     if row is None:
         row = await _create_review(db, user_id, start)
+    return await _to_draft(db, user_id, row)
+
+
+async def read_review(
+    db: AsyncSession, user_id: str, *, week_start: date | None = None
+) -> WeeklyReviewDraft | None:
+    """The draft for a week if one exists; a read never creates it.
+
+    The surface asks before it offers to start, so opening the journal must not
+    create a review the user never began. Only :func:`current_review` writes the
+    row.
+    """
+    row = await _load_review(db, user_id, await _resolve_week(db, user_id, week_start))
+    if row is None:
+        return None
     return await _to_draft(db, user_id, row)
 
 
@@ -573,4 +602,5 @@ __all__ = [
     "WeeklyReviewPattern",
     "answer_step",
     "current_review",
+    "read_review",
 ]

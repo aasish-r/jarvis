@@ -38,6 +38,7 @@ from app.domains.coaching.methods import COACH_METHODS, method_is_enabled
 from app.domains.coaching.review import WeeklyReviewDraft
 from app.domains.coaching.review import answer_step as answer_review_step
 from app.domains.coaching.review import current_review as current_weekly_review
+from app.domains.coaching.review import read_review as read_weekly_review
 from app.domains.settings.service import (
     get_coach_methods,
     get_coach_sources,
@@ -494,13 +495,16 @@ async def get_current_review_route(
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ) -> WeeklyReviewDraftOut:
-    """The resumable weekly review (#188), created on first read.
+    """The weekly review draft, if one exists. A read never creates one.
 
-    Defaults to the most recently completed user-local week; a draft is never
-    for a week still in progress, because its numbers would move under it.
+    The review starts at the weekly moment (``POST /review/start``) or on an
+    answered step; asking for the current draft must not conjure a review the
+    user never opened, or the card would be permanent noise on the journal.
+    404 when there is no draft for the default (or explicit) week.
     """
-    draft = await current_weekly_review(db, current_user.id, week_start=week_start)
-    await db.commit()
+    draft = await read_weekly_review(db, current_user.id, week_start=week_start)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="No weekly review yet.")
     return _weekly_review_out(draft)
 
 

@@ -116,7 +116,7 @@ export interface CoachPreferences {
 /** The four WOOP rungs, in order. There is no milestone rung in v1. */
 export interface WeeklyReviewNumbers {
   planned: number;
-  kept: number;
+  done: number;
   moved: number;
   dropped: number;
   open: number;

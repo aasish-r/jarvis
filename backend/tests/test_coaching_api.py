@@ -15,6 +15,7 @@ from app.core.auth.service import create_token
 from app.core.time import day_bounds
 from app.domains.coaching import dispositions
 from app.domains.coaching.models import CoachingSignalState
+from app.domains.coaching.review_models import CoachWeeklyReview
 from app.domains.planner.models import TimeBlock
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.tasks.models import Task
@@ -285,8 +286,19 @@ REVIEW_KEYS = {
 
 
 @pytest.mark.asyncio
-async def test_current_review_is_created_with_the_exact_wire_shape(client, db, sample_user):
+async def test_reading_the_current_review_is_a_404_and_creates_nothing(client, db, sample_user):
     response = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+
+    assert response.status_code == 404
+    rows = (await db.execute(select(CoachWeeklyReview))).scalars().all()
+    assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_starting_the_review_returns_the_exact_wire_shape(client, db, sample_user):
+    response = await client.post(
+        "/api/coaching/review/start", headers=_headers(sample_user.id), json={}
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -296,6 +308,13 @@ async def test_current_review_is_created_with_the_exact_wire_shape(client, db, s
     assert body["pattern"]["sample_size"] >= 0
     assert body["week_end"] > body["week_start"]
     assert body["as_of"]
+
+    # The read now returns the started draft rather than creating another one.
+    read = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+    assert read.status_code == 200
+    assert read.json()["id"] == body["id"]
+    rows = (await db.execute(select(CoachWeeklyReview))).scalars().all()
+    assert len(rows) == 1
 
 
 @pytest.mark.asyncio
@@ -376,12 +395,19 @@ async def test_another_users_review_is_invisible_through_the_api(client, db, sam
     db.add(other)
     await db.flush()
 
-    first = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
-    second = await client.get("/api/coaching/review/current", headers=_headers(other.id))
+    first = await client.post(
+        "/api/coaching/review/start", headers=_headers(sample_user.id), json={}
+    )
+    second = await client.post("/api/coaching/review/start", headers=_headers(other.id), json={})
 
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json()["id"] != second.json()["id"]
+
+    read_first = await client.get("/api/coaching/review/current", headers=_headers(sample_user.id))
+    read_second = await client.get("/api/coaching/review/current", headers=_headers(other.id))
+    assert read_first.json()["id"] == first.json()["id"]
+    assert read_second.json()["id"] == second.json()["id"]
 
 
 @pytest.mark.asyncio

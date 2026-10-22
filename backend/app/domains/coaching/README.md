@@ -81,9 +81,9 @@ push and no prompt are wired here.
 - `day_line.py` — the server-composed day line (#199): one quiet sentence, its
   semantically labelled segments (`done`/`moved`/`dropped`/`free`), or `None` at
   zero.
-- `review.py` — the weekly review (#188): `current_review`, `answer_step`, the
-  draft value types and the step-four write (one series and one behaviour
-  contract).
+- `review.py` — the weekly review (#188): `current_review` (the start path),
+  `read_review` (a pure read), `answer_step`, the draft value types and the
+  step-four write (one series and one behaviour contract).
 - `review_models.py` — `CoachWeeklyReview` (the resumable four-step draft) and
   `CoachBehaviourContract` (anchor / bad-day minimum / if–then, keyed by user,
   week and behaviour).
@@ -438,11 +438,17 @@ no fifth WOOP turn (Ruling 2).
 | 3 | one change | requires a non-empty sentence |
 | 4 | behaviour + anchor + bad-day minimum + if–then | creates one series and one contract |
 
-- **Draft and resume.** `CoachWeeklyReview` is one row per user and completed
-  week (`uq_coach_weekly_reviews_user_week`). `current_review` creates it on
-  first read, defaulting to the most recently completed user-local week
-  (ADR-0008); reviewing a week still in progress would move the numbers under
-  the user. `step` is the only progress marker, so every answered step is
+- **Draft and resume, never a read-time side effect.** `CoachWeeklyReview` is
+  one row per user and reviewed week (`uq_coach_weekly_reviews_user_week`).
+  `current_review` creates it when it does not exist — the explicit start
+  (`POST /review/start`), an answered step or the Capability — while
+  `read_review` only reads: opening the journal must not conjure a review the
+  user never opened, or the card becomes permanent noise. The default week is
+  `_default_review_week`: Sunday is the weekly moment, when the reflection for
+  the week that is ending has been generated beside the review, so Sunday
+  reviews the current week; every other day reviews the week that ended on the
+  previous Sunday (it is complete, so its numbers cannot move under the user —
+  ADR-0008). `step` is the only progress marker, so every answered step is
   persisted and the surface can be left and resumed. Re-answering is allowed for
   the current step and the one immediately before it (retry-safe), never a skip:
   an unknown or out-of-order step is a `ValueError` (HTTP 400).
@@ -468,13 +474,18 @@ no fifth WOOP turn (Ruling 2).
   other planned block. Nothing is written to a commitment table.
 - **Idempotent.** A retry of step 4 reuses the same series (title/notes update)
   and the same contract row, so a correction is not a second behaviour.
-- **Surfaces.** `GET /api/coaching/review/current`, `POST /api/coaching/review/start`
-  and `POST /api/coaching/review/answer` live in `app/api/coaching.py` and match
+- **Surfaces.** `GET /api/coaching/review/current` (a pure read; 404 when no
+  draft exists for the default or explicit week), `POST /api/coaching/review/start`
+  (the weekly-moment button) and `POST /api/coaching/review/answer` live in
+  `app/api/coaching.py` and match
   `frontend/src/types/coaching.ts::WeeklyReviewDraft` exactly. The
   `coaching.review_week` Capability (`write`, routing-scoped on week / weekly /
-  review / woop / behaviour / anchor) reads the draft and optionally advances one
-  step via `advance`. `frontend/src/components/WeeklyReviewCoach.tsx` answers one
-  step at a time.
+  review / woop / behaviour / anchor) reads the draft (creating it, because the
+  user asked for the review) and optionally advances one step via `advance`.
+  `frontend/src/components/WeeklyReviewCoach.tsx` answers one step at a time and
+  is shown only at the weekly moment (the weekly reflection is on screen); off
+  that surface it keeps only a started, unfinished review so that review can be
+  resumed, and hides an untouched or finished one.
 - **Writes** declare `coaching`, and the series writes also declare `dayPlan`.
 
 ## Health and period context (#187)

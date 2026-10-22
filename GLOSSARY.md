@@ -37,7 +37,7 @@ One quiet line of coach state composed by the server from the day's dispositions
 _Avoid_: Status bar, banner, ticker.
 
 **Weekly review**:
-The four-step weekly surface: the week's counts (never a score), one pattern with its sample size, exactly one change, and next week's behaviour (behaviour, anchor, bad-day minimum, if–then). It is resumable, has no milestone rung and no fifth step, and the behaviour is an ordinary slot series with a separate contract row. Domain: `backend/app/domains/coaching/review.py` (#188).
+The four-step weekly surface: the week's counts (never a score), one pattern with its sample size, exactly one change, and next week's behaviour (behaviour, anchor, bad-day minimum, if–then). It is resumable, has no milestone rung and no fifth step, and the behaviour is an ordinary slot series with a separate contract row. It is offered only at the weekly moment — beside the week's reflection, where the moment's week is the one under review — and a started review stays resumable on later days; a plain read never creates one. Domain: `backend/app/domains/coaching/review.py` (#188).
 _Avoid_: Retrospective, weekly report, WOOP wizard.
 
 **Coach Method**:
