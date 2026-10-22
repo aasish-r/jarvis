@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import date
 from unittest.mock import AsyncMock, patch
@@ -10,6 +11,19 @@ def _mock_llm_response(content: str) -> AsyncMock:
     mock.choices = [AsyncMock()]
     mock.choices[0].message.content = content
     return mock
+
+
+# Triage that yields no items, so a mocked extraction run needs a single call.
+_NO_ITEMS_TRIAGE = json.dumps(
+    {
+        "has_tasks": False,
+        "has_fitness": False,
+        "has_nutrition": False,
+        "has_sleep": False,
+        "has_mental": False,
+        "has_events": False,
+    }
+)
 
 
 @pytest.fixture
@@ -560,6 +574,79 @@ async def test_editing_an_extracted_entry_marks_it_stale(client, auth_headers):
 
     entry = await client.get("/api/journal/2026-05-01", headers=auth_headers)
     assert entry.json()["extraction_status"] == "stale"
+
+
+async def _extract_with_no_items(client, auth_headers, entry_date: str) -> None:
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(_NO_ITEMS_TRIAGE)):
+        res = await client.post(f"/api/journal/{entry_date}/extract", headers=auth_headers)
+    assert res.status_code == 200
+
+
+async def test_identical_rewrite_after_extraction_stays_extracted(client, auth_headers):
+    """Staleness is a snapshot comparison, not "any write after extraction"."""
+    await client.put(
+        "/api/journal/2026-05-06",
+        headers=auth_headers,
+        json={"text": "Just a quiet day."},
+    )
+    await _extract_with_no_items(client, auth_headers, "2026-05-06")
+
+    await client.put(
+        "/api/journal/2026-05-06",
+        headers=auth_headers,
+        json={"text": "Just a quiet day."},
+    )
+
+    entry = await client.get("/api/journal/2026-05-06", headers=auth_headers)
+    assert entry.json()["extraction_status"] == "extracted"
+
+
+async def test_editing_back_to_the_extracted_text_recovers_extracted(client, auth_headers):
+    await client.put(
+        "/api/journal/2026-05-06",
+        headers=auth_headers,
+        json={"text": "First draft."},
+    )
+    await _extract_with_no_items(client, auth_headers, "2026-05-06")
+
+    await client.put(
+        "/api/journal/2026-05-06",
+        headers=auth_headers,
+        json={"text": "Edited draft."},
+    )
+    stale = await client.get("/api/journal/2026-05-06", headers=auth_headers)
+    assert stale.json()["extraction_status"] == "stale"
+
+    await client.put(
+        "/api/journal/2026-05-06",
+        headers=auth_headers,
+        json={"text": "First draft."},
+    )
+    recovered = await client.get("/api/journal/2026-05-06", headers=auth_headers)
+    assert recovered.json()["extraction_status"] == "extracted"
+
+
+async def test_extraction_records_the_extracted_content_snapshot(client, auth_headers, db):
+    from sqlalchemy import select
+
+    from app.core.models import InputSource
+
+    await client.put(
+        "/api/journal/2026-05-06",
+        headers=auth_headers,
+        json={"text": "Just a quiet day."},
+    )
+    await _extract_with_no_items(client, auth_headers, "2026-05-06")
+
+    entry = await db.scalar(
+        select(InputSource).where(
+            InputSource.type == "journal",
+            InputSource.date == date(2026, 5, 6),
+        )
+    )
+    await db.refresh(entry)
+    assert entry.extraction_status == "extracted"
+    assert entry.extracted_content == "Just a quiet day."
 
 
 async def test_list_entry_dates(client, auth_headers):
@@ -1326,8 +1413,40 @@ async def test_append_entry_marks_an_extracted_entry_stale(db, sample_user):
     entry_date = date(2026, 6, 1)
     entry = await journal_service.append_entry(db, sample_user.id, entry_date, "First.")
     entry.extraction_status = "extracted"
+    entry.extracted_content = entry.content
     await db.flush()
 
     updated = await journal_service.append_entry(db, sample_user.id, entry_date, "Second.")
 
     assert updated.extraction_status == "stale"
+
+
+async def test_concurrent_upserts_converge_to_one_entry(db, sample_user):
+    """Two racing writers converge on one row: same id, one row in the table."""
+    from sqlalchemy import func, select
+
+    from app.core.models import InputSource
+    from app.domains.journal import service as journal_service
+    from tests.conftest import test_session
+
+    entry_date = date(2026, 6, 2)
+    async with test_session() as db2:
+        first, second = await asyncio.gather(
+            journal_service.upsert_entry(db, sample_user.id, entry_date, "First writer."),
+            journal_service.upsert_entry(db2, sample_user.id, entry_date, "Second writer."),
+        )
+        await db.flush()
+        await db2.flush()
+
+        assert first.id == second.id
+        count = await db.scalar(
+            select(func.count())
+            .select_from(InputSource)
+            .where(
+                InputSource.user_id == sample_user.id,
+                InputSource.type == "journal",
+                InputSource.date == entry_date,
+            )
+        )
+
+    assert count == 1

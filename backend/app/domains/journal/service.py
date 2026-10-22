@@ -1,7 +1,8 @@
+import asyncio
 import logging
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
@@ -18,54 +19,34 @@ from app.domains.suggestions.service import (
 
 logger = logging.getLogger(__name__)
 
-
-async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: str) -> InputSource:
-    result = await db.execute(
-        select(InputSource).where(
-            InputSource.user_id == user_id,
-            InputSource.type == "journal",
-            InputSource.date == entry_date,
-        )
-    )
-    entry = result.scalar_one_or_none()
-    if entry is None:
-        entry = InputSource(user_id=user_id, type="journal", content=text, date=entry_date)
-        db.add(entry)
-    else:
-        if entry.content != text and entry.extraction_status == "extracted":
-            entry.extraction_status = "stale"
-        entry.content = text
-    await db.flush()
-    write_effect(EffectResource.journal)
-    logger.info("Journal entry upserted date=%s user=%s id=%s", entry_date, user_id, entry.id)
-    await db.refresh(entry)
-    return entry
+# One lock per (user_id, entry_date) serializes the SELECT-then-write section of
+# upsert/append inside this process; the DB unique index is the real backstop. Keyed
+# per loop because tests run each case on a fresh event loop.
+_write_locks: dict[tuple[str, date], asyncio.Lock] = {}
+_write_lock_loops: dict[tuple[str, date], asyncio.AbstractEventLoop] = {}
 
 
-async def append_entry(db: AsyncSession, user_id: str, entry_date: date, text: str) -> InputSource:
-    result = await db.execute(
-        select(InputSource).where(
-            InputSource.user_id == user_id,
-            InputSource.type == "journal",
-            InputSource.date == entry_date,
-        )
-    )
-    entry = result.scalar_one_or_none()
-    if entry is None:
-        entry = InputSource(user_id=user_id, type="journal", content=text, date=entry_date)
-        db.add(entry)
-    else:
-        if entry.extraction_status == "extracted":
-            entry.extraction_status = "stale"
-        entry.content = f"{entry.content}\n\n---\n{text}"
-    await db.flush()
-    write_effect(EffectResource.journal)
-    logger.info("Journal entry appended date=%s user=%s id=%s", entry_date, user_id, entry.id)
-    await db.refresh(entry)
-    return entry
+def _write_lock(user_id: str, entry_date: date) -> asyncio.Lock:
+    key = (user_id, entry_date)
+    loop = asyncio.get_running_loop()
+    lock = _write_locks.get(key)
+    if lock is None or _write_lock_loops.get(key) is not loop:
+        lock = asyncio.Lock()
+        _write_locks[key] = lock
+        _write_lock_loops[key] = loop
+    return lock
 
 
-async def get_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSource | None:
+def _refresh_staleness(entry: InputSource) -> None:
+    """An entry is stale exactly when its text differs from the extracted snapshot."""
+    if entry.extraction_status not in ("extracted", "stale"):
+        return
+    if entry.extracted_content is None:
+        return  # never extracted (or legacy row): leave the status alone
+    entry.extraction_status = "extracted" if entry.content == entry.extracted_content else "stale"
+
+
+async def _select_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSource | None:
     result = await db.execute(
         select(InputSource).where(
             InputSource.user_id == user_id,
@@ -74,6 +55,67 @@ async def get_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSo
         )
     )
     return result.scalar_one_or_none()
+
+
+async def _get_or_insert_entry(
+    db: AsyncSession, user_id: str, entry_date: date, content: str
+) -> tuple[InputSource, bool]:
+    """Return the entry and whether *this* call created it.
+
+    The insert is conflict-safe so two racing writers converge on one row: the
+    winner gets its own row back, the loser re-selects the winner's row.
+    """
+    entry = await _select_entry(db, user_id, entry_date)
+    if entry is not None:
+        return entry, False
+
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    stmt = (
+        sqlite_insert(InputSource)
+        .values(user_id=user_id, type="journal", content=content, date=entry_date)
+        # The conflict target is the partial journal-only unique index, so the
+        # WHERE clause must match it exactly.
+        .on_conflict_do_nothing(
+            index_elements=["user_id", "type", "date"],
+            index_where=text("type = 'journal'"),
+        )
+    )
+    result = await db.execute(stmt)
+    entry = await _select_entry(db, user_id, entry_date)
+    if entry is None:  # pragma: no cover - the insert always lands a row
+        raise RuntimeError("journal entry insert did not converge")
+    return entry, result.rowcount == 1
+
+
+async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: str) -> InputSource:
+    async with _write_lock(user_id, entry_date):
+        entry, _created = await _get_or_insert_entry(db, user_id, entry_date, text)
+        if entry.content != text:
+            entry.content = text
+            _refresh_staleness(entry)
+        await db.flush()
+    write_effect(EffectResource.journal)
+    logger.info("Journal entry upserted date=%s user=%s id=%s", entry_date, user_id, entry.id)
+    await db.refresh(entry)
+    return entry
+
+
+async def append_entry(db: AsyncSession, user_id: str, entry_date: date, text: str) -> InputSource:
+    async with _write_lock(user_id, entry_date):
+        entry, created = await _get_or_insert_entry(db, user_id, entry_date, text)
+        if not created:
+            entry.content = f"{entry.content}\n\n---\n{text}"
+            _refresh_staleness(entry)
+        await db.flush()
+    write_effect(EffectResource.journal)
+    logger.info("Journal entry appended date=%s user=%s id=%s", entry_date, user_id, entry.id)
+    await db.refresh(entry)
+    return entry
+
+
+async def get_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSource | None:
+    return await _select_entry(db, user_id, entry_date)
 
 
 async def list_recent(db: AsyncSession, user_id: str, days: int = 7) -> list[InputSource]:
@@ -149,6 +191,7 @@ async def _clear_direct_records_for_journal_source(
 
 async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
     logger.info("Extraction triggered entry=%s user=%s", entry.id, user_id)
+    content_at_start = entry.content
     entry.extraction_status = "extracting"
     await db.flush()
 
@@ -291,6 +334,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         )
 
     entry.extraction_status = "extracted"
+    entry.extracted_content = content_at_start
     await db.flush()
 
     try:
