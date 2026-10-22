@@ -14,7 +14,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import select
 
-from app.domains.coaching.context import CoachContext
 from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.dispositions import (
     list_day_items,
@@ -22,20 +21,15 @@ from app.domains.coaching.dispositions import (
     set_disposition,
     unresolved_day_items,
 )
-from app.domains.coaching.reads import SIGNAL_READS
 from app.domains.coaching.reasons import REASONS
-from app.domains.coaching.service import record_signal_raised, select_signal
 from app.domains.gcal.models import GCalBusyDay, GCalBusyInterval, GCalConnection
 from app.domains.planner.models import TimeBlock
 from app.domains.planner.service import sweep_auto_missed
-from app.domains.settings.service import get_or_create, update_settings
 from app.domains.tasks.models import Task
 
 IST = ZoneInfo("Asia/Kolkata")
 TODAY = date(2026, 10, 20)
 YESTERDAY = TODAY - timedelta(days=1)
-# The comparison instant for signal tests: midday in the user's local day.
-NOW = datetime(2026, 10, 20, 6, 30, tzinfo=UTC)
 
 
 # --- helpers -----------------------------------------------------------------
@@ -128,18 +122,14 @@ async def _seed_calendar(
                 GCalBusyInterval(
                     user_id=user_id,
                     local_date=local_date,
-                    starts_at=start.astimezone(UTC).replace(tzinfo=None),
-                    ends_at=end.astimezone(UTC).replace(tzinfo=None),
+                    starts_at=start.astimezone(UTC),
+                    ends_at=end.astimezone(UTC),
                     all_day=False,
                     source_calendar_id="primary",
                     source_event_id=f"evt-{local_date.isoformat()}-{index}",
                 )
             )
     await db.flush()
-
-
-def _ctx(db, user, *, today: date = TODAY) -> CoachContext:
-    return CoachContext(db=db, user_id=user.id, today=today, tz=IST)
 
 
 # --- the day's items ---------------------------------------------------------
@@ -185,8 +175,35 @@ async def test_missed_block_status_is_surfaced_as_missed(db, sample_user):
 # --- disposition validation --------------------------------------------------
 
 
-@pytest.mark.parametrize("status", ["moved", "dropped"])
-async def test_a_reason_is_required_for_moved_and_dropped(db, sample_user, status):
+async def test_moved_needs_no_reason_but_an_unknown_one_is_rejected(db, sample_user):
+    """A move says *where*; the reason is optional (#207)."""
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="moved",
+        reason=None,
+    )
+    assert disposition.status == "moved"
+    assert disposition.reason is None
+
+    with pytest.raises(ValueError, match="Unknown coaching reason"):
+        await set_disposition(
+            db,
+            sample_user.id,
+            ref_type="time_block",
+            ref_id=block.id,
+            status="moved",
+            reason="too-ambitious",
+        )
+
+
+async def test_a_reason_is_required_for_dropped(db, sample_user):
     block = _block(sample_user.id)
     db.add(block)
     await db.flush()
@@ -197,7 +214,7 @@ async def test_a_reason_is_required_for_moved_and_dropped(db, sample_user, statu
             sample_user.id,
             ref_type="time_block",
             ref_id=block.id,
-            status=status,
+            status="dropped",
             reason=None,
         )
     assert await _dispositions(db, sample_user.id) == []
@@ -382,6 +399,461 @@ async def test_repeating_the_same_disposition_writes_nothing_new(db, sample_user
     assert again.resolved_at == first.resolved_at
 
 
+# --- a move is a real write (#207) -------------------------------------------
+
+
+async def test_moved_without_a_destination_does_not_reschedule(db, sample_user):
+    """Android's check-back shape: record the outcome, leave the item alone."""
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+    before = (block.starts_at, block.ends_at, block.status)
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="moved",
+        reason="capacity",
+        day=TODAY,
+    )
+
+    assert (block.starts_at, block.ends_at, block.status) == before
+    assert disposition.destination is None
+    assert disposition.resolution_day == TODAY
+
+
+async def test_moving_a_one_off_block_updates_its_time_and_day(db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+    tomorrow_at_11 = _local(TODAY + timedelta(days=1), 11)
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination={
+            "starts_at": tomorrow_at_11,
+            "ends_at": tomorrow_at_11 + timedelta(minutes=45),
+        },
+    )
+
+    assert block.starts_at == tomorrow_at_11.astimezone(UTC).replace(tzinfo=None)
+    assert block.ends_at == (tomorrow_at_11 + timedelta(minutes=45)).astimezone(UTC).replace(
+        tzinfo=None
+    )
+    assert disposition.destination == {
+        "ref_type": "time_block",
+        "starts_at": "2026-10-21T11:00:00",
+        "ends_at": "2026-10-21T11:45:00",
+        "scope": None,
+    }
+    # It left the source day and is an ordinary planned item on the new one.
+    assert block.id not in {item.ref_id for item in await list_day_items(db, sample_user.id, TODAY)}
+    moved_to = await list_day_items(db, sample_user.id, TODAY + timedelta(days=1))
+    assert [(item.ref_id, item.status) for item in moved_to] == [(block.id, "planned")]
+    assert moved_to[0].disposition is None
+    unresolved = await unresolved_day_items(db, sample_user.id, TODAY + timedelta(days=1))
+    assert [item.ref_id for item in unresolved] == [block.id]
+
+
+async def test_moving_a_missed_block_makes_it_plan_again(db, sample_user):
+    block = _block(sample_user.id, status="missed")
+    db.add(block)
+    await db.flush()
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination={
+            "starts_at": _local(TODAY, 13),
+            "ends_at": _local(TODAY, 14),
+        },
+    )
+
+    assert block.status == "planned"
+
+
+def _recurrence_daily() -> dict:
+    return {
+        "freq": "weekly",
+        "interval": 1,
+        "weekdays": list(range(7)),
+        "month_day": None,
+        "until": None,
+        "count": None,
+    }
+
+
+async def _daily_series(db, user_id: str) -> None:
+    from app.domains.planner.recurrence import ensure_series_materialized
+    from app.domains.planner.service import create_slot
+
+    await create_slot(
+        db,
+        user_id,
+        {
+            "block_type": "focus",
+            "title": "Morning writing",
+            "source": "manual",
+            "starts_at": _local(TODAY, 9),
+            "ends_at": _local(TODAY, 10),
+            "recurrence": _recurrence_daily(),
+        },
+    )
+    await ensure_series_materialized(db, user_id, TODAY + timedelta(days=2))
+    await db.flush()
+
+
+async def test_moving_a_recurring_block_this_scope_detaches_one_occurrence(db, sample_user):
+    from app.domains.planner.service import list_slots_for_day
+
+    await _daily_series(db, sample_user.id)
+    today_block = (await list_slots_for_day(db, sample_user.id, TODAY))[0]
+    tomorrow_block = (await list_slots_for_day(db, sample_user.id, TODAY + timedelta(days=1)))[0]
+    series_id = today_block.series_id
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=today_block.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination={
+            "starts_at": _local(TODAY + timedelta(days=2), 15),
+            "ends_at": _local(TODAY + timedelta(days=2), 16),
+            "scope": "this",
+        },
+    )
+
+    assert today_block.series_id is None
+    assert today_block.starts_at == _local(TODAY + timedelta(days=2), 15).astimezone(UTC).replace(
+        tzinfo=None
+    )
+    # The rest of the series is untouched.
+    assert tomorrow_block.series_id == series_id
+    assert tomorrow_block.starts_at == _local(TODAY + timedelta(days=1), 9).astimezone(UTC).replace(
+        tzinfo=None
+    )
+
+
+async def test_moving_a_recurring_block_following_scope_splits_the_series(db, sample_user):
+    from app.domains.planner.service import get_slot, list_slots_for_day
+
+    await _daily_series(db, sample_user.id)
+    today_block = (await list_slots_for_day(db, sample_user.id, TODAY))[0]
+    old_series_id = today_block.series_id
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=today_block.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination={
+            "starts_at": _local(TODAY, 15),
+            "ends_at": _local(TODAY, 16),
+            "scope": "following",
+        },
+    )
+
+    moved = (await list_slots_for_day(db, sample_user.id, TODAY))[0]
+    assert moved.starts_at == _local(TODAY, 15).astimezone(UTC).replace(tzinfo=None)
+    assert moved.series_id != old_series_id
+    later = (await list_slots_for_day(db, sample_user.id, TODAY + timedelta(days=1)))[0]
+    assert later.starts_at == _local(TODAY + timedelta(days=1), 15).astimezone(UTC).replace(
+        tzinfo=None
+    )
+    assert later.series_id == moved.series_id
+    # The old series stopped before this occurrence.
+    series = await get_slot(db, sample_user.id, moved.id)
+    assert series is not None
+
+
+async def test_moving_a_recurring_block_all_scope_retimes_the_series(db, sample_user):
+    from app.domains.planner.service import list_slots_for_day
+
+    await _daily_series(db, sample_user.id)
+    today_block = (await list_slots_for_day(db, sample_user.id, TODAY))[0]
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=today_block.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination={
+            "starts_at": _local(TODAY, 15),
+            "ends_at": _local(TODAY, 16),
+            "scope": "all",
+        },
+    )
+
+    assert (await list_slots_for_day(db, sample_user.id, TODAY))[0].starts_at == _local(
+        TODAY, 15
+    ).astimezone(UTC).replace(tzinfo=None)
+    assert (await list_slots_for_day(db, sample_user.id, TODAY + timedelta(days=1)))[
+        0
+    ].starts_at == _local(TODAY + timedelta(days=1), 15).astimezone(UTC).replace(tzinfo=None)
+
+
+async def test_a_one_off_block_cannot_claim_a_series_scope(db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="repeating series"):
+        await set_disposition(
+            db,
+            sample_user.id,
+            ref_type="time_block",
+            ref_id=block.id,
+            status="moved",
+            reason=None,
+            day=TODAY,
+            destination={
+                "starts_at": _local(TODAY, 15),
+                "ends_at": _local(TODAY, 16),
+                "scope": "all",
+            },
+        )
+
+
+async def test_moving_a_task_schedules_it(db, sample_user):
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="moved",
+        reason="capacity",
+        day=TODAY,
+        destination={
+            "scheduled_date": (TODAY + timedelta(days=1)).isoformat(),
+            "scheduled_time": "07:45",
+        },
+    )
+
+    assert task.scheduled_date == TODAY + timedelta(days=1)
+    assert task.scheduled_time == time(7, 45)
+    assert task.status == "scheduled"
+    assert disposition.destination == {
+        "ref_type": "task",
+        "scheduled_date": (TODAY + timedelta(days=1)).isoformat(),
+        "scheduled_time": "07:45",
+        "backlog": False,
+    }
+
+
+async def test_moving_a_task_to_the_backlog_unschedules_it(db, sample_user):
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="moved",
+        reason="context-changed",
+        day=TODAY,
+        destination={"backlog": True},
+    )
+
+    assert task.scheduled_date is None
+    assert task.scheduled_time is None
+    assert task.status == "confirmed"
+    assert [
+        item for item in await list_day_items(db, sample_user.id, TODAY) if item.ref_id == task.id
+    ] == []
+
+
+async def test_a_moved_task_is_unresolved_on_its_destination_day(db, sample_user):
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
+    tomorrow = TODAY + timedelta(days=1)
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination={"scheduled_date": tomorrow.isoformat()},
+    )
+
+    assert [item.ref_id for item in await list_day_items(db, sample_user.id, TODAY)] == []
+    destination_items = await list_day_items(db, sample_user.id, tomorrow)
+    assert [item.ref_id for item in destination_items] == [task.id]
+    assert destination_items[0].disposition is None
+    assert [item.ref_id for item in await unresolved_day_items(db, sample_user.id, tomorrow)] == [
+        task.id
+    ]
+
+
+async def test_a_second_move_updates_the_destination_and_keeps_one_row(db, sample_user):
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
+    tomorrow = TODAY + timedelta(days=1)
+    day_after = TODAY + timedelta(days=2)
+
+    first = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="moved",
+        reason="capacity",
+        day=TODAY,
+        destination={"scheduled_date": tomorrow.isoformat()},
+    )
+    second = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="moved",
+        reason="capacity",
+        day=TODAY,
+        destination={"scheduled_date": day_after.isoformat()},
+    )
+
+    assert first.id == second.id
+    assert len(await _dispositions(db, sample_user.id)) == 1
+    assert second.destination is not None
+    assert second.destination["scheduled_date"] == day_after.isoformat()
+    assert task.scheduled_date == day_after
+
+
+async def test_repeating_the_same_move_writes_nothing_new(db, sample_user):
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
+    tomorrow = TODAY + timedelta(days=1)
+    destination = {"scheduled_date": tomorrow.isoformat()}
+
+    first = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination=destination,
+    )
+    again = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="moved",
+        reason=None,
+        day=TODAY,
+        destination=destination,
+    )
+
+    assert again is first
+    assert task.deferred_count == 0
+
+
+async def test_done_on_a_missed_block_writes_done(db, sample_user):
+    block = _block(sample_user.id, status="missed")
+    db.add(block)
+    await db.flush()
+
+    disposition = await set_disposition(
+        db, sample_user.id, ref_type="time_block", ref_id=block.id, status="done", reason=None
+    )
+
+    assert block.status == "done"
+    assert disposition.status == "done"
+    item = (await list_day_items(db, sample_user.id, TODAY))[0]
+    assert item.status == "done"
+
+
+async def test_dropping_a_task_skips_it_and_removes_it_from_the_day(db, sample_user):
+    task = _task(sample_user.id)
+    db.add(task)
+    await db.flush()
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="task",
+        ref_id=task.id,
+        status="dropped",
+        reason="no-longer-matters",
+        day=TODAY,
+    )
+
+    assert task.status == "skipped"
+    assert [item.ref_id for item in await list_day_items(db, sample_user.id, TODAY)] == []
+
+
+async def test_dropping_an_already_missed_block_only_records_it(db, sample_user):
+    block = _block(sample_user.id, status="missed")
+    db.add(block)
+    await db.flush()
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="dropped",
+        reason="context-changed",
+        day=TODAY,
+    )
+
+    assert block.status == "missed"
+    assert disposition.status == "dropped"
+
+
+async def test_a_disposition_declares_its_resolution_day_even_without_a_day(db, sample_user):
+    from app.core.effects import current_effects, drain_effects
+
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+    drain_effects()
+
+    disposition = await set_disposition(
+        db, sample_user.id, ref_type="time_block", ref_id=block.id, status="done", reason=None
+    )
+
+    assert disposition.resolution_day == TODAY
+    assert "coaching" in current_effects()
+    assert f"dayPlan:{TODAY.isoformat()}" in current_effects()
+    drain_effects()
+
+
 async def test_the_auto_miss_sweep_creates_no_disposition(db, sample_user):
     """The sweep is state, not resolution: the day loop still has to ask."""
     block = _block(sample_user.id, day=YESTERDAY, hour=9)
@@ -513,114 +985,3 @@ async def test_done_items_are_counted_as_done(db, sample_user):
 
     assert report.done_items == 1
     assert report.unresolved_items == 0
-
-
-# --- the day-loop signal -----------------------------------------------------
-
-
-async def _push_level(db, user_id: str, level: int) -> None:
-    settings = await get_or_create(db, user_id)
-    settings.push_level = level
-    await db.flush()
-
-
-async def _consent(db, user_id: str, **families: bool) -> None:
-    settings = await get_or_create(db, user_id)
-    await update_settings(db, settings, {"coach_sources": families})
-
-
-async def _missed_yesterday(db, user_id: str, count: int) -> None:
-    db.add_all(
-        [
-            _block(user_id, day=YESTERDAY, hour=9 + index, status="missed", title=f"Missed {index}")
-            for index in range(count)
-        ]
-    )
-    await db.flush()
-
-
-async def test_unclosed_day_read_states_the_real_count(db, sample_user):
-    await _missed_yesterday(db, sample_user.id, 3)
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    signals = await unclosed_day_read(_ctx(db, sample_user))
-
-    assert len(signals) == 1
-    signal = signals[0]
-    assert signal.kind == "day_unclosed"
-    assert signal.sample_size == 3
-    assert signal.minimum == 1
-    assert signal.statement == "3 things from yesterday are still open."
-    assert signal.question == "Do you want to close the day?"
-    assert signal.due_at == TODAY
-    assert signal.ref_type is None and signal.ref_id is None
-
-
-async def test_unclosed_day_read_says_one_thing_for_one_item(db, sample_user):
-    await _missed_yesterday(db, sample_user.id, 1)
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    signal = (await unclosed_day_read(_ctx(db, sample_user)))[0]
-
-    assert signal.sample_size == 1
-    assert signal.statement == "1 thing from yesterday is still open."
-
-
-async def test_yesterday_with_nothing_open_is_silent(db, sample_user):
-    db.add(_block(sample_user.id, day=YESTERDAY, status="done"))
-    await db.flush()
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    assert await unclosed_day_read(_ctx(db, sample_user)) == ()
-
-
-async def test_today_is_not_the_day_loop(db, sample_user):
-    """Only the most recent completed day is reviewed; today is still in flight."""
-    await _missed_yesterday(db, sample_user.id, 2)
-    db.add(_block(sample_user.id, day=TODAY, status="missed"))
-    await db.flush()
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    signal = (await unclosed_day_read(_ctx(db, sample_user)))[0]
-
-    assert signal.sample_size == 2
-
-
-async def test_consent_off_silences_the_day_loop(db, sample_user):
-    await _missed_yesterday(db, sample_user.id, 2)
-    await _consent(db, sample_user.id, calendar_timetable=False)
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    assert await unclosed_day_read(_ctx(db, sample_user)) == ()
-
-
-async def test_push_level_one_silences_the_day_loop(db, sample_user):
-    await _missed_yesterday(db, sample_user.id, 2)
-    await _push_level(db, sample_user.id, 1)
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    assert await unclosed_day_read(_ctx(db, sample_user)) == ()
-
-
-async def test_the_day_loop_asks_once_per_day(db, sample_user):
-    await _missed_yesterday(db, sample_user.id, 2)
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    ctx = _ctx(db, sample_user)
-    first = await select_signal(ctx, reads=(unclosed_day_read,), now=NOW)
-    assert first is not None
-    await record_signal_raised(db, sample_user.id, first, now=NOW)
-
-    assert (
-        await select_signal(ctx, reads=(unclosed_day_read,), now=NOW + timedelta(hours=2)) is None
-    )
-    assert (
-        await select_signal(ctx, reads=(unclosed_day_read,), now=NOW + timedelta(days=2))
-        is not None
-    )
-
-
-def test_the_day_loop_read_is_registered():
-    from app.domains.coaching.day_loop import unclosed_day_read
-
-    assert unclosed_day_read in SIGNAL_READS

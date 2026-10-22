@@ -7,7 +7,7 @@ a step: it reads the server-owned draft and refuses to skip ahead.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 
@@ -20,7 +20,7 @@ from app.ai.capabilities.coaching import (
 from app.ai.capabilities.contract import CapabilityContext, CapabilityRegistry
 from app.ai.capabilities.routing import CapabilityRouter
 from app.core.time import today as user_today
-from app.core.time import week_span
+from app.domains.coaching.review import _default_review_week
 
 
 def _registry() -> CapabilityRegistry:
@@ -39,7 +39,7 @@ def _exposed(message: str) -> set[str]:
 
 
 async def _current_week_start(db, user_id: str) -> date:
-    return week_span(await user_today(db, user_id))[0] - timedelta(days=7)
+    return _default_review_week(await user_today(db, user_id))
 
 
 def test_the_review_capability_is_declared_as_write_and_routing_scoped():

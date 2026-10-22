@@ -4,7 +4,6 @@ import {
   answerWeeklyReview,
   createDisposition,
   getDayLine,
-  getDayReview,
   getDigest,
   getPlanVsActual,
   getWeeklyReview,
@@ -17,13 +16,12 @@ import { queryKeys } from "../lib/queryKeys";
  * Coaching reads and writes.
  *
  * Every mutation invalidates the `coaching` family rather than hand-picking
- * keys: the day line, the day review and the digest are three views of the same
- * day, and letting one update while another stays cached is how a quiet line
- * starts disagreeing with the bell.
+ * keys: the day line and the digest are two views of the same day, and letting
+ * one update while another stays cached is how a quiet line starts disagreeing
+ * with the bell.
  */
 const COACHING_KEYS = () => [
   queryKeys.coaching.dayLine(),
-  queryKeys.coaching.dayReview(),
   queryKeys.coaching.planVsActual(),
   queryKeys.coaching.digest(),
   queryKeys.coaching.weeklyReview(),
@@ -35,15 +33,6 @@ export function useDayLine(date?: string) {
     queryKey: queryKeys.coaching.dayLine(date),
     queryFn: () => getDayLine(date),
     // The line is a read of one day's state; a stale day must not linger.
-    staleTime: 60_000,
-    retry: false,
-  });
-}
-
-export function useDayReview(date?: string) {
-  return useQuery({
-    queryKey: queryKeys.coaching.dayReview(date),
-    queryFn: () => getDayReview(date),
     staleTime: 60_000,
     retry: false,
   });

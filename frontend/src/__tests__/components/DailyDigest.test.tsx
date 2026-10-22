@@ -19,9 +19,9 @@ const digest = {
   items: [
     {
       id: "item-1",
-      kind: "day_unclosed",
-      statement: "3 things from yesterday are still open.",
-      question: "Do you want to close the day?",
+      kind: "free_block_offer",
+      statement: "You have a free hour tomorrow afternoon.",
+      question: "Want to use it?",
       status: "pending" as const,
       carried_from: null,
       answer_reason: null,
@@ -47,7 +47,7 @@ describe("DailyDigest", () => {
   it("renders at most the server's items with their sample-size wording", () => {
     render(<DailyDigest date="2026-10-20" />);
     expect(
-      screen.getByText("3 things from yesterday are still open."),
+      screen.getByText("You have a free hour tomorrow afternoon."),
     ).toBeInTheDocument();
     expect(
       screen.getByText("5 of the last 8 misses said work got heavy."),

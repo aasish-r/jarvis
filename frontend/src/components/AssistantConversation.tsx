@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { ConversationAction } from "../types/conversation";
 import {
   Button,
@@ -25,10 +26,23 @@ export function AssistantConversation() {
   } = useConversationSpine();
   const [draft, setDraft] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [conversation, pendingUser, streamingText, thinking]);
+
+  /**
+   * Clearing ends the current line of thought, so the Side Panel returns to
+   * idle with it. A Workspace is the expanded Side Panel and lives on a module
+   * route, so going home is what closes it; the root route renders the (now
+   * empty) Panel Set.
+   */
+  async function handleClear() {
+    await clear();
+    if (location.pathname !== "/") navigate("/");
+  }
 
   async function handleSend() {
     const message = draft.trim();
@@ -47,7 +61,7 @@ export function AssistantConversation() {
         <Button
           variant="text"
           size="sm"
-          onClick={() => clear()}
+          onClick={() => void handleClear()}
           disabled={isStreaming}
         >
           Clear

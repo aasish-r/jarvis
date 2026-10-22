@@ -25,7 +25,21 @@ interface SlotEditorProps {
   otherLinkedIds?: Set<string>;
   onUpdate: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
   onDelete: (id: string, scope?: RecurrenceScope) => void;
+  /** Opens the resolution sheet for an ended, unresolved block (#208). */
+  onResolve?: (block: TimeBlockOut) => void;
   onClose: () => void;
+}
+
+/**
+ * An ended block is one the day has finished asking about: it was planned (or
+ * the sweep guessed `missed`) and its own end has passed. `in_progress` belongs
+ * to Finish, and a done/cancelled block is already resolved.
+ */
+function isResolvable(block: TimeBlockOut): boolean {
+  if (block.status !== "planned" && block.status !== "missed") return false;
+  if (!block.ends_at) return false;
+  const endsAt = new Date(block.ends_at).getTime();
+  return Number.isFinite(endsAt) && endsAt < Date.now();
 }
 
 export function SlotEditor({
@@ -36,6 +50,7 @@ export function SlotEditor({
   otherLinkedIds,
   onUpdate,
   onDelete,
+  onResolve,
   onClose,
 }: SlotEditorProps) {
   const scopeResolveRef = useRef<
@@ -163,9 +178,26 @@ export function SlotEditor({
           >
             Delete slot
           </button>
-          <Button type="submit" variant="gold" size="sm">
-            Save changes
-          </Button>
+          <div className="flex items-center gap-2">
+            {onResolve && isResolvable(block) && (
+              <Button
+                size="sm"
+                variant="gold-outline"
+                onClick={(event) => {
+                  // The editor is portalled inside the grid block, so a click
+                  // bubbles through React to the block's own "open editor"
+                  // handler and would reopen it after it closes (#208).
+                  event.stopPropagation();
+                  onResolve(block);
+                }}
+              >
+                Resolve
+              </Button>
+            )}
+            <Button type="submit" variant="gold" size="sm">
+              Save changes
+            </Button>
+          </div>
         </div>
       </form>
 

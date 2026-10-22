@@ -35,11 +35,14 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  // The backend already puts the whole intent in `url` — the end-of-slot
+  // check-ins carry `action=resolve`, which opens the Planner resolution sheet
+  // (#209). Only the OS action buttons on the lead/start reminders add an
+  // `action` of their own; a plain tap must pass the backend URL through
+  // untouched.
   const baseUrl = event.notification.data?.url || "/";
-  const action = event.action ||
-    (event.notification.data?.kind === "focus_checkin" ? "checkin" : "");
-  const url = action
-    ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}action=${action}`
+  const url = event.action
+    ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}action=${event.action}`
     : baseUrl;
   event.waitUntil(
     (async () => {

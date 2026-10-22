@@ -7,7 +7,9 @@ separate thread and async DB calls would fail with "no running event loop."
 Jobs are registered in :func:`register_jobs`; each one is a thin wrapper that
 lazy-imports its domain service inside the function body (so module load order
 cannot create a cycle) and swallows/logs its own exceptions (Pitfall 10).
-``gcal_busy_sync`` refreshes the cached calendar busy rollup (#169).
+``gcal_busy_sync`` refreshes the cached calendar busy rollup (#169). Journal
+extraction is not in ``register_jobs``: every journal write debounces its own
+one-shot run through :func:`schedule_journal_extraction` (#214).
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -27,6 +30,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 scheduler = AsyncIOScheduler()
+
+# A journal write debounces its extraction run by this long: the run fires once,
+# after the last write of a writing session (see ``schedule_journal_extraction``).
+JOURNAL_EXTRACT_DEBOUNCE_SECONDS = 90
 
 
 async def list_user_timezones() -> list[tuple[str, str, str]]:
@@ -76,20 +83,101 @@ async def generate_monthly_for_user(user_id: str, month_start: date, user_name: 
         await db.commit()
 
 
-async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
-    from app.core.db import async_session
-    from app.domains.journal.service import get_entry, trigger_extraction
+async def _extract_entry_and_commit(db, user_id: str, entry) -> None:
+    """Run extraction for one entry and commit the status it leaves behind.
 
-    async with async_session() as db:
+    ``trigger_extraction`` marks the entry ``failed`` before re-raising, and the
+    scheduler session would roll that marker back on teardown — leaving the
+    nightly sweep nothing to retry. Committing on the failure path keeps the
+    marker durable; the error is still re-raised so the caller logs it.
+    """
+    from app.domains.journal.service import trigger_extraction
+
+    try:
+        await trigger_extraction(db, user_id, entry)
+    except Exception:
+        await db.commit()
+        raise
+    await db.commit()
+
+
+async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
+    """Nightly sweep for one user's entry, restricted to the given local date.
+
+    ``failed`` is retried here: a run that aborts keeps its pre-run snapshot, so
+    the delta it targets is the same one that failed. ``extracting`` is skipped —
+    an in-flight run owns that entry and its own post-run check.
+    """
+    from app.core.db import async_session
+    from app.domains.journal.service import extraction_lock, get_entry
+
+    async with extraction_lock(user_id, entry_date), async_session() as db:
         entry = await get_entry(db, user_id, entry_date)
         if (
             not entry
             or not entry.content.strip()
-            or entry.extraction_status not in {"pending", "stale"}
+            or entry.extraction_status == "extracting"
+            or entry.extraction_status not in {"pending", "stale", "failed"}
         ):
             return
-        await trigger_extraction(db, user_id, entry)
-        await db.commit()
+        await _extract_entry_and_commit(db, user_id, entry)
+
+
+def schedule_journal_extraction(
+    user_id: str, entry_date: date, delay_seconds: int = JOURNAL_EXTRACT_DEBOUNCE_SECONDS
+) -> None:
+    """Schedule (or reschedule) the one-shot delayed journal extraction for one entry.
+
+    Called from the journal service on every content-changing write; a later
+    write replaces the pending job (same id), so the run fires once, after the
+    last write, per writing session. Never raises: a scheduling failure must not
+    fail the save (the nightly sweep is the backstop).
+    """
+    try:
+        scheduler.add_job(
+            _run_journal_extraction_job,
+            trigger=DateTrigger(run_date=datetime.now(UTC) + timedelta(seconds=delay_seconds)),
+            id=f"journal_extract:{user_id}:{entry_date.isoformat()}",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            kwargs={"user_id": user_id, "entry_date": entry_date},
+        )
+    except Exception:
+        logger.exception(
+            "Failed to schedule journal extraction user=%s date=%s", user_id, entry_date
+        )
+
+
+async def _run_journal_extraction_job(user_id: str, entry_date: date) -> None:
+    """The debounced run: extract whatever this entry has that the snapshot lacks.
+
+    The entry is re-read under the per-entry extraction lock, so a run that
+    started while another was in flight, or after the nightly sweep already
+    extracted the text, does nothing. The post-run re-check is read *after* the
+    commit: a write that landed mid-run leaves content ahead of the snapshot and
+    schedules one more run after the debounce instead of being lost.
+    """
+    try:
+        from app.core.db import async_session
+        from app.domains.journal.service import extraction_lock, get_entry
+
+        async with extraction_lock(user_id, entry_date), async_session() as db:
+            entry = await get_entry(db, user_id, entry_date)
+            if entry is None or not entry.content.strip():
+                return
+            if entry.extraction_status == "extracting":
+                # Another run is in flight; its post-run check will pick up anything new.
+                return
+            if entry.extraction_status == "extracted" and entry.content == entry.extracted_content:
+                return  # nothing new since the last run
+            await _extract_entry_and_commit(db, user_id, entry)
+            await db.refresh(entry)
+            if entry.content != entry.extracted_content:
+                # A write landed mid-run; extract the delta after the debounce.
+                schedule_journal_extraction(user_id, entry_date)
+    except Exception:
+        logger.exception("Journal extraction job failed user=%s date=%s", user_id, entry_date)
 
 
 async def mine_journal_for_user(user_id: str) -> None:

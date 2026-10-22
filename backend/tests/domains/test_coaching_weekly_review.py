@@ -11,10 +11,15 @@ from datetime import UTC, date, datetime, time, timedelta
 import pytest
 from sqlalchemy import select
 
-from app.core.time import day_bounds, week_span
+from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as user_today
 from app.domains.coaching.disposition_models import CoachingDisposition
-from app.domains.coaching.review import answer_step, current_review
+from app.domains.coaching.review import (
+    _default_review_week,
+    answer_step,
+    current_review,
+    read_review,
+)
 from app.domains.coaching.review_models import CoachBehaviourContract, CoachWeeklyReview
 from app.domains.planner.models import SlotSeries, TimeBlock
 
@@ -24,10 +29,6 @@ BEHAVIOUR = {
     "bad_day_minimum": "Ten minutes counts",
     "if_then": "If it rains, I use the treadmill",
 }
-
-
-def _last_completed_monday(today: date) -> date:
-    return week_span(today)[0] - timedelta(days=7)
 
 
 async def _local_start(db, user_id: str, day: date) -> datetime:
@@ -56,6 +57,7 @@ async def _block(db, user_id: str, day: date, *, title: str, status: str = "plan
 async def _disposition(
     db, user_id: str, block: TimeBlock, *, status: str, reason: str | None
 ) -> CoachingDisposition:
+    tz = await user_tz(db, user_id)
     row = CoachingDisposition(
         user_id=user_id,
         ref_type="time_block",
@@ -63,6 +65,7 @@ async def _disposition(
         status=status,
         reason=reason,
         resolved_at=datetime.now(UTC).replace(tzinfo=None),
+        resolution_day=to_local(block.starts_at, tz).date(),
     )
     db.add(row)
     await db.flush()
@@ -90,7 +93,7 @@ async def _walk_to_step_four(db, user_id: str, week_start: date):
 @pytest.mark.asyncio
 async def test_fresh_draft_starts_at_one_with_real_counts_not_a_score(db, sample_user):
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
     await _seed_week(db, sample_user.id, week_start)
 
     draft = await current_review(db, sample_user.id)
@@ -129,7 +132,7 @@ async def test_reading_the_draft_twice_does_not_create_a_second_row(db, sample_u
 @pytest.mark.asyncio
 async def test_out_of_order_and_unknown_steps_are_rejected(db, sample_user):
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
     await current_review(db, sample_user.id, week_start=week_start)
 
     with pytest.raises(ValueError):
@@ -145,7 +148,7 @@ async def test_out_of_order_and_unknown_steps_are_rejected(db, sample_user):
 @pytest.mark.asyncio
 async def test_step_three_requires_a_change_and_step_four_all_fields(db, sample_user):
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
     await answer_step(db, sample_user.id, week_start, 1, {})
     await answer_step(db, sample_user.id, week_start, 2, {})
 
@@ -166,7 +169,7 @@ async def test_step_three_requires_a_change_and_step_four_all_fields(db, sample_
 @pytest.mark.asyncio
 async def test_step_four_creates_one_series_and_one_contract(db, sample_user):
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
     await _seed_week(db, sample_user.id, week_start)
 
     draft = await _walk_to_step_four(db, sample_user.id, week_start)
@@ -203,7 +206,7 @@ async def test_step_four_creates_one_series_and_one_contract(db, sample_user):
 @pytest.mark.asyncio
 async def test_reanswering_step_four_replaces_rather_than_duplicates(db, sample_user):
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
     await _walk_to_step_four(db, sample_user.id, week_start)
 
     updated = {
@@ -233,7 +236,7 @@ async def test_another_users_review_is_invisible(db, sample_user):
     await db.flush()
 
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
     await _walk_to_step_four(db, sample_user.id, week_start)
 
     other_draft = await current_review(db, other.id)
@@ -246,7 +249,7 @@ async def test_another_users_review_is_invisible(db, sample_user):
 @pytest.mark.asyncio
 async def test_a_silent_week_is_said_plainly(db, sample_user):
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
 
     draft = await current_review(db, sample_user.id, week_start=week_start)
 
@@ -262,7 +265,7 @@ async def test_a_silent_week_is_said_plainly(db, sample_user):
 async def test_the_series_uses_a_real_planner_recurrence(db, sample_user):
     """The behaviour is an ordinary series, not a hand-rolled second object."""
     today = await user_today(db, sample_user.id)
-    week_start = _last_completed_monday(today)
+    week_start = _default_review_week(today)
     await _walk_to_step_four(db, sample_user.id, week_start)
 
     series = (await db.execute(select(SlotSeries))).scalars().one()
@@ -271,3 +274,38 @@ async def test_the_series_uses_a_real_planner_recurrence(db, sample_user):
     assert series.dow_mask == "M------"  # Monday only
     assert series.start_time == time(9, 0)
     assert series.duration_minutes == 30
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2026, 10, 19), date(2026, 10, 12)),  # Monday: last week
+        (date(2026, 10, 21), date(2026, 10, 12)),  # midweek
+        (date(2026, 10, 24), date(2026, 10, 12)),  # Saturday
+        (date(2026, 10, 25), date(2026, 10, 19)),  # Sunday: the weekly moment
+        (date(2026, 10, 26), date(2026, 10, 19)),  # Monday after: the same week
+    ],
+)
+def test_the_default_week_is_the_week_being_reviewed(today, expected):
+    """Sunday reviews the week ending that day; every other day reviews last week."""
+    assert _default_review_week(today) == expected
+
+
+@pytest.mark.asyncio
+async def test_reading_the_review_never_creates_a_draft(db, sample_user):
+    """The journal read must not conjure a review the user never started."""
+    assert await read_review(db, sample_user.id) is None
+
+    rows = (await db.execute(select(CoachWeeklyReview))).scalars().all()
+    assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_reading_returns_the_started_draft(db, sample_user):
+    started = await current_review(db, sample_user.id)
+
+    draft = await read_review(db, sample_user.id)
+
+    assert draft is not None
+    assert draft.id == started.id
+    assert draft.step == 1

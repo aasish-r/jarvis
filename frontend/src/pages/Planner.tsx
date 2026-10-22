@@ -8,9 +8,9 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
-import { DayClose } from "../components/DayClose";
 import { FeedbackModal } from "../components/FeedbackModal";
 import { RecurrenceScopeDialog } from "../components/RecurrenceScopeDialog";
+import { ResolutionSheet } from "../components/ResolutionSheet";
 import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
 import { PlanErrorCard } from "../components/PlanErrorCard";
 import { PlanLoadingOverlay } from "../components/PlanLoadingOverlay";
@@ -31,6 +31,7 @@ import { useFocusSession } from "../hooks/useFocusSession";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
+import { targetFromBlock, type ResolutionTarget } from "../lib/resolution";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { ViewComponentHost } from "../viewComponents";
 import type { LifeArea } from "../types/api";
@@ -83,6 +84,9 @@ export function Planner() {
   const selectedDate =
     rawDateParam && isValidIsoDate(rawDateParam) ? rawDateParam : today;
   const [lifeAreaFilter, setLifeAreaFilter] = useState<LifeAreaFilter>("all");
+  const [resolveTarget, setResolveTarget] = useState<ResolutionTarget | null>(
+    null,
+  );
   const generatedFromJournal = useRef(false);
 
   const setSelectedDate = useCallback(
@@ -146,6 +150,7 @@ export function Planner() {
     focusCheckinBlockId,
     clearFinishedBlock,
     clearFocusCheckin,
+    beginFocusCheckin,
   } = useSlotCompletion({
     selectedDate,
     completeSlotAsync,
@@ -174,6 +179,45 @@ export function Planner() {
     generatedFromJournal.current = true;
     generate();
   }, [dayPlan, generate, searchParams]);
+
+  // `?slot_id=<id>&action=resolve` — the end-of-slot check-in deep link (#209
+  // emits it). It opens the resolution sheet for a block of the selected day
+  // and clears the query, so a reload cannot reopen it.
+  const handledResolveLink = useRef<string | null>(null);
+  useEffect(() => {
+    const action = searchParams.get("action");
+    const slotId = searchParams.get("slot_id");
+    if (action !== "resolve") {
+      handledResolveLink.current = null;
+      return;
+    }
+    if (!dayPlan) return;
+    const key = `${selectedDate}:${slotId ?? ""}`;
+    if (handledResolveLink.current === key) return;
+    handledResolveLink.current = key;
+
+    const next = new URLSearchParams(searchParams);
+    next.delete("action");
+    next.delete("slot_id");
+    setSearchParams(next, { replace: true });
+
+    const block = slotId
+      ? (dayPlan.scheduled_blocks ?? []).find((item) => item.id === slotId)
+      : undefined;
+    if (!block || block.starts_at.slice(0, 10) !== selectedDate) {
+      queueMicrotask(() =>
+        setNotificationMessage("This slot is no longer available."),
+      );
+      return;
+    }
+    queueMicrotask(() => setResolveTarget(targetFromBlock(block)));
+  }, [
+    dayPlan,
+    searchParams,
+    selectedDate,
+    setNotificationMessage,
+    setSearchParams,
+  ]);
 
   // Build id-to-title map for proposed block title resolution
   const taskMap = useMemo(
@@ -261,6 +305,11 @@ export function Planner() {
     [dayPlan?.scheduled_blocks, deleteSlot],
   );
 
+  const handleResolveBlock = useCallback(
+    (block: TimeBlockOut) => setResolveTarget(targetFromBlock(block)),
+    [],
+  );
+
   if (loading || !dayPlan) {
     return (
       <div className="flex h-full min-h-0 items-center justify-center">
@@ -331,8 +380,6 @@ export function Planner() {
               </div>
             </div>
 
-            {!loading && !error && <DayClose date={selectedDate} />}
-
             {/* Loading state */}
             {loading && (
               <div className="flex-1 flex items-center justify-center">
@@ -399,6 +446,7 @@ export function Planner() {
                 }
                 onUpdateBlock={(id, data) => updateSlot({ id, data })}
                 onCompleteBlock={handleCompleteBlock}
+                onResolveBlock={handleResolveBlock}
                 finishedBlockId={finishedBlockId}
                 onFinishedEditorClosed={clearFinishedBlock}
                 onFinishedSlotUpdate={handleFinishedSlotUpdate}
@@ -461,6 +509,22 @@ export function Planner() {
             onDismiss={handleDismissSetup}
           />
         </div>
+      )}
+
+      {/* The one resolution surface for an ended, unresolved block (#208) */}
+      {resolveTarget && (
+        <ResolutionSheet
+          target={resolveTarget}
+          onClose={() => setResolveTarget(null)}
+          onDoneFocus={(target) => {
+            beginFocusCheckin(target.refId);
+            refetch();
+          }}
+          onResolved={(message) => {
+            setNotificationMessage(message ?? "Resolved.");
+            refetch();
+          }}
+        />
       )}
 
       {/* Scope question when deleting a recurring occurrence */}

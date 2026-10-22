@@ -38,6 +38,7 @@ from app.domains.coaching.methods import COACH_METHODS, method_is_enabled
 from app.domains.coaching.review import WeeklyReviewDraft
 from app.domains.coaching.review import answer_step as answer_review_step
 from app.domains.coaching.review import current_review as current_weekly_review
+from app.domains.coaching.review import read_review as read_weekly_review
 from app.domains.settings.service import (
     get_coach_methods,
     get_coach_sources,
@@ -60,6 +61,9 @@ class DispositionOut(BaseModel):
     reason: str | None = None
     note: str | None = None
     resolved_at: str | None = None
+    # #207: which local day the outcome belongs to, and where a moved item went.
+    resolution_day: date | None = None
+    destination: dict[str, object] | None = None
 
 
 class DayItemOut(BaseModel):
@@ -88,14 +92,36 @@ class DayReviewOut(BaseModel):
     plan_vs_actual: PlanVsActualOut
 
 
+class MoveDestinationIn(BaseModel):
+    """Where a moved item goes; the shape follows the item's own ``ref_type``.
+
+    Block: ``{starts_at, ends_at, scope?}``. Task: ``{scheduled_date,
+    scheduled_time?, backlog?}``. Offset-free datetimes are the user's local wall
+    clock, the same convention as ``SlotUpdateRequest``. The schema is deliberately
+    permissive and the domain validates: a bad destination is a 400 with a clear
+    message, never a 500.
+    """
+
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    scope: str | None = None
+    scheduled_date: date | None = None
+    scheduled_time: str | None = None
+    backlog: bool = False
+
+
 class DispositionIn(BaseModel):
-    ref_type: str
+    # ``ref_type`` may be omitted: the item's own type is inferred when it is missing.
+    ref_type: str | None = None
     ref_id: str
     outcome: str
     reason: str | None = None
     note: str | None = Field(default=None, max_length=2000)
     client_action_id: str | None = Field(default=None, max_length=200)
     day: date | None = None
+    # Optional at the schema level so Android's legacy ``moved`` still parses; the
+    # web requires it before it will call this route.
+    destination: MoveDestinationIn | None = None
 
 
 class DispositionResultOut(BaseModel):
@@ -262,7 +288,25 @@ def _disposition_out(disposition: CoachingDisposition | None) -> DispositionOut 
         reason=disposition.reason,
         note=disposition.note,
         resolved_at=disposition.resolved_at.isoformat() if disposition.resolved_at else None,
+        resolution_day=disposition.resolution_day,
+        destination=disposition.destination,
     )
+
+
+def _destination_day(disposition: CoachingDisposition) -> date | None:
+    """The local day a moved item landed on, read from its stored destination.
+
+    ``destination`` stores local wall-clock values (#207), so the date half is
+    already the user-local day and needs no timezone conversion.
+    """
+    destination = disposition.destination or {}
+    scheduled = destination.get("scheduled_date")
+    if isinstance(scheduled, str) and scheduled:
+        return date.fromisoformat(scheduled)
+    starts_at = destination.get("starts_at")
+    if isinstance(starts_at, str) and len(starts_at) >= 10:
+        return date.fromisoformat(starts_at[:10])
+    return None
 
 
 def _item_out(item: DayItem) -> DayItemOut:
@@ -364,7 +408,16 @@ async def create_disposition_route(
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ) -> DispositionResultOut:
-    """Resolve one item. ``done`` is one tap; moved/dropped need a reason."""
+    """Resolve one item. ``done`` is one tap; a move may carry a destination.
+
+    Validation (missing destination pieces, a bad scope, an item from another
+    day) is a 400 with the domain's own message. The legacy Android ``moved``
+    without a destination is still accepted: it records the outcome without
+    rescheduling.
+    """
+    destination = (
+        payload.destination.model_dump(mode="json") if payload.destination is not None else None
+    )
     try:
         disposition = await set_disposition(
             db,
@@ -375,31 +428,46 @@ async def create_disposition_route(
             reason=payload.reason,
             note=payload.note,
             day=payload.day,
+            destination=destination,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.commit()
-    on = await _resolve_date(db, current_user.id, payload.day)
-    items = await list_day_items(db, current_user.id, on)
-    item = next(
-        (
-            candidate
-            for candidate in items
-            if candidate.ref_type == payload.ref_type and candidate.ref_id == payload.ref_id
-        ),
-        None,
-    )
-    line = await day_line(db, current_user.id, today=on)
-    return DispositionResultOut(
-        item=_item_out(item)
-        if item is not None
-        else DayItemOut(
-            ref_type=payload.ref_type,
-            ref_id=payload.ref_id,
+    on = await _resolve_date(db, current_user.id, payload.day or disposition.resolution_day)
+    # A real move takes the item off the day it was resolved on, so the item may
+    # live on the destination day now. Read there too rather than answering with a
+    # placeholder row, and attach the outcome the caller just wrote.
+    candidate_days = [on]
+    destination_day = _destination_day(disposition)
+    if destination_day is not None and destination_day != on:
+        candidate_days.append(destination_day)
+    item = None
+    for candidate_day in candidate_days:
+        items = await list_day_items(db, current_user.id, candidate_day)
+        item = next(
+            (
+                candidate
+                for candidate in items
+                if candidate.ref_type == disposition.ref_type
+                and candidate.ref_id == disposition.ref_id
+            ),
+            None,
+        )
+        if item is not None:
+            break
+    item_out = _item_out(item) if item is not None else None
+    if item_out is None:
+        item_out = DayItemOut(
+            ref_type=disposition.ref_type,
+            ref_id=disposition.ref_id,
             title=disposition.ref_type,
             status=disposition.status,
-            disposition=_disposition_out(disposition),
-        ),
+        )
+    if item_out.disposition is None:
+        item_out.disposition = _disposition_out(disposition)
+    line = await day_line(db, current_user.id, today=on)
+    return DispositionResultOut(
+        item=item_out,
         next_step=NEXT_STEP.get(disposition.status, "Noted."),
         day_line=line.text if line is not None else None,
     )
@@ -494,13 +562,16 @@ async def get_current_review_route(
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ) -> WeeklyReviewDraftOut:
-    """The resumable weekly review (#188), created on first read.
+    """The weekly review draft, if one exists. A read never creates one.
 
-    Defaults to the most recently completed user-local week; a draft is never
-    for a week still in progress, because its numbers would move under it.
+    The review starts at the weekly moment (``POST /review/start``) or on an
+    answered step; asking for the current draft must not conjure a review the
+    user never opened, or the card would be permanent noise on the journal.
+    404 when there is no draft for the default (or explicit) week.
     """
-    draft = await current_weekly_review(db, current_user.id, week_start=week_start)
-    await db.commit()
+    draft = await read_weekly_review(db, current_user.id, week_start=week_start)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="No weekly review yet.")
     return _weekly_review_out(draft)
 
 

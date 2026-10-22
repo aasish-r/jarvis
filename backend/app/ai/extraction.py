@@ -45,7 +45,8 @@ class ExtractionEngine:
         """Backward-compatible single-call extraction (uses combined prompt).
 
         Preserved for callers/tests that exercised the pre-fanout pipeline. The
-        public ``run`` entrypoint now fans out to per-domain extractors.
+        public ``run`` entrypoint fans out to per-domain extractors, which own
+        the delta ``targets`` themselves.
         """
         triaged_domains = triage.model_dump()
         if not any(triaged_domains.values()):
@@ -81,6 +82,7 @@ class ExtractionEngine:
         goals: list[dict] | None = None,
         today: date | None = None,
         *,
+        targets: list[str] | None = None,
         db=None,
         user_id: str | None = None,
     ) -> FullExtractionResult:
@@ -129,9 +131,21 @@ class ExtractionEngine:
                 logger.exception("Failed to load learnings context user=%s", user_id)
                 active_learnings = []
 
+        if targets is not None and targets == [text.strip()]:
+            # Whole-entry run: identical to the pre-delta prompt.
+            targets = None
+        if targets is not None:
+            # Delta run: full entry as context, only the target segments as
+            # extraction targets. Both fan-out extractors render the same
+            # target-aware prompt, so specialized extraction (e.g. meals) is
+            # preserved on delta runs too.
+            logger.info("Extraction delta targets=%d", len(targets))
+
         tasks: list = []
         if triage.has_nutrition:
-            tasks.append(self.meal_extractor.extract(text, today, db=db, user_id=user_id))
+            tasks.append(
+                self.meal_extractor.extract(text, today, targets=targets, db=db, user_id=user_id)
+            )
         if any(v for k, v in triage_dict.items() if k != "has_nutrition"):
             tasks.append(
                 self.generic_extractor.extract(
@@ -142,6 +156,7 @@ class ExtractionEngine:
                     active_tasks=active_tasks,
                     wellbeing_context=wellbeing_context,
                     active_learnings=active_learnings,
+                    targets=targets,
                     db=db,
                     user_id=user_id,
                 )

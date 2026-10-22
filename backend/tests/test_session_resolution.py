@@ -3,9 +3,10 @@
 Three seams:
 - `planner.resolve_session` writes through the trust spine from the Pane action.
 - `POST /api/conversation/session-resolution` seeds the assistant turn that
-  renders `planner.sessionResolution` from the notification's `slot_id`.
-- The `focus_checkin` notification deep-links to the Conversation, while the
-  lead/start reminders keep the Planner link (Android keys off kind + slot_id).
+  renders `planner.sessionResolution` from the notification's `slot_id` (Android
+  still uses it; web resolves through the deep-linked sheet since #209).
+- The `focus_checkin` notification deep-links to the Planner resolution sheet,
+  alongside the lead/start reminders (Android keys off kind + slot_id).
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -253,7 +254,7 @@ async def test_seed_endpoint_rejects_a_foreign_or_nonresolvable_slot(client, db,
 
 
 @pytest.mark.asyncio
-async def test_focus_checkin_notification_deep_links_to_the_conversation(db, sample_user):
+async def test_focus_checkin_notification_deep_links_to_the_resolution_sheet(db, sample_user):
     from app.domains.notifications.models import Notification
     from app.domains.planner.service import sync_slot_notifications
 
@@ -274,6 +275,6 @@ async def test_focus_checkin_notification_deep_links_to_the_conversation(db, sam
     rows = {
         row.kind: row.deep_link for row in (await db.execute(select(Notification))).scalars().all()
     }
-    assert rows["focus_checkin"] == f"/?slot_id={block.id}"
+    assert rows["focus_checkin"] == f"/planner?slot_id={block.id}&action=resolve"
     assert rows["slot_lead"] == f"/planner?slot_id={block.id}"
     assert rows["slot_start"] == f"/planner?slot_id={block.id}"

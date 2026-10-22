@@ -16,8 +16,7 @@ type KeyFactory = (identity?: string) => QueryKey[];
 
 export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
   dayPlan: (id) => (id ? [queryKeys.dayPlan(id)] : [queryKeys.dayPlan()]),
-  momentum: (id) =>
-    id ? [queryKeys.momentum(id)] : [queryKeys.momentum()],
+  momentum: (id) => (id ? [queryKeys.momentum(id)] : [queryKeys.momentum()]),
   tasks: () => [
     queryKeys.tasks.weekTasks(),
     queryKeys.tasks.backlog(),
@@ -58,19 +57,15 @@ export const EFFECT_RESOURCES: Record<string, KeyFactory> = {
   gcal: () => [queryKeys.gcal.all()],
   settings: () => [queryKeys.settings()],
   profile: () => [queryKeys.profile()],
-  learnings: () => [
-    queryKeys.learnings.list(),
-    queryKeys.learnings.detail(),
-  ],
+  learnings: () => [queryKeys.learnings.list(), queryKeys.learnings.detail()],
   guidelines: () => [queryKeys.guidelines()],
   limitations: () => [queryKeys.limitations()],
   mental: () => [queryKeys.mental.all()],
   // The coach's own reads. A disposition or digest answer declares `coaching`,
-  // which invalidates the day line, the review and the plan-vs-actual together
-  // so no two surfaces can disagree about the same day.
+  // which invalidates the day line and the plan-vs-actual together so no two
+  // surfaces can disagree about the same day.
   coaching: () => [
     queryKeys.coaching.dayLine(),
-    queryKeys.coaching.dayReview(),
     queryKeys.coaching.planVsActual(),
     queryKeys.coaching.digest(),
     queryKeys.coaching.weeklyReview(),

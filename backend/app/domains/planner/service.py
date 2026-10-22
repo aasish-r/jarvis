@@ -51,8 +51,14 @@ _DEFAULT_TITLES = {
 _FEEDBACK_BLOCK_TYPES = ("focus", "task")
 _FEEDBACK_STATUSES = ("done", "missed")
 AUTO_MISS_GRACE_MINUTES = 90
+#: Minutes after ``ends_at`` before the end-of-slot check-in push (#209). The
+#: grace keeps the ask out of the moment the block is still winding down.
+CHECKIN_GRACE_MINUTES = 10
 _AUTO_MISSABLE_TYPES = ("focus", "task")
-_SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin")
+#: The single automatic prompt (#209): one tap-to-resolve check-in per planned
+#: focus/task block. ``focus_checkin`` is the pre-#209 kind Android routes to its
+#: native check-in; ``task_checkin`` is new and Android falls back to Today.
+_SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin", "task_checkin")
 # A focus session created from a duration and/or window: the maximum length and
 # how far the end may sit past "now" and still count as already ended (clock skew
 # between the client and the server, not a real future session).
@@ -89,30 +95,55 @@ async def sync_slot_notifications(
             await cancel_by_ref(db, block.user_id, kind, block.id)
         return
 
-    reminders = (
-        ("slot_lead", block.starts_at - timedelta(minutes=10), "Upcoming slot"),
-        ("slot_start", block.starts_at, "Your slot starts now"),
-    )
-    if block.block_type == "focus" and block.ends_at is not None:
-        reminders += (("focus_checkin", block.ends_at, "How did that focus session go?"),)
+    reminders = [
+        # (kind, send_at, title, body, deep link)
+        (
+            "slot_lead",
+            block.starts_at - timedelta(minutes=10),
+            block.title,
+            "Upcoming slot",
+            f"/planner?slot_id={block.id}",
+        ),
+        (
+            "slot_start",
+            block.starts_at,
+            block.title,
+            "Your slot starts now",
+            f"/planner?slot_id={block.id}",
+        ),
+    ]
+    # Planned blocks that end without `Done` get exactly one check-in at
+    # `ends_at + grace`; the tap opens the resolution sheet (#209). `in_progress`
+    # blocks never reach here (the Finish button owns that check-in), and
+    # all-day blocks have no end, so they get no push.
+    if block.block_type in ("focus", "task") and block.ends_at is not None:
+        tz = await user_tz(db, block.user_id)
+        start_local = to_local(block.starts_at, tz).strftime("%H:%M")
+        end_local = to_local(block.ends_at, tz).strftime("%H:%M")
+        kind = "focus_checkin" if block.block_type == "focus" else "task_checkin"
+        reminders.append(
+            (
+                kind,
+                block.ends_at + timedelta(minutes=CHECKIN_GRACE_MINUTES),
+                f"Time's up on {block.title}",
+                f"{start_local}\u2013{end_local} \u00b7 How did it go? Tap to decide.",
+                f"/planner?slot_id={block.id}&action=resolve",
+            )
+        )
 
-    active_kinds = {kind for kind, send_at, _ in reminders if _as_utc(send_at) > now}
+    active_kinds = {kind for kind, send_at, _, _, _ in reminders if _as_utc(send_at) > now}
     for kind in _SLOT_NOTIFICATION_KINDS:
         if kind not in active_kinds:
             await cancel_by_ref(db, block.user_id, kind, block.id)
-    for kind, send_at, body in reminders:
+    for kind, send_at, title, body, deep_link in reminders:
         if _as_utc(send_at) > now:
-            # The focus check-in opens the Conversation (a conversation starter),
-            # so its tap seeds the session-resolution turn at `/`. The lead/start
-            # reminders still deep-link to the Planner for snooze/cancel.
-            path = "/" if kind == "focus_checkin" else "/planner"
             await schedule(
                 db,
                 block.user_id,
                 kind=kind,
-                title=block.title,
+                title=title,
                 body=body,
-                deep_link=f"{path}?slot_id={block.id}",
+                deep_link=deep_link,
                 send_at=send_at,
                 ref_id=block.id,
             )
@@ -1192,6 +1223,27 @@ async def mark_session_done(db: AsyncSession, user_id: str, block: TimeBlock) ->
     await sync_slot_notifications(db, block)
     await db.refresh(block)
     logger.info("Session marked done id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, momentum=True)
+    return block
+
+
+async def mark_missed_session_done(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+    """Write the user's ``done`` over the auto-miss sweep's guess (#207).
+
+    The sweep flips a forgotten block to ``missed``; when the user later says the
+    work did happen, the record follows the user, not the guess. Only ``missed``
+    is accepted here — ``mark_session_done`` still owns the planned transition,
+    so no ordinary completion becomes a silent reopen.
+    """
+    if block.status != "missed":
+        raise ValueError(
+            f"Cannot mark a {block.status} block as done; only a missed block is reopened."
+        )
+    block.status = "done"
+    await db.flush()
+    await sync_slot_notifications(db, block)
+    await db.refresh(block)
+    logger.info("Missed session marked done id=%s user=%s", block.id, user_id)
     await _emit_day_effects(db, user_id, block, momentum=True)
     return block
 

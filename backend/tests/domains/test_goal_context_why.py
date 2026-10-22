@@ -28,7 +28,7 @@ async def test_journal_extraction_builds_context_with_why(db, auth_and_user, mon
         def __init__(self, llm):
             pass
 
-        async def run(self, text, goals=None, today=None, *, db=None, user_id=None):
+        async def run(self, text, goals=None, today=None, *, targets=None, db=None, user_id=None):
             captured["goals"] = goals
             captured["today"] = today
 
