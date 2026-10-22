@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const viewReference = {
   component_id: "tasks.list",
@@ -43,7 +44,11 @@ vi.mock("../../api/conversation", () => ({
       },
     ],
   })),
-  clearConversation: vi.fn(),
+  clearConversation: vi.fn(async () => ({
+    id: "c2",
+    status: "active",
+    messages: [],
+  })),
   streamTurn: vi.fn(),
   approvePendingAction: vi.fn(async () => ({ status: "approved" })),
   rejectPendingAction: vi.fn(async () => ({ status: "rejected" })),
@@ -53,24 +58,39 @@ vi.mock("../../api/conversation", () => ({
 
 import {
   approvePendingAction,
+  clearConversation,
   undoAction,
 } from "../../api/conversation";
 import "../../viewComponents";
 import { AssistantConversation } from "../../components/AssistantConversation";
 import { ConversationSpineProvider } from "../../components/ConversationSpine";
 
-function renderConversation() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="location">{location.pathname}</span>;
+}
+
+function renderConversation(entry = "/") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
-      <ConversationSpineProvider>
-        <AssistantConversation />
-      </ConversationSpineProvider>
+      <MemoryRouter initialEntries={[entry]}>
+        <ConversationSpineProvider>
+          <AssistantConversation />
+          <LocationProbe />
+        </ConversationSpineProvider>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
 describe("AssistantConversation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("keeps View References out of the transcript", async () => {
     renderConversation();
 
@@ -93,5 +113,27 @@ describe("AssistantConversation", () => {
     fireEvent.click(undo);
 
     await waitFor(() => expect(undoAction).toHaveBeenCalledWith("action-1"));
+  });
+
+  it("returns to the root so an open Workspace closes with the Conversation", async () => {
+    renderConversation("/tasks");
+
+    await screen.findByText("Here are your tasks.");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+
+    await waitFor(() => expect(clearConversation).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/),
+    );
+  });
+
+  it("stays on the root route when the Side Panel is already idle", async () => {
+    renderConversation("/");
+
+    await screen.findByText("Here are your tasks.");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+
+    await waitFor(() => expect(clearConversation).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
   });
 });
