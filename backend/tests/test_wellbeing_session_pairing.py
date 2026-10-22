@@ -1,10 +1,12 @@
-"""Characterization + drift tests for the one session-pairing primitive.
+"""Characterization + drift tests for the one session-pairing seam.
 
-The pairing rule — which events open and close a session, the
-``UNTERMINATED_GRACE_SECONDS`` fallback, and the ``MAX_SESSION_SECONDS`` clamp —
-lives once in ``rollups.iter_paired_sessions``. Every projection (rollup,
-by-hour, Planner segment) derives from it, so these tests pin the edge cases
-that used to be re-implemented inline and could drift.
+The pairing rule has two halves, each owned once: ``sessions.group_sessions``
+is the open/close state machine, and ``rollups.iter_paired_sessions`` (wrapped
+publicly as ``sessions.session_seconds``) owns the
+``UNTERMINATED_GRACE_SECONDS`` fallback and the ``MAX_SESSION_SECONDS`` clamp.
+Every projection (rollup, by-hour, Planner segment, mental's reality overlay)
+derives from those, so these tests pin the edge cases that used to be
+re-implemented inline and could drift.
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ import pytest
 from sqlalchemy import select
 
 from app.core.time import day_bounds
+from app.domains.mental.reality_overlay import get_reality_overlay
+from app.domains.planner.models import TimeBlock
 from app.domains.wellbeing.models import (
     WellbeingDailyRollup,
     WellbeingDevice,
@@ -29,6 +33,12 @@ from app.domains.wellbeing.rollups import (
     recompute_rollups_for_dates,
 )
 from app.domains.wellbeing.service import _by_hour_from_events, planner_day_wellbeing
+from app.domains.wellbeing.sessions import (
+    ensure_utc,
+    group_sessions,
+    session_seconds,
+    source_label,
+)
 
 BASE = datetime(2026, 5, 20, 9, 0, 0, tzinfo=UTC)
 DAY_END = datetime(2026, 5, 21, 0, 0, 0, tzinfo=UTC)
@@ -326,3 +336,177 @@ async def test_planner_segment_clamps_android_session_longer_than_max(db, sample
 
     segment = payload["segments"][0]
     assert segment["end"] - segment["start"] == timedelta(seconds=MAX_SESSION_SECONDS)
+
+
+# --- Public seam: grouping edge cases ---------------------------------------
+
+
+def test_source_label_is_raw_and_prefers_domain_over_package():
+    assert source_label(_event("tab_focused", BASE, domain="X.COM")) == "x.com"
+    assert (
+        source_label(_event("app_focused", BASE, domain=None, app_package=ANDROID_PKG))
+        == ANDROID_PKG
+    )
+    assert source_label(_event("tab_focused", BASE, domain=None, app_package=None)) is None
+
+
+def test_group_sessions_empty_and_scroll_before_first_open_is_ignored():
+    assert group_sessions([]) == []
+    events = [
+        _event("scroll_burst", BASE),
+        _event("tab_blurred", BASE + timedelta(seconds=1)),
+        _event("tab_focused", BASE + timedelta(seconds=10)),
+        _event("tab_blurred", BASE + timedelta(seconds=20)),
+    ]
+    assert group_sessions(events) == [[events[2], events[3]]]
+
+
+def test_group_sessions_splits_on_new_open_and_ignores_post_close_events():
+    events = [
+        _event("tab_focused", BASE),
+        _event("tab_focused", BASE + timedelta(seconds=5)),
+        _event("tab_blurred", BASE + timedelta(seconds=10)),
+        _event("scroll_burst", BASE + timedelta(seconds=15)),  # no session open
+    ]
+    assert group_sessions(events) == [[events[0]], [events[1], events[2]]]
+
+
+@pytest.mark.parametrize("terminator", ["tab_blurred", "idle_30s", "tab_closed"])
+def test_group_sessions_closes_on_each_web_terminator(terminator):
+    events = [_event("tab_focused", BASE), _event(terminator, BASE + timedelta(seconds=5))]
+    assert group_sessions(events) == [events]
+
+
+def test_group_sessions_closes_android_on_blur_and_keeps_unterminated_tail():
+    events = [
+        _event("app_focused", BASE, domain=None, app_package=ANDROID_PKG),
+        _event(
+            "app_blurred",
+            BASE + timedelta(seconds=5),
+            domain=None,
+            app_package=ANDROID_PKG,
+        ),
+        _event("app_focused", BASE + timedelta(seconds=30), domain=None, app_package=ANDROID_PKG),
+    ]
+    assert group_sessions(events) == [[events[0], events[1]], [events[2]]]
+
+
+def test_session_seconds_respects_the_callers_end_bound():
+    web_open = [_event("tab_focused", BASE)]
+    android_open = [_event("app_focused", BASE, domain=None, app_package=ANDROID_PKG)]
+    bound = BASE + timedelta(seconds=10)
+    assert session_seconds(web_open, bound) == 10
+    assert session_seconds(android_open, bound) == 10
+
+
+def test_session_seconds_infers_platform_from_the_open_event():
+    """A mixed payload (web open carrying an app package) stays web.
+
+    This is the rule the reality overlay used before the seam: it picked the
+    platform from the opening event type, not from ``app_package``.
+    """
+    events = [
+        _event("tab_focused", BASE, domain="instagram.com", app_package=ANDROID_PKG),
+        _event(
+            "tab_blurred",
+            BASE + timedelta(seconds=60),
+            domain="instagram.com",
+            app_package=ANDROID_PKG,
+        ),
+    ]
+    assert session_seconds(events, DAY_END) == 60
+
+
+def test_session_seconds_clamps_and_applies_unterminated_grace():
+    assert session_seconds(_web_focus_blur(7200), DAY_END) == MAX_SESSION_SECONDS
+    unterminated = [
+        _event("tab_focused", BASE),
+        _event("scroll_burst", BASE + timedelta(seconds=40)),
+    ]
+    assert session_seconds(unterminated, DAY_END) == 40 + UNTERMINATED_GRACE_SECONDS
+
+
+# --- Seam parity: Planner segments and the reality overlay share bounds -----
+
+
+@pytest.mark.asyncio
+async def test_wellbeing_and_reality_overlay_share_session_boundaries(db, sample_user):
+    """Both projections derive identical session boundaries from the same events.
+
+    Labels intentionally differ: wellbeing canonicalises Android packages while
+    the reality overlay reports the raw package name.
+    """
+    sample_user.timezone = "UTC"
+    await db.flush()
+    device = await _seed_device(db, sample_user)
+    day = date(2026, 5, 20)
+    block = TimeBlock(
+        user_id=sample_user.id,
+        title="Deep work",
+        block_type="focus",
+        source="manual",
+        starts_at=datetime(2026, 5, 20, 0, 0, 0),
+        ends_at=datetime(2026, 5, 21, 0, 0, 0),
+        status="planned",
+    )
+    db.add(block)
+
+    three = datetime(2026, 5, 20, 3, 0, tzinfo=UTC)
+    nine = datetime(2026, 5, 20, 9, 0, tzinfo=UTC)
+    ten = datetime(2026, 5, 20, 10, 0, tzinfo=UTC)
+    db.add_all(
+        [
+            # Forgotten tab: both projections clamp it to 1800s.
+            _db_event(sample_user.id, device.id, "tab_focused", three),
+            _db_event(sample_user.id, device.id, "tab_blurred", three + timedelta(hours=2)),
+            # Terminated web session.
+            _db_event(sample_user.id, device.id, "tab_focused", nine),
+            _db_event(sample_user.id, device.id, "scroll_burst", nine + timedelta(seconds=15)),
+            _db_event(sample_user.id, device.id, "tab_blurred", nine + timedelta(seconds=120)),
+            # Two unterminated web sessions: each closes at focus + 30s grace.
+            _db_event(sample_user.id, device.id, "tab_focused", nine + timedelta(minutes=10)),
+            _db_event(sample_user.id, device.id, "tab_focused", nine + timedelta(minutes=20)),
+            # Terminated Android session.
+            _db_event(
+                sample_user.id,
+                device.id,
+                "app_focused",
+                ten,
+                domain=None,
+                app_package=ANDROID_PKG,
+            ),
+            _db_event(
+                sample_user.id,
+                device.id,
+                "app_blurred",
+                ten + timedelta(minutes=5),
+                domain=None,
+                app_package=ANDROID_PKG,
+            ),
+        ]
+    )
+    await db.flush()
+
+    payload = await planner_day_wellbeing(db, sample_user.id, day)
+    overlay = await get_reality_overlay(db, sample_user.id, day)
+    reality = overlay[str(block.id)]
+
+    segments = payload["segments"]
+    opens = reality["opens"]
+    assert len(segments) == len(opens) == 5
+
+    segment_bounds = [(segment["start"], segment["end"]) for segment in segments]
+    overlay_bounds = [
+        (
+            ensure_utc(datetime.fromisoformat(record["at"])),
+            ensure_utc(datetime.fromisoformat(record["at"]))
+            + timedelta(seconds=record["duration_seconds"]),
+        )
+        for record in opens
+    ]
+    assert segment_bounds == overlay_bounds
+
+    # Product call preserved: wellbeing canonicalises, the overlay stays raw.
+    android_segment = next(segment for segment in segments if segment["label"] == "Instagram")
+    android_open = next(record for record in opens if record["label"] == ANDROID_PKG)
+    assert android_segment["start"] == ensure_utc(datetime.fromisoformat(android_open["at"]))

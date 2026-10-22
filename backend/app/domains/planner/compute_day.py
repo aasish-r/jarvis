@@ -22,7 +22,7 @@ from app.domains.gcal.service import list_events_for_day as gcal_list_events
 from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.reality_overlay import get_reality_overlay
 from app.domains.mental.service import get_focus_summary
-from app.domains.planner.models import TimeBlock
+from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.planner.recurrence import ensure_series_materialized
 from app.domains.planner.schemas import (
     DayPlan,
@@ -33,7 +33,7 @@ from app.domains.planner.schemas import (
     TimeBlockOut,
 )
 from app.domains.planner.service import list_slots_for_day
-from app.domains.tasks.models import Task
+from app.domains.tasks.service import plannable_tasks
 from app.domains.wellbeing.service import planner_day_wellbeing
 
 logger = logging.getLogger(__name__)
@@ -115,19 +115,16 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     )
 
 
-async def _load_unscheduled_tasks(
-    db: AsyncSession, user_id: str, for_today: date | None = None
-) -> list[TaskSummaryOut]:
-    """Query plannable tasks for the left rail (D-04)."""
-    from sqlalchemy import or_
+async def _tasks_already_on_grid(db: AsyncSession, user_id: str, day: date) -> set[str]:
+    """Task ids attached to a planned block on ``day`` — a planner-owned lookup.
 
-    from app.domains.planner.models import TimeBlock, time_block_tasks
-
-    if for_today is None:
-        for_today = await today(db, user_id)
-
-    start_utc, end_utc = await day_bounds(db, user_id, for_today)
-    scheduled_task_ids_stmt = (
+    Which tasks sit on the grid is a planner fact; *which* tasks the day owes is
+    the tasks domain's (``plannable_tasks``). Keeping the grid lookup here lets
+    the planner pass the ids as ``exclude_ids`` instead of reaching into the
+    tasks predicate, so ``tasks`` never imports ``planner`` (ADR-0020).
+    """
+    start_utc, end_utc = await day_bounds(db, user_id, day)
+    result = await db.execute(
         select(time_block_tasks.c.task_id)
         .join(TimeBlock, TimeBlock.id == time_block_tasks.c.time_block_id)
         .where(
@@ -137,27 +134,22 @@ async def _load_unscheduled_tasks(
             TimeBlock.starts_at < end_utc,
         )
     )
-    result = await db.execute(scheduled_task_ids_stmt)
-    already_on_grid = {row[0] for row in result.fetchall()}
+    return {row[0] for row in result.fetchall()}
 
-    stmt = (
-        select(Task)
-        .where(
-            Task.user_id == user_id,
-            Task.completed_at.is_(None),
-            or_(
-                (Task.scheduled_date.is_(None))
-                & (Task.status.in_(["pending_review", "confirmed"])),
-                Task.due_date < for_today,
-                Task.scheduled_date < for_today,
-            ),
-        )
-        .order_by(Task.priority.asc(), Task.due_date.asc().nulls_last())
-    )
-    result = await db.execute(stmt)
-    tasks = list(result.scalars().all())
-    if already_on_grid:
-        tasks = [t for t in tasks if t.id not in already_on_grid]
+
+async def _load_unscheduled_tasks(
+    db: AsyncSession, user_id: str, for_today: date | None = None
+) -> list[TaskSummaryOut]:
+    """The day's rail of tasks it still owes (D-04).
+
+    The tasks domain owns the day predicate, the soft-delete/completed
+    exclusions, and the ordering; the planner owns only the grid lookup that
+    keeps tasks already scheduled into a block out of the rail.
+    """
+    if for_today is None:
+        for_today = await today(db, user_id)
+    already_on_grid = await _tasks_already_on_grid(db, user_id, for_today)
+    tasks = await plannable_tasks(db, user_id, for_today, exclude_ids=already_on_grid)
     return [TaskSummaryOut.model_validate(t) for t in tasks]
 
 

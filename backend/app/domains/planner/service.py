@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from datetime import date as date_type
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -31,7 +31,7 @@ from app.domains.planner.schemas import (
     MomentumSeriesEffortOut,
 )
 from app.domains.tasks.models import Task
-from app.domains.tasks.service import schedule_task
+from app.domains.tasks.service import plannable_tasks, schedule_task
 
 logger = logging.getLogger(__name__)
 
@@ -794,32 +794,19 @@ async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> 
 
 
 async def list_due_tasks(db: AsyncSession, user_id: str) -> list[Task]:
-    """Open tasks the Today tab lists as due, oldest due first (#141).
+    """Open tasks the Android Today tab lists as due (#141).
 
-    Mirrors the planner's plannable-task query (``compute_day``): unscheduled
-    confirmed/pending-review tasks plus anything whose due or scheduled date has
-    reached the user's local today. Completed and soft-deleted rows are excluded.
-    Kept in the planner domain so the device surface does not need the JWT-only
-    tasks read path.
+    A thin wrapper over the tasks domain's canonical day read
+    (``tasks.service.plannable_tasks``) — the same read behind the web planner's
+    unscheduled rail — so the two surfaces share one predicate and one order.
+
+    The threshold semantics are the web planner's (canonical): a task is owed by
+    a day when it is unscheduled and still awaiting work, or when its due or
+    scheduled date is *before* that day. A task scheduled for today is part of
+    today's plan, not owed by it, so the Today tab no longer lists it (the
+    device read used to be inclusive: ``<=``).
     """
-    today_d = await today(db, user_id)
-    stmt = (
-        select(Task)
-        .where(
-            Task.user_id == user_id,
-            Task.deleted_at.is_(None),
-            Task.completed_at.is_(None),
-            or_(
-                (Task.scheduled_date.is_(None))
-                & (Task.status.in_(["pending_review", "confirmed"])),
-                Task.due_date <= today_d,
-                Task.scheduled_date <= today_d,
-            ),
-        )
-        .order_by(Task.priority.asc(), Task.due_date.asc().nulls_last())
-    )
-    result = await db.execute(stmt)
-    return list(result.scalars().all())
+    return await plannable_tasks(db, user_id, await today(db, user_id))
 
 
 async def start_focus_session(db: AsyncSession, user_id: str) -> tuple[TimeBlock, bool]:

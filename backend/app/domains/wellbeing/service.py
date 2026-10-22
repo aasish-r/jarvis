@@ -6,6 +6,11 @@ through. Surfaces never join wellbeing tables directly.
 
 Reads from ``wellbeing_daily_rollups`` for fast aggregates; falls back to raw
 ``wellbeing_events`` for ``by_hour`` (rollups don't carry hour granularity).
+
+Session pairing lives in the public ``wellbeing.sessions`` seam:
+``group_sessions`` owns the open/close state machine and ``session_seconds``
+owns the per-session arithmetic, so the Planner projection and mental's reality
+overlay read the same grouping rule.
 """
 
 from __future__ import annotations
@@ -29,16 +34,14 @@ from app.domains.wellbeing.models import (
     WellbeingLinkToken,
     WellbeingTrackedDomain,
 )
-from app.domains.wellbeing.rollups import (
-    ANDROID_BLUR_EVENT,
-    ANDROID_FOCUS_EVENT,
-    TERMINATOR_EVENTS,
-    _compute_active_seconds,
-    _compute_android_active_seconds,
-    _ensure_utc,
-    iter_paired_sessions,
-)
+from app.domains.wellbeing.rollups import ANDROID_FOCUS_EVENT, iter_paired_sessions
 from app.domains.wellbeing.schemas import TrackedDomainUpsert
+from app.domains.wellbeing.sessions import (
+    ensure_utc,
+    group_sessions,
+    session_seconds,
+    source_label,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,45 +49,18 @@ TOP_DISTRACTIONS_LIMIT = 5
 TOP_TITLES_PER_DOMAIN = 3
 
 
-def _source_label_for_event(event: WellbeingEvent) -> str | None:
-    if event.domain:
-        return event.domain.lower()
-    if event.app_package:
-        return event.app_package.lower()
-    return None
-
-
 def _group_session_events(
     events: list[WellbeingEvent],
 ) -> dict[tuple[str, str], list[WellbeingEvent]]:
     grouped: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
     for event in events:
-        label = _source_label_for_event(event)
+        label = source_label(event)
         if label is None:
             continue
         grouped[(event.device_id, label)].append(event)
     for grouped_events in grouped.values():
-        grouped_events.sort(key=lambda event: _ensure_utc(event.occurred_at))
+        grouped_events.sort(key=lambda event: ensure_utc(event.occurred_at))
     return grouped
-
-
-def _sessions_for_events(events: list[WellbeingEvent]) -> list[list[WellbeingEvent]]:
-    sessions: list[list[WellbeingEvent]] = []
-    current: list[WellbeingEvent] = []
-    for event in events:
-        if event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}:
-            if current:
-                sessions.append(current)
-            current = [event]
-            continue
-        if current:
-            current.append(event)
-            if event.event_type in TERMINATOR_EVENTS or event.event_type == ANDROID_BLUR_EVENT:
-                sessions.append(current)
-                current = []
-    if current:
-        sessions.append(current)
-    return sessions
 
 
 def _canonical_source_label_for_event(event: WellbeingEvent) -> str:
@@ -102,7 +78,7 @@ def _segment_overlaps_focus(
     start_dt: datetime, end_dt: datetime, focus_blocks: list[tuple[datetime, datetime]]
 ) -> bool:
     return any(
-        start_dt < _ensure_utc(block_end) and end_dt > _ensure_utc(block_start)
+        start_dt < ensure_utc(block_end) and end_dt > ensure_utc(block_start)
         for block_start, block_end in focus_blocks
     )
 
@@ -114,7 +90,7 @@ def _segment_window(events: list[WellbeingEvent], day_end: datetime) -> tuple[da
     clamp applies here exactly as it does in the rollup — a forgotten-tab
     session is drawn no longer than it is counted.
     """
-    start_dt = _ensure_utc(events[0].occurred_at)
+    start_dt = ensure_utc(events[0].occurred_at)
     end_dt = start_dt
     for window in iter_paired_sessions(events, day_end):
         end_dt = max(end_dt, window.end)
@@ -173,21 +149,14 @@ async def planner_day_wellbeing(
     top_distractions_by_source: dict[tuple[str, str], dict] = {}
     total_active_seconds = 0
     total_opens = 0
-    for (_, source_label), events_for_source in _group_session_events(events).items():
+    for (_, source), events_for_source in _group_session_events(events).items():
         first_event = events_for_source[0]
         platform = "android" if first_event.app_package else "web"
-        category = (
-            classify(app_package=source_label)
-            if platform == "android"
-            else categorize(source_label)
-        )
+        category = classify(app_package=source) if platform == "android" else categorize(source)
         source_active_seconds = 0
         source_opens = 0
-        for session in _sessions_for_events(events_for_source):
-            if platform == "android":
-                active_seconds = _compute_android_active_seconds(session, end_dt)
-            else:
-                active_seconds = _compute_active_seconds(session, end_dt)
+        for session in group_sessions(events_for_source):
+            active_seconds = session_seconds(session, end_dt, platform)
             source_active_seconds += active_seconds
             source_opens += sum(
                 1 for event in session if event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
@@ -203,16 +172,16 @@ async def planner_day_wellbeing(
                 segments.append(segment)
         total_active_seconds += source_active_seconds
         total_opens += source_opens
-        distraction_key = (platform, source_label)
+        distraction_key = (platform, source)
         if distraction_key not in top_distractions_by_source:
             top_distractions_by_source[distraction_key] = {
-                "domain": source_label if platform == "web" else None,
+                "domain": source if platform == "web" else None,
                 "platform": platform,
-                "app_package": source_label if platform == "android" else None,
+                "app_package": source if platform == "android" else None,
                 "active_seconds": 0,
                 "top_titles": []
                 if platform == "android"
-                else await _top_titles(db, user_id, source_label, start_dt, end_dt),
+                else await _top_titles(db, user_id, source, start_dt, end_dt),
             }
         top_distractions_by_source[distraction_key]["active_seconds"] += active_seconds
 
@@ -269,12 +238,12 @@ async def _by_hour_from_events(
             web_by_key[(ev.device_id, ev.domain.lower())].append(ev)
 
     for evs in web_by_key.values():
-        evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
+        evs.sort(key=lambda e: ensure_utc(e.occurred_at))
         for window in iter_paired_sessions(evs, end_dt, platform="web"):
             sessions_by_hour[to_local(window.start, tz).hour] += window.seconds
 
     for evs in android_by_key.values():
-        evs.sort(key=lambda e: _ensure_utc(e.occurred_at))
+        evs.sort(key=lambda e: ensure_utc(e.occurred_at))
         for window in iter_paired_sessions(evs, end_dt, platform="android"):
             sessions_by_hour[to_local(window.start, tz).hour] += window.seconds
 
@@ -307,8 +276,8 @@ async def _focus_block_compliance(
 ) -> list[dict]:
     out: list[dict] = []
     for block_start, block_end in focus_blocks:
-        bs = _ensure_utc(block_start)
-        be = _ensure_utc(block_end)
+        bs = ensure_utc(block_start)
+        be = ensure_utc(block_end)
         result = await db.execute(
             select(WellbeingEvent)
             .where(
@@ -334,9 +303,9 @@ async def _focus_block_compliance(
         seconds_by_domain: dict[str, int] = defaultdict(int)
         for (_, dom), evs in by_key.items():
             if evs[0].app_package:
-                seconds_by_domain[dom] += _compute_android_active_seconds(evs, be)
+                seconds_by_domain[dom] += session_seconds(evs, be, "android")
             else:
-                seconds_by_domain[dom] += _compute_active_seconds(evs, be)
+                seconds_by_domain[dom] += session_seconds(evs, be, "web")
         opens_during = sum(
             1 for e in events if e.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
         )
@@ -344,7 +313,7 @@ async def _focus_block_compliance(
         if seconds_by_domain:
             top_label = max(seconds_by_domain.items(), key=lambda kv: kv[1])[0]
             top_event = next(
-                (ev for ev in events if _source_label_for_event(ev) == top_label),
+                (ev for ev in events if source_label(ev) == top_label),
                 None,
             )
             top_domain = (

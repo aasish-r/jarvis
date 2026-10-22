@@ -3,10 +3,12 @@
 Covers:
 1. GET /device/tasks returns due tasks with their life area.
 2. GET /device/tasks is owner-scoped and excludes completed/deleted/not-due rows.
-3. POST /device/slots/{id}/complete marks a slot done without a Conversation message.
-4. POST /device/slots/{id}/complete is owner-scoped and rejects an already-done slot.
-5. POST /device/tasks creates a task from the Today tab's "+ Add task".
-6. All three routes reject a missing/invalid device token.
+3. GET /device/tasks and web GET /planner/day answer the same day question through
+   the tasks domain's one named read (parity, including threshold semantics).
+4. POST /device/slots/{id}/complete marks a slot done without a Conversation message.
+5. POST /device/slots/{id}/complete is owner-scoped and rejects an already-done slot.
+6. POST /device/tasks creates a task from the Today tab's "+ Add task".
+7. All three routes reject a missing/invalid device token.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import bcrypt
 import pytest
 from sqlalchemy import select
 
+from app.core.auth.service import create_token
 from app.core.models import User
 from app.domains.planner.models import TimeBlock
 from app.domains.tasks.models import Task
@@ -161,6 +164,133 @@ async def test_device_tasks_is_owner_scoped_and_excludes_ineligible(client, db, 
     res = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
     assert res.status_code == 200, res.text
     assert [t["title"] for t in res.json()] == ["Mine"]
+
+
+# ---------------------------------------------------------------------------
+# 3. Web and device day reads are one predicate (parity + threshold semantics)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_device_tasks_and_web_planner_rail_share_one_day_read(
+    client, db, sample_user, monkeypatch
+):
+    """The Android Today tab and the web unscheduled rail return the same rows.
+
+    Both read ``tasks.service.plannable_tasks``, so the day predicate, the
+    soft-delete/completed exclusions, and the ordering cannot drift. The web
+    threshold semantics are canonical: a task is owed by *today* only if it is
+    unscheduled and awaiting work, or its due/scheduled date is before today.
+    """
+
+    async def _empty_gcal(_db, _user_id, _day):
+        return []
+
+    monkeypatch.setattr("app.domains.planner.compute_day.gcal_list_events", _empty_gcal)
+
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+    today_d = date.today()
+    db.add_all(
+        [
+            Task(
+                user_id=sample_user.id,
+                title="Unscheduled confirmed",
+                reference_number=1001,
+                priority=1,
+                life_area="personal",
+                status="confirmed",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Overdue confirmed",
+                reference_number=1002,
+                priority=2,
+                life_area="personal",
+                due_date=today_d - timedelta(days=3),
+                status="confirmed",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Scheduled yesterday",
+                reference_number=1003,
+                priority=3,
+                life_area="personal",
+                scheduled_date=today_d - timedelta(days=1),
+                status="scheduled",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Due today confirmed",
+                reference_number=1004,
+                priority=4,
+                life_area="personal",
+                due_date=today_d,
+                status="confirmed",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Scheduled today",
+                reference_number=1005,
+                priority=1,
+                life_area="personal",
+                scheduled_date=today_d,
+                status="scheduled",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Due today in progress",
+                reference_number=1006,
+                priority=1,
+                life_area="personal",
+                due_date=today_d,
+                status="in_progress",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Done",
+                reference_number=1007,
+                priority=1,
+                life_area="personal",
+                due_date=today_d - timedelta(days=1),
+                status="done",
+                completed_at=datetime.now(UTC),
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Soft deleted",
+                reference_number=1008,
+                priority=1,
+                life_area="personal",
+                due_date=today_d - timedelta(days=1),
+                status="confirmed",
+                deleted_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    await db.flush()
+
+    web = await client.get(
+        f"/api/planner/day?date={today_d.isoformat()}",
+        headers={"Authorization": f"Bearer {create_token(sample_user.id)}"},
+    )
+    assert web.status_code == 200, web.text
+    web_titles = [task["title"] for task in web.json()["unscheduled_tasks"]]
+
+    device_read = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
+    assert device_read.status_code == 200, device_read.text
+    device_titles = [task["title"] for task in device_read.json()]
+
+    assert web_titles == device_titles
+    assert web_titles == [
+        "Unscheduled confirmed",
+        "Overdue confirmed",
+        "Scheduled yesterday",
+        "Due today confirmed",
+    ]
+    # The threshold parity: what is on today's plan, done, or deleted is not owed.
+    for excluded in ("Scheduled today", "Due today in progress", "Done", "Soft deleted"):
+        assert excluded not in web_titles
 
 
 # ---------------------------------------------------------------------------

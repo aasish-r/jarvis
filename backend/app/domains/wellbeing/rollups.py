@@ -17,6 +17,10 @@ focus event itself if none). Each session is clamped to ``MAX_SESSION_SECONDS``
 **Android** ``active_seconds`` calculation: pair ``app_focused`` → ``app_blurred``.
 Android's UsageStatsManager produces guaranteed pairs, so unterminated-grace
 logic is simpler — only needed at batch boundaries.
+
+Cross-domain callers read this arithmetic through the public
+``wellbeing.sessions`` seam (``group_sessions``/``session_seconds``), not through
+the private wrappers here.
 """
 
 from __future__ import annotations
@@ -54,10 +58,16 @@ ANDROID_FOCUS_EVENT = "app_focused"
 ANDROID_BLUR_EVENT = "app_blurred"
 
 
-def _ensure_utc(dt: datetime) -> datetime:
+def ensure_utc(dt: datetime) -> datetime:
+    """Normalize a stored instant to tz-aware UTC (naive is treated as UTC)."""
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
+
+
+# Internal call sites keep the historical private spelling; ``sessions``
+# re-exports the public name for cross-domain consumers.
+_ensure_utc = ensure_utc
 
 
 async def _category_overrides(db: AsyncSession, user_id: str) -> dict[str, str]:

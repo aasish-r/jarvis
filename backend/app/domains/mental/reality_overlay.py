@@ -1,7 +1,20 @@
+"""Plan-vs-reality overlay for planner focus/task blocks.
+
+Attention sessions come from wellbeing's public ``sessions`` seam: this module
+groups a block's events by source, then calls ``group_sessions`` and
+``session_seconds`` rather than re-implementing the open/close state machine or
+importing rollup internals.
+
+Labels stay raw here on purpose. Wellbeing's read models canonicalise display
+labels (``com.google.android.youtube`` → ``YouTube``); the overlay reports what
+the event actually named (``instagram.com``, ``com.instagram.android``) so the
+UI's reality panel keeps its existing vocabulary.
+"""
+
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,69 +22,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import day_bounds
 from app.domains.planner.models import TimeBlock
 from app.domains.wellbeing.models import WellbeingEvent
-from app.domains.wellbeing.rollups import (
-    ANDROID_BLUR_EVENT,
-    ANDROID_FOCUS_EVENT,
-    TERMINATOR_EVENTS,
-    _compute_active_seconds,
-    _compute_android_active_seconds,
-    _ensure_utc,
+from app.domains.wellbeing.sessions import (
+    ensure_utc,
+    group_sessions,
+    session_seconds,
+    source_label,
 )
 
 BIG_OPEN_SECONDS = 5 * 60
 REALITY_BLOCK_TYPES = {"focus", "task"}
 
 
-def _label_for_event(event: WellbeingEvent) -> str:
-    if event.domain:
-        return event.domain.lower()
-    if event.app_package:
-        return event.app_package.lower()
-    return "unknown"
-
-
 def _event_key(event: WellbeingEvent) -> tuple[str, str]:
-    return (event.device_id, (event.domain or event.app_package or "").lower())
-
-
-def _is_open_event(event: WellbeingEvent) -> bool:
-    return event.event_type in {"tab_focused", ANDROID_FOCUS_EVENT}
-
-
-def _is_close_event(event: WellbeingEvent) -> bool:
-    return event.event_type in TERMINATOR_EVENTS or event.event_type == ANDROID_BLUR_EVENT
-
-
-def _session_duration_seconds(events: list[WellbeingEvent], block_end: datetime) -> int:
-    if not events:
-        return 0
-    if events[0].event_type == ANDROID_FOCUS_EVENT:
-        return _compute_android_active_seconds(events, _ensure_utc(block_end))
-    return _compute_active_seconds(events, _ensure_utc(block_end))
-
-
-def _sessions_for_events(events: list[WellbeingEvent]) -> list[list[WellbeingEvent]]:
-    sessions: list[list[WellbeingEvent]] = []
-    current: list[WellbeingEvent] = []
-    for event in events:
-        if _is_open_event(event):
-            if current:
-                sessions.append(current)
-            current = [event]
-            continue
-        if current:
-            current.append(event)
-            if _is_close_event(event):
-                sessions.append(current)
-                current = []
-    if current:
-        sessions.append(current)
-    return sessions
+    return (event.device_id, source_label(event) or "")
 
 
 def _build_block_reality(block: TimeBlock, events: list[WellbeingEvent]) -> dict:
     planned_seconds = max(
-        0, int((_ensure_utc(block.ends_at) - _ensure_utc(block.starts_at)).total_seconds())
+        0, int((ensure_utc(block.ends_at) - ensure_utc(block.starts_at)).total_seconds())
     )
     opens: list[dict] = []
     grouped_events: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
@@ -79,14 +47,14 @@ def _build_block_reality(block: TimeBlock, events: list[WellbeingEvent]) -> dict
         grouped_events[_event_key(event)].append(event)
 
     for grouped in grouped_events.values():
-        grouped.sort(key=lambda event: _ensure_utc(event.occurred_at))
-        for session in _sessions_for_events(grouped):
+        grouped.sort(key=lambda event: ensure_utc(event.occurred_at))
+        for session in group_sessions(grouped):
             first = session[0]
-            duration_seconds = _session_duration_seconds(session, block.ends_at)
+            duration_seconds = session_seconds(session, ensure_utc(block.ends_at))
             opens.append(
                 {
-                    "at": _ensure_utc(first.occurred_at).isoformat(),
-                    "label": _label_for_event(first),
+                    "at": ensure_utc(first.occurred_at).isoformat(),
+                    "label": source_label(first) or "unknown",
                     "duration_seconds": duration_seconds,
                     "big": duration_seconds >= BIG_OPEN_SECONDS,
                 }
@@ -127,8 +95,8 @@ async def get_reality_overlay(db: AsyncSession, user_id: str, day: date) -> dict
     if not blocks:
         return {}
 
-    window_start = min(_ensure_utc(block.starts_at) for block in blocks)
-    window_end = max(_ensure_utc(block.ends_at) for block in blocks)
+    window_start = min(ensure_utc(block.starts_at) for block in blocks)
+    window_end = max(ensure_utc(block.ends_at) for block in blocks)
     event_result = await db.execute(
         select(WellbeingEvent)
         .where(
@@ -142,10 +110,10 @@ async def get_reality_overlay(db: AsyncSession, user_id: str, day: date) -> dict
 
     overlay: dict[str, dict] = {}
     for block in blocks:
-        block_start = _ensure_utc(block.starts_at)
-        block_end = _ensure_utc(block.ends_at)
+        block_start = ensure_utc(block.starts_at)
+        block_end = ensure_utc(block.ends_at)
         block_events = [
-            event for event in events if block_start <= _ensure_utc(event.occurred_at) < block_end
+            event for event in events if block_start <= ensure_utc(event.occurred_at) < block_end
         ]
         overlay[str(block.id)] = _build_block_reality(block, block_events)
     return overlay

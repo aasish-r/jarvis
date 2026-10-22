@@ -7,7 +7,7 @@ Owns mental-fitness logs (focus/meditation/mood sessions) and the focus system: 
 - `models.py` — `MentalFitnessLog`, `MentalFocusHabit`, `MentalFocusHabitCompletion`.
 - `schemas.py` — log, habit, focus dashboard/overview/trend models.
 - `service.py` — log CRUD, focus-habit lifecycle, focus summary/dashboard/overview, focus trend (`compute_trend`, `compute_follow_through`), journal-driven habit matching.
-- `reality_overlay.py` — per-block opens and lost-time overlay for planner focus/task blocks.
+- `reality_overlay.py` — per-block opens and lost-time overlay for planner focus/task blocks. Reads wellbeing's public `sessions` seam (`group_sessions`, `session_seconds`) instead of importing rollup internals.
 - `router.py` — HTTP surface, mounted at `/api/mental`.
 
 ## Model and invariants
@@ -31,7 +31,8 @@ Owns mental-fitness logs (focus/meditation/mood sessions) and the focus system: 
 - The recent-logs window resolves through `app.core.time` (`today(db, user_id)`), so days are the user's local days, not server-local.
 - Focus summaries read across planner (`TimeBlock`, `SessionFeedback`), wellbeing, and guidelines (`parse_daily_focus_target`).
 - Journal entries auto-complete matching habits via `complete_focus_habits_from_journal`, skipping intent-like sentences (`should`, `need to`, `tomorrow`, …).
-- Wellbeing source labels canonicalize YouTube web + Android into one "YouTube" bucket.
+- Wellbeing read models canonicalize source labels (YouTube web + Android into one "YouTube" bucket, Android packages into app names).
+- The reality overlay deliberately keeps **raw** labels (`instagram.com`, `com.instagram.android`) even though the boundaries come from the same wellbeing sessions seam. Unifying those labels is a product decision, not part of the seam.
 - The old focus-coach surface (the "Coaching" section, `GET /focus-coach`, LLM-composed suggestions) was retired; only the focus trend that powers Progress remains.
 - `planner/compute_day.py` calls `get_reality_overlay` to attach reality data to focus blocks.
 
