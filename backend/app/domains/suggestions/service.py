@@ -1186,14 +1186,20 @@ async def materialize_or_stage_extracted_item(
     if item.type in HEALTH_SUGGESTION_DOMAINS and source.type != "journal":
         raise ValueError("Health extraction must come from a journal entry")
 
-    # Low-quality meal gate: a meal whose enrichment left an ingredient
-    # unresolved or a computed ingredient at 0 kcal (e.g. unit conversion
-    # failed) carries a wrong-or-missing total. It must NEVER auto-commit just
-    # because the LLM was confident — stage it in the bell so the user can
-    # correct it. Restores the 2026-05-17 guard the 2026-09-03 confidence-gate
-    # refactor dropped; catches the 2026-09-11 "800g millet curd rice → 240 kcal"
-    # misextraction on the fitness-page capture path.
-    if item.type == "meal" and is_low_quality_meal_extraction(item.parsed_data):
+    # Staged-only extractions: these never auto-apply, however confident the
+    # model was.
+    #   * task_update — priority/effort talk about an existing task is the
+    #     user's opinion of the task, not a command; the bell asks before the
+    #     task changes (#217).
+    #   * low-quality meal — a meal whose enrichment left an ingredient
+    #     unresolved or a computed ingredient at 0 kcal (e.g. unit conversion
+    #     failed) carries a wrong-or-missing total. Restores the 2026-05-17
+    #     guard the 2026-09-03 confidence-gate refactor dropped; catches the
+    #     2026-09-11 "800g millet curd rice → 240 kcal" misextraction on the
+    #     fitness-page capture path.
+    if item.type == "task_update" or (
+        item.type == "meal" and is_low_quality_meal_extraction(item.parsed_data)
+    ):
         suggestion = await create_suggestion(
             db,
             user_id,

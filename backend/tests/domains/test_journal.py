@@ -1915,6 +1915,195 @@ async def test_save_rejects_bad_device_token(client):
     assert res.json()["detail"] == "Invalid token"
 
 
+# --- #217: talk about an existing task's priority becomes a proposal ----------
+
+# Triage that routes the entry to the task_action block, so the prompt carries
+# the ACTIVE TASKS list the extraction can reference a task from.
+_TASK_ACTION_TRIAGE = {
+    "has_tasks": False,
+    "has_fitness": False,
+    "has_nutrition": False,
+    "has_sleep": False,
+    "has_mental": False,
+    "has_events": False,
+    "has_goal_progress": False,
+    "has_task_action": True,
+    "has_journal_reflection": False,
+    "has_physical_health_issues": False,
+    "has_mental_health_issues": False,
+}
+
+_PRIORITY_MENTION = (
+    "The client proposal is becoming urgent — it matters more than anything else this week."
+)
+
+
+def _queued_extraction(triage: dict, extraction: dict):
+    """Triage, then extraction, then no-match judge decisions if one is asked."""
+    calls = 0
+
+    async def _acompletion(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return _mock_llm_response(json.dumps(triage))
+        if calls == 2:
+            return _mock_llm_response(json.dumps(extraction))
+        return _mock_llm_response(json.dumps({"decisions": []}))
+
+    return _acompletion
+
+
+async def _mention_existing_task(client, auth_headers, db, items_for, triage=_TASK_ACTION_TRIAGE):
+    """Seed an active task, save a priority mention about it, run extraction."""
+    from sqlalchemy import select
+
+    from app.core.models import User
+    from app.domains.tasks.models import Task
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    task = Task(
+        user_id=user_id,
+        title="Finish the client proposal",
+        priority=3,
+        effort_category="admin",
+        status="confirmed",
+    )
+    db.add(task)
+    await db.flush()
+
+    await client.put(
+        "/api/journal/2026-05-30",
+        headers=auth_headers,
+        json={"text": _PRIORITY_MENTION},
+    )
+
+    extraction = {"items": items_for(task.id)}
+    with patch("app.ai.llm.acompletion", side_effect=_queued_extraction(triage, extraction)):
+        res = await client.post("/api/journal/2026-05-30/extract", headers=auth_headers)
+
+    return user_id, task, res
+
+
+def _task_update_item(task_id: str, confidence: float = 0.6) -> dict:
+    """The parsed_data shape the `task_update` materializer consumes."""
+    return {
+        "type": "task_update",
+        "body_text": "The client proposal is becoming urgent",
+        "parsed_data": {
+            "target_task_id": task_id,
+            "priority": 1,
+            "effort_category": "deep_work",
+            "estimated_minutes": 120,
+        },
+        "goal_id": None,
+        "confidence": confidence,
+    }
+
+
+async def test_journal_mention_of_existing_task_emits_task_update_proposal(
+    client, auth_headers, db
+):
+    """Priority talk stages a task_update about the task — the task itself stays put."""
+    from sqlalchemy import select
+
+    from app.domains.suggestions.models import Suggestion
+
+    user_id, task, res = await _mention_existing_task(
+        client, auth_headers, db, lambda task_id: [_task_update_item(task_id)]
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["suggestion_count"] == 1
+
+    suggestions = (await db.scalars(select(Suggestion).where(Suggestion.user_id == user_id))).all()
+    assert [suggestion.type for suggestion in suggestions] == ["task_update"]
+    proposal = suggestions[0]
+    assert proposal.status == "pending"
+    assert proposal.parsed_data["target_task_id"] == task.id
+    assert proposal.parsed_data["priority"] == 1
+    assert proposal.parsed_data["effort_category"] == "deep_work"
+
+    # Approval-only: nothing moved on the task itself.
+    await db.refresh(task)
+    assert (task.priority, task.effort_category, task.status) == (3, "admin", "confirmed")
+
+
+async def test_high_confidence_task_update_still_stages_only(client, auth_headers, db):
+    """A task update is a proposal, so confidence never bypasses the bell."""
+    from sqlalchemy import select
+
+    from app.domains.suggestions.models import Suggestion
+
+    user_id, task, res = await _mention_existing_task(
+        client,
+        auth_headers,
+        db,
+        lambda task_id: [_task_update_item(task_id, confidence=0.95)],
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["suggestion_count"] == 1
+    proposal = await db.scalar(
+        select(Suggestion).where(Suggestion.user_id == user_id, Suggestion.type == "task_update")
+    )
+    assert proposal is not None
+    assert proposal.status == "pending"
+    await db.refresh(task)
+    assert (task.priority, task.effort_category, task.estimated_minutes) == (3, "admin", None)
+
+
+async def test_approving_the_task_update_applies_it_to_the_task(client, auth_headers, db):
+    """Approving the proposal is what finally moves the referenced task."""
+    from sqlalchemy import select
+
+    from app.domains.suggestions.models import Suggestion
+
+    user_id, task, res = await _mention_existing_task(
+        client, auth_headers, db, lambda task_id: [_task_update_item(task_id)]
+    )
+    assert res.status_code == 200, res.text
+    proposal = await db.scalar(
+        select(Suggestion).where(Suggestion.user_id == user_id, Suggestion.type == "task_update")
+    )
+    assert proposal is not None
+
+    approve = await client.post(f"/api/suggestions/{proposal.id}/approve", headers=auth_headers)
+
+    assert approve.status_code == 200, approve.text
+    assert approve.json()["approved"] is True
+    await db.refresh(task)
+    assert task.priority == 1
+    assert task.effort_category == "deep_work"
+    assert task.estimated_minutes == 120
+    assert task.ai_reasoning == "The client proposal is becoming urgent"
+    await db.refresh(proposal)
+    assert proposal.status == "approved"
+
+
+async def test_journal_mention_with_no_proposal_creates_nothing(client, auth_headers, db):
+    """A mention that carries no worthwhile change yields no item at all."""
+    from sqlalchemy import func, select
+
+    from app.domains.suggestions.models import Suggestion
+    from app.domains.tasks.models import Task
+
+    user_id, task, res = await _mention_existing_task(client, auth_headers, db, lambda task_id: [])
+
+    assert res.status_code == 200, res.text
+    assert res.json()["suggestion_count"] == 0
+    assert (
+        await db.scalar(
+            select(func.count()).select_from(Suggestion).where(Suggestion.user_id == user_id)
+        )
+    ) == 0
+    # No duplicate task, and the existing one is untouched.
+    titles = (await db.scalars(select(Task.title).where(Task.user_id == user_id))).all()
+    assert titles == ["Finish the client proposal"]
+    await db.refresh(task)
+    assert (task.priority, task.effort_category, task.status) == (3, "admin", "confirmed")
+
+
 # ---- append_entry service (backs the Assistant's journal.append Capability) ----
 
 

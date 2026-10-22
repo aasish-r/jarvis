@@ -109,6 +109,18 @@ def test_suggestion_judge_prompt_includes_records_and_active_tasks():
     assert "t2 | Call appa | confirmed" in user
 
 
+def test_extraction_prompt_treats_task_update_as_an_approval_only_proposal():
+    s = _meal_prompt()
+    # The item names the existing task it proposes a change to...
+    assert "target_task_id (id of an existing task)" in s
+    # ...carries the effort field the materializer applies...
+    assert "effort_category" in s
+    # ...and must never duplicate or shortcut the change (#217).
+    assert "Emit task_update when the entry changes how much an existing task matters" in s
+    assert "Never also emit a `task` item for that intent" in s
+    assert "the user approves the proposal" in s
+
+
 def test_task_parse_prompt_mentions_life_area():
     assert "life_area" in TASK_PARSE_SYSTEM
     assert "work" in TASK_PARSE_SYSTEM
