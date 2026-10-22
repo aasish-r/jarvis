@@ -33,8 +33,11 @@ COPY mobile ./static/mobile
 RUN mkdir -p /data
 # The project is not pip-installed: it runs from /app, and every dependency
 # binary (alembic, uvicorn) comes from the lockfile venv.
+# Four slashes = absolute /data/jarvis.db. Three slashes would make the app's
+# path relative to /app, while alembic.ini migrates /data/jarvis.db — the app and
+# its migrations would silently use different databases.
 ENV PATH="/app/.venv/bin:$PATH" \
-    DATABASE_URL=sqlite+aiosqlite:///data/jarvis.db
+    DATABASE_URL=sqlite+aiosqlite:////data/jarvis.db
 EXPOSE 8000
 
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
