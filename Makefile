@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint lint-frontend typecheck format db-migrate db-reset clean docker-build docker-run
+.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint lint-frontend typecheck format db-migrate db-reset map clean docker-build docker-run
 
 # Frontend commands must run on the Node version pinned in .nvmrc (Node 24).
 # `make` runs recipes in a fresh non-interactive shell that never sources nvm,
@@ -7,7 +7,7 @@
 NODE = export NVM_DIR="$${NVM_DIR:-$$HOME/.nvm}"; if [ -s "$$NVM_DIR/nvm.sh" ]; then . "$$NVM_DIR/nvm.sh"; nvm use >/dev/null 2>&1; fi;
 
 setup:
-	cd backend && python3 -m venv venv && . venv/bin/activate && pip install -e ".[dev]"
+	cd backend && uv sync --extra dev && uv run pre-commit install
 	$(NODE) cd frontend && npm install
 
 dev:
@@ -54,6 +54,10 @@ db-reset:
 	rm -f data/jarvis.db
 	mkdir -p data
 	$(MAKE) db-migrate
+
+# Read-only orientation map: doc sizes, largest files, recent churn, ADR index.
+map:
+	bash scripts/repo-map.sh
 
 # Prune orphaned Python caches. Safe and idempotent: find handles the
 # no-match case, and `rm -rf` is a no-op when the paths are already gone.

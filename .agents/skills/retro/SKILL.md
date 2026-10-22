@@ -11,6 +11,7 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 1. Call the Skill tool with `writing-for-agents` for the writing style guide.
 
 2. Read the primary sources for the session the user specifies. This may mean searching through session logs on this machine. If the user doesn't specify a session, default to the current one.
+   - Logs live at `~/.dsh/sessions/<cwd-slug>/<session-id>/session.v4.jsonl.zstd`, where `<cwd-slug>` is the absolute cwd with `/` → `-` (e.g. `--Users-arampalli-code-misc-jarvis--`). Parent sessions are `session-`-prefixed dirs; subagent sessions are bare-UUID sibling dirs (newest by mtime). Decompress with `zstd -dc <file>`.
 
 3. Look for candidates for improvement in these categories.
 

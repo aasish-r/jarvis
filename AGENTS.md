@@ -8,14 +8,15 @@ Personal life-management product. A conversation with an assistant is the primar
 | --- | --- |
 | Setup | `make setup` |
 | Dev (backend + frontend) | `make dev` |
-| Backend tests | `cd backend && uv run pytest -v -n auto --dist loadscope` |
-| Frontend tests | `cd frontend && npm test -- --run` |
-| Lint | `make lint` (backend `cd backend && uv run ruff check .`; frontend `cd frontend && npm run lint && npm run typecheck`) |
-| Frontend typecheck | `make typecheck` (`cd frontend && npm run typecheck`) |
-| Format | `make format` (backend `cd backend && uv run ruff check --fix . && uv run ruff format .`; frontend `cd frontend && npm run format`) |
+| Backend tests | `make test-backend` |
+| Frontend tests | `make test-frontend` |
+| Lint (backend + frontend) | `make lint` |
+| Frontend typecheck | `make typecheck` |
+| Format | `make format` |
 | Migrations | `make db-migrate` / `make db-reset` |
+| Repo map | `make map` |
 
-Node 24 (`.nvmrc`); Python 3.12 (`.python-version`). Deploy targets live in the `Makefile`.
+Node 24 (`.nvmrc`); Python 3.12 (`.python-version`). The `Makefile` is the source of truth for these targets; deploy targets live there too.
 
 ## Where things live
 
@@ -42,16 +43,16 @@ Native client at `mobile/android-wellbeing-app/` (package `com.jarvis.wellbeing`
 - Unit tests: `cd mobile/android-wellbeing-app && .gradle/gradle-8.11.1/bin/gradle -p . testDebugUnitTest` (run `./build.sh` once first to fetch Gradle).
 - Instrumented tests (device/emulator): `cd mobile/android-wellbeing-app && .gradle/gradle-8.11.1/bin/gradle -p . connectedDebugAndroidTest`.
 
-Requires `ANDROID_HOME` with platform `android-36.1` and JDK 17+.
+Requires `ANDROID_HOME` with platform `android-36` and JDK 17+.
 
 ## Rules
 
 - **Feature work**: use `/feature-delivery` for every enhancement or non-production change. It is this repo's main flow.
 - **Debugging**: `/diagnosing-bugs` for the hard or intermittent ones; `/production-debug` for anything on the live GCP instance — pull real logs and data, never guess from local code.
-- **Design system**: build all frontend UI from `frontend/src/ui` (see its `README.md`). No Tailwind default palette, raw hex/rgba, arbitrary type sizes, or off-system radius/shadow; `npm run lint` enforces this.
+- **Design system**: build all frontend UI from `frontend/src/ui` (see its `README.md`). Lint enforces the palette, type sizes, radius/shadow, and colour literals in class strings; colour values outside class strings come from the `frontend/src/ui` tokens.
 - **Before every commit**: run backend ruff check + format and frontend lint; fix all errors.
 - **Domain behavior**: `backend/app/domains/<domain>/README.md` is the living record of what that domain does. Read it before changing a domain and update it when behavior changes.
-- **Worktrees**: `.worktrees/**` holds throwaway working copies. Never treat them as authoritative code or prior art, and exclude them from repository-wide searches (for example pass `-g '!.worktrees/**'` to `rg`).
+- **Generated trees**: `.worktrees/**`, `.scratch/**`, `.playwright-mcp/**`, `**/build/**`, and `**/__pycache__/**` hold throwaway copies or generated output — never authoritative code or prior art. Search with `rg` or the grep tool (both honour `.gitignore`) rather than `grep -r`/`find`.
 
 ## Agent skills
 
@@ -73,4 +74,4 @@ Living behavior records are the per-domain READMEs (`backend/app/domains/<domain
 
 ### Subagents
 
-Subagents inherit the session model unless you pass an explicit `model`. Verify any model id with the models tool before dispatching. Known-good cheap default: `opencode-go/deepseek-v4.1-flash`. Do **not** use `amazon-bedrock/deepseek-chat` or `deepseek/deepseek-chat` — they are not available and caused failed dispatches.
+Subagents inherit the session model; model-id guidance is in `docs/agents/subagents.md`.

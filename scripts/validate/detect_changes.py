@@ -18,7 +18,7 @@ GLOBAL_IMPACT = [
     "frontend/src/api/client.ts",
     "frontend/src/main.tsx",
     ".env",
-    "alembic/",
+    "backend/alembic/",
 ]
 
 
