@@ -5,7 +5,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 ## Files
 
 - `schemas.py` — `JournalSave`, `JournalSaveResponse`, `JournalEntryResponse`, `ExtractResponse`, `JournalDatesResponse`.
-- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction`.
+- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction`, the per-entry `extraction_lock`, and the debounced-scheduling hook on every write.
 - `diff.py` — `compute_extraction_targets`, the pure seam that decides which parts of an entry a future extraction run may read.
 - `router.py` — HTTP surface mounted at `/api/journal`.
 - No `models.py` — uses `app.core.models.InputSource` and the legacy AI extraction pipeline.
@@ -15,12 +15,20 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 - Exactly one entry per `(user_id, type="journal", date)`, enforced by the `uq_input_sources_user_type_date` partial unique index (`type = 'journal'` — other input-source types such as fitness capture may still hold several rows per day); writes are additionally serialized per `(user_id, date)` by an in-process `asyncio` lock, and the insert itself is conflict-safe (`ON CONFLICT DO NOTHING` then re-select), so two racing writers converge on one row instead of raising or duplicating.
 - `content` holds the text and `extraction_status` tracks the run.
 - `extracted_content` is the snapshot of `content` taken when extraction last succeeded (nullable: never extracted, or a legacy row). Staleness is a comparison against it: an entry is stale exactly when `content` differs from the snapshot. So an identical rewrite after extraction stays `extracted`, and editing back to the extracted text recovers `extracted` (new, intended).
-- `extraction_status` transitions: `extracted` → `stale` when the text diverges from the snapshot; `extracting` while a run is in flight; `failed` when the engine (or the dedup judge) raises and the run aborts. A cheap single-flight guard returns early when a run is already `extracting`; a later ticket adds real scheduling on top.
+- `extraction_status` transitions: `extracted` → `stale` when the text diverges from the snapshot; `extracting` while a run is in flight; `failed` when the engine (or the dedup judge) raises and the run aborts. A cheap single-flight guard returns early when a run is already `extracting`; the debounced scheduler and the per-entry extraction lock below are the real scheduling layer.
 - Extraction is delta-based: `diff.compute_extraction_targets(previously_extracted, current)` decides what a run may read. A pure append yields only the new segment (the `---` separator is split off), an in-place edit yields the changed lines, removals yield nothing, and an empty result means the entry is unchanged — the run is a no-op and makes **no LLM call at all** (an already-`stale` entry is reset to `extracted`).
 - The engine receives the full entry as context but only the target segments as extraction targets, so references like "same as this morning" still resolve without re-extracting old text. `ExtractionEngine.run(..., targets=[...])` renders a `FULL ENTRY (context only)` block plus numbered `### SEGMENT n` targets; without `targets` (the fitness-capture path) the prompt is unchanged.
 - A re-extraction never blanket-deletes derived records. Each new item is deduped against **all** prior outputs of the day: existing suggestions, records already materialized for this journal day (tasks, fitness, weight, nutrition, sleep, mental, events, goal progress, learnings, health) and — for task items — the user's active tasks from any day. The judge returns `match_id` for a suggestion, `matched_record` (`{kind, id}`) for a record or active task, or neither. Duplicates are skipped; an edited measurement (sleep, weight, meal, workout, mood) with a fresher value is replaced in place (the old row is re-fetched, re-checked against the user and this source, then deleted and re-materialized). `_clear_direct_records_for_journal_source` still exists but is no longer called by the automatic path — a later ticket reuses it for a manual rebuild.
 - Items repeated verbatim within one engine response are deduped by `(type, normalized body_text)` before the judge runs.
 - A judge failure is retried up to three attempts total; if all fail the entry is marked `failed` and the error re-raised with **nothing created** (there is no dismiss-and-recreate fallback).
+
+## Scheduling extraction
+
+- Every content-changing write — web autosave, the Android `PUT`, the Assistant's `journal.append` — schedules a one-shot run ~90s after the *last* write via `schedule_journal_extraction` (`app/core/scheduler.py`, `JOURNAL_EXTRACT_DEBOUNCE_SECONDS`). The job id is `journal_extract:{user_id}:{entry_date}` and is rescheduled in place (`replace_existing=True`), so a burst of saves produces one run, not one per keystroke/save. A write that leaves `content` equal to the `extracted_content` snapshot (an identical rewrite) schedules nothing, and an empty entry is never scheduled.
+- The hook lives in `service.py` (`_schedule_extraction_if_needed`) and runs outside the write lock; a scheduling failure is logged and swallowed, so it can never fail a save. The nightly sweep is the backstop.
+- The job (`_run_journal_extraction_job`) re-reads the entry, skips it when a run is already `extracting`, skips it when the entry is `extracted` with `content == extracted_content`, and otherwise extracts and commits. After the commit it **refreshes the entry and re-checks**: if a write landed mid-run, `content` is ahead of the snapshot and the job reschedules itself after another debounce rather than losing the delta.
+- `extraction_lock(user_id, entry_date)` in `service.py` serializes runs per entry (the debounced job and the nightly sweep both hold it), so two runs never interleave. Writes do **not** take it — a save must never queue behind an LLM call — and `trigger_extraction` itself stays lock-free and commit-free.
+- The nightly sweep (`extract_journal_for_user` in `app/core/scheduler.py`) is **today-only**: the caller passes the user's local date, there is no multi-day sweep. It runs entries whose status is `pending`, `stale` or `failed` (a failed run keeps its pre-run snapshot, so it retries the same delta) and skips `extracting`. It commits on the failure path too, so a `failed` marker survives the run instead of being rolled back with the job session.
 
 ## Endpoints (`/api/journal`)
 
@@ -33,7 +41,8 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 ## Behavior and gotchas
 
 - The `PUT` write is the only device-token-reachable route here (ADR-0029): it uses the shared `get_user_from_jwt_or_device` combined dependency (also behind the Conversation API's `get_conversation_user`) so the device-token checks cannot drift; the reads stay JWT-only.
-- `append_entry` joins with a `\n\n---\n` separator and, like `upsert_entry`, refreshes staleness against the extracted snapshot so appended text is not mistaken for extracted content. It backs the Assistant's `journal.append` Capability; the Capability does not call extraction itself, though the `stale` flag lets the nightly scheduler re-extract the entry.
+- `append_entry` joins with a `\n\n---\n` separator and, like `upsert_entry`, refreshes staleness against the extracted snapshot so appended text is not mistaken for extracted content; both write paths then schedule the debounced extraction run. It backs the Assistant's `journal.append` Capability, which therefore gets extraction without calling it itself.
+- The job and the nightly sweep both commit the `failed` marker that `trigger_extraction` writes before re-raising, so a failed run is durably retryable instead of vanishing with the session teardown.
 - Extraction records `extracted_content = content` (captured when the run started) only when it succeeds; a failed run leaves the previous snapshot in place.
 - Extraction runs the `ExtractionEngine` (built from `get_llm_client(settings.extraction_model)`, ADR-0010) with the user's goals as context and the computed delta `targets`, then `enrich_meal_extractions`, then dedups every item with `SuggestionJudge` (built from `get_llm_client(settings.simple_model)`) against this entry's suggestions, the day's materialized records, and the user's active tasks. A judge failure is retried (three attempts total) and then aborts the run; there is no fallback that recreates everything.
 - On success it auto-completes focus habits from the journal and declares the `journal` and `suggestions` Effects through `write_effect` (ADR-0007). Upserts declare `journal`.
@@ -47,5 +56,6 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 ## Tests
 
 - `backend/tests/domains/test_journal.py`
+- `backend/tests/domains/test_journal_scheduling.py`
 - `backend/tests/domains/test_journal_diff.py`
 - `backend/tests/domains/test_journal_snapshot_migration.py`

@@ -31,16 +31,42 @@ MEASUREMENT_KINDS = {"sleep", "weight", "meal", "workout", "mood"}
 _write_locks: dict[tuple[str, date], asyncio.Lock] = {}
 _write_lock_loops: dict[tuple[str, date], asyncio.AbstractEventLoop] = {}
 
+# A second, separate lock serializes *extraction runs* for one entry (the
+# debounced job and the nightly sweep). Writes never take it: a save must not
+# queue behind an LLM call. Keyed per loop for the same reason as the write lock.
+_extraction_locks: dict[tuple[str, date], asyncio.Lock] = {}
+_extraction_lock_loops: dict[tuple[str, date], asyncio.AbstractEventLoop] = {}
 
-def _write_lock(user_id: str, entry_date: date) -> asyncio.Lock:
+
+def _loop_scoped_lock(
+    locks: dict[tuple[str, date], asyncio.Lock],
+    loops: dict[tuple[str, date], asyncio.AbstractEventLoop],
+    user_id: str,
+    entry_date: date,
+) -> asyncio.Lock:
+    """One lock per entry, rebuilt when the running loop changes (test cases)."""
     key = (user_id, entry_date)
     loop = asyncio.get_running_loop()
-    lock = _write_locks.get(key)
-    if lock is None or _write_lock_loops.get(key) is not loop:
+    lock = locks.get(key)
+    if lock is None or loops.get(key) is not loop:
         lock = asyncio.Lock()
-        _write_locks[key] = lock
-        _write_lock_loops[key] = loop
+        locks[key] = lock
+        loops[key] = loop
     return lock
+
+
+def _write_lock(user_id: str, entry_date: date) -> asyncio.Lock:
+    return _loop_scoped_lock(_write_locks, _write_lock_loops, user_id, entry_date)
+
+
+def extraction_lock(user_id: str, entry_date: date) -> asyncio.Lock:
+    """Single-flight guard shared by every path that runs extraction for one entry.
+
+    Held by the debounced scheduler job and the nightly sweep so two runs can
+    never interleave on the same entry; the manual extract route joins them in a
+    later ticket. ``trigger_extraction`` itself stays lock-free and commit-free.
+    """
+    return _loop_scoped_lock(_extraction_locks, _extraction_lock_loops, user_id, entry_date)
 
 
 def _refresh_staleness(entry: InputSource) -> None:
@@ -50,6 +76,27 @@ def _refresh_staleness(entry: InputSource) -> None:
     if entry.extracted_content is None:
         return  # never extracted (or legacy row): leave the status alone
     entry.extraction_status = "extracted" if entry.content == entry.extracted_content else "stale"
+
+
+def _schedule_extraction_if_needed(entry: InputSource, user_id: str, entry_date: date) -> None:
+    """Debounce one extraction run when this write left something to extract.
+
+    Called from ``upsert_entry``/``append_entry`` after the write lock, so every
+    writing path (web autosave, Android ``PUT``, the Assistant's
+    ``journal.append``) is covered by one hook. An identical rewrite leaves
+    ``content`` equal to the snapshot, schedules nothing, and makes no LLM call.
+    The scheduler seam swallows its own failures, so a scheduling problem can
+    never fail the save; the nightly sweep is the backstop.
+    """
+    if not entry.content.strip():
+        return
+    if entry.extracted_content is not None and entry.content == entry.extracted_content:
+        return
+    # Late import: the scheduler imports this module lazily, so a module-level
+    # import here would still be a cycle.
+    from app.core.scheduler import schedule_journal_extraction
+
+    schedule_journal_extraction(user_id, entry_date)
 
 
 async def _select_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSource | None:
@@ -104,6 +151,7 @@ async def upsert_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
     write_effect(EffectResource.journal)
     logger.info("Journal entry upserted date=%s user=%s id=%s", entry_date, user_id, entry.id)
     await db.refresh(entry)
+    _schedule_extraction_if_needed(entry, user_id, entry_date)
     return entry
 
 
@@ -117,6 +165,7 @@ async def append_entry(db: AsyncSession, user_id: str, entry_date: date, text: s
     write_effect(EffectResource.journal)
     logger.info("Journal entry appended date=%s user=%s id=%s", entry_date, user_id, entry.id)
     await db.refresh(entry)
+    _schedule_extraction_if_needed(entry, user_id, entry_date)
     return entry
 
 
