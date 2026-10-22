@@ -12,10 +12,7 @@ import {
 } from "./GuidelineListView";
 import { NoteListView, type NoteListViewPayload } from "./NoteListView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
-import {
-  PlanVsActualView,
-  type PlanVsActualPayload,
-} from "./PlanVsActualView";
+import { PlanVsActualView, type PlanVsActualPayload } from "./PlanVsActualView";
 import {
   SessionResolutionView,
   type SessionResolutionPayload,
@@ -228,6 +225,13 @@ function registerDefaultViewComponents(): void {
   // numbers and never offers an action it cannot carry a reason for.
   registerViewComponent<PlanVsActualPayload>({
     id: "coaching.planVsActual",
+    title: "Plan vs actual",
+    form: "pane",
+    component: PlanVsActualView,
+  });
+  // Pre-rename id, kept for persisted `messages.view_references`.
+  registerViewComponent<PlanVsActualPayload>({
+    id: "coaching_plan_vs_actual",
     title: "Plan vs actual",
     form: "pane",
     component: PlanVsActualView,
