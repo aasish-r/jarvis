@@ -9,9 +9,10 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 - `auth.py` — device-token auth (`device_id.secret`, bcrypt against `token_hash`; revoked devices fail). `authenticate_device` is the single non-raising verifier; `get_device_from_token` maps its `DeviceAuthError` to the wellbeing 401s and Conversation's `get_conversation_user` reuses it (ADR-0029).
 - `linking.py` — pairing-code lifecycle; seeds the default web and Android allowlists on first exchange.
 - `ingest.py` — validates against the user's allowlist, drops titles when `capture_titles=False`, persists events.
-- `rollups.py` — idempotent per-`(user, date)` recompute; `iter_paired_sessions` is the single home of web and Android active-seconds pairing (grace, terminator set, 1800s clamp).
+- `rollups.py` — idempotent per-`(user, date)` recompute; `iter_paired_sessions` is the single home of web and Android active-seconds window arithmetic (grace, terminator set, 1800s clamp). Its private arithmetic wrappers stay internal to the domain.
+- `sessions.py` — the public session-pairing seam other domains import: `group_sessions` (the one open/close state machine), `session_seconds` (one grouped session's active seconds, bounded by the caller's end), and `source_label` (the raw lower-cased domain/package vocabulary). Re-exports `ensure_utc`.
 - `classifier.py` — domain/package → category default maps (`social`, `entertainment`, `news`, `professional`, `other`) plus seed lists.
-- `service.py` — read-side `summary()`, `planner_day_wellbeing()` (whose segments project the same paired windows), `wipe_user_data()`, plus the device and tracked-domain CRUD helpers the router calls.
+- `service.py` — read-side `summary()`, `planner_day_wellbeing()` (whose segments project the same paired windows through `sessions`), `wipe_user_data()`, plus the device and tracked-domain CRUD helpers the router calls.
 - `router.py` — HTTP surface, mounted at `/api/wellbeing`; all ORM access lives in `service.py`.
 
 ## Model and invariants
@@ -34,7 +35,7 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 - Ingest skips events whose domain/app_package has no enabled tracked entry; when the entry has `capture_titles=False` the stored `title` is `None`.
 - Android ingest additionally dedups on `(event_type, app_package, occurred_at)` per device, within the batch and against existing rows.
 - `summary()` reads `wellbeing_daily_rollups`; `by_hour` is recomputed from raw events because rollups carry no hour granularity; `group_by` is accepted but output always includes every grouping. Its UTC instant windows come from `app.core.time.day_bounds` for the requested local dates.
-- Web active-seconds pair `tab_focused` with the next terminator, clamp each session to 1800s, and use a 30s grace when no terminator arrives. Android pairs `app_focused` → `app_blurred`. Both are produced by one platform-aware primitive, `rollups.iter_paired_sessions`; the rollup, `by_hour`, and Planner segment spans all project from it, so a session is drawn no longer than it is counted (segments are clamped to 1800s too).
+- Web active-seconds pair `tab_focused` with the next terminator, clamp each session to 1800s, and use a 30s grace when no terminator arrives. Android pairs `app_focused` → `app_blurred`. The open/close grouping rule lives once in `sessions.group_sessions`; the window arithmetic lives once in `rollups.iter_paired_sessions`, exposed to other domains as `sessions.session_seconds`. The rollup, `by_hour`, and Planner segment spans all project from that seam, so a session is drawn no longer than it is counted (segments are clamped to 1800s too). Mental's plan-vs-reality overlay imports only `wellbeing.sessions`; it shares the boundaries but keeps raw labels (see that domain's README).
 - `POST /events` devices also enroll for FCM through notifications' `/device/enroll`, which reuses `get_device_from_token`.
 - Device tokens now also authenticate **all** Conversation routes (`/api/conversation/*`) via the shared `authenticate_device` verifier (ADR-0029). This is a deliberately accepted blast radius: a device token (including the Chrome extension's) is a full-user bearer credential with no expiry or platform scope, so a revoked device immediately loses Conversation access. Device-scoping/audience is a follow-up, not part of this change.
 - Emits the `wellbeing` effect on ingest, tracked-domain upsert/delete, device revoke, link generation/exchange, and wipe.
@@ -46,5 +47,5 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 
 ## Tests
 
-- `backend/tests/test_wellbeing_ingest.py`, `test_wellbeing_ingest_perf.py`, `test_wellbeing_rollups.py`, `test_wellbeing_summary.py`, `test_wellbeing_linking.py`, `test_wellbeing_wipe.py`, `test_narration_wellbeing.py`, `test_weekly_summary_wellbeing.py`.
+- `backend/tests/test_wellbeing_ingest.py`, `test_wellbeing_ingest_perf.py`, `test_wellbeing_rollups.py`, `test_wellbeing_session_pairing.py` (seam edge cases and wellbeing/overlay boundary parity), `test_wellbeing_summary.py`, `test_wellbeing_linking.py`, `test_wellbeing_wipe.py`, `test_narration_wellbeing.py`, `test_weekly_summary_wellbeing.py`.
 - `backend/tests/domains/test_wellbeing_android.py`.

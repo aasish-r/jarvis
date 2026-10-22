@@ -173,6 +173,32 @@ async def test_compute_day_unscheduled_tasks(client, auth_and_user, mock_gcal_em
     assert tasks[0]["life_area"] == "personal"
 
 
+async def test_compute_day_unscheduled_tasks_order_by_due_date_within_priority(
+    client, auth_and_user, mock_gcal_empty
+):
+    """The canonical order is priority, then soonest due, with undated rows last."""
+    headers, _ = auth_and_user
+
+    for title, due_date in (
+        ("No due date", None),
+        ("Due later", "2026-05-20"),
+        ("Due sooner", "2026-05-10"),
+    ):
+        payload = {"title": title, "priority": 2, "status": "confirmed"}
+        if due_date is not None:
+            payload["due_date"] = due_date
+        res = await client.post("/api/tasks", headers=headers, json=payload)
+        assert res.status_code == 200, res.text
+
+    res = await client.get("/api/planner/day?date=2026-05-26", headers=headers)
+    assert res.status_code == 200, res.text
+    assert [t["title"] for t in res.json()["unscheduled_tasks"]] == [
+        "Due sooner",
+        "Due later",
+        "No due date",
+    ]
+
+
 # ---- Test 4: Completed tasks excluded from unscheduled ----
 
 
@@ -319,6 +345,33 @@ async def test_compute_day_cancelled_blocks_excluded(client, auth_and_user, mock
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["scheduled_blocks"] == []
+
+
+# ---- Test 8b: Soft-deleted tasks excluded from unscheduled ----
+
+
+async def test_compute_day_excludes_soft_deleted_tasks(client, auth_and_user, mock_gcal_empty):
+    """A soft-deleted task leaves the rail, exactly like every other task read.
+
+    ``delete_task`` only stamps ``deleted_at`` and leaves the status alone, so the
+    rail must exclude deleted rows itself rather than waiting for the 30-day purge.
+    """
+    headers, _ = auth_and_user
+
+    res = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Deleted task", "priority": 1, "status": "confirmed"},
+    )
+    assert res.status_code == 200, res.text
+    task_id = res.json()["id"]
+
+    delete_res = await client.delete(f"/api/tasks/{task_id}", headers=headers)
+    assert delete_res.status_code == 200, delete_res.text
+
+    res = await client.get("/api/planner/day?date=2026-05-26", headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["unscheduled_tasks"] == []
 
 
 # ---- Test 9: Invalid date returns 400 ----

@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Collection
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import false as sa_false
@@ -30,6 +31,12 @@ _TASK_REMINDER_BODIES = {
     "task_reminder": "Your scheduled task starts now.",
     "task_due": "This task is due today.",
 }
+
+#: Statuses a task can still carry while unscheduled and owed by a day.
+PLANNABLE_STATUSES = ("pending_review", "confirmed")
+#: Canonical order of the plannable day read: priority, then soonest due (undated
+#: last), then the board's within-band rank as a deterministic tie-break.
+PLANNABLE_ORDER = (Task.priority.asc(), Task.due_date.asc().nulls_last(), Task.sort_rank.asc())
 
 
 async def assign_initial_rank(db: AsyncSession, user_id: str, priority: int) -> int:
@@ -286,6 +293,57 @@ async def list_completed_tasks_on_day(db: AsyncSession, user_id: str, on: date) 
     the timezone handling and soft-delete exclusion stay in one place.
     """
     return await list_completed_tasks_in_range(db, user_id, start=on, end=on)
+
+
+# --- The plannable day read --------------------------------------------------
+
+
+def _plannable_day_predicate(day: date):
+    """The one "this local day owes the user this task" predicate.
+
+    Three ways a task is owed by ``day``: it is still unscheduled and awaiting
+    work, or its due date has passed, or its scheduled date has passed. The two
+    date comparisons are half-open (``<``), so a task due or scheduled *on*
+    ``day`` belongs to that day's plan rather than to the "owed" rail.
+
+    This OR shape cannot be expressed as a ``TaskFilter``, which is why the day
+    read is a named read rather than a filter field (ADR-0024 exception; see
+    ``tasks/README.md``). It is the only place this predicate may be written.
+    """
+    return or_(
+        (Task.scheduled_date.is_(None)) & (Task.status.in_(PLANNABLE_STATUSES)),
+        Task.due_date < day,
+        Task.scheduled_date < day,
+    )
+
+
+async def plannable_tasks(
+    db: AsyncSession,
+    user_id: str,
+    day: date,
+    *,
+    exclude_ids: Collection[str] = (),
+    filters: TaskFilter | None = None,
+) -> list[Task]:
+    """Tasks the local day ``day`` owes the user, in canonical rail order.
+
+    The single owner of the question "which tasks does this day owe the user?":
+    it excludes soft-deleted and completed rows, applies the OR-shaped day
+    predicate, and orders by ``PLANNABLE_ORDER``. The planner's unscheduled rail
+    and the Android Today tab both read through here, so the two surfaces cannot
+    drift (the web planner's threshold semantics are canonical).
+
+    ``exclude_ids`` drops tasks a caller has already placed elsewhere — the
+    planner passes the tasks already on the day's grid. ``filters`` composes the
+    shared ``TaskFilter`` narrowing on top of the day predicate, so a caller that
+    later wants to narrow (life area, priority, text) does not need a new read.
+    """
+    query = _tasks_query(user_id).where(Task.completed_at.is_(None), _plannable_day_predicate(day))
+    query = _apply_task_filter(query, filters)
+    if exclude_ids:
+        query = query.where(Task.id.not_in(list(exclude_ids)))
+    result = await db.execute(query.order_by(*PLANNABLE_ORDER))
+    return list(result.scalars().all())
 
 
 async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:

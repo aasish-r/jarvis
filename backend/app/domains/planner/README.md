@@ -30,7 +30,7 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 
 ## Endpoints (`/api/planner`)
 
-- `GET /day` — full `DayPlan` for a date (defaults to the user's today).
+- `GET /day` — full `DayPlan` for a date (defaults to the user's today). The `unscheduled_tasks` rail is the tasks domain's read (`tasks.service.plannable_tasks`): the planner contributes only which tasks are already attached to the day's planned blocks (`exclude_ids`), so it never duplicates the "what does this day owe?" predicate (ADR-0020).
 - `POST/PATCH/DELETE /slots[/{id}]` — create, update, cancel a committed slot. `DELETE` takes `scope`.
 - `POST/REST /slots/{id}/complete` and `/uncomplete` — completion lifecycle; returns summary, today's counts, milestone.
 - `POST /slots/{id}/snooze` and `/cancel` — action endpoints used by notifications and chat.
@@ -40,7 +40,7 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 - `POST /ai-plan` and `/ai-plan/feedback` — AI day-plan generation (returns 200 even on generation failure) and accept/reject/modify logging. **Committed blocks go through the slot endpoints, separate from the AI proposal accept/reject flow.**
 - Device-scoped (`/device/*`) endpoints for the wellbeing app, authenticated with `get_device_from_token` and scoped to `device.user_id`:
   - `GET /device/today` — today's slots (with `life_area` and attached `tasks`).
-  - `GET /device/tasks` — open tasks due for the Today tab, each carrying its life area (`list_due_tasks`).
+  - `GET /device/tasks` — the tasks the day still owes the Today tab, each carrying its life area. `list_due_tasks` is a thin wrapper over the tasks domain's `plannable_tasks`, so it shares the web rail's predicate and order. **Threshold parity:** the web semantics are canonical and half-open (`due_date < today`, `scheduled_date < today`), so a task scheduled *for today* is no longer listed here (the device read used to use `<=`); a task due today that is still unscheduled confirmed/pending-review remains listed.
   - `POST /device/tasks` — create a task from the Today tab's "+ Add task" through the tasks domain's `apply_task_action` create seam; the dispatcher owns the `confirmed`/`scheduled` status default, so this route mirrors the JWT create route.
   - `POST /device/slots/{id}/complete` — mark a slot done with the same completion summary as the JWT route, **without appending a Conversation message**.
   - `POST /device/slots/{id}/snooze|cancel|feedback` — the notification/chat action endpoints.
@@ -54,5 +54,5 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_planner_*.py`, `backend/tests/test_planner_*.py`, `backend/tests/test_day_planner.py`.
+- Backend: `backend/tests/domains/test_planner_*.py`, `backend/tests/test_planner_*.py`, `backend/tests/test_day_planner.py`. `test_planner_compute_day.py` pins the rail (soft-delete exclusion, ordering) and `test_planner_device_routes.py` pins web/device parity through the shared day read.
 - Frontend: `frontend/src/__tests__/pages/Planner.test.tsx`, `__tests__/hooks/usePlannerSlots.test.tsx`, `__tests__/lib/plannerSlots.test.ts`, `__tests__/components/PlannerDistractionOverlay.test.tsx`.

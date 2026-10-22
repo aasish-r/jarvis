@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.goals.models import Goal
+from app.domains.tasks.models import Task
 from app.domains.tasks.schemas import TaskFilter
 from app.domains.tasks.service import (
     count_backlog,
@@ -17,6 +18,7 @@ from app.domains.tasks.service import (
     list_board_tasks,
     list_tasks,
     list_tasks_for_week,
+    plannable_tasks,
     purge_deleted_tasks,
     restore_deleted_tasks,
 )
@@ -673,6 +675,188 @@ async def test_list_tasks_filters_by_unscheduled(db, sample_user):
     tasks = await list_tasks(db, sample_user.id, filters=TaskFilter(unscheduled=True))
 
     assert [t.title for t in tasks] == ["Loose"]
+
+
+# --- The plannable day read --------------------------------------------------
+
+
+async def test_soft_delete_removes_a_task_from_the_plannable_day_read(db, sample_user):
+    """The day read excludes a soft-deleted row, not just a completed one."""
+    task = await create_task(db, sample_user.id, {"title": "Doomed", "status": "confirmed"})
+    day = date(2026, 5, 26)
+    assert [t.id for t in await plannable_tasks(db, sample_user.id, day)] == [task.id]
+
+    await delete_task(db, task)
+
+    assert await plannable_tasks(db, sample_user.id, day) == []
+
+
+async def test_plannable_tasks_owns_the_day_predicate(db, sample_user):
+    """Owed today: unscheduled awaiting work, or due/scheduled before today."""
+    day = date(2026, 5, 26)
+    yesterday = day - timedelta(days=1)
+    db.add_all(
+        [
+            Task(
+                user_id=sample_user.id,
+                title="Unscheduled confirmed",
+                reference_number=1001,
+                priority=1,
+                status="confirmed",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Unscheduled pending review",
+                reference_number=1002,
+                priority=2,
+                status="pending_review",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Scheduled yesterday",
+                reference_number=1003,
+                priority=3,
+                status="scheduled",
+                scheduled_date=yesterday,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Overdue in progress",
+                reference_number=1004,
+                priority=4,
+                status="in_progress",
+                due_date=yesterday,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Scheduled today",
+                reference_number=1005,
+                priority=1,
+                status="scheduled",
+                scheduled_date=day,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Due today in progress",
+                reference_number=1006,
+                priority=1,
+                status="in_progress",
+                due_date=day,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Unscheduled in progress",
+                reference_number=1007,
+                priority=1,
+                status="in_progress",
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Done",
+                reference_number=1008,
+                priority=1,
+                status="done",
+                completed_at=datetime.now(UTC),
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="Deleted",
+                reference_number=1009,
+                priority=1,
+                status="confirmed",
+                deleted_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    await db.flush()
+
+    tasks = await plannable_tasks(db, sample_user.id, day)
+
+    assert [t.title for t in tasks] == [
+        "Unscheduled confirmed",
+        "Unscheduled pending review",
+        "Scheduled yesterday",
+        "Overdue in progress",
+    ]
+
+
+async def test_plannable_tasks_order_is_priority_due_then_rank(db, sample_user):
+    """Canonical order: priority, soonest due (undated last), then band rank."""
+    day = date(2026, 5, 26)
+    db.add_all(
+        [
+            Task(
+                user_id=sample_user.id,
+                title="P2 undated rank 100",
+                reference_number=1001,
+                priority=2,
+                status="confirmed",
+                sort_rank=100,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="P2 due 05-10 rank 900",
+                reference_number=1002,
+                priority=2,
+                status="confirmed",
+                due_date=date(2026, 5, 10),
+                sort_rank=900,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="P2 due 05-20 rank 200",
+                reference_number=1003,
+                priority=2,
+                status="confirmed",
+                due_date=date(2026, 5, 20),
+                sort_rank=200,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="P2 due 05-20 rank 50",
+                reference_number=1004,
+                priority=2,
+                status="confirmed",
+                due_date=date(2026, 5, 20),
+                sort_rank=50,
+            ),
+            Task(
+                user_id=sample_user.id,
+                title="P1 undated rank 500",
+                reference_number=1005,
+                priority=1,
+                status="confirmed",
+                sort_rank=500,
+            ),
+        ]
+    )
+    await db.flush()
+
+    tasks = await plannable_tasks(db, sample_user.id, day)
+
+    assert [t.title for t in tasks] == [
+        "P1 undated rank 500",
+        "P2 due 05-10 rank 900",
+        "P2 due 05-20 rank 50",
+        "P2 due 05-20 rank 200",
+        "P2 undated rank 100",
+    ]
+
+
+async def test_plannable_tasks_composes_with_filter_and_exclude_ids(db, sample_user):
+    work = await create_task(
+        db, sample_user.id, {"title": "Work", "status": "confirmed", "life_area": "work"}
+    )
+    personal = await create_task(db, sample_user.id, {"title": "Personal", "status": "confirmed"})
+    day = date(2026, 5, 26)
+
+    narrowed = await plannable_tasks(db, sample_user.id, day, filters=TaskFilter(life_area="work"))
+    assert [t.id for t in narrowed] == [work.id]
+
+    without_work = await plannable_tasks(db, sample_user.id, day, exclude_ids=[work.id])
+    assert [t.id for t in without_work] == [personal.id]
+
+    assert await plannable_tasks(db, sample_user.id, day, exclude_ids=[work.id, personal.id]) == []
 
 
 async def test_list_tasks_combines_narrowing_filters(db, sample_user):
