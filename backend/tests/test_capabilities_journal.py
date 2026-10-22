@@ -115,6 +115,7 @@ async def test_append_marks_an_extracted_entry_stale(db, sample_user):
     await capability.run(_context(db, sample_user), AppendJournalInput(text="Original."))
     entry = await journal_service.get_entry(db, sample_user.id, date.today())
     entry.extraction_status = "extracted"
+    entry.extracted_content = entry.content
     await db.flush()
 
     await capability.run(_context(db, sample_user), AppendJournalInput(text="More."))
