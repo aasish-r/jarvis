@@ -7,7 +7,7 @@ The day-loop tools (``coaching.review_day``, ``coaching.disposition``,
 ADR-0008 seam), never a server clock, so a turn that crosses local midnight stays
 on one day.
 
-``coaching.plan_vs_actual`` renders the ``coaching_plan_vs_actual`` Pane. The
+``coaching.plan_vs_actual`` renders the ``coaching.planVsActual`` Pane. The
 other two return structured JSON only: the day loop's confirmation is the
 coach's sentence, and the review is a list the conversation can read aloud.
 
@@ -29,9 +29,9 @@ from app.ai.capabilities.contract import (
     CapabilityContext,
     CapabilityResult,
     PermissionScope,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.domains.coaching import dispositions
 from app.domains.coaching import review as review_service
 from app.domains.coaching.reasons import Reason
@@ -238,9 +238,8 @@ async def _run_plan_vs_actual(
     return CapabilityResult(
         output=output.model_dump(mode="json"),
         views=[
-            ViewReference(
-                component_id="coaching_plan_vs_actual",
-                title="Plan vs actual",
+            render(
+                component_id="coaching.planVsActual",
                 params={"date": day.isoformat()},
             )
         ],

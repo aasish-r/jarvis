@@ -3,8 +3,9 @@
 Drives a Conversation turn: persist the user's message, stream the model's reply
 token by token, run any Capabilities the model calls, surface their View
 References, feed the results back, then persist the assistant's message. The
-loop is hand-rolled on `LiteLLMClient` (ADR-0003); per-turn model/permission
-variation is Capability metadata, not separate agents (ADR-0002).
+loop is hand-rolled on the `LLMClient` seam (ADR-0003, ADR-0010); per-turn
+model/permission variation is Capability metadata, not separate agents
+(ADR-0002).
 """
 
 import json
@@ -20,7 +21,8 @@ from app.ai import trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
 from app.ai.capabilities.routing import CapabilityRouter
-from app.ai.llm import LiteLLMClient, ToolCall
+from app.ai.capabilities.views import render
+from app.ai.llm import LLMClient, ToolCall, get_llm_client
 from app.config import settings
 from app.core.time import now as local_now
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
@@ -136,18 +138,14 @@ def _system_prompt_for(current_time: datetime) -> str:
     )
 
 
-CONFIRMATION_COMPONENT_ID = "assistant.confirmation"
-
-
 def confirmation_view(pending: PendingAction) -> ViewReference:
     """The View Component asking the user to approve a staged PendingAction.
 
     Constructed in one place so a turn and the conversation router present the
     same confirmation card for the same pending row.
     """
-    return ViewReference(
-        component_id=CONFIRMATION_COMPONENT_ID,
-        title="Confirm action",
+    return render(
+        component_id="assistant.confirmation",
         params={
             "pending_action_id": pending.id,
             "capability": pending.capability_name,
@@ -519,6 +517,6 @@ async def run_turn(
     return assistant_message
 
 
-def get_assistant_llm() -> LiteLLMClient:
+def get_assistant_llm() -> LLMClient:
     """FastAPI dependency: the model client used for Conversation turns."""
-    return LiteLLMClient(model=settings.simple_model, api_key=settings.llm_api_key)
+    return get_llm_client(settings.simple_model)

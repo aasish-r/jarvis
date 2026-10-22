@@ -11,7 +11,7 @@ from sqlalchemy import case, desc, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
 from app.domains.foods.models import FoodItem
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,16 @@ def normalize(name: str) -> str:
     n = name.lower().strip()
     n = re.sub(r"[^a-z0-9 ]+", "", n)
     return re.sub(r"\s+", " ", n)
+
+
+def _model_label(llm: LLMClient) -> str:
+    """The client's model alias for audit/provenance, when it exposes one.
+
+    ``LLMClient`` is behaviour-only (ADR-0010); the production adapter also
+    carries ``model``. A fake without it still resolves, recording an empty
+    label rather than making the lookup depend on the concrete class.
+    """
+    return getattr(llm, "model", "") or ""
 
 
 @dataclass
@@ -54,7 +64,7 @@ class FoodLookup:
         self,
         db: AsyncSession,
         user_id: str,
-        llm: LiteLLMClient | None,
+        llm: LLMClient | None,
         usda_api_key: str,
     ):
         self.db = db
@@ -211,7 +221,7 @@ class FoodLookup:
             fat_g_per_100g=estimate.fat_g,
             fiber_g_per_100g=estimate.fiber_g,
             source="llm",
-            source_ref=self.llm.model,
+            source_ref=_model_label(self.llm),
             confidence="medium",  # capped regardless of self-report
             created_by=None,
         )
@@ -223,6 +233,6 @@ class FoodLookup:
             "food_lookup_llm",
             name,
             {"kcal": estimate.kcal},
-            self.llm.model,
+            _model_label(self.llm),
         )
         return food

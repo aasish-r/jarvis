@@ -114,7 +114,7 @@ def test_plan_vs_actual_routes_on_plan_language():
 
 
 def test_the_plan_vs_actual_view_component_is_registered_as_a_pane():
-    spec = get_view_component_spec("coaching_plan_vs_actual")
+    spec = get_view_component_spec("coaching.planVsActual")
 
     assert spec is not None
     assert spec.form == "pane"
@@ -270,7 +270,7 @@ async def test_plan_vs_actual_capability_returns_the_report_and_the_pane(db, sam
     assert result.output["date"] == TODAY.isoformat()
     assert result.output["planned_minutes"] == 45
     assert result.output["away_minutes"] == 0
-    assert [view.component_id for view in result.views] == ["coaching_plan_vs_actual"]
+    assert [view.component_id for view in result.views] == ["coaching.planVsActual"]
     assert result.views[0].params == {"date": TODAY.isoformat()}
 
 

@@ -14,7 +14,11 @@ from app.ai.capabilities.contract import (
     CapabilityContext,
     PermissionScope,
     ViewReference,
-    ViewSpec,
+)
+from app.ai.capabilities.task_writes import (
+    NON_UNDOABLE_TASK_ACTIONS,
+    TASK_NON_RESTORABLE,
+    TASK_WRITE_RULES,
 )
 from app.ai.capabilities.tasks import (
     BulkCompleteInput,
@@ -36,6 +40,8 @@ from app.ai.capabilities.tasks import (
     UpdateTaskInput,
 )
 from app.ai.capabilities.views import ShowViewInput
+from app.ai.serialization import restorable_fields, snapshot
+from app.domains.tasks.actions import ACTION_HANDLERS
 from app.domains.tasks.models import Task
 from app.domains.tasks.service import create_task, get_task, list_tasks
 
@@ -276,7 +282,7 @@ def test_view_component_specs_declare_a_form():
 
     pane_ids = {spec.id for spec in views_by_form("pane")}
     assert {"planner.dayPlan", "tasks.backlog"} <= pane_ids
-    assert "assistant.confirmation" not in pane_ids
+    assert "assistant.confirmation" in pane_ids
 
 
 def test_goals_and_guidelines_view_components_declare_action_allowlists():
@@ -672,6 +678,144 @@ async def test_reorder_task_capability_moves_the_task_and_is_reversible(db, samp
     assert (await get_task(db, sample_user.id, moving.id)).sort_rank == original_rank
 
 
+# --- One write -> undo round trip over every undoable task action ------------
+#
+# Each case returns the task to act on, the Capability input, and the prior
+# values its action is distinctive for. The generic assertion compares the whole
+# restorable row before and after, so a rule that forgets a column fails here.
+
+
+async def _update_round_trip_case(db, user_id):
+    # A task already in the target band makes the priority change re-rank.
+    await create_task(db, user_id, {"title": "Band leader", "priority": 1, "status": "confirmed"})
+    task = await create_task(
+        db, user_id, {"title": "Prior title", "priority": 3, "status": "confirmed"}
+    )
+    return (
+        task,
+        UpdateTaskInput(task_id=task.id, title="New title", priority=1),
+        {"title": "Prior title", "priority": 3, "sort_rank": task.sort_rank},
+    )
+
+
+async def _reschedule_round_trip_case(db, user_id):
+    task = await create_task(db, user_id, {"title": "Call the bank", "status": "confirmed"})
+    return (
+        task,
+        RescheduleTaskInput(
+            task_id=task.id, scheduled_date=date(2026, 9, 20), scheduled_time=time(14, 30)
+        ),
+        {"status": "confirmed", "scheduled_date": None, "scheduled_time": None},
+    )
+
+
+async def _complete_round_trip_case(db, user_id):
+    task = await create_task(db, user_id, {"title": "Ship it", "status": "confirmed"})
+    return (
+        task,
+        CompleteTaskInput(task_id=task.id),
+        {"status": "confirmed", "completed_at": None},
+    )
+
+
+async def _skip_round_trip_case(db, user_id):
+    task = await create_task(db, user_id, {"title": "Optional thing", "status": "confirmed"})
+    return task, SkipTaskInput(task_id=task.id), {"status": "confirmed"}
+
+
+async def _start_round_trip_case(db, user_id):
+    task = await create_task(db, user_id, {"title": "Begin it", "status": "confirmed"})
+    return task, StartTaskInput(task_id=task.id), {"status": "confirmed"}
+
+
+async def _defer_round_trip_case(db, user_id):
+    task = await create_task(
+        db,
+        user_id,
+        {"title": "Dry cleaning", "status": "scheduled", "scheduled_date": date(2026, 9, 15)},
+    )
+    return (
+        task,
+        DeferTaskInput(task_id=task.id, new_date=date(2026, 9, 17), reason="No time"),
+        {"status": "scheduled", "scheduled_date": date(2026, 9, 15), "deferred_count": 0},
+    )
+
+
+async def _reorder_round_trip_case(db, user_id):
+    moving = await create_task(db, user_id, {"title": "Moving", "priority": 3})
+    neighbor = await create_task(db, user_id, {"title": "Neighbor", "priority": 3})
+    return (
+        moving,
+        ReorderTaskInput(task_id=moving.id, after_task_id=neighbor.id),
+        {"priority": 3, "sort_rank": moving.sort_rank},
+    )
+
+
+_TASK_WRITE_ROUND_TRIPS = [
+    ("tasks.update", _update_round_trip_case),
+    ("tasks.reschedule", _reschedule_round_trip_case),
+    ("tasks.complete", _complete_round_trip_case),
+    ("tasks.skip", _skip_round_trip_case),
+    ("tasks.start", _start_round_trip_case),
+    ("tasks.defer", _defer_round_trip_case),
+    ("tasks.reorder", _reorder_round_trip_case),
+]
+
+
+@pytest.mark.parametrize(
+    ("action", "make_case"),
+    _TASK_WRITE_ROUND_TRIPS,
+    ids=[action for action, _ in _TASK_WRITE_ROUND_TRIPS],
+)
+@pytest.mark.asyncio
+async def test_every_undoable_task_write_restores_the_prior_state(
+    db, sample_user, action, make_case
+):
+    task, params, distinctive = await make_case(db, sample_user.id)
+    prior_state = snapshot(task, exclude=TASK_NON_RESTORABLE)
+
+    result = await build_default_registry().get(action).run(_context(db, sample_user), params)
+
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.restore"
+    changed_state = snapshot(
+        await get_task(db, sample_user.id, task.id), exclude=TASK_NON_RESTORABLE
+    )
+    assert changed_state != prior_state, "the write changed nothing to undo"
+
+    await _apply_undo(db, sample_user, result)
+
+    restored = await get_task(db, sample_user.id, task.id)
+    assert restored is not None
+    assert snapshot(restored, exclude=TASK_NON_RESTORABLE) == prior_state
+    for attribute, value in distinctive.items():
+        assert getattr(restored, attribute) == value, attribute
+
+
+def test_every_undoable_task_action_has_a_write_rule():
+    undoable = set(ACTION_HANDLERS) - NON_UNDOABLE_TASK_ACTIONS
+    missing = undoable - set(TASK_WRITE_RULES)
+    stale = set(TASK_WRITE_RULES) - undoable
+
+    assert not missing and not stale, (
+        "TASK_WRITE_RULES drifted from ACTION_HANDLERS: "
+        f"missing={sorted(missing)}, stale={sorted(stale)}"
+    )
+
+
+def test_task_write_rules_only_name_restorable_task_columns():
+    columns = set(restorable_fields(Task, TASK_NON_RESTORABLE))
+
+    for action, rule in TASK_WRITE_RULES.items():
+        assert rule.action == action
+        named = set(rule.fields) | set(rule.payload_fields)
+        for extra in rule.extras.values():
+            named |= extra
+        assert not named - columns, (
+            f"{action} names non-restorable columns: {sorted(named - columns)}"
+        )
+
+
 @pytest.mark.asyncio
 async def test_list_tasks_capability_renders_the_board_view(db, sample_user):
     db.add(Task(user_id=sample_user.id, title="Backlog item", status="confirmed"))
@@ -754,19 +898,6 @@ def test_renamed_capability_breaks_view_validation():
 
     with pytest.raises(ValueError, match="goals.update"):
         validate_view_components(renamed)
-
-
-def test_capability_view_spec_must_reference_a_registered_component():
-    from dataclasses import replace
-
-    from app.ai.capabilities.contract import CapabilityRegistry
-    from app.ai.capabilities.views import validate_view_components
-
-    capabilities = build_default_registry().all()
-    capabilities[0] = replace(capabilities[0], view_spec=ViewSpec("does.not.exist"))
-
-    with pytest.raises(ValueError, match="does.not.exist"):
-        validate_view_components(CapabilityRegistry(capabilities))
 
 
 # --- Bulk task Capabilities (#109 / #110) -----------------------------------

@@ -225,7 +225,16 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         form="both",
     ),
     ViewComponentSpec(
-        id="coaching_plan_vs_actual",
+        id="assistant.confirmation",
+        title="Confirm action",
+        description=(
+            "The structured confirmation for a destructive Capability: approval "
+            "executes the paused action and rejection discards it."
+        ),
+        form="pane",
+    ),
+    ViewComponentSpec(
+        id="coaching.planVsActual",
         title="Plan vs actual",
         description=(
             "A day's planned minutes versus the minutes the calendar was busy inside "
@@ -243,6 +252,30 @@ _VIEWS_BY_ID = {spec.id: spec for spec in VIEW_COMPONENTS}
 _REGISTERED_IDS = ", ".join(spec.id for spec in VIEW_COMPONENTS)
 
 
+def render(
+    component_id: str,
+    *,
+    params: dict[str, Any] | None = None,
+    title: str | None = None,
+) -> ViewReference:
+    """Build a View Reference for a registered View Component.
+
+    The id resolves through the registry, so the emitted title defaults to the
+    spec's own and an unknown id fails loudly with the registered ids. ``title``
+    is the escape hatch for the one dynamic-title case (a user-named note list).
+    """
+    spec = _VIEWS_BY_ID.get(component_id)
+    if spec is None:
+        raise ValueError(
+            f"View Component '{component_id}' is not registered. Registered: {_REGISTERED_IDS}."
+        )
+    return ViewReference(
+        component_id=spec.id,
+        title=title if title is not None else spec.title,
+        params=params if params is not None else {},
+    )
+
+
 def get_view_component_spec(component_id: str) -> ViewComponentSpec | None:
     """The spec for a registered View Component, or None when unknown."""
     return _VIEWS_BY_ID.get(component_id)
@@ -254,12 +287,11 @@ def views_by_form(form: RenderableForm) -> tuple[ViewComponentSpec, ...]:
 
 
 def validate_view_components(registry: CapabilityRegistry) -> None:
-    """Cross-check the view surface against the Capability metadata (ADR-0012).
+    """Cross-check the view surface against the Capability registry (ADR-0012).
 
-    Every View Component action names a Capability the endpoint resolves, and
-    every Capability ``view_spec`` names a registered component. Running this at
-    import time turns a renamed or removed Capability into a loud failure instead
-    of a dangling reference discovered at request time.
+    Every View Component action names a Capability the endpoint resolves. Running
+    this at import time turns a renamed or removed Capability into a loud failure
+    instead of a dangling reference discovered at request time.
     """
     for spec in VIEW_COMPONENTS:
         for action_id, action in spec.actions.items():
@@ -268,13 +300,6 @@ def validate_view_components(registry: CapabilityRegistry) -> None:
                     f"View Component {spec.id!r} action {action_id!r} references "
                     f"unregistered Capability {action.capability!r}"
                 )
-    for capability in registry.all():
-        view_spec = capability.view_spec
-        if view_spec is not None and get_view_component_spec(view_spec.component_id) is None:
-            raise ValueError(
-                f"Capability {capability.name!r} declares unknown View Component "
-                f"{view_spec.component_id!r}"
-            )
 
 
 class ShowViewInput(BaseModel):
@@ -297,18 +322,9 @@ class ShowViewOutput(BaseModel):
 
 @typed_runner(ShowViewInput)
 async def _run(context: CapabilityContext, params: ShowViewInput) -> CapabilityResult:
-    spec = _VIEWS_BY_ID.get(params.component_id)
-    if spec is None:
-        raise ValueError(
-            f"View Component '{params.component_id}' is not registered. "
-            f"Registered: {_REGISTERED_IDS}."
-        )
-    title = params.title or spec.title
-    output = ShowViewOutput(component_id=spec.id, title=title)
-    return CapabilityResult(
-        output=output.model_dump(),
-        views=[ViewReference(component_id=spec.id, title=title, params=params.params)],
-    )
+    view = render(params.component_id, params=params.params, title=params.title or None)
+    output = ShowViewOutput(component_id=view.component_id, title=view.title)
+    return CapabilityResult(output=output.model_dump(), views=[view])
 
 
 show_view_capability = Capability(

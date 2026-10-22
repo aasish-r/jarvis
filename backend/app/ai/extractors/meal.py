@@ -3,7 +3,7 @@
 import logging
 from datetime import date
 
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
 from app.ai.prompts import extraction_prompt, reparse_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.core.time import today as today_helper
@@ -25,7 +25,7 @@ async def _resolve_today(today: date | None, db, user_id: str | None) -> date:
 
 
 class MealExtractor:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def extract(

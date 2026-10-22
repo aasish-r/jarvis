@@ -8,7 +8,7 @@ database.
 
 from datetime import date, datetime, time
 
-from app.ai.serialization import jsonable, snapshot
+from app.ai.serialization import jsonable, snapshot, snapshot_touched
 from app.domains.tasks.models import Task
 
 # Task columns that are not part of a restorable state, plus the framework set
@@ -105,3 +105,15 @@ def test_snapshot_round_trips_a_models_restorable_fields():
 
     for field in _TASK_RESTORABLE:
         assert result[field] == jsonable(getattr(task, field))
+
+
+def test_snapshot_touched_captures_only_the_named_columns():
+    result = snapshot_touched(_task(), {"title", "status"})
+
+    assert set(result) == {"title", "status"}
+
+
+def test_snapshot_touched_never_captures_framework_columns():
+    result = snapshot_touched(_task(), {"id", "user_id", "created_at", "updated_at", "title"})
+
+    assert set(result) == {"title"}

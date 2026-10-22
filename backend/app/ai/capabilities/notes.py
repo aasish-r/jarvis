@@ -16,12 +16,10 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.domains.notes import service as notes_service
-
-NOTES_VIEW_ID = "notes.list"
 
 
 class NoteSummary(BaseModel):
@@ -148,9 +146,9 @@ async def _run_search(context: CapabilityContext, params: SearchNotesInput) -> C
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
-                component_id=NOTES_VIEW_ID,
-                title=resolved.name if resolved is not None else "Notes",
+            render(
+                component_id="notes.list",
+                title=resolved.name if resolved is not None else None,
                 params=payload,
             )
         ],

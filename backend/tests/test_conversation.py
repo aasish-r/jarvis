@@ -242,11 +242,12 @@ async def test_turn_handles_a_multi_step_task_request_and_names_the_task(db, sam
 
 @pytest.mark.asyncio
 async def test_turn_plan_my_day_produces_a_plan_view(db, sample_user, monkeypatch):
-    from app.ai.capabilities import planner as planner_capability
     from tests.test_planner_capability import ScriptedPlannerLLM, _proposal
 
+    # The trust seam injects the model factory; stub it so the planner's own
+    # reasoning uses a scripted client instead of a real adapter (ADR-0010).
     monkeypatch.setattr(
-        planner_capability, "_get_planner_llm", lambda: ScriptedPlannerLLM(_proposal())
+        "app.ai.trust.get_llm_client", lambda _alias=None: ScriptedPlannerLLM(_proposal())
     )
     llm = ToolCallingLLM("planner__plan_day", {})
 

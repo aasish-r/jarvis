@@ -30,6 +30,7 @@ from app.ai.capabilities.contract import (
     ConfirmationItem,
     PermissionScope,
 )
+from app.ai.llm import get_llm_client
 from app.ai.serialization import jsonable
 from app.core.time import today
 from app.domains.assistant_actions import service as actions_service
@@ -105,7 +106,11 @@ async def run_capability(
     click *is* the confirmation.
     """
     context = CapabilityContext(
-        db=db, user_id=user_id, today=await today(db, user_id), message_id=message_id
+        db=db,
+        user_id=user_id,
+        today=await today(db, user_id),
+        message_id=message_id,
+        llm_factory=get_llm_client,
     )
     result = await capability.run(context, params)
     if capability.output_schema is not None:
@@ -138,7 +143,11 @@ async def execute(
         items: list[ConfirmationItem] = []
         if capability.preview is not None:
             context = CapabilityContext(
-                db=db, user_id=user_id, today=await today(db, user_id), message_id=message_id
+                db=db,
+                user_id=user_id,
+                today=await today(db, user_id),
+                message_id=message_id,
+                llm_factory=get_llm_client,
             )
             preview = await capability.preview(context, params)
             if not preview.stage:

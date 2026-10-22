@@ -15,9 +15,9 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.ai.serialization import restore_input_model, snapshot
 from app.domains.fitness.charts import deficit_chart, weight_chart
 from app.domains.fitness.service import (
@@ -33,9 +33,6 @@ from app.domains.fitness.weight_service import (
     upsert_weight,
     validate_weight,
 )
-
-WEIGHT_TREND_COMPONENT_ID = "fitness.weight_trend"
-DEFICIT_COMPONENT_ID = "fitness.deficit"
 
 
 class LogWorkoutInput(BaseModel):
@@ -130,9 +127,8 @@ async def _run_weight_trend(
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
-                component_id=WEIGHT_TREND_COMPONENT_ID,
-                title="Weight trend",
+            render(
+                component_id="fitness.weight_trend",
                 params=payload,
             )
         ],
@@ -182,9 +178,8 @@ async def _run_deficit(context: CapabilityContext, params: DeficitInput) -> Capa
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
-                component_id=DEFICIT_COMPONENT_ID,
-                title="Calorie deficit",
+            render(
+                component_id="fitness.deficit",
                 params=payload,
             )
         ],
@@ -251,9 +246,8 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
     return CapabilityResult(
         output=output.model_dump(mode="json"),
         views=[
-            ViewReference(
-                component_id=WEIGHT_TREND_COMPONENT_ID,
-                title="Weight trend",
+            render(
+                component_id="fitness.weight_trend",
                 params=payload,
             )
         ],

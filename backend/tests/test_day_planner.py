@@ -8,13 +8,20 @@ Tests cover all four hard constraints from D-06:
 
 from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.ai.day_planner import DayPlanner, _get_recent_feedback, material_tradeoff_question
-from app.ai.llm import LiteLLMClient
+from app.ai.day_planner import (
+    DayPlanContext,
+    DayPlanner,
+    PlanOutcome,
+    _build_base_prompt,
+    _get_recent_feedback,
+    assemble_day_plan_context,
+    material_tradeoff_question,
+)
 from app.ai.schemas import ProposedBlock, ProposedDayPlan, SkippedTask
 from app.domains.audit.models import AiAuditLog
 from app.domains.planner.schemas import DayPlan
@@ -87,6 +94,71 @@ def _make_block(
         task_ids=task_ids or [],
         reasoning=reasoning,
         is_existing_move=is_existing_move,
+    )
+
+
+class _ScriptedPlannerLLM:
+    """A scripted `LLMClient` fake that returns pre-built proposals (ADR-0010)."""
+
+    model = "scripted-planner"
+
+    def __init__(self, *responses: ProposedDayPlan):
+        self._responses = list(responses)
+        self.calls = 0
+        self.prompts: list[str] = []
+
+    async def complete(self, prompt, response_model=None, system_prompt=None, temperature=None):
+        self.prompts.append(prompt)
+        response = self._responses[min(self.calls, len(self._responses) - 1)]
+        self.calls += 1
+        return response
+
+
+class _AuditDb:
+    """The slice of `AsyncSession` that `log_llm_call` touches."""
+
+    def __init__(self):
+        self.added: list[AiAuditLog] = []
+        self.flush_count = 0
+
+    def add(self, value: AiAuditLog) -> None:
+        self.added.append(value)
+
+    async def flush(self) -> None:
+        self.flush_count += 1
+
+
+def _day_plan_context(
+    day_plan,
+    *,
+    sleep_context: str | None = None,
+    feedback_context: str | None = None,
+    learnings_context: str | None = None,
+    journal_preferences: str = "",
+    db: _AuditDb | None = None,
+    user_id: str = "u-1",
+    day_start: str = "08:00",
+    day_end: str = "22:00",
+    tz: ZoneInfo = ZoneInfo("UTC"),
+) -> DayPlanContext:
+    """A literal context, as `assemble_day_plan_context` would build it."""
+    base_prompt = _build_base_prompt(day_plan, day_start, day_end, tz)
+    learning_match_context = base_prompt
+    if sleep_context:
+        learning_match_context += f"\n\nLast night's sleep:\n{sleep_context}"
+    return DayPlanContext(
+        db=db if db is not None else _AuditDb(),
+        user_id=user_id,
+        day_plan=day_plan,
+        day_start=day_start,
+        day_end=day_end,
+        tz=tz,
+        sleep_context=sleep_context,
+        feedback_context=feedback_context,
+        learnings_context=learnings_context,
+        journal_preferences=journal_preferences,
+        base_prompt=base_prompt,
+        learning_match_context=learning_match_context,
     )
 
 
@@ -289,22 +361,16 @@ class TestDayPlannerLifeAreaFallback:
             skipped_tasks=[],
             plan_summary="Test plan",
         )
-        llm = LiteLLMClient(model="test", api_key="test")
-        llm.complete = AsyncMock(return_value=proposed)
-        planner = DayPlanner(llm)
+        llm = _ScriptedPlannerLLM(proposed)
+        context = _day_plan_context(day_plan)
 
-        with (
-            patch("app.ai.day_planner._get_recent_sleep", new=AsyncMock(return_value=None)),
-            patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
-            patch(
-                "app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)
-            ),
-            patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
-        ):
-            result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
+        outcome = await DayPlanner(llm).generate(context)
 
-        assert result["error"] is False
-        assert result["proposal"]["blocks"][0]["life_area"] == "work"
+        assert outcome.error is False
+        assert outcome.proposal["blocks"][0]["life_area"] == "work"
+        # The success audit row still records the action and attempt count.
+        assert context.db.added[0].action_type == "day_plan_generate"
+        assert context.db.added[0].output_data["attempts"] == 1
 
     async def test_generate_retries_a_short_work_target_then_returns_a_soft_warning(self):
         day_plan = SimpleNamespace(
@@ -336,26 +402,16 @@ class TestDayPlannerLifeAreaFallback:
             skipped_tasks=[],
             plan_summary="One hour available.",
         )
-        llm = LiteLLMClient(model="test", api_key="test")
-        llm.complete = AsyncMock(return_value=proposed)
-        planner = DayPlanner(llm)
+        llm = _ScriptedPlannerLLM(proposed)
+        context = _day_plan_context(day_plan)
 
-        with (
-            patch("app.ai.day_planner._get_recent_sleep", new=AsyncMock(return_value=None)),
-            patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
-            patch(
-                "app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)
-            ),
-            patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
-            patch(
-                "app.ai.guideline_evaluator.validate_generic_plan", new=AsyncMock(return_value=[])
-            ),
-        ):
-            result = await planner.generate(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
+        outcome = await DayPlanner(llm).generate(context)
 
-        assert result["error"] is False
-        assert llm.complete.await_count == 2
-        assert result["soft_warnings"][0]["guideline_id"] == "work-hours"
+        assert outcome.error is False
+        assert llm.calls == 2
+        assert outcome.soft_warnings[0]["guideline_id"] == "work-hours"
+        assert context.db.added[0].output_data["attempts"] == 2
+        assert context.db.added[0].output_data["soft_warnings"] == outcome.soft_warnings
 
     def test_weekday_prompt_lists_work_before_ordinary_personal_tasks(self):
         def task(task_id, life_area, priority, due_date=None):
@@ -382,10 +438,134 @@ class TestDayPlannerLifeAreaFallback:
             ],
         )
 
-        prompt = DayPlanner(SimpleNamespace())._build_prompt(day_plan, "08:00", "22:00")
+        prompt = _build_base_prompt(day_plan, "08:00", "22:00")
 
         assert prompt.index("personal-urgent") < prompt.index('"id": "work"')
         assert prompt.index('"id": "work"') < prompt.index("personal-later")
+
+
+class TestDayPlannerTradeoffQuestion:
+    async def test_generate_returns_the_tradeoff_question_without_calling_the_model(self):
+        day_plan = SimpleNamespace(
+            date=date(2026, 8, 3),
+            scheduled_blocks=[],
+            gcal_events=[],
+            unscheduled_tasks=[
+                SimpleNamespace(
+                    id="a",
+                    title="Proposal",
+                    priority=1,
+                    estimated_minutes=480,
+                    effort_category="deep_work",
+                    due_date=None,
+                    goal_id=None,
+                ),
+                SimpleNamespace(
+                    id="b",
+                    title="Interview prep",
+                    priority=1,
+                    estimated_minutes=480,
+                    effort_category="deep_work",
+                    due_date=None,
+                    goal_id=None,
+                ),
+            ],
+            guidelines=[],
+        )
+        llm = _ScriptedPlannerLLM()
+        context = _day_plan_context(
+            day_plan, journal_preferences='[{"task_id": "a"}, {"task_id": "b"}]'
+        )
+
+        outcome = await DayPlanner(llm).generate(context)
+
+        assert outcome.error is False
+        assert outcome.question["id"] == "journal_priority_tradeoff"
+        assert outcome.to_dict() == {"error": False, "question": outcome.question, "attempts": 0}
+        assert llm.calls == 0
+        assert context.db.added == []
+
+
+class TestPlanOutcome:
+    def test_question_shape_carries_only_the_question(self):
+        question = {"id": "journal_priority_tradeoff", "prompt": "Which leads?", "choices": []}
+
+        wire = PlanOutcome(question=question).to_dict()
+
+        assert wire == {"error": False, "question": question, "attempts": 0}
+        assert list(wire) == ["error", "question", "attempts"]
+
+    def test_proposal_shape_carries_soft_warnings(self):
+        proposal = {"blocks": [], "skipped_tasks": [], "plan_summary": "A light day."}
+        warnings = [{"block_index": 0, "guideline_id": "work-hours", "detail": "short"}]
+
+        wire = PlanOutcome(proposal=proposal, attempts=2, soft_warnings=warnings).to_dict()
+
+        assert wire == {
+            "error": False,
+            "proposal": proposal,
+            "attempts": 2,
+            "soft_warnings": warnings,
+        }
+        assert list(wire) == ["error", "proposal", "attempts", "soft_warnings"]
+
+    def test_failure_shape_carries_violations(self):
+        violations = [{"block_index": 0, "constraint": "day_boundary", "detail": "outside"}]
+
+        wire = PlanOutcome(error=True, violations=violations, attempts=3).to_dict()
+
+        assert wire == {"error": True, "violations": violations, "attempts": 3}
+        assert list(wire) == ["error", "violations", "attempts"]
+
+
+class TestDayPlanContextAssembly:
+    async def test_assemble_day_plan_context_carries_every_cross_domain_read(self, monkeypatch):
+        day_plan = SimpleNamespace(
+            date=date(2026, 8, 3),
+            scheduled_blocks=[],
+            gcal_events=[],
+            unscheduled_tasks=[],
+            guidelines=[],
+        )
+        db = AsyncMock()
+        tz = ZoneInfo("Asia/Kolkata")
+        sleep = "Quality: 2/5, Notes: rough night"
+        feedback = '[{"action": "accepted"}]'
+        learnings = '[{"title": "Guard low-sleep days"}]'
+        journal = '[{"task_id": "task-1", "reason": "Annual review"}]'
+
+        monkeypatch.setattr("app.ai.day_planner.user_tz", AsyncMock(return_value=tz))
+        monkeypatch.setattr("app.ai.day_planner._get_recent_sleep", AsyncMock(return_value=sleep))
+        monkeypatch.setattr(
+            "app.ai.day_planner._get_recent_feedback", AsyncMock(return_value=feedback)
+        )
+        learnings_reader = AsyncMock(return_value=learnings)
+        monkeypatch.setattr("app.ai.day_planner._get_active_learnings_context", learnings_reader)
+        journal_reader = AsyncMock(return_value=journal)
+        monkeypatch.setattr("app.ai.day_planner._get_journal_tomorrow_preferences", journal_reader)
+
+        context = await assemble_day_plan_context(db, "user-1", day_plan)
+
+        assert context.db is db
+        assert context.user_id == "user-1"
+        assert context.day_plan is day_plan
+        assert context.day_start == "08:00"
+        assert context.day_end == "22:00"
+        assert context.tz == tz
+        assert context.sleep_context == sleep
+        assert context.feedback_context == feedback
+        assert context.learnings_context == learnings
+        assert context.journal_preferences == journal
+        assert context.base_prompt.startswith("Today's date: 2026-08-03")
+        assert sleep not in context.base_prompt
+        assert (
+            context.learning_match_context
+            == f"{context.base_prompt}\n\nLast night's sleep:\n{sleep}"
+        )
+        # Learnings match against the base prompt + sleep, not feedback.
+        assert sleep in learnings_reader.await_args.args[2]
+        assert feedback not in learnings_reader.await_args.args[2]
+        assert journal_reader.await_args.args[2] == day_plan.date
 
 
 @pytest.mark.asyncio
@@ -464,7 +644,7 @@ async def test_day_planner_prompt_includes_only_day_relevant_active_learnings(
             },
         },
     )
-    result = await planner.generate(db, sample_user.id, day_plan)
+    result = await planner.generate_from_db(db, sample_user.id, day_plan)
 
     assert result["error"] is False
     assert "Relevant learnings" in captured["prompt"]
@@ -549,7 +729,7 @@ async def test_day_planner_prompt_uses_sleep_context_for_learning_relevance(
         },
     )
 
-    result = await planner.generate(db, sample_user.id, day_plan)
+    result = await planner.generate_from_db(db, sample_user.id, day_plan)
 
     assert result["error"] is False
     assert "Relevant learnings" in captured["prompt"]

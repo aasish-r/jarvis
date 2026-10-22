@@ -15,9 +15,9 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.mental.service import (
     create_mental_log,
@@ -25,8 +25,6 @@ from app.domains.mental.service import (
     get_mental_log,
     list_recent_mental_logs,
 )
-
-MOOD_COMPONENT_ID = "mental.mood"
 
 
 class MoodEntry(BaseModel):
@@ -68,9 +66,8 @@ async def _build_mood_view(context: CapabilityContext, days: int) -> CapabilityR
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
-                component_id=MOOD_COMPONENT_ID,
-                title="Mood",
+            render(
+                component_id="mental.mood",
                 params=payload,
             )
         ],

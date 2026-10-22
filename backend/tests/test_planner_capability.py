@@ -26,6 +26,7 @@ from app.ai.capabilities.planner import (
     ResolveSessionInput,
     UpdateSlotInput,
 )
+from app.config import settings
 from app.domains.planner.schemas import SlotCreateRequest
 from app.domains.planner.service import (
     create_slot,
@@ -68,6 +69,16 @@ def _proposal(*, starts_at: str = "09:00", ends_at: str = "10:00") -> dict:
     }
 
 
+def _context_with_llm(db, sample_user, llm) -> CapabilityContext:
+    """A context whose model seam returns ``llm`` for any alias (ADR-0010)."""
+    return CapabilityContext(
+        db=db,
+        user_id=sample_user.id,
+        today=date_type.today(),
+        llm_factory=lambda _alias: llm,
+    )
+
+
 def test_plan_day_capability_declares_its_scope_and_schema():
     capability = build_default_registry().get("planner.plan_day")
 
@@ -77,17 +88,11 @@ def test_plan_day_capability_declares_its_scope_and_schema():
 
 
 @pytest.mark.asyncio
-async def test_plan_day_capability_surfaces_a_plan_view(db, sample_user, monkeypatch):
-    from app.ai.capabilities import planner as planner_capability
-
+async def test_plan_day_capability_surfaces_a_plan_view(db, sample_user):
     llm = ScriptedPlannerLLM(_proposal())
-    monkeypatch.setattr(planner_capability, "_get_planner_llm", lambda: llm)
 
     capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()),
-        PlanDayInput(),
-    )
+    result = await capability.run(_context_with_llm(db, sample_user, llm), PlanDayInput())
 
     assert result.output["error"] is False
     assert result.output["block_count"] == 1
@@ -102,36 +107,41 @@ async def test_plan_day_capability_surfaces_a_plan_view(db, sample_user, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_plan_day_defaults_to_the_users_today(db, sample_user, monkeypatch):
-    from app.ai.capabilities import planner as planner_capability
+async def test_plan_day_asks_the_context_for_the_planning_model(db, sample_user):
+    llm = ScriptedPlannerLLM(_proposal())
+    aliases: list[str | None] = []
 
-    monkeypatch.setattr(
-        planner_capability, "_get_planner_llm", lambda: ScriptedPlannerLLM(_proposal())
+    def factory(alias):
+        aliases.append(alias)
+        return llm
+
+    context = CapabilityContext(
+        db=db, user_id=sample_user.id, today=date_type.today(), llm_factory=factory
     )
+    capability = build_default_registry().get("planner.plan_day")
+    await capability.run(context, PlanDayInput())
 
+    assert aliases == [settings.planning_model]
+    assert llm.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_plan_day_defaults_to_the_users_today(db, sample_user):
     capability = build_default_registry().get("planner.plan_day")
     result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()), PlanDayInput()
+        _context_with_llm(db, sample_user, ScriptedPlannerLLM(_proposal())), PlanDayInput()
     )
 
     assert date_type.fromisoformat(result.output["date"]) is not None
 
 
 @pytest.mark.asyncio
-async def test_plan_day_reports_validation_failure_without_a_view(db, sample_user, monkeypatch):
-    from app.ai.capabilities import planner as planner_capability
-
+async def test_plan_day_reports_validation_failure_without_a_view(db, sample_user):
     # 23:00 is outside the default 08:00-22:00 window, so every attempt violates.
-    monkeypatch.setattr(
-        planner_capability,
-        "_get_planner_llm",
-        lambda: ScriptedPlannerLLM(_proposal(starts_at="23:00", ends_at="23:30")),
-    )
+    llm = ScriptedPlannerLLM(_proposal(starts_at="23:00", ends_at="23:30"))
 
     capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()), PlanDayInput()
-    )
+    result = await capability.run(_context_with_llm(db, sample_user, llm), PlanDayInput())
 
     assert result.output["error"] is True
     assert result.output["violations"]
@@ -139,17 +149,11 @@ async def test_plan_day_reports_validation_failure_without_a_view(db, sample_use
 
 
 @pytest.mark.asyncio
-async def test_proposed_block_commits_through_the_slot_creation_path(db, sample_user, monkeypatch):
-    from app.ai.capabilities import planner as planner_capability
-
-    monkeypatch.setattr(
-        planner_capability, "_get_planner_llm", lambda: ScriptedPlannerLLM(_proposal())
-    )
+async def test_proposed_block_commits_through_the_slot_creation_path(db, sample_user):
+    llm = ScriptedPlannerLLM(_proposal())
 
     capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id, today=date_type.today()), PlanDayInput()
-    )
+    result = await capability.run(_context_with_llm(db, sample_user, llm), PlanDayInput())
     params = result.views[0].params
     block = params["proposal"]["blocks"][0]
     day = date_type.fromisoformat(params["date"])

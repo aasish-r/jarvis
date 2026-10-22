@@ -1,10 +1,11 @@
 """The planning Capabilities.
 
 `planner.plan_day` is a thin wrapper over the existing AI day-planner service:
-it assembles the day's context through `compute_day`, runs `DayPlanner.generate`
-(which does its own model reasoning and deterministic validation), and surfaces
-the validated proposal as a `planner.dayPlan` View Component. The Assistant does
-not duplicate any planning logic here.
+it assembles the day's context through `compute_day`, runs
+`DayPlanner.generate_from_db` (which does its own model reasoning and
+deterministic validation), and surfaces the validated proposal as a
+`planner.dayPlan` View Component. The Assistant does not duplicate any planning
+logic here.
 
 The rest are thin wrappers over `app.domains.planner.service`: slot create /
 update / delete, accepting or rejecting a proposed block, and resolving a
@@ -30,8 +31,8 @@ from app.ai.capabilities.contract import (
     ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.ai.day_planner import DayPlanner
-from app.ai.llm import LiteLLMClient
 from app.ai.serialization import jsonable, restore_input_model, snapshot
 from app.config import settings
 from app.core.time import user_tz
@@ -59,12 +60,6 @@ from app.domains.planner.service import (
     update_session_feedback,
     update_slot,
 )
-
-PLAN_DAY_COMPONENT_ID = "planner.dayPlan"
-SESSION_RESOLUTION_COMPONENT_ID = "planner.sessionResolution"
-SESSION_RESOLUTION_TITLE = "Session check-in"
-DAY_CALENDAR_COMPONENT_ID = "planner.dayCalendar"
-DAY_CALENDAR_TITLE = "Your day"
 
 _RESOLVABLE_STATUSES = ("planned", "done", "missed")
 _RESOLVABLE_BLOCK_TYPES = ("focus", "task")
@@ -103,11 +98,6 @@ class PlanDayOutput(BaseModel):
     violations: list[dict] = Field(default_factory=list)
 
 
-def _get_planner_llm() -> LiteLLMClient:
-    """The planner's own model client (its reasoning is separate from the turn)."""
-    return LiteLLMClient(model=settings.planning_model, api_key=settings.llm_api_key)
-
-
 def _task_titles(day_plan) -> dict[str, str]:
     """Map task ids to titles so the View Component can label proposed blocks."""
     titles = {task.id: task.title for task in day_plan.unscheduled_tasks}
@@ -128,8 +118,10 @@ async def _run(context: CapabilityContext, params: PlanDayInput) -> CapabilityRe
         day = context.today
 
     day_plan = await compute_day(context.db, context.user_id, day)
-    planner = DayPlanner(_get_planner_llm())
-    result = await planner.generate(
+    # The planner's reasoning is separate from the turn, so it gets its own
+    # client from the same injected seam (ADR-0010).
+    planner = DayPlanner(context.llm(settings.planning_model))
+    result = await planner.generate_from_db(
         context.db,
         context.user_id,
         day_plan,
@@ -166,9 +158,8 @@ async def _run(context: CapabilityContext, params: PlanDayInput) -> CapabilityRe
     return CapabilityResult(
         output=output.model_dump(mode="json"),
         views=[
-            ViewReference(
-                component_id=PLAN_DAY_COMPONENT_ID,
-                title="Your day plan",
+            render(
+                "planner.dayPlan",
                 params={
                     "date": day.isoformat(),
                     "proposal": proposal,
@@ -236,20 +227,15 @@ def build_session_resolution_payload(
 
 def session_resolution_view(block: TimeBlock, feedback: SessionFeedback | None) -> ViewReference:
     """The View Reference that puts the session-resolution Pane in the panel."""
-    return ViewReference(
-        component_id=SESSION_RESOLUTION_COMPONENT_ID,
-        title=SESSION_RESOLUTION_TITLE,
+    return render(
+        "planner.sessionResolution",
         params=build_session_resolution_payload(block, feedback),
     )
 
 
 def day_calendar_view(day: date_type) -> ViewReference:
     """The View Reference for the grid-only day pane on a given local day."""
-    return ViewReference(
-        component_id=DAY_CALENDAR_COMPONENT_ID,
-        title=DAY_CALENDAR_TITLE,
-        params={"date": day.isoformat()},
-    )
+    return render("planner.dayCalendar", params={"date": day.isoformat()})
 
 
 def _as_utc(value: datetime) -> datetime:

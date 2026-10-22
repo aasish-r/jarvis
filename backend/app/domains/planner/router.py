@@ -621,7 +621,7 @@ async def generate_ai_plan(
     day_planner = DayPlanner(llm)
 
     try:
-        result = await day_planner.generate(
+        result = await day_planner.generate_from_db(
             db, current_user.id, day_plan, planning_answer=req.planning_answer
         )
     except Exception:

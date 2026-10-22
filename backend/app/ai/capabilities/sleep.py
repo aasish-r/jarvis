@@ -16,9 +16,9 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
-    ViewReference,
     typed_runner,
 )
+from app.ai.capabilities.views import render
 from app.domains.sleep.models import SleepLog
 from app.domains.sleep.service import (
     create_sleep_log,
@@ -26,8 +26,6 @@ from app.domains.sleep.service import (
     get_sleep_log,
     list_recent_sleep_logs,
 )
-
-SLEEP_SUMMARY_COMPONENT_ID = "sleep.summary"
 
 
 def _clock(value: time | None) -> str | None:
@@ -71,9 +69,8 @@ async def _build_sleep_view(context: CapabilityContext, days: int) -> Capability
     return CapabilityResult(
         output=payload,
         views=[
-            ViewReference(
-                component_id=SLEEP_SUMMARY_COMPONENT_ID,
-                title="Sleep",
+            render(
+                component_id="sleep.summary",
                 params=payload,
             )
         ],

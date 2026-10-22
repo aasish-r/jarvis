@@ -4,6 +4,12 @@ Each logging Capability's `run` is exercised against the real test database,
 asserting the domain effect and the undo wiring. The read Capabilities that back
 the health View Components are exercised from real rows. These are wiring tests;
 the domain services already have their own suites.
+
+The meal-logging tests stub `MealExtractor.extract` rather than the model seam:
+they assert what happens to an already-parsed meal (enrichment, qualifier
+dropping, low-quality routing), so replacing the extractor output keeps them
+focused on that boundary. The model seam itself is injectable per test through
+`CapabilityContext(llm_factory=...)` (ADR-0010).
 """
 
 from datetime import date, timedelta

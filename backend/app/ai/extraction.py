@@ -6,7 +6,7 @@ from datetime import date
 
 from app.ai.extractors.generic import GenericExtractor
 from app.ai.extractors.meal import MealExtractor
-from app.ai.llm import LiteLLMClient
+from app.ai.llm import LLMClient
 from app.ai.prompts import extraction_prompt, triage_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult, TriageResult
 from app.core.time import today as today_helper
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class ExtractionEngine:
-    def __init__(self, llm: LiteLLMClient):
+    def __init__(self, llm: LLMClient):
         self.llm = llm
         self.meal_extractor = MealExtractor(llm)
         self.generic_extractor = GenericExtractor(llm)
