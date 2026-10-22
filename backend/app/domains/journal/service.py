@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +24,11 @@ JUDGE_MAX_ATTEMPTS = 3
 # Record kinds a corrected (edited) item may replace outright. Everything else
 # is skipped when it duplicates an already-materialized record.
 MEASUREMENT_KINDS = {"sleep", "weight", "meal", "workout", "mood"}
+
+# Types whose approval mutates an EXISTING row rather than creating a row derived
+# from this entry. A rebuild has nothing to restore for them, and replaying them
+# would re-apply an action the user already saw take effect.
+_REBUILD_NON_RECORD_TYPES = frozenset({"task_action", "task_update"})
 
 # One lock per (user_id, entry_date) serializes the SELECT-then-write section of
 # upsert/append inside this process; the DB unique index is the real backstop. Keyed
@@ -367,24 +372,18 @@ def _dedupe_items(items: list) -> list:
     return deduped
 
 
-async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
-    # Cheap single-flight guard; a later ticket hardens this with scheduling.
-    if entry.extraction_status == "extracting":
-        logger.info("Extraction already in flight entry=%s user=%s", entry.id, user_id)
-        return 0
+async def _extract_items(
+    db: AsyncSession, user_id: str, entry: InputSource, targets: list[str]
+) -> list:
+    """Run the engine for one entry and return its deduped items.
 
-    targets = compute_extraction_targets(entry.extracted_content, entry.content)
-    if not targets:
-        if entry.extraction_status == "stale":
-            entry.extraction_status = "extracted"
-            await db.flush()
-        logger.info("Extraction skipped (no new content) entry=%s user=%s", entry.id, user_id)
-        return 0
-
-    logger.info("Extraction triggered entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
-    content_at_start = entry.content
+    Marks the entry ``extracting`` first and ``failed`` on an engine error, so
+    whichever caller commits afterwards records the failure either way.
+    """
     entry.extraction_status = "extracting"
     await db.flush()
+
+    logger.info("Extraction run entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
 
     llm = get_llm_client(settings.extraction_model)
     engine = ExtractionEngine(llm)
@@ -425,6 +424,46 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     )
     result.items = _dedupe_items(result.items)
 
+    return result.items
+
+
+async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
+    """Extract whatever changed since the last successful run.
+
+    The scheduled job and the nightly sweep call this; the manual endpoint runs
+    :func:`rebuild_extraction` instead. The caller holds ``extraction_lock`` and
+    owns the commit.
+    """
+    if entry.extraction_status == "extracting":
+        logger.info("Extraction already in flight entry=%s user=%s", entry.id, user_id)
+        return 0
+
+    targets = compute_extraction_targets(entry.extracted_content, entry.content)
+    if not targets:
+        if entry.extraction_status == "stale":
+            entry.extraction_status = "extracted"
+            await db.flush()
+        logger.info("Extraction skipped (no new content) entry=%s user=%s", entry.id, user_id)
+        return 0
+
+    logger.info("Extraction triggered entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
+    content_at_start = entry.content
+    items = await _extract_items(db, user_id, entry, targets)
+    return await _reconcile_items(db, user_id, entry, items, content_at_start)
+
+
+async def _reconcile_items(
+    db: AsyncSession,
+    user_id: str,
+    entry: InputSource,
+    items: list,
+    content_at_start: str,
+) -> int:
+    """Judge the extracted items against what already exists, then write.
+
+    Owns the dedup decisions, the materialization, the audit log, the snapshot
+    and the final status. ``items`` are what the engine found for this run.
+    """
     from app.ai.schemas import JudgeDecision
     from app.ai.suggestion_judge import SuggestionJudge
     from app.domains.suggestions.service import list_by_input_source, update_suggestion
@@ -432,7 +471,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     existing = await list_by_input_source(db, user_id, entry.id)
     records = await _dedup_records_context(db, user_id, entry.id)
     active_tasks = None
-    if any(item.type == "task" for item in result.items):
+    if any(item.type == "task" for item in items):
         from app.ai.active_tasks_context import get_active_tasks_context
 
         try:
@@ -441,7 +480,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
             logger.exception("Failed to load active tasks context user=%s", user_id)
             active_tasks = None
 
-    judge_called = bool(result.items) and (bool(existing) or bool(records) or bool(active_tasks))
+    judge_called = bool(items) and (bool(existing) or bool(records) or bool(active_tasks))
     if judge_called:
         judge_llm = get_llm_client(settings.simple_model)
         judge = SuggestionJudge(judge_llm)
@@ -450,7 +489,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
         for attempt in range(1, JUDGE_MAX_ATTEMPTS + 1):
             try:
                 decisions = await judge.judge(
-                    existing, result.items, records=records, active_tasks=active_tasks
+                    existing, items, records=records, active_tasks=active_tasks
                 )
                 logger.info("Judge returned %d decisions", len(decisions))
                 break
@@ -478,7 +517,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     else:
         decisions = [
             JudgeDecision(new_index=i, match_id=None, merge_preferred=None)
-            for i in range(len(result.items))
+            for i in range(len(items))
         ]
 
     decisions_by_index = {d.new_index: d for d in decisions}
@@ -504,7 +543,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
             return record_id in valid_task_ids or ("task", record_id) in valid_record_ids
         return (kind, record_id) in valid_record_ids
 
-    for i, item in enumerate(result.items):
+    for i, item in enumerate(items):
         decision = decisions_by_index.get(i) or JudgeDecision(
             new_index=i, match_id=None, merge_preferred=None
         )
@@ -574,7 +613,7 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
             db,
             user_id,
             "judge",
-            f"{len(existing)} existing, {len(result.items)} new",
+            f"{len(existing)} existing, {len(items)} new",
             counters,
             settings.simple_model,
             source_id=entry.id,
@@ -605,3 +644,71 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     write_effect(EffectResource.journal)
     write_effect(EffectResource.suggestions)
     return counters["new_created"] + counters["updated_in_place"]
+
+
+async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
+    """Deterministically rebuild everything derived from this entry's text.
+
+    A manual rebuild runs the engine on the whole entry first, then clears this
+    entry's derived rows and replays only the approved proposals whose item is
+    still present, from their stored ``parsed_data`` (no LLM). That is what
+    keeps an approved task alive across a rebuild while letting a paragraph the
+    user deleted take its derived row with it. Items that were replayed are not
+    judged again.
+
+    The caller owns the commit and holds ``extraction_lock``: a failure midway
+    must roll back, so the clear + replay never leave a half-rebuilt entry.
+    """
+    from app.domains.suggestions.service import approve_suggestion, list_by_input_source
+
+    content_at_start = entry.content
+    targets = [content_at_start.strip()] if content_at_start.strip() else []
+    if not targets:
+        entry.extraction_status = "extracted"
+        entry.extracted_content = content_at_start
+        await db.flush()
+        logger.info("Rebuild skipped (empty entry) entry=%s user=%s", entry.id, user_id)
+        return 0
+
+    items = await _extract_items(db, user_id, entry, targets)
+
+    approved = sorted(
+        (s for s in await list_by_input_source(db, user_id, entry.id) if s.status == "approved"),
+        key=lambda s: s.created_at or datetime.min,
+    )
+    by_key = {(item.type, _normalize_body(item.body_text)): i for i, item in enumerate(items)}
+    to_replay: list[tuple[int, object]] = []
+    for suggestion in approved:
+        if suggestion.type in _REBUILD_NON_RECORD_TYPES:
+            continue
+        index = by_key.get((suggestion.type, _normalize_body(suggestion.body_text)))
+        if index is not None:
+            to_replay.append((index, suggestion))
+
+    await _clear_direct_records_for_journal_source(db, user_id, entry.id)
+    # The cleared rows lived in every derived table; tell every surface.
+    write_effect(EffectResource.journal)
+
+    replayed: set[int] = set()
+    for index, suggestion in to_replay:
+        try:
+            await approve_suggestion(db, suggestion)
+            replayed.add(index)
+        except ValueError:
+            logger.warning(
+                "Rebuild replay skipped invalid suggestion id=%s type=%s user=%s",
+                suggestion.id,
+                suggestion.type,
+                user_id,
+                exc_info=True,
+            )
+
+    remaining = [item for i, item in enumerate(items) if i not in replayed]
+    logger.info(
+        "Rebuild entry=%s user=%s items=%d replayed=%d",
+        entry.id,
+        user_id,
+        len(items),
+        len(replayed),
+    )
+    return await _reconcile_items(db, user_id, entry, remaining, content_at_start)

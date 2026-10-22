@@ -15,10 +15,11 @@ from app.domains.journal.schemas import (
     JournalSaveResponse,
 )
 from app.domains.journal.service import (
+    extraction_lock,
     get_entry,
     list_entry_dates,
     list_recent,
-    trigger_extraction,
+    rebuild_extraction,
     upsert_entry,
 )
 
@@ -49,12 +50,36 @@ async def extract_entry_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    entry = await get_entry(db, current_user.id, entry_date)
+    # Capture the id: a rebuild failure rolls the session back, which expires
+    # the ORM objects, and reading `current_user.id` afterwards would lazy-load
+    # outside the greenlet context.
+    user_id = current_user.id
+    entry = await get_entry(db, user_id, entry_date)
     if not entry:
-        logger.info("Journal entry not found date=%s user=%s", entry_date, current_user.id)
+        logger.info("Journal entry not found date=%s user=%s", entry_date, user_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found")
-    count = await trigger_extraction(db, current_user.id, entry)
-    await db.commit()
+
+    # Manual rebuild: deterministic, so the per-entry extraction lock keeps it
+    # from racing the debounced job or the nightly sweep for the same entry.
+    async with extraction_lock(user_id, entry_date):
+        try:
+            count = await rebuild_extraction(db, user_id, entry)
+        except Exception:
+            # Roll the clear + replay back: a failed rebuild must not cost the
+            # user the rows it had already removed. Record the failure instead.
+            logger.warning(
+                "Journal rebuild failed, rolling back date=%s user=%s",
+                entry_date,
+                user_id,
+                exc_info=True,
+            )
+            await db.rollback()
+            failed = await get_entry(db, user_id, entry_date)
+            if failed is not None:
+                failed.extraction_status = "failed"
+                await db.commit()
+            raise
+        await db.commit()
     return ExtractResponse(suggestion_count=count)
 
 

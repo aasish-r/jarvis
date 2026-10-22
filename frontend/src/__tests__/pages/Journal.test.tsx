@@ -160,13 +160,23 @@ describe("Journal", () => {
     expect(screen.queryByRole("button", { name: /Extract insights/i })).not.toBeInTheDocument();
   });
 
-  it("does not show an extraction action for today's journal", async () => {
+  it("offers the manual rebuild for today's stale entry at any hour", async () => {
+    const { getEntry } = await import("../../api/journal");
+    vi.mocked(getEntry).mockResolvedValueOnce({
+      date: "2026-08-02",
+      text: "My entry",
+      extraction_status: "stale",
+      input_source_id: "entry-1",
+      saved_at: "2026-08-02T10:00:00Z",
+    });
+    // Noon, well before the nightly run: the button is a rebuild, so it is
+    // available at any hour.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-08-02T12:00:00Z"));
     mockReflections({ daily: null, weekly: null });
     renderAt("/journal");
 
-    await screen.findByRole("textbox");
-    expect(screen.queryByRole("button", { name: /Extract/i })).not.toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: "Extract insights" });
+    expect(button).toBeEnabled();
   });
 });
