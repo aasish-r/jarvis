@@ -4,7 +4,7 @@ This is deliberately not a registry. A domain that grows a detector appends one
 function to ``SIGNAL_READS``; the framework runs the tuple in order and keeps
 the deterministic selection rule in ``coaching/service.py``.
 
-Six real members are registered:
+Five real members are registered:
 
 - ``timetable_gap_read`` (#195) — the declared-vs-inferred sleep shape gap. It
   is a thin adapter over ``app.domains.timetable.signals.declared_vs_inferred_gap``
@@ -13,8 +13,6 @@ Six real members are registered:
 - ``read_missed_reason_mix`` (#178) — the dominant reason across the last
   classified misses, from planner session feedback; the detector lives in
   ``coaching/reasons.py`` and never uses a calendar window.
-- ``unclosed_day_read`` (#182) — yesterday's unresolved day-loop items, asked as
-  one close-the-day question; the detector lives in ``coaching/day_loop.py``.
 - ``free_block_read`` (#197) — an interval the declared timetable arithmetic says
   is free, on a day whose cached calendar is fresh.
 - ``sleep_deviation_read`` (#198) — inferred nights versus the declared sleep
@@ -37,7 +35,6 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 
 from app.domains.coaching.context import CoachContext
-from app.domains.coaching.day_loop import unclosed_day_read
 from app.domains.coaching.health_context import health_context_observation
 from app.domains.coaching.reasons import read_missed_reason_mix
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
@@ -156,7 +153,6 @@ async def health_context_read(ctx: CoachContext) -> Sequence[Signal]:
 SIGNAL_READS: tuple[SignalRead, ...] = (
     timetable_gap_read,
     read_missed_reason_mix,
-    unclosed_day_read,
     free_block_read,
     sleep_deviation_read,
     health_context_read,
@@ -169,5 +165,4 @@ __all__ = [
     "health_context_read",
     "sleep_deviation_read",
     "timetable_gap_read",
-    "unclosed_day_read",
 ]

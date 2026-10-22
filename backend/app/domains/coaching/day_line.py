@@ -25,12 +25,11 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, date
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import day_bounds
 from app.core.time import today as user_today
 from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.dispositions import DISPOSITION_STATUSES, list_day_items
@@ -71,8 +70,9 @@ async def _resolved_refs(
 
     Two sources are merged because both are true: the day's own items (a block
     completed in the planner counts even without a disposition) and the
-    dispositions closed on this local day (a dropped block leaves the planner's
-    day list when it is cancelled, but the drop still happened today).
+    dispositions whose ``resolution_day`` is this local day (#207) — a dropped
+    block leaves the planner's day list when it is cancelled, but the drop still
+    belongs to the day it happened on.
     """
     outcomes: dict[tuple[str, str], str] = {}
     for item in items:
@@ -85,14 +85,12 @@ async def _resolved_refs(
         if outcome is not None:
             outcomes[(item.ref_type, item.ref_id)] = outcome
 
-    start, end = await day_bounds(db, user_id, day)
     rows = await db.execute(
         select(
             CoachingDisposition.ref_type, CoachingDisposition.ref_id, CoachingDisposition.status
         ).where(
             CoachingDisposition.user_id == user_id,
-            CoachingDisposition.resolved_at >= start.astimezone(UTC).replace(tzinfo=None),
-            CoachingDisposition.resolved_at < end.astimezone(UTC).replace(tzinfo=None),
+            CoachingDisposition.resolution_day == day,
         )
     )
     for ref_type, ref_id, status in rows.all():

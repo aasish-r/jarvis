@@ -39,11 +39,29 @@ export interface DayLine {
   zero: boolean;
 }
 
+/**
+ * Where a moved item went (#207). One shape per ref type: a block carries the
+ * destination wall-clock start/end and its recurrence scope; a task carries its
+ * scheduled date/time or the backlog flag. Never both.
+ */
+export interface MoveDestination {
+  ref_type?: DispositionRefType;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  scope?: "this" | "following" | "all" | null;
+  scheduled_date?: string | null;
+  scheduled_time?: string | null;
+  backlog?: boolean;
+}
+
 export interface StoredDisposition {
   status: DispositionOutcome;
   reason: CoachingReason | null;
   note: string | null;
   resolved_at: string | null;
+  /** The user-local day the outcome belongs to (#207); a move is unresolved again later. */
+  resolution_day?: string | null;
+  destination?: MoveDestination | null;
 }
 
 export interface DayItem {
@@ -74,13 +92,6 @@ export interface PlanVsActual {
     away_minutes: number;
     status: string;
   }>;
-}
-
-export interface DayReview {
-  date: string;
-  items: DayItem[];
-  unresolved_count: number;
-  plan_vs_actual: PlanVsActual;
 }
 
 export interface DigestItem {

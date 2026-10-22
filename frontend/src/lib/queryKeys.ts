@@ -211,15 +211,17 @@ export const queryKeys = {
   // it was computed for, so a stale day can never render as today.
   coaching: {
     dayLine: (date?: IsoDate): QueryKey =>
-      date ? (["coaching", "day-line", date] as const) : (["coaching", "day-line"] as const),
-    dayReview: (date?: IsoDate): QueryKey =>
-      date ? (["coaching", "day", date] as const) : (["coaching", "day"] as const),
+      date
+        ? (["coaching", "day-line", date] as const)
+        : (["coaching", "day-line"] as const),
     planVsActual: (date?: IsoDate): QueryKey =>
       date
         ? (["coaching", "plan-vs-actual", date] as const)
         : (["coaching", "plan-vs-actual"] as const),
     digest: (date?: IsoDate): QueryKey =>
-      date ? (["coaching", "digest", date] as const) : (["coaching", "digest"] as const),
+      date
+        ? (["coaching", "digest", date] as const)
+        : (["coaching", "digest"] as const),
     weeklyReview: (weekStart?: IsoDate): QueryKey =>
       weekStart
         ? (["coaching", "review", weekStart] as const)

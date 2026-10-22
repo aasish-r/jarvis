@@ -51,7 +51,6 @@ const EXPECTED: Record<string, QueryKey[]> = {
   mental: [["mental"]],
   coaching: [
     ["coaching", "day-line"],
-    ["coaching", "day"],
     ["coaching", "plan-vs-actual"],
     ["coaching", "digest"],
     ["coaching", "review"],

@@ -29,6 +29,7 @@ interface Props {
   onResizeBlock?: (id: string, newEndsAt: string) => void;
   onUpdateBlock?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
   onCompleteBlock?: (id: string) => void;
+  onResolveBlock?: (block: TimeBlockOut) => void;
   finishedBlockId?: string | null;
   onFinishedEditorClosed?: () => void;
   onFinishedSlotUpdate?: (id: string, data: SlotUpdateRequest) => Promise<void>;
@@ -62,6 +63,7 @@ export function TimeGrid({
   onResizeBlock,
   onUpdateBlock,
   onCompleteBlock,
+  onResolveBlock,
   finishedBlockId,
   onFinishedEditorClosed,
   onFinishedSlotUpdate,
@@ -285,6 +287,7 @@ export function TimeGrid({
                 : onUpdateBlock
             }
             onComplete={onCompleteBlock}
+            onResolve={onResolveBlock}
             openEditor={finishedBlockId === block.id}
             onFinishedEditorClosed={onFinishedEditorClosed}
             now={now}

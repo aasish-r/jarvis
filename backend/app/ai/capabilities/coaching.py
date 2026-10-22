@@ -139,9 +139,10 @@ review_day_capability = Capability(
     description=(
         "Review a day's plan and how it ended: the focus/task blocks and scheduled "
         "tasks due that day, each with its disposition, plus planned minutes "
-        "and calendar-away minutes. Use it whenever the user asks to close the day, "
-        "review yesterday, or asks what is still unfinished. Resolve each unresolved "
-        "item with coaching.disposition — an item is never left silently carried over."
+        "and calendar-away minutes. Use it whenever the user asks how a day "
+        "actually went, to review yesterday, or asks what is still unfinished. "
+        "Resolve each unresolved item with coaching.disposition — an item is never "
+        "left silently carried over."
     ),
     input_schema=ReviewDayInput,
     output_schema=ReviewDayOutput,
@@ -157,11 +158,13 @@ class DispositionInput(BaseModel):
     ref_type: DispositionRefType = Field(description="What is being resolved: time_block or task.")
     ref_id: str = Field(description="Id of the block or task from review_day.")
     status: DispositionStatus = Field(description="Outcome: done, moved or dropped.")
-    reason: Reason = Field(
+    reason: Reason | None = Field(
+        default=None,
         description=(
-            "Required for every outcome. One of: no-cue, capacity, too-hard, unclear, "
-            "avoidance, no-longer-matters, context-changed, replaced."
-        )
+            "Required for dropped; optional for moved (the reason says why it moved) and "
+            "unnecessary for done. One of: no-cue, capacity, too-hard, unclear, avoidance, "
+            "no-longer-matters, context-changed, replaced."
+        ),
     )
     note: str | None = Field(default=None, description="Optional free-text note.")
 
@@ -170,7 +173,7 @@ class DispositionOutput(BaseModel):
     ref_type: str
     ref_id: str
     status: str
-    reason: str
+    reason: str | None
     note: str | None
     resolved_at: datetime
 
@@ -202,10 +205,11 @@ async def _run_disposition(
 disposition_capability = Capability(
     name="coaching.disposition",
     description=(
-        "Resolve one day item with what happened and why: done, moved or dropped, plus "
-        "one of the eight reasons. Call it once per unresolved item the user accounts "
-        "for; never invent a reason the user did not give. Done also completes the "
-        "block or task; moved or dropped closes it."
+        "Resolve one day item with what happened: done, moved or dropped. Done completes "
+        "the block or task; moved records that it went somewhere (the web surface owns the "
+        "destination picker); dropped takes it off the plan and needs one of the eight "
+        "reasons. Call it once per unresolved item the user accounts for; never invent a "
+        "reason the user did not give."
     ),
     input_schema=DispositionInput,
     output_schema=DispositionOutput,
