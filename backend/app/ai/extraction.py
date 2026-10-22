@@ -38,7 +38,6 @@ class ExtractionEngine:
         active_tasks: list[dict] | None = None,
         wellbeing_context: dict | None = None,
         active_learnings: list[dict] | None = None,
-        targets: list[str] | None = None,
         *,
         db=None,
         user_id: str | None = None,
@@ -46,9 +45,8 @@ class ExtractionEngine:
         """Backward-compatible single-call extraction (uses combined prompt).
 
         Preserved for callers/tests that exercised the pre-fanout pipeline. The
-        public ``run`` entrypoint fans out to per-domain extractors, which carry
-        ``targets`` themselves; this combined path keeps the same delta support
-        for direct callers.
+        public ``run`` entrypoint fans out to per-domain extractors, which own
+        the delta ``targets`` themselves.
         """
         triaged_domains = triage.model_dump()
         if not any(triaged_domains.values()):
@@ -71,7 +69,6 @@ class ExtractionEngine:
             active_tasks=active_tasks or [],
             wellbeing_context=wellbeing_context,
             active_learnings=active_learnings or [],
-            targets=targets,
         )
         result = await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
