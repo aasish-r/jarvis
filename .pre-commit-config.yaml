@@ -9,3 +9,19 @@ repos:
     rev: v1.96.1
     hooks:
       - id: terraform_fmt
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.6
+    hooks:
+      # Check only: a commit must fail on lint errors, not silently rewrite them.
+      - id: ruff-check
+        files: ^backend/.*\.py$
+      - id: ruff-format
+        files: ^backend/.*\.py$
+  - repo: local
+    hooks:
+      - id: frontend-lint
+        name: lint + typecheck (frontend)
+        entry: bash -c 'cd frontend && npm run lint && npm run typecheck'
+        language: system
+        files: ^frontend/src/.*\.(ts|tsx)$
+        pass_filenames: false
