@@ -47,6 +47,14 @@ class Task(OwnedBase, TimestampMixin):
     deferred_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sort_rank: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", index=True)
 
+    # Board-only state (whiteboard, #219). ``board_rank`` is the per-user manual
+    # order interpreted at render (NULL = never placed, sorts after ranked
+    # cards); ``note_color`` is the optional four-swatch tint (NULL = automatic);
+    # ``added_by`` is provenance for the Assistant marker (NULL = unknown).
+    board_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    note_color: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    added_by: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
     # Populated dynamically by service.py for response serialization. Not a column.
     comment_count: int = 0  # type: ignore[assignment]
 

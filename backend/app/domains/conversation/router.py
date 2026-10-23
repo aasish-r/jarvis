@@ -327,6 +327,12 @@ async def invoke_action_route(
     against the Capability's ``input_schema`` before the trust spine runs, so
     write auto-applies (and records undo) and destructive stages a pending
     action exactly as an assistant tool call would.
+
+    An **ambient** action records the same trust action and undo but appends no
+    assistant marker message: the response carries ``action_id`` and the View
+    Component's own toast offers Undo (``POST /actions/{id}/undo``). A
+    Capability rejecting its payload with ``ValueError`` is a 422 and a missing
+    owned record (``LookupError``) is a 404, never a 500.
     """
     spec = get_view_component_spec(req.component_id)
     if spec is None:
@@ -350,13 +356,18 @@ async def invoke_action_route(
         raise HTTPException(status_code=422, detail="Invalid action parameters") from exc
 
     conversation = await get_or_create_active(db, current_user.id)
-    outcome = await trust.execute(
-        db,
-        user_id=current_user.id,
-        conversation_id=conversation.id,
-        capability=capability,
-        params=params,
-    )
+    try:
+        outcome = await trust.execute(
+            db,
+            user_id=current_user.id,
+            conversation_id=conversation.id,
+            capability=capability,
+            params=params,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if outcome.outcome is trust.TrustOutcome.noop:
         # A destructive predicate matched nothing; report it rather than opening
@@ -375,9 +386,10 @@ async def invoke_action_route(
     result = outcome.result
     views = [view.to_dict() for view in result.views]
     message_id: str | None = None
-    if outcome.action is not None:
+    if outcome.action is not None and not action.ambient:
         # Link the recorded write to a quiet marker in the thread so the user
-        # can undo it, mirroring how a turn persists its assistant message.
+        # can undo it, mirroring how a turn persists its assistant message. An
+        # ambient action skips this: its View Component owns the undo affordance.
         message = await append_message(
             db,
             conversation.id,
@@ -394,6 +406,7 @@ async def invoke_action_route(
     return InvokeActionResponse(
         status="executed",
         message_id=message_id,
+        action_id=outcome.action.id if outcome.action is not None else None,
         views=views,
         output=result.output,
     )

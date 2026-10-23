@@ -54,6 +54,15 @@
   --color-life-personal-border: #d9e3d2;
   --color-life-personal-text: #5e7056;
 
+  /* Board card tints — warm only (#218 card colours). Automatic zone tints use
+     sand/butter/cream; the four-swatch override picks one of the named tints;
+     sage is the one muted green the spec allows. Clay is never an error. */
+  --color-note-cream: #f7f0e4;
+  --color-note-sand: #efe6d6;
+  --color-note-butter: #f0dca8;
+  --color-note-clay: #e3c1ab;
+  --color-note-sage: #d9dfc4;
+
   /* Typography — §2.2 */
   --font-family-serif: "Fraunces", "Georgia", serif;
   --font-family-sans: "Inter", system-ui, sans-serif;
@@ -112,6 +121,19 @@ body {
 *:focus-visible {
   outline: 2px solid var(--color-accent-gold);
   outline-offset: 2px;
+}
+
+/* Respect the OS reduced-motion setting. The board's drag/sort transitions and
+   the coach line are decorative; no information is conveyed by motion alone. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Restore pointer cursor on interactive elements — Tailwind v4 Preflight

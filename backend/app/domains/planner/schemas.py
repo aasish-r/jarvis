@@ -353,6 +353,10 @@ class DayPlan(BaseModel):
     scheduled_blocks: list[TimeBlockOut]
     gcal_events: list[dict]
     unscheduled_tasks: list[TaskSummaryOut]
+    #: The user's suggested sequence from the board handoff (#223). When set,
+    #: ``unscheduled_tasks`` is already in this order and the planner must keep it
+    #: instead of applying its own weekday priority sort.
+    preferred_task_order: list[str] | None = None
     guidelines: list[GuidelineProgressOut]
     digital_wellbeing: DigitalWellbeingOut
 

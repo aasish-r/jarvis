@@ -313,6 +313,7 @@ async def test_declared_reads_include_the_installed_detectors(db, sample_user):
         "free_block_read",
         "sleep_deviation_read",
         "health_context_read",
+        "task_stale_read",
     ]
     assert SIGNAL_READS[1] is read_missed_reason_mix
     # On an empty account none of the real reads has anything to say, so the

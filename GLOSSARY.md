@@ -128,3 +128,47 @@ _Avoid_: Folder, notebook, collection, category, plain "List".
 **Tag**:
 A free-form label on a Note, used for grouping and — by convention only — for state such as `tried` or `good`. There is no reserved namespace and no typed status field; the Assistant reuses an existing Tag when intent matches and otherwise creates one.
 _Avoid_: Label, category, status, field.
+
+**Board card**:
+A Task rendered as one sticky on the whiteboard: its zone from the scheduling
+fields, its order from `board_rank`, its tint from `note_color`, and its
+provenance from `added_by`. The board is a view over tasks, so a board card is
+not a Note and has no separate record. Domain: `backend/app/domains/tasks/whiteboard.py` (#219).
+_Avoid_: Note (that is the Notes domain), sticky, tile.
+
+**Zone**:
+One of the board's four regions: TODAY, THIS WEEK, SOMEDAY or CROSSED OFF.
+Membership is derived by the board read from `scheduled_date`/`status`, not
+stored; a drop into a zone performs the matching task write. Domain:
+`backend/app/domains/tasks/whiteboard.py` (#219).
+_Avoid_: Column (that is the status board), lane, bucket.
+
+**Carried card**:
+An open card still in TODAY because its `scheduled_date` is before today; it
+stays there with a quiet "carried N days" mark and the board never re-dates or
+moves it at midnight. Domain: `backend/app/domains/tasks/whiteboard.py` (#219).
+_Avoid_: Overdue (that is the due-date signal), rolled over, stale (that is the
+`task_stale` signal's word for a long-parked card).
+
+**Coach margin**:
+The whiteboard's read-only coach surface: at most one grounded observation, one
+ephemeral ambient line, up to two proposals and one learning card. It is not the
+Conversation and not a Widget; the observation and card render at every push
+level while the ambient line and suggestions need `Initiation.BOARD`. Domain:
+`backend/app/domains/coaching/board.py` (#222).
+_Avoid_: Coach panel, feed, notification area.
+
+**Backlog drawer**:
+The board component that opens over SOMEDAY to review and reorder the backlog in
+Coach order (default, with a one-line reason per card) or My order. It only ever
+reorders SOMEDAY; TODAY is always manual and THIS WEEK is date order. Domain:
+`frontend/src/components/BacklogDrawer.tsx` (frontend, #223).
+_Avoid_: Side Panel, backlog page, task list.
+
+**Canvas focus**:
+The board state where the Conversation collapses to its slim rail so the canvas
+gets the room, with Expand board / Show chat to reverse it and an unread dot on
+the rail. Opening the planner handoff enters it; closing or confirming restores
+the Conversation. Shell: `frontend/src/components/AppShell.tsx` (#223).
+_Avoid_: Fullscreen, distraction-free mode, hide chat.
+

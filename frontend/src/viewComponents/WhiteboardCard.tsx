@@ -1,0 +1,360 @@
+import { useRef, useState, type ButtonHTMLAttributes } from "react";
+import {
+  IconButton,
+  LifeAreaChip,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  Popover,
+  SectionLabel,
+  Text,
+  cn,
+} from "../ui";
+import type {
+  BoardCard,
+  BoardPlaceZone,
+  BoardZone,
+  NoteColor,
+} from "../types/whiteboard";
+
+/**
+ * Automatic zone tint. Warm paper only: TODAY butter, THIS WEEK sand,
+ * SOMEDAY cream, CROSSED OFF faded (#218 card colours).
+ */
+const ZONE_TINT: Record<BoardZone, string> = {
+  today: "border-accent-gold-soft bg-note-butter",
+  this_week: "border-border-default bg-note-sand",
+  someday: "border-border-subtle bg-note-cream",
+  crossed_off: "border-border-subtle bg-bg-rail opacity-80",
+};
+
+/** The four-swatch override; null on a card falls back to the zone tint. */
+const NOTE_TINT: Record<NoteColor, string> = {
+  cream: "border-border-subtle bg-note-cream",
+  butter: "border-accent-gold-soft bg-note-butter",
+  clay: "border-border-default bg-note-clay",
+  sage: "border-border-default bg-note-sage",
+};
+
+/** The phone list carries the same tint as a thin dot. */
+const ZONE_DOT: Record<BoardZone, string> = {
+  today: "bg-note-butter border border-accent-gold-soft",
+  this_week: "bg-note-sand border border-border-default",
+  someday: "bg-note-cream border border-border-default",
+  crossed_off: "bg-bg-rail border border-border-default",
+};
+
+const NOTE_DOT: Record<NoteColor, string> = {
+  cream: "bg-note-cream border border-border-default",
+  butter: "bg-note-butter border border-accent-gold-soft",
+  clay: "bg-note-clay border border-border-default",
+  sage: "bg-note-sage border border-border-default",
+};
+
+const PLACE_LABELS: Record<BoardPlaceZone, string> = {
+  today: "Today",
+  this_week: "This week",
+  someday: "Someday",
+};
+
+const NOTE_COLORS: NoteColor[] = ["cream", "butter", "clay", "sage"];
+
+const NOTE_COLOR_LABELS: Record<NoteColor, string> = {
+  cream: "Cream",
+  butter: "Butter",
+  clay: "Clay",
+  sage: "Sage",
+};
+
+/** A `HH:MM` local done time from the contract's ISO timestamp. */
+function formatDoneTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+function carriedLabel(days: number): string {
+  return days === 1 ? "carried 1 day" : `carried ${days} days`;
+}
+
+/**
+ * The controls the surface wires onto one card. Every drag has a menu/button
+ * equivalent here, so nothing on the board is drag-only.
+ */
+export interface WhiteboardCardHandlers {
+  busy?: boolean;
+  canMoveEarlier?: boolean;
+  canMoveLater?: boolean;
+  onComplete?(): void;
+  onRestore?(): void;
+  onMoveEarlier?(): void;
+  onMoveLater?(): void;
+  onMoveTo?(zone: BoardPlaceZone): void;
+  onColor?(color: NoteColor | null): void;
+}
+
+interface Props {
+  card: BoardCard;
+  /** Canvas cards get the menu and drag handle; the phone list gets up/down. */
+  layout?: "canvas" | "mobile";
+  handlers?: WhiteboardCardHandlers;
+  /** dnd-kit sortable bindings, supplied by the canvas wrapper. */
+  dragHandleProps?: ButtonHTMLAttributes<HTMLButtonElement>;
+}
+
+/**
+ * One board card: a Task rendered as a warm sticky. The tick tints the paper,
+ * but never carries meaning alone — the zone label, reference, strike, carried
+ * mark and assistant tape all stay visible.
+ */
+export function WhiteboardCard({
+  card,
+  layout = "canvas",
+  handlers,
+  dragHandleProps,
+}: Props) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuAnchor = useRef<HTMLSpanElement>(null);
+  const crossedOff = card.zone === "crossed_off";
+  const assistant = card.added_by === "assistant";
+  const effectiveTint = card.note_color
+    ? NOTE_TINT[card.note_color]
+    : ZONE_TINT[card.zone];
+  const dotTint = card.note_color
+    ? NOTE_DOT[card.note_color]
+    : ZONE_DOT[card.zone];
+  const otherZones: BoardPlaceZone[] = (
+    ["today", "this_week", "someday"] as BoardPlaceZone[]
+  ).filter((zone) => zone !== card.zone);
+  const busy = handlers?.busy ?? false;
+
+  function choose(action: () => void) {
+    setMenuOpen(false);
+    action();
+  }
+
+  return (
+    <article
+      data-testid={`whiteboard-card-${card.task_id}`}
+      data-zone={card.zone}
+      data-note-color={card.note_color ?? "auto"}
+      aria-busy={busy || undefined}
+      className={cn(
+        "flex flex-col gap-1.5 rounded-lg border p-3 transition-colors",
+        effectiveTint,
+        assistant && "border-dashed",
+      )}
+    >
+      <div className="flex items-center gap-1">
+        {layout === "mobile" ? (
+          <span
+            data-testid={`whiteboard-note-dot-${card.task_id}`}
+            data-note-tint={card.note_color ?? "auto"}
+            aria-hidden="true"
+            className={cn("h-2 w-2 shrink-0 rounded-pill", dotTint)}
+          />
+        ) : null}
+        {dragHandleProps ? (
+          <IconButton
+            label={`Drag ${card.reference}`}
+            className="cursor-grab active:cursor-grabbing"
+            {...dragHandleProps}
+          >
+            ⠿
+          </IconButton>
+        ) : null}
+        <SectionLabel>{card.reference}</SectionLabel>
+        <div className="ml-auto flex items-center gap-1">
+          {assistant ? (
+            // Provenance is never colour-only (#218 D3): a paper "tape" plus
+            // the visible label in the footer.
+            <span
+              aria-hidden="true"
+              className="h-1 w-6 rounded-sm bg-accent-gold-soft"
+            />
+          ) : null}
+          {layout === "canvas" && handlers?.onComplete && !crossedOff ? (
+            <IconButton
+              label={`Complete ${card.title}`}
+              disabled={busy}
+              onClick={handlers.onComplete}
+              className="rounded-pill border border-border-default"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-pill border border-text-dim"
+              />
+            </IconButton>
+          ) : null}
+          {layout === "canvas" && handlers?.onRestore && crossedOff ? (
+            <IconButton
+              label={`Restore ${card.title}`}
+              disabled={busy}
+              onClick={handlers.onRestore}
+            >
+              ↺
+            </IconButton>
+          ) : null}
+          {layout === "canvas" && handlers ? (
+            <span ref={menuAnchor} className="inline-flex">
+              <IconButton
+                label={`Card actions for ${card.reference}`}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(true)}
+              >
+                ⋯
+              </IconButton>
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <Text
+        as="p"
+        variant={crossedOff ? "muted" : "prose"}
+        className={crossedOff ? "line-through" : undefined}
+      >
+        {card.title}
+      </Text>
+
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <LifeAreaChip lifeArea={card.life_area} />
+        {card.estimated_minutes !== null ? (
+          <Text variant="micro">{card.estimated_minutes} min</Text>
+        ) : null}
+        {card.carried_days > 0 ? (
+          <Text variant="micro">{carriedLabel(card.carried_days)}</Text>
+        ) : null}
+        {card.deferred_count > 0 ? (
+          <Text variant="micro">moved {card.deferred_count}×</Text>
+        ) : null}
+        {crossedOff && card.completed_at ? (
+          <Text variant="micro">
+            crossed off {formatDoneTime(card.completed_at)}
+          </Text>
+        ) : null}
+        {assistant ? <Text variant="micro">Jarvis added this</Text> : null}
+      </div>
+
+      {layout === "mobile" && handlers ? (
+        <div className="mt-0.5 flex items-center gap-1 border-t border-border-subtle pt-1.5">
+          {card.zone === "today" ? (
+            <>
+              <IconButton
+                label={`Move ${card.title} earlier`}
+                disabled={busy || !handlers.canMoveEarlier}
+                onClick={handlers.onMoveEarlier}
+              >
+                ↑
+              </IconButton>
+              <IconButton
+                label={`Move ${card.title} later`}
+                disabled={busy || !handlers.canMoveLater}
+                onClick={handlers.onMoveLater}
+              >
+                ↓
+              </IconButton>
+            </>
+          ) : null}
+          {!crossedOff && handlers.onComplete ? (
+            <IconButton
+              label={`Complete ${card.title}`}
+              disabled={busy}
+              onClick={handlers.onComplete}
+              className="rounded-pill border border-border-default"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-pill border border-text-dim"
+              />
+            </IconButton>
+          ) : null}
+          {crossedOff && handlers.onRestore ? (
+            <IconButton
+              label={`Restore ${card.title}`}
+              disabled={busy}
+              onClick={handlers.onRestore}
+            >
+              ↺
+            </IconButton>
+          ) : null}
+        </div>
+      ) : null}
+
+      {layout === "canvas" && handlers ? (
+        <Popover
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          anchorRef={menuAnchor}
+          role="menu"
+        >
+          <MenuLabel>{card.reference}</MenuLabel>
+          {card.zone === "today" && handlers.onMoveEarlier ? (
+            <MenuItem
+              disabled={busy || !handlers.canMoveEarlier}
+              onClick={() => choose(handlers.onMoveEarlier!)}
+            >
+              Move earlier
+            </MenuItem>
+          ) : null}
+          {card.zone === "today" && handlers.onMoveLater ? (
+            <MenuItem
+              disabled={busy || !handlers.canMoveLater}
+              onClick={() => choose(handlers.onMoveLater!)}
+            >
+              Move later
+            </MenuItem>
+          ) : null}
+          {handlers.onMoveTo
+            ? otherZones.map((zone) => (
+                <MenuItem
+                  key={zone}
+                  onClick={() => choose(() => handlers.onMoveTo?.(zone))}
+                >
+                  Move to {PLACE_LABELS[zone]}
+                </MenuItem>
+              ))
+            : null}
+          {!crossedOff && handlers.onComplete ? (
+            <MenuItem onClick={() => choose(handlers.onComplete!)}>
+              Complete
+            </MenuItem>
+          ) : null}
+          {crossedOff && handlers.onRestore ? (
+            <MenuItem onClick={() => choose(handlers.onRestore!)}>
+              Restore
+            </MenuItem>
+          ) : null}
+          {!crossedOff && handlers.onColor ? (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Card colour</MenuLabel>
+              <MenuItem
+                active={card.note_color === null}
+                onClick={() => choose(() => handlers.onColor?.(null))}
+              >
+                Automatic
+              </MenuItem>
+              {NOTE_COLORS.map((color) => (
+                <MenuItem
+                  key={color}
+                  active={card.note_color === color}
+                  onClick={() => choose(() => handlers.onColor?.(color))}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn("h-2.5 w-2.5 rounded-pill", NOTE_DOT[color])}
+                  />
+                  {NOTE_COLOR_LABELS[color]}
+                </MenuItem>
+              ))}
+            </>
+          ) : null}
+        </Popover>
+      ) : null}
+    </article>
+  );
+}

@@ -1,0 +1,219 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "../ui";
+import { CoachMargin, type CoachMarginProps } from "../components/CoachMargin";
+import type {
+  BoardLearningCard,
+  BoardObservation,
+  BoardSuggestion,
+} from "../api/coaching";
+
+const OBSERVATION: BoardObservation = {
+  signal_id: "sig-1",
+  statement: "Four work cards sit on today.",
+  question: "Still the day you want?",
+  sample_size: 4,
+  provenance: "from today's board",
+};
+
+const SUGGESTIONS: BoardSuggestion[] = [
+  {
+    id: "sug-1",
+    title: "Write the release note",
+    reason: "Small and already on the board.",
+  },
+  {
+    id: "sug-2",
+    title: "Book the dentist",
+    reason: "Parked three times.",
+  },
+];
+
+const LEARNING: BoardLearningCard = {
+  learning_id: "learn-1",
+  title: "Mornings are for writing",
+  lesson: "Deep work before the first meeting is the pattern that holds.",
+  evidence_count: 3,
+  source_date: "2026-10-18",
+};
+
+function props(overrides: Partial<CoachMarginProps> = {}): CoachMarginProps {
+  return {
+    observation: null,
+    ambientLine: null,
+    suggestions: [],
+    learningCard: null,
+    more: false,
+    onDismiss: vi.fn(),
+    onClearAmbient: vi.fn(),
+    onReplyInChat: vi.fn(),
+    onAcceptSuggestion: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderMargin(overrides: Partial<CoachMarginProps> = {}) {
+  const value = props(overrides);
+  render(
+    <ToastProvider>
+      <CoachMargin {...value} />
+    </ToastProvider>,
+  );
+  return value;
+}
+
+describe("CoachMargin", () => {
+  it("renders nothing when the coach has nothing to say", () => {
+    const { container } = render(
+      <ToastProvider>
+        <CoachMargin {...props()} />
+      </ToastProvider>,
+    );
+
+    expect(container.querySelector('[data-testid="coach-margin"]')).toBeNull();
+  });
+
+  it("renders one observation with its statement, question, sample and provenance", () => {
+    renderMargin({ observation: OBSERVATION });
+
+    const margin = screen.getByTestId("coach-margin");
+    expect(margin).toHaveTextContent("Four work cards sit on today.");
+    expect(screen.getByText("Still the day you want?")).toBeInTheDocument();
+    const meta = screen.getByTestId("coach-observation-meta");
+    expect(meta).toHaveTextContent("4");
+    expect(meta).toHaveTextContent("from today's board");
+  });
+
+  it("opens the quiet why-this explanation without leaving the board", () => {
+    renderMargin({ observation: OBSERVATION });
+
+    expect(screen.queryByTestId("coach-why")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Why this?" }));
+    expect(screen.getByTestId("coach-why")).toHaveTextContent(
+      "from today's board",
+    );
+  });
+
+  it("dismisses the observation", () => {
+    const value = renderMargin({ observation: OBSERVATION });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss observation" }),
+    );
+
+    expect(value.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("discloses a second observation without stacking it", () => {
+    renderMargin({ observation: OBSERVATION, more: true });
+
+    expect(screen.getByText("1 more observation")).toBeInTheDocument();
+    // Only the one observation is rendered; the second is a disclosure.
+    expect(screen.getAllByTestId("coach-observation")).toHaveLength(1);
+  });
+
+  it("renders the ambient line as a margin note and replies in chat", () => {
+    const value = renderMargin({
+      ambientLine: "That makes three work items.",
+    });
+
+    expect(screen.getByTestId("coach-ambient")).toHaveTextContent(
+      "That makes three work items.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reply in chat" }));
+    expect(value.onReplyInChat).toHaveBeenCalledWith(
+      "That makes three work items.",
+    );
+  });
+
+  it("clears the ambient line", () => {
+    const value = renderMargin({ ambientLine: "A gentle line." });
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss coach line" }));
+
+    expect(value.onClearAmbient).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers at most two suggestions and accepts one", () => {
+    const value = renderMargin({ suggestions: SUGGESTIONS });
+
+    expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(2);
+    expect(screen.getByText("Write the release note")).toBeInTheDocument();
+    expect(screen.getByText("Parked three times.")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Accept Write the release note",
+      }),
+    );
+
+    expect(value.onAcceptSuggestion).toHaveBeenCalledWith(SUGGESTIONS[0]);
+  });
+
+  it("renders one taped learning card with its evidence count", () => {
+    renderMargin({ learningCard: LEARNING });
+
+    const card = screen.getByTestId("coach-learning");
+    expect(card).toHaveTextContent("Mornings are for writing");
+    expect(card).toHaveTextContent("Deep work before the first meeting");
+    expect(card).toHaveTextContent("3");
+    expect(card).toHaveTextContent("2026-10-18");
+  });
+
+  it("shows the learning card only when it has evidence", () => {
+    renderMargin({ learningCard: null });
+
+    expect(screen.queryByTestId("coach-learning")).not.toBeInTheDocument();
+  });
+});
+
+describe("CoachMargin mobile strip", () => {
+  it("keeps TODAY first: one observation and the ambient line, with the rest disclosed", async () => {
+    renderMargin({
+      layout: "mobile",
+      observation: OBSERVATION,
+      ambientLine: "That makes three work items.",
+      suggestions: SUGGESTIONS,
+      learningCard: LEARNING,
+      more: true,
+    });
+
+    // The slim strip carries only the observation and the ambient line.
+    expect(screen.getByTestId("coach-observation")).toHaveTextContent(
+      "Four work cards sit on today.",
+    );
+    expect(screen.getByTestId("coach-observation")).toHaveTextContent(
+      "Still the day you want?",
+    );
+    expect(screen.getByTestId("coach-observation-meta")).toHaveTextContent("4");
+    expect(screen.getByTestId("coach-ambient")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Dismiss observation" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("coach-suggestion")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("coach-learning")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Why this?" }),
+    ).not.toBeInTheDocument();
+
+    const moreButton = screen.getByRole("button", {
+      name: "More from coach",
+    });
+    expect(moreButton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(moreButton);
+
+    expect(screen.getAllByTestId("coach-observation")).toHaveLength(1);
+    expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(2);
+    expect(screen.getByTestId("coach-learning")).toBeInTheDocument();
+    expect(moreButton).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("works as a standalone strip when only the observation exists", () => {
+    renderMargin({ layout: "mobile", observation: OBSERVATION });
+
+    expect(screen.getByTestId("coach-observation")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "More from coach" }),
+    ).not.toBeInTheDocument();
+  });
+});

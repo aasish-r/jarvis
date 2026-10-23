@@ -44,6 +44,12 @@ export const queryKeys = {
       weekStart ? (["insights", weekStart] as const) : (["insights"] as const),
     board: (filter?: TaskFilter): QueryKey =>
       filter ? (["board", filter] as const) : (["board"] as const),
+    // The whiteboard read for one user-local day. The bare key is the whole
+    // family, invalidated by the `tasks` effect on every task write.
+    whiteboard: (date?: IsoDate): QueryKey =>
+      date
+        ? (["tasks", "whiteboard", date] as const)
+        : (["tasks", "whiteboard"] as const),
     // Completed tasks for one day. A null date is the disabled initial state
     // (see `ProgressCalendar`); an omitted date is the whole family, used by
     // the `tasks` effect to invalidate every day at once.
