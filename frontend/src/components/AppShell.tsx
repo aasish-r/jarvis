@@ -1,16 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { Button, Drawer } from "../ui";
 import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
-import { useBoardCoachChannel } from "./BoardCoachContext";
 import { ConversationSpineProvider } from "./ConversationSpine";
-import {
-  HandoffLauncherProvider,
-  HandoffSheet,
-  type HandoffRequest,
-} from "./HandoffSheet";
 import { PanelSet } from "./PanelSet";
+import { PlannerHandoffProvider } from "./PlannerHandoff";
 import { TopNav } from "./TopNav";
 import { useConversationSpine } from "./useConversationSpine";
 
@@ -48,7 +43,6 @@ function useIsMobileLayout(): boolean {
 
 export function AppShell({ userName, onLogout }: Props) {
   const location = useLocation();
-  const navigate = useNavigate();
   const isHome = location.pathname === "/";
   // Below `md` the home is a single scroll region with a compact Conversation
   // bar (#218): the board list is the page and chat opens as an overlay. Other
@@ -64,10 +58,6 @@ export function AppShell({ userName, onLogout }: Props) {
   const [expandedWorkspaceKeys, setExpandedWorkspaceKeys] = useState<
     ReadonlySet<string>
   >(() => new Set());
-  const [handoff, setHandoff] = useState<HandoffRequest | null>(null);
-  // Canvas focus is the existing home collapse state plus the state to restore
-  // when the handoff sheet closes; no global store and no new preference.
-  const focusBeforeHandoff = useRef<boolean | null>(null);
 
   const isWorkspace = !isHome;
   const conversationCollapsed = isWorkspace
@@ -92,27 +82,6 @@ export function AppShell({ userName, onLogout }: Props) {
     }
   }
 
-  function openHandoff(request: HandoffRequest) {
-    if (!isHome) return;
-    focusBeforeHandoff.current = homeConversationCollapsed;
-    setHomeConversationCollapsed(true);
-    setMobileConversationOpen(false);
-    setHandoff(request);
-  }
-
-  function cancelHandoff() {
-    setHandoff(null);
-    if (focusBeforeHandoff.current !== null) {
-      setHomeConversationCollapsed(focusBeforeHandoff.current);
-      focusBeforeHandoff.current = null;
-    }
-  }
-
-  function confirmHandoff() {
-    cancelHandoff();
-    navigate("/planner");
-  }
-
   if (compactHome) {
     return (
       <div className="flex h-screen flex-col bg-bg-page">
@@ -124,7 +93,7 @@ export function AppShell({ userName, onLogout }: Props) {
           onToggleRail={toggleConversation}
         />
         <ConversationSpineProvider>
-          <HandoffLauncherProvider onOpen={openHandoff}>
+          <PlannerHandoffProvider>
             <div className="flex min-h-0 flex-1 flex-col">
               <main
                 className="flex min-h-0 flex-1 flex-col"
@@ -150,13 +119,8 @@ export function AppShell({ userName, onLogout }: Props) {
               >
                 <AssistantConversation />
               </Drawer>
-              <HandoffSheet
-                request={handoff}
-                onCancel={cancelHandoff}
-                onConfirm={confirmHandoff}
-              />
             </div>
-          </HandoffLauncherProvider>
+          </PlannerHandoffProvider>
         </ConversationSpineProvider>
       </div>
     );
@@ -172,17 +136,14 @@ export function AppShell({ userName, onLogout }: Props) {
         onToggleRail={toggleConversation}
       />
       <ConversationSpineProvider>
-        <HandoffLauncherProvider onOpen={openHandoff}>
+        <PlannerHandoffProvider>
           <DesktopShell
             workspace={isWorkspace ? <Outlet /> : null}
             isWorkspace={isWorkspace}
             conversationCollapsed={conversationCollapsed}
             onToggleConversation={toggleConversation}
-            handoff={handoff}
-            onCancelHandoff={cancelHandoff}
-            onConfirmHandoff={confirmHandoff}
           />
-        </HandoffLauncherProvider>
+        </PlannerHandoffProvider>
       </ConversationSpineProvider>
     </div>
   );
@@ -192,27 +153,20 @@ export function AppShell({ userName, onLogout }: Props) {
  * Desktop shell: the shell keeps the two panes side by side. On the board
  * the Conversation narrows and can collapse to the slim rail ("Expand board" /
  * "Show chat"); the rail carries a client-only unread dot for a new assistant
- * message (including the ephemeral coach line), cleared on expand.
+ * message, cleared on expand.
  */
 function DesktopShell({
   workspace,
   isWorkspace,
   conversationCollapsed,
   onToggleConversation,
-  handoff,
-  onCancelHandoff,
-  onConfirmHandoff,
 }: {
   workspace: ReactNode;
   isWorkspace: boolean;
   conversationCollapsed: boolean;
   onToggleConversation(): void;
-  handoff: HandoffRequest | null;
-  onCancelHandoff(): void;
-  onConfirmHandoff(): void;
 }) {
   const { conversation, panelSet } = useConversationSpine();
-  const coachChannel = useBoardCoachChannel();
   const [unread, setUnread] = useState(false);
   const lastMessageCount = useRef(conversation?.messages.length ?? 0);
   // The board is the active view when the Panel Set is empty (the idle board)
@@ -241,13 +195,6 @@ function DesktopShell({
       setUnread(false);
     }
   }, [conversationCollapsed]);
-
-  useEffect(() => {
-    if (conversationCollapsed && coachChannel.ambientLine) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- the coach line is an external channel update
-      setUnread(true);
-    }
-  }, [conversationCollapsed, coachChannel.ambientLine]);
 
   const widthClass = boardVisible
     ? "md:w-[min(36%,380px)]"
@@ -304,11 +251,6 @@ function DesktopShell({
           <SidePanel workspace={workspace} />
         </main>
       </div>
-      <HandoffSheet
-        request={handoff}
-        onCancel={onCancelHandoff}
-        onConfirm={onConfirmHandoff}
-      />
     </>
   );
 }

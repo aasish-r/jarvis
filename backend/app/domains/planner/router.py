@@ -17,6 +17,7 @@ from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today, user_tz
 from app.domains.planner.compute_day import compute_day
+from app.domains.planner.handoff import select_tasks_in_order
 from app.domains.planner.schemas import (
     CompletionOut,
     DayPlan,
@@ -71,6 +72,10 @@ logger = logging.getLogger(__name__)
 class AiPlanRequest(BaseModel):
     date: str | None = None  # YYYY-MM-DD, defaults to user's today
     planning_answer: str | None = None
+    #: Ordered task ids from the board handoff. When set, the day's candidates
+    #: narrow to these tasks and the order becomes the suggested sequence;
+    #: absent means the planner chooses as before.
+    task_ids: list[str] | None = None
 
 
 class AiPlanFeedbackRequest(BaseModel):
@@ -615,6 +620,11 @@ async def generate_ai_plan(
 
     # Get current day plan as context
     day_plan = await compute_day(db, current_user.id, d)
+    if req.task_ids:
+        try:
+            day_plan = await select_tasks_in_order(db, current_user.id, day_plan, req.task_ids)
+        except LookupError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # Instantiate planner and generate
     llm = get_llm_client(model=settings.planning_model)

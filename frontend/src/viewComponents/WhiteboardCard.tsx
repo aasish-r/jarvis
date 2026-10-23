@@ -1,4 +1,9 @@
-import { useRef, useState, type ButtonHTMLAttributes } from "react";
+import {
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+} from "react";
 import {
   IconButton,
   LifeAreaChip,
@@ -66,6 +71,20 @@ const NOTE_COLOR_LABELS: Record<NoteColor, string> = {
   sage: "Sage",
 };
 
+/**
+ * The mockup's five settled tilts. Rotation is deterministic per card id, so
+ * the board looks hand-placed but never re-shuffles between reads.
+ */
+const NOTE_TILTS = [-1.2, -0.6, 0, 0.6, 1.2];
+
+function tiltFor(taskId: string): number {
+  let hash = 0;
+  for (let i = 0; i < taskId.length; i++) {
+    hash = (hash * 31 + taskId.charCodeAt(i)) % 997;
+  }
+  return NOTE_TILTS[hash % NOTE_TILTS.length];
+}
+
 /** A `HH:MM` local done time from the contract's ISO timestamp. */
 function formatDoneTime(iso: string): string {
   const date = new Date(iso);
@@ -102,23 +121,29 @@ interface Props {
   handlers?: WhiteboardCardHandlers;
   /** dnd-kit sortable bindings, supplied by the canvas wrapper. */
   dragHandleProps?: ButtonHTMLAttributes<HTMLButtonElement>;
+  /** dnd-kit is mid-drag: the sticky straightens and lifts (#round 2). */
+  dragging?: boolean;
 }
 
 /**
- * One board card: a Task rendered as a warm sticky. The tick tints the paper,
- * but never carries meaning alone — the zone label, reference, strike, carried
- * mark and assistant tape all stay visible.
+ * One board card: a Task rendered as a warm sticky note. The paper tint, tilt
+ * and gold pin carry the mockup's physical feel; the zone label, reference,
+ * strike and assistant tape still carry the actual meaning (never colour only).
  */
 export function WhiteboardCard({
   card,
   layout = "canvas",
   handlers,
   dragHandleProps,
+  dragging = false,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const menuAnchor = useRef<HTMLSpanElement>(null);
   const crossedOff = card.zone === "crossed_off";
   const assistant = card.added_by === "assistant";
+  const canvas = layout === "canvas";
   const effectiveTint = card.note_color
     ? NOTE_TINT[card.note_color]
     : ZONE_TINT[card.zone];
@@ -129,6 +154,18 @@ export function WhiteboardCard({
     ["today", "this_week", "someday"] as BoardPlaceZone[]
   ).filter((zone) => zone !== card.zone);
   const busy = handlers?.busy ?? false;
+  const tilt = canvas ? tiltFor(card.task_id) : 0;
+  const settled = Boolean(hovered || focused || dragging);
+  const noteStyle: CSSProperties | undefined = canvas
+    ? {
+        transform: settled
+          ? "rotate(0deg) translateY(-1px) scale(1.015)"
+          : `rotate(${tilt}deg)`,
+        transformOrigin: "50% 62%",
+        transition: "transform 160ms ease-out, box-shadow 120ms ease-out",
+        zIndex: settled ? 6 : undefined,
+      }
+    : undefined;
 
   function choose(action: () => void) {
     setMenuOpen(false);
@@ -140,13 +177,41 @@ export function WhiteboardCard({
       data-testid={`whiteboard-card-${card.task_id}`}
       data-zone={card.zone}
       data-note-color={card.note_color ?? "auto"}
+      data-note-tilt={canvas ? tilt : 0}
       aria-busy={busy || undefined}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => {
+        setHovered(false);
+        setFocused(false);
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={noteStyle}
       className={cn(
-        "flex flex-col gap-1.5 rounded-lg border p-3 transition-colors",
+        "relative flex flex-col gap-1.5 rounded-sm border p-3 shadow-sm",
+        canvas && "w-full max-w-[320px] hover:shadow-floating",
         effectiveTint,
         assistant && "border-dashed",
+        dragging && "shadow-floating",
       )}
     >
+      {canvas && !crossedOff ? (
+        assistant ? (
+          // Paper tape, not colour, marks provenance — the footer says the rest.
+          <span
+            aria-hidden="true"
+            data-testid="whiteboard-assistant-tape"
+            className="absolute -top-1.5 left-5 z-10 h-2 w-9 -rotate-2 rounded-sm border border-accent-gold/30 bg-accent-gold-pale"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            data-testid="whiteboard-card-pin"
+            className="absolute -top-1 left-1/2 z-10 h-2 w-2 -translate-x-1/2 rounded-pill bg-accent-gold-soft shadow-sm ring-1 ring-accent-gold/60"
+          />
+        )
+      ) : null}
+
       <div className="flex items-center gap-1">
         {layout === "mobile" ? (
           <span
@@ -166,15 +231,7 @@ export function WhiteboardCard({
           </IconButton>
         ) : null}
         <SectionLabel>{card.reference}</SectionLabel>
-        <div className="ml-auto flex items-center gap-1">
-          {assistant ? (
-            // Provenance is never colour-only (#218 D3): a paper "tape" plus
-            // the visible label in the footer.
-            <span
-              aria-hidden="true"
-              className="h-1 w-6 rounded-sm bg-accent-gold-soft"
-            />
-          ) : null}
+        <div className="ml-auto flex items-center gap-1.5">
           {layout === "canvas" && handlers?.onComplete && !crossedOff ? (
             <IconButton
               label={`Complete ${card.title}`}
@@ -214,8 +271,8 @@ export function WhiteboardCard({
 
       <Text
         as="p"
-        variant={crossedOff ? "muted" : "prose"}
-        className={crossedOff ? "line-through" : undefined}
+        variant={crossedOff ? "muted" : "body-strong"}
+        className={cn("leading-snug", crossedOff && "line-through")}
       >
         {card.title}
       </Text>
@@ -289,6 +346,7 @@ export function WhiteboardCard({
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
           anchorRef={menuAnchor}
+          width={190}
           role="menu"
         >
           <MenuLabel>{card.reference}</MenuLabel>

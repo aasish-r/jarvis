@@ -30,6 +30,19 @@ const state = vi.hoisted(() => ({
   board: null as WhiteboardRead | null,
 }));
 
+const coachApi = vi.hoisted(() => ({
+  observeBoardCoach: vi.fn(() => new Promise(() => {})),
+  dismissBoardCoach: vi.fn(async () => ({ ok: true })),
+  rankBoardCoach: vi.fn(async () => ({
+    date: "2026-10-23",
+    source: "fallback",
+    ranking: [],
+    generated_at: "2026-10-23T09:00:00Z",
+  })),
+}));
+
+vi.mock("../api/coaching", () => coachApi);
+
 vi.mock("../hooks/useWhiteboard", () => ({
   useWhiteboard: () => ({ board: state.board, loading: false }),
 }));
@@ -241,6 +254,42 @@ describe("WhiteboardCanvas actions", () => {
     await press(await screen.findByRole("button", { name: "Undo" }));
 
     await waitFor(() => expect(undoAction).toHaveBeenCalledWith("action-1"));
+  });
+
+  it("gives the card menu a readable panel width, not the 24px anchor", async () => {
+    state.board = read({
+      today: [
+        card({ task_id: "1", reference: "T-1043", title: "Write the spec" }),
+      ],
+    });
+    renderBoard();
+
+    await openCardMenu("T-1043");
+
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveStyle({ width: "190px" });
+    // The actions are inside that panel, not overflowing it.
+    expect(
+      within(menu).getByRole("menuitem", { name: "Move to This week" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the backlog drawer from the compact SOMEDAY More action", async () => {
+    state.board = read({
+      someday: [
+        card({
+          task_id: "7",
+          reference: "T-1077",
+          title: "Parked thing",
+          zone: "someday",
+        }),
+      ],
+    });
+    renderBoard();
+
+    await press(screen.getByRole("button", { name: "Open backlog drawer" }));
+
+    expect(await screen.findByTestId("backlog-drawer")).toBeInTheDocument();
   });
 
   it("moves a card to another zone from the card menu", async () => {
@@ -566,6 +615,14 @@ describe("WhiteboardCanvas mobile list", () => {
         { task_id: "5", gesture: "restore" },
       ),
     );
+  });
+
+  it("offers the same compact More action on the phone", async () => {
+    renderBoard();
+
+    await press(screen.getByRole("button", { name: "Open backlog drawer" }));
+
+    expect(await screen.findByTestId("backlog-drawer")).toBeInTheDocument();
   });
 
   it("shows a thin colour dot per card", () => {

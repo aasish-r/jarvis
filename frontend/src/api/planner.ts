@@ -1,5 +1,6 @@
 import type {
   AiPlanFeedback,
+  AiPlanRequest,
   AiPlanResponse,
   CompletionOut,
   DayPlan,
@@ -88,11 +89,10 @@ export async function finishFocusSession(id: string): Promise<TimeBlockOut> {
 export async function generateAiPlan(
   date: string,
   planning_answer?: string,
+  task_ids?: string[],
 ): Promise<AiPlanResponse> {
-  const res = await api.post<AiPlanResponse>("/planner/ai-plan", {
-    date,
-    planning_answer,
-  });
+  const body: AiPlanRequest = { date, planning_answer, task_ids };
+  const res = await api.post<AiPlanResponse>("/planner/ai-plan", body);
   return res.data;
 }
 
