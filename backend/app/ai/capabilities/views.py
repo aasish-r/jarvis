@@ -30,10 +30,14 @@ class ViewComponentAction:
 
     The action id is the frontend-facing name (e.g. ``"complete"``); the
     capability name is the trust-routed Capability the endpoint resolves.
+    ``ambient`` writes are silent: the trust action and its undo are still
+    recorded, but ``/actions/invoke`` appends no assistant marker message, so a
+    board gesture never spams the Conversation.
     """
 
     capability: str
     label: str = ""
+    ambient: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,8 +133,15 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         description="The user's warm paper board: today, this week, someday and crossed off.",
         form="pane",
         fill=True,
-        # Ticket #219 is read-only; the board's actions land with #220.
-        actions={},
+        actions={
+            # Board gestures are ambient: they record their undo but leave no
+            # assistant marker in the Conversation. The planner handoff is a
+            # normal turn, so it is not ambient.
+            "complete": ViewComponentAction("tasks.complete", "Complete", ambient=True),
+            "capture": ViewComponentAction("tasks.create", "Add note", ambient=True),
+            "board_update": ViewComponentAction("tasks.board_update", "Update board", ambient=True),
+            "plan_day": ViewComponentAction("planner.plan_day", "Put today on the calendar"),
+        },
     ),
     ViewComponentSpec(
         id="fitness.weight_trend",

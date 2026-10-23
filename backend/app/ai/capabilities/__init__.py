@@ -89,6 +89,7 @@ from app.ai.capabilities.sleep import (
     log_sleep_capability,
     sleep_summary_capability,
 )
+from app.ai.capabilities.task_board import board_update_capability
 from app.ai.capabilities.tasks import (
     bulk_complete_capability,
     bulk_defer_capability,
@@ -152,6 +153,7 @@ def build_default_registry() -> CapabilityRegistry:
     capabilities = [
         list_tasks_capability,
         create_task_capability,
+        board_update_capability,
         update_task_capability,
         reschedule_task_capability,
         complete_task_capability,
