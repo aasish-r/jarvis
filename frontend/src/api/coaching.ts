@@ -220,3 +220,30 @@ export async function dismissBoardCoach(signalId: string): Promise<void> {
   });
   await awaitReconciled(res);
 }
+
+/**
+ * The model-ranked Coach order for the SOMEDAY drawer (round 2, point 6).
+ *
+ * A read-only coaching read: the server sends the parked cards' grounded facts
+ * to the configured model once and validates the ranking, falling back to the
+ * deterministic board order. `source` tells the drawer which one it received;
+ * this call writes nothing.
+ */
+export interface BoardRankEntry {
+  task_id: string;
+  reason: string;
+}
+
+export interface BoardRankResponse {
+  date: string;
+  source: "model" | "fallback";
+  ranking: BoardRankEntry[];
+  generated_at: string;
+}
+
+export async function rankBoardCoach(
+  input: { date?: string } = {},
+): Promise<BoardRankResponse> {
+  const res = await api.post<BoardRankResponse>("/coaching/board/rank", input);
+  return awaitReconciled(res);
+}

@@ -9,9 +9,9 @@ from datetime import date
 
 import pytest
 
-from app.ai.capabilities.contract import CapabilityContext
-from app.ai.capabilities.planner import PlanDayInput, _select_tasks_in_order
+from app.ai.capabilities.planner import PlanDayInput
 from app.ai.day_planner import _build_base_prompt
+from app.domains.planner.handoff import select_tasks_in_order
 from app.domains.planner.schemas import DayPlan, TaskSummaryOut
 from app.domains.tasks.models import Task
 
@@ -89,8 +89,9 @@ async def test_selected_tasks_keep_the_given_order(db, sample_user):
         await db.flush()
         tasks.append(task)
 
-    day_plan = await _select_tasks_in_order(
-        CapabilityContext(db=db, user_id=sample_user.id, today=DAY),
+    day_plan = await select_tasks_in_order(
+        db,
+        sample_user.id,
         _day_plan([], order=None),
         [tasks[2].id, tasks[0].id],
     )
@@ -109,7 +110,6 @@ async def test_selected_tasks_reject_a_foreign_or_unknown_id(db, sample_user):
     db.add(foreign)
     await db.flush()
 
-    context = CapabilityContext(db=db, user_id=sample_user.id, today=DAY)
     for task_id in (foreign.id, "does-not-exist"):
         with pytest.raises(LookupError):
-            await _select_tasks_in_order(context, _day_plan([], order=None), [task_id])
+            await select_tasks_in_order(db, sample_user.id, _day_plan([], order=None), [task_id])

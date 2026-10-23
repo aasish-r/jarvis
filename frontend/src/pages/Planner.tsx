@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { FeedbackModal } from "../components/FeedbackModal";
 import { RecurrenceScopeDialog } from "../components/RecurrenceScopeDialog";
@@ -82,6 +82,7 @@ function renderPlannerOverlay(active: Record<string, unknown>): ReactNode {
 export function Planner() {
   const today = todayLocalIso();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const rawDateParam = searchParams.get("date");
   const selectedDate =
     rawDateParam && isValidIsoDate(rawDateParam) ? rawDateParam : today;
@@ -90,6 +91,12 @@ export function Planner() {
     null,
   );
   const generatedFromJournal = useRef(false);
+  const generatedFromBoard = useRef(false);
+  // The board handoff places its first proposal once (after a tradeoff answer
+  // if one came first); a ref guards StrictMode/double effects and re-renders.
+  const boardHandoffStarted = useRef(false);
+  const boardHandoffPlaced = useRef(false);
+  const [boardPlacedNotice, setBoardPlacedNotice] = useState(false);
 
   const setSelectedDate = useCallback(
     (next: string) => {
@@ -180,6 +187,42 @@ export function Planner() {
     generatedFromJournal.current = true;
     generate();
   }, [dayPlan, generate, searchParams]);
+
+  // `?from=board` — the whiteboard handoff. It carries TODAY's task ids in
+  // manual order through route state and runs the existing AI plan flow once;
+  // the proposal then lives in the normal Planner UI (accept/reject + grid).
+  // A direct ?from=board load with no state stays unchanged.
+  const handoffTaskIds =
+    (location.state as { taskIds?: string[] } | null)?.taskIds ?? null;
+
+  useEffect(() => {
+    if (
+      searchParams.get("from") !== "board" ||
+      generatedFromBoard.current ||
+      !dayPlan ||
+      !handoffTaskIds ||
+      handoffTaskIds.length === 0
+    )
+      return;
+    generatedFromBoard.current = true;
+    boardHandoffStarted.current = true;
+    generate(undefined, handoffTaskIds);
+  }, [dayPlan, generate, handoffTaskIds, searchParams]);
+
+  // "Put today on the calendar" should place the day, not just propose it. Once
+  // the first board-generated proposal arrives (after a tradeoff question if
+  // one came first), place all pending blocks through the normal approve path;
+  // the grid stays fully draggable/editable. Plain and journal loads never set
+  // `boardHandoffStarted`, so they keep the proposal-only behaviour.
+  useEffect(() => {
+    if (!boardHandoffStarted.current || boardHandoffPlaced.current) return;
+    if (generateResult?.error || generateResult?.question) return;
+    if (!generateResult?.proposal || !proposal) return;
+    boardHandoffPlaced.current = true;
+    // The state update rides the async placement so it is not a synchronous
+    // setState in an effect.
+    void Promise.resolve(approveAll()).then(() => setBoardPlacedNotice(true));
+  }, [generateResult, proposal, approveAll]);
 
   // `?slot_id=<id>&action=resolve` — the end-of-slot check-in deep link (#209
   // emits it). It opens the resolution sheet for a block of the selected day
@@ -432,6 +475,15 @@ export function Planner() {
               />
             )}
 
+            {boardPlacedNotice ? (
+              <p
+                data-testid="board-handoff-placed"
+                className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-secondary"
+              >
+                Placed on your calendar — drag to adjust.
+              </p>
+            ) : null}
+
             {/* Time grid with data */}
             {!loading && !error && (
               <TimeGrid
@@ -482,7 +534,16 @@ export function Planner() {
               hasProposal={!!proposal}
               softWarnings={generateResult?.soft_warnings}
               question={generateResult?.question}
-              onAnswerQuestion={(answer) => generate(answer)}
+              onAnswerQuestion={(answer) =>
+                // Keep the board's ordered selection through the tradeoff
+                // round-trip; a plain/journal answer still passes no ids.
+                generate(
+                  answer,
+                  boardHandoffStarted.current
+                    ? (handoffTaskIds ?? undefined)
+                    : undefined,
+                )
+              }
               proposalView={
                 proposal ? (
                   <ViewComponentHost

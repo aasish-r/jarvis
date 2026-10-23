@@ -57,11 +57,11 @@
   /* Board card tints — warm only (#218 card colours). Automatic zone tints use
      sand/butter/cream; the four-swatch override picks one of the named tints;
      sage is the one muted green the spec allows. Clay is never an error. */
-  --color-note-cream: #f7f0e4;
-  --color-note-sand: #efe6d6;
-  --color-note-butter: #f0dca8;
-  --color-note-clay: #e3c1ab;
-  --color-note-sage: #d9dfc4;
+  --color-note-cream: #f8f1e5;
+  --color-note-sand: #f0e6d4;
+  --color-note-butter: #f3e4bd;
+  --color-note-clay: #f0d9c9;
+  --color-note-sage: #e7ebd7;
 
   /* Typography — §2.2 */
   --font-family-serif: "Fraunces", "Georgia", serif;

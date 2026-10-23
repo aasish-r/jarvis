@@ -13,7 +13,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import pytest
@@ -21,6 +21,7 @@ from sqlalchemy import select
 
 from app.core.auth.service import create_token
 from app.core.models import User
+from app.core.time import today as user_today
 from app.domains.planner.models import TimeBlock
 from app.domains.tasks.models import Task
 from app.domains.wellbeing.models import WellbeingDevice
@@ -51,7 +52,7 @@ async def test_device_tasks_returns_due_tasks_with_life_area(client, db, sample_
     secret = "secret"  # pragma: allowlist secret
     device = await _device_for(db, sample_user, secret)
 
-    today_d = date.today()
+    today_d = await user_today(db, sample_user.id)
     due_work = Task(
         user_id=sample_user.id,
         title="Ship the report",
@@ -106,7 +107,7 @@ async def test_device_tasks_is_owner_scoped_and_excludes_ineligible(client, db, 
     db.add(other)
     await db.flush()
 
-    today_d = date.today()
+    today_d = await user_today(db, sample_user.id)
     db.add_all(
         [
             Task(
@@ -190,7 +191,7 @@ async def test_device_tasks_and_web_planner_rail_share_one_day_read(
 
     secret = "secret"  # pragma: allowlist secret
     device = await _device_for(db, sample_user, secret)
-    today_d = date.today()
+    today_d = await user_today(db, sample_user.id)
     db.add_all(
         [
             Task(
@@ -394,7 +395,7 @@ async def test_device_create_task_creates_for_device_user(client, db, sample_use
     secret = "secret"  # pragma: allowlist secret
     device = await _device_for(db, sample_user, secret)
 
-    today_d = date.today()
+    today_d = await user_today(db, sample_user.id)
     res = await client.post(
         "/api/planner/device/tasks",
         headers=_headers(device, secret),

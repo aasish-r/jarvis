@@ -55,9 +55,13 @@ scheduled today are included because the caller names them), sets
 `DayPlan.unscheduled_tasks` in that order and records
 `DayPlan.preferred_task_order`, which `app/ai/day_planner.py::_build_base_prompt`
 uses as the user's suggested sequence instead of its weekday priority sort.
-Absent `task_ids` the planner behaves exactly as before. `plan_day` is a read:
-it proposes blocks and writes no slot; confirming the proposal goes through the
-ordinary per-block slot actions.
+Both entry points share the one helper: `app/domains/planner/handoff.py::
+select_tasks_in_order(db, user_id, day_plan, task_ids)` (the Capability and the
+REST route call it, so they cannot drift). `POST /api/planner/ai-plan` accepts the
+same optional ordered `task_ids` in `AiPlanRequest` and applies the selection to
+its computed `DayPlan` before `generate_from_db`; absent `task_ids` the planner
+behaves exactly as before. Both are reads: they propose blocks and write no slot;
+confirming the proposal goes through the ordinary per-block slot actions.
 
 ## Frontend
 

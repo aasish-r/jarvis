@@ -34,8 +34,13 @@ export function useAiPlan(date: string, userId: string) {
 
   // --- Generate mutation ---
   const generate = useMutation({
-    mutationFn: (planningAnswer?: string) =>
-      generateAiPlan(date, planningAnswer),
+    mutationFn: ({
+      planningAnswer,
+      taskIds,
+    }: {
+      planningAnswer?: string;
+      taskIds?: string[];
+    }) => generateAiPlan(date, planningAnswer, taskIds),
     onSuccess: (data) => {
       // Discard previous proposal on re-run (D-14)
       proposalStore.setKey(userId, date);
@@ -121,7 +126,9 @@ export function useAiPlan(date: string, userId: string) {
   }
 
   return {
-    generate: (planningAnswer?: string) => generate.mutate(planningAnswer),
+    // `taskIds` is the board handoff's ordered TODAY selection (round 2).
+    generate: (planningAnswer?: string, taskIds?: string[]) =>
+      generate.mutate({ planningAnswer, taskIds }),
     isGenerating: generate.isPending,
     generateError: generate.error,
     generateResult: generate.data,

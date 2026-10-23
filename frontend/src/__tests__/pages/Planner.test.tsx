@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
@@ -48,8 +48,8 @@ const mocks = vi.hoisted(() => ({
     blockStatuses: Record<string, string>;
     generate: ReturnType<typeof vi.fn>;
     isGenerating: boolean;
-    generateError: null;
-    generateResult: null;
+    generateError: Error | null;
+    generateResult: AiPlanResponse | null;
     acceptBlock: ReturnType<typeof vi.fn>;
     rejectBlock: ReturnType<typeof vi.fn>;
     approveAll: ReturnType<typeof vi.fn>;
@@ -198,19 +198,31 @@ function SearchProbe() {
   return <div data-testid="search">{useLocation().search}</div>;
 }
 
-function renderPlanner(route = "/planner") {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+type PlannerEntry =
+  | string
+  | { pathname: string; search?: string; state?: unknown };
 
-  return render(
+function plannerTree(route: PlannerEntry, queryClient: QueryClient) {
+  return (
     <MemoryRouter initialEntries={[route]}>
       <QueryClientProvider client={queryClient}>
         <Planner />
         <SearchProbe />
       </QueryClientProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+
+function renderPlanner(route: PlannerEntry = "/planner") {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(plannerTree(route, queryClient));
+  return {
+    ...view,
+    // Re-render the same tree (same query client) so Planner state/refs persist.
+    refresh: () => view.rerender(plannerTree(route, queryClient)),
+  };
 }
 
 beforeEach(() => {
@@ -584,5 +596,179 @@ describe("Planner", () => {
         ends_at: `${today}T09:45:00`,
       }),
     );
+  });
+
+  it("auto-generates once from the board handoff with its ordered task ids", async () => {
+    renderPlanner({
+      pathname: "/planner",
+      search: "?from=board",
+      state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
+    });
+
+    await waitFor(() =>
+      expect(mocks.generate).toHaveBeenCalledWith(undefined, [
+        "task-personal",
+        "task-work",
+      ]),
+    );
+    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+  });
+
+  it("does not auto-generate for ?from=board without route state", async () => {
+    renderPlanner("/planner?from=board");
+
+    await waitFor(() => expect(mocks.dayPlanDate).toBe(todayLocalIso()));
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it("leaves a plain /planner load unchanged", async () => {
+    renderPlanner();
+
+    await waitFor(() => expect(mocks.dayPlanDate).toBe(todayLocalIso()));
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it("auto-places the board handoff proposal once and confirms quietly", async () => {
+    const view = renderPlanner({
+      pathname: "/planner",
+      search: "?from=board",
+      state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
+    });
+    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+
+    // The proposal arrives from the (mocked) generate mutation.
+    mocks.aiPlan.generateResult = {
+      error: false,
+      proposal: mocks.aiPlan.proposal!,
+      attempts: 1,
+    };
+    view.refresh();
+
+    expect(await screen.findByTestId("board-handoff-placed")).toHaveTextContent(
+      "Placed on your calendar — drag to adjust.",
+    );
+    await waitFor(() => expect(mocks.approveAll).toHaveBeenCalledTimes(1));
+
+    // Re-renders must not place a second time.
+    view.refresh();
+    expect(mocks.approveAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not auto-place a plain Planner load", async () => {
+    mocks.aiPlan.generateResult = {
+      error: false,
+      proposal: mocks.aiPlan.proposal!,
+      attempts: 1,
+    };
+    renderPlanner();
+
+    await waitFor(() => expect(mocks.dayPlanDate).toBe(todayLocalIso()));
+    expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("board-handoff-placed"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not auto-place the journal handoff", async () => {
+    mocks.aiPlan.generateResult = {
+      error: false,
+      proposal: mocks.aiPlan.proposal!,
+      attempts: 1,
+    };
+    renderPlanner("/planner?from=journal");
+
+    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+    expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("board-handoff-placed"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("waits through the tradeoff question, then places once", async () => {
+    const view = renderPlanner({
+      pathname: "/planner",
+      search: "?from=board",
+      state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
+    });
+    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+
+    // The planner asks a tradeoff question instead of proposing.
+    mocks.aiPlan.generateResult = {
+      error: false,
+      question: {
+        id: "q1",
+        prompt: "Which matters more?",
+        choices: [{ id: "protect-writing", label: "Protect the writing" }],
+      },
+      attempts: 1,
+    };
+    mocks.aiPlan.proposal = undefined;
+    view.refresh();
+    expect(mocks.approveAll).not.toHaveBeenCalled();
+
+    // Answering re-runs the planner; the proposal that follows is placed once.
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Protect the writing" }),
+    );
+    expect(mocks.generate).toHaveBeenLastCalledWith("protect-writing", [
+      "task-personal",
+      "task-work",
+    ]);
+
+    mocks.aiPlan.generateResult = {
+      error: false,
+      proposal: {
+        blocks: [
+          {
+            starts_at: "09:00",
+            ends_at: "09:30",
+            block_type: "task",
+            effort_category: "deep_work",
+            life_area: "work",
+            task_ids: ["task-work"],
+            reasoning: "Keep the work block together.",
+            is_existing_move: false,
+          },
+        ],
+        skipped_tasks: [],
+        plan_summary: "One clean block.",
+      },
+      attempts: 2,
+    };
+    mocks.aiPlan.proposal = mocks.aiPlan.generateResult.proposal;
+    view.refresh();
+
+    expect(
+      await screen.findByTestId("board-handoff-placed"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mocks.approveAll).toHaveBeenCalledTimes(1));
+  });
+
+  it("places once under StrictMode double effects", async () => {
+    mocks.aiPlan.generateResult = {
+      error: false,
+      proposal: mocks.aiPlan.proposal!,
+      attempts: 1,
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <StrictMode>
+        {plannerTree(
+          {
+            pathname: "/planner",
+            search: "?from=board",
+            state: { taskIds: ["task-work"], date: "2026-05-28" },
+          },
+          queryClient,
+        )}
+      </StrictMode>,
+    );
+
+    expect(
+      await screen.findByTestId("board-handoff-placed"),
+    ).toBeInTheDocument();
+    expect(mocks.approveAll).toHaveBeenCalledTimes(1);
   });
 });
