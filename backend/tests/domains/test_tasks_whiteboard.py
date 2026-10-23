@@ -574,3 +574,79 @@ async def test_reading_the_board_writes_nothing(client, db, sample_user):
     assert after == before
     assert (await db.execute(select(func.count()).select_from(TaskEvent))).scalar_one() == 0
     assert not db.new and not db.dirty
+
+
+async def test_a_carried_card_stays_carried_across_reads_without_writes(client, db, sample_user):
+    """Opening the board never moves or re-dates a card, on any read."""
+    user = sample_user
+    task = await _task(
+        db,
+        user.id,
+        "Carried across",
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=3),
+        deferred_count=2,
+    )
+    before = (task.status, task.scheduled_date, task.deferred_count, task.updated_at)
+
+    first = (await _read(client, user.id)).json()
+    second = (await _read(client, user.id)).json()
+
+    for body in (first, second):
+        cards = {card["task_id"]: card for zone in body["zones"].values() for card in zone}
+        assert cards[task.id]["zone"] == "today"
+        assert cards[task.id]["carried_days"] == 3
+    await db.refresh(task)
+    assert (task.status, task.scheduled_date, task.deferred_count, task.updated_at) == before
+    assert (await db.execute(select(func.count()).select_from(TaskEvent))).scalar_one() == 0
+    assert not db.new and not db.dirty
+
+
+async def test_the_crossed_pile_resets_at_local_midnight_without_writes(client, db, sample_user):
+    """A new local day clears the crossed pile; no scheduler or batch job runs."""
+    user = sample_user
+    local_start, local_end = await day_bounds(db, user.id, DAY)
+    start = to_naive_utc(local_start)
+    end = to_naive_utc(local_end)
+
+    before_start = await _task(
+        db, user.id, "Before midnight", status="done", completed_at=start - timedelta(seconds=1)
+    )
+    at_start = await _task(db, user.id, "At midnight", status="done", completed_at=start)
+    before_end = await _task(
+        db, user.id, "Just before next", status="done", completed_at=end - timedelta(seconds=1)
+    )
+    at_end = await _task(db, user.id, "Next midnight", status="done", completed_at=end)
+    carried = await _task(
+        db,
+        user.id,
+        "Carried into the new day",
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=1),
+        deferred_count=1,
+    )
+    snapshots = {
+        task.id: (task.status, task.scheduled_date, task.completed_at, task.deferred_count)
+        for task in (before_start, at_start, before_end, at_end, carried)
+    }
+
+    previous = (await _read(client, user.id, day=DAY - timedelta(days=1))).json()
+    current = (await _read(client, user.id, day=DAY)).json()
+    following = (await _read(client, user.id, day=DAY + timedelta(days=1))).json()
+
+    assert set(_ids(previous, "crossed_off")) == {before_start.id}
+    assert set(_ids(current, "crossed_off")) == {at_start.id, before_end.id}
+    assert set(_ids(following, "crossed_off")) == {at_end.id}
+
+    # The open card did not need a write to become carried: the read derives it.
+    assert carried.id in _ids(current, "today")
+    carried_card = next(card for card in _cards(current, "today") if card["task_id"] == carried.id)
+    assert carried_card["carried_days"] == 1
+
+    for task in (before_start, at_start, before_end, at_end, carried):
+        await db.refresh(task)
+        assert (task.status, task.scheduled_date, task.completed_at, task.deferred_count) == (
+            snapshots[task.id]
+        )
+    assert (await db.execute(select(func.count()).select_from(TaskEvent))).scalar_one() == 0
+    assert not db.new and not db.dirty
