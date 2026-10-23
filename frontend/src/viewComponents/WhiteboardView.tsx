@@ -20,6 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import { useWhiteboard } from "../hooks/useWhiteboard";
+import { useBoardCoach, type BoardCoachState } from "../hooks/useBoardCoach";
 import {
   useWhiteboardActions,
   type BoardNeighbours,
@@ -34,6 +35,9 @@ import type {
 } from "../types/whiteboard";
 import type { WhiteboardViewPayload } from "../types/whiteboard";
 import { Button, LoadingText, SectionLabel, Text, cn } from "../ui";
+import { BacklogDrawer } from "../components/BacklogDrawer";
+import { CoachMargin } from "../components/CoachMargin";
+import { useHandoffLauncher } from "../components/HandoffSheet";
 import type { ViewComponentAction, ViewComponentProps } from "./registry";
 import { WhiteboardCard, type WhiteboardCardHandlers } from "./WhiteboardCard";
 
@@ -157,6 +161,37 @@ function handlersFor(
   };
 }
 
+/**
+ * Fire the coach's once-per-session gesture triggers alongside a board write.
+ * The hook itself guards duplicates; this only names the two gestures the
+ * board can qualify today (a stale card pulled to TODAY, and the overcommitted
+ * shape). "Card added" is reserved for the capture surface that lands later.
+ */
+function withCoachTriggers(
+  boardActions: WhiteboardActionHandlers,
+  coach: BoardCoachState,
+): WhiteboardActionHandlers {
+  return {
+    ...boardActions,
+    place(card, zone, neighbours) {
+      boardActions.place(card, zone, neighbours);
+      if (zone !== "today") return;
+      const todayAfter = [
+        ...boardActions.zones.today.filter(
+          (item) => item.task_id !== card.task_id,
+        ),
+        { ...card, zone },
+      ];
+      coach.notifyPulledToToday(card, todayAfter);
+      coach.notifyOvercommitted(todayAfter);
+    },
+    complete(card) {
+      boardActions.complete(card);
+      coach.notifyCrossedOff();
+    },
+  };
+}
+
 function GhostCard() {
   return (
     <div
@@ -185,12 +220,14 @@ function ZoneFrame({
   count,
   dropRef,
   isOver,
+  action,
   children,
 }: {
   zone: { id: BoardZone; label: string };
   count: number;
   dropRef?: (node: HTMLElement | null) => void;
   isOver?: boolean;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -205,9 +242,12 @@ function ZoneFrame({
     >
       <div className="flex items-baseline justify-between gap-2">
         <SectionLabel>{zone.label}</SectionLabel>
-        {zone.id === "crossed_off" && count > 0 ? (
-          <Text variant="micro">{count} crossed off</Text>
-        ) : null}
+        <div className="flex items-baseline gap-2">
+          {zone.id === "crossed_off" && count > 0 ? (
+            <Text variant="micro">{count} crossed off</Text>
+          ) : null}
+          {action}
+        </div>
       </div>
       {children}
     </section>
@@ -216,9 +256,13 @@ function ZoneFrame({
 
 function CanvasGrid({
   crossedOnly,
+  coachSlot,
+  handoffSlot,
   children,
 }: {
   crossedOnly: boolean;
+  coachSlot?: ReactNode;
+  handoffSlot?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -226,6 +270,10 @@ function CanvasGrid({
       data-testid="whiteboard-canvas"
       className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-4 overflow-y-auto p-4 md:grid-cols-2"
     >
+      {coachSlot ? <div className="md:col-span-2">{coachSlot}</div> : null}
+      {handoffSlot ? (
+        <div className="flex justify-end md:col-span-2">{handoffSlot}</div>
+      ) : null}
       {crossedOnly ? (
         <Text variant="dim" className="md:col-span-2">
           {CROSSED_ONLY_NOTE}
@@ -262,12 +310,14 @@ function PlainZone({
 function PlainBoardCanvas({
   zones,
   crossedOnly,
+  coachSlot,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
+  coachSlot?: ReactNode;
 }) {
   return (
-    <CanvasGrid crossedOnly={crossedOnly}>
+    <CanvasGrid crossedOnly={crossedOnly} coachSlot={coachSlot}>
       {ZONES.map((zone) => (
         <PlainZone key={zone.id} zone={zone} cards={zones[zone.id]} />
       ))}
@@ -319,10 +369,12 @@ function DndZone({
   zone,
   cards,
   boardActions,
+  onOpenBacklog,
 }: {
   zone: { id: BoardZone; label: string };
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers;
+  onOpenBacklog?: () => void;
 }) {
   const crossedOff = zone.id === "crossed_off";
   // CROSSED OFF is not a drop target (#218); completion owns that crossing.
@@ -338,6 +390,13 @@ function DndZone({
       count={cards.length}
       dropRef={setNodeRef}
       isOver={isOver && !crossedOff}
+      action={
+        zone.id === "someday" && onOpenBacklog ? (
+          <Button variant="text" size="sm" onClick={onOpenBacklog}>
+            Backlog drawer
+          </Button>
+        ) : undefined
+      }
     >
       {cards.length === 0 ? (
         <Text variant="dim">Nothing here.</Text>
@@ -376,10 +435,16 @@ function DndBoardCanvas({
   zones,
   crossedOnly,
   boardActions,
+  coachSlot,
+  handoffSlot,
+  onOpenBacklog,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers;
+  coachSlot?: ReactNode;
+  handoffSlot?: ReactNode;
+  onOpenBacklog?: () => void;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -441,13 +506,18 @@ function DndBoardCanvas({
       collisionDetection={closestCorners}
       onDragEnd={handleDragEnd}
     >
-      <CanvasGrid crossedOnly={crossedOnly}>
+      <CanvasGrid
+        crossedOnly={crossedOnly}
+        coachSlot={coachSlot}
+        handoffSlot={handoffSlot}
+      >
         {ZONES.map((zone) => (
           <DndZone
             key={zone.id}
             zone={zone}
             cards={zones[zone.id]}
             boardActions={boardActions}
+            onOpenBacklog={onOpenBacklog}
           />
         ))}
       </CanvasGrid>
@@ -459,19 +529,32 @@ function BoardCanvas({
   zones,
   crossedOnly,
   boardActions,
+  coachSlot,
+  handoffSlot,
+  onOpenBacklog,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers | null;
+  coachSlot?: ReactNode;
+  handoffSlot?: ReactNode;
+  onOpenBacklog?: () => void;
 }) {
   return boardActions ? (
     <DndBoardCanvas
       zones={zones}
       crossedOnly={crossedOnly}
       boardActions={boardActions}
+      coachSlot={coachSlot}
+      handoffSlot={handoffSlot}
+      onOpenBacklog={onOpenBacklog}
     />
   ) : (
-    <PlainBoardCanvas zones={zones} crossedOnly={crossedOnly} />
+    <PlainBoardCanvas
+      zones={zones}
+      crossedOnly={crossedOnly}
+      coachSlot={coachSlot}
+    />
   );
 }
 
@@ -518,11 +601,13 @@ function MobileBoardList({
   zones,
   crossedOnly,
   boardActions,
+  coachSlot,
   onPlanToday,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers | null;
+  coachSlot?: ReactNode;
   onPlanToday?: () => void;
 }) {
   const [backlogOpen, setBacklogOpen] = useState(false);
@@ -533,6 +618,7 @@ function MobileBoardList({
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
     >
       <div className="flex flex-col gap-5 p-4">
+        {coachSlot}
         {crossedOnly ? <Text variant="dim">{CROSSED_ONLY_NOTE}</Text> : null}
         <MobileSection
           label="Today"
@@ -595,20 +681,50 @@ function BoardSurface({
   zones,
   isMobile,
   boardActions,
+  coach,
   onPlanToday,
+  onOpenBacklog,
 }: {
   zones: BoardZones;
   isMobile: boolean;
   boardActions: WhiteboardActionHandlers | null;
+  coach: BoardCoachState | null;
   onPlanToday?: () => void;
+  onOpenBacklog?: () => void;
 }) {
+  const coachSlot: ReactNode = coach ? (
+    <CoachMargin
+      layout={isMobile ? "mobile" : "desktop"}
+      observation={coach.observation}
+      ambientLine={coach.ambientLine}
+      suggestions={coach.suggestions}
+      learningCard={coach.learningCard}
+      more={coach.more}
+      busySuggestionId={coach.acceptingSuggestionId}
+      onDismiss={() => void coach.dismiss()}
+      onClearAmbient={coach.dismissAmbient}
+      onReplyInChat={(line) => void coach.replyInChat(line)}
+      onAcceptSuggestion={(suggestion) =>
+        void coach.acceptSuggestion(suggestion)
+      }
+    />
+  ) : null;
+
+  const handoffSlot =
+    !isMobile && onPlanToday ? (
+      <Button variant="gold-outline" size="sm" onClick={onPlanToday}>
+        Put today on the calendar
+      </Button>
+    ) : null;
+
   const empty = ZONES.every((zone) => zones[zone.id].length === 0);
   if (empty) {
     return (
       <div
         data-testid="whiteboard-view"
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
       >
+        {coachSlot}
         <EmptyBoard />
       </div>
     );
@@ -627,6 +743,7 @@ function BoardSurface({
           zones={zones}
           crossedOnly={crossedOnly}
           boardActions={boardActions}
+          coachSlot={coachSlot}
           onPlanToday={onPlanToday}
         />
       ) : (
@@ -634,6 +751,9 @@ function BoardSurface({
           zones={zones}
           crossedOnly={crossedOnly}
           boardActions={boardActions}
+          coachSlot={coachSlot}
+          handoffSlot={handoffSlot}
+          onOpenBacklog={onOpenBacklog}
         />
       )}
     </div>
@@ -654,13 +774,41 @@ function InteractiveBoard({
   onPlanToday?: () => void;
 }) {
   const boardActions = useWhiteboardActions(board, componentId, actions);
+  const coach = useBoardCoach({ board, componentId, actions });
+  const coachedActions = withCoachTriggers(boardActions, coach);
+  const handoff = useHandoffLauncher();
+  const [backlogOpen, setBacklogOpen] = useState(false);
+
+  // The explicit prop still wins (a host or test can supply it); otherwise the
+  // shell's route context opens the handoff with TODAY's manual order.
+  const planToday =
+    onPlanToday ??
+    (handoff && board
+      ? () =>
+          handoff.openHandoff({
+            date: board.date,
+            taskIds: coachedActions.zones.today.map((card) => card.task_id),
+          })
+      : undefined);
+
   return (
-    <BoardSurface
-      zones={boardActions.zones}
-      isMobile={isMobile}
-      boardActions={boardActions}
-      onPlanToday={onPlanToday}
-    />
+    <>
+      <BoardSurface
+        zones={coachedActions.zones}
+        isMobile={isMobile}
+        boardActions={coachedActions}
+        coach={coach}
+        onPlanToday={planToday}
+        onOpenBacklog={() => setBacklogOpen(true)}
+      />
+      <BacklogDrawer
+        open={backlogOpen}
+        onClose={() => setBacklogOpen(false)}
+        board={board}
+        componentId={componentId}
+        actions={actions}
+      />
+    </>
   );
 }
 
@@ -715,6 +863,7 @@ export function WhiteboardView({
       zones={board?.zones ?? EMPTY_ZONES}
       isMobile={isMobile}
       boardActions={null}
+      coach={null}
       onPlanToday={onPlanToday}
     />
   );

@@ -123,6 +123,19 @@ body {
   outline-offset: 2px;
 }
 
+/* Respect the OS reduced-motion setting. The board's drag/sort transitions and
+   the coach line are decorative; no information is conveyed by motion alone. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Restore pointer cursor on interactive elements — Tailwind v4 Preflight
    resets the historical default to `cursor: default`. */
 @layer base {

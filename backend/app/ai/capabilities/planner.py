@@ -39,7 +39,13 @@ from app.core.time import user_tz
 from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner.compute_day import compute_day
 from app.domains.planner.models import SessionFeedback, TimeBlock
-from app.domains.planner.schemas import CompletionOut, MissedReason, RecurrenceInput, TimeBlockOut
+from app.domains.planner.schemas import (
+    CompletionOut,
+    MissedReason,
+    RecurrenceInput,
+    TaskSummaryOut,
+    TimeBlockOut,
+)
 from app.domains.planner.service import (
     _SLOT_NOTIFICATION_KINDS,
     complete_slot,
@@ -60,6 +66,7 @@ from app.domains.planner.service import (
     update_session_feedback,
     update_slot,
 )
+from app.domains.tasks import service as tasks_service
 
 _RESOLVABLE_STATUSES = ("planned", "done", "missed")
 _RESOLVABLE_BLOCK_TYPES = ("focus", "task")
@@ -85,6 +92,14 @@ class PlanDayInput(BaseModel):
             "used to resolve which priority leads."
         ),
     )
+    task_ids: list[str] | None = Field(
+        default=None,
+        description=(
+            "Optional ordered task ids the user picked (the board's TODAY order). "
+            "Narrows the candidates to these tasks and keeps that order as the "
+            "suggested sequence; omitted means the planner chooses the tasks."
+        ),
+    )
 
 
 class PlanDayOutput(BaseModel):
@@ -107,6 +122,33 @@ def _task_titles(day_plan) -> dict[str, str]:
     return titles
 
 
+async def _select_tasks_in_order(context, day_plan, task_ids: list[str]):
+    """Narrow the day's candidates to the user's ordered board selection.
+
+    The board hands over TODAY's ids in manual order, so the order is the
+    suggested sequence rather than something the planner re-derives. Tasks
+    already attached to a planned block are not candidates; an unknown or
+    foreign id is a ``LookupError`` (a 4xx at the invoke surface), never a
+    silently dropped selection.
+    """
+    on_planned_blocks = {
+        task.id for block in day_plan.scheduled_blocks for task in (block.tasks or [])
+    }
+    selected: list[TaskSummaryOut] = []
+    seen: set[str] = set()
+    for task_id in task_ids:
+        if task_id in seen or task_id in on_planned_blocks:
+            continue
+        task = await tasks_service.get_task(context.db, context.user_id, task_id)
+        if task is None:
+            raise LookupError(f"Task not found: {task_id}")
+        seen.add(task_id)
+        selected.append(TaskSummaryOut.model_validate(task))
+    day_plan.unscheduled_tasks = selected
+    day_plan.preferred_task_order = [task.id for task in selected]
+    return day_plan
+
+
 @typed_runner(PlanDayInput)
 async def _run(context: CapabilityContext, params: PlanDayInput) -> CapabilityResult:
     if params.date is not None:
@@ -118,6 +160,8 @@ async def _run(context: CapabilityContext, params: PlanDayInput) -> CapabilityRe
         day = context.today
 
     day_plan = await compute_day(context.db, context.user_id, day)
+    if params.task_ids:
+        day_plan = await _select_tasks_in_order(context, day_plan, params.task_ids)
     # The planner's reasoning is separate from the turn, so it gets its own
     # client from the same injected seam (ADR-0010).
     planner = DayPlanner(context.llm(settings.planning_model))

@@ -18,6 +18,9 @@ Five real members are registered:
 - ``sleep_deviation_read`` (#198) — inferred nights versus the declared sleep
   window. The detector lives in the sleep domain; the declared windows are
   fetched here and injected because the timetable already reads sleep.
+- ``task_stale_read`` (#222) — an open task parked >= 14 days or moved >= 3
+  times; the board's coach observation. The detector lives in
+  ``coaching/task_stale.py`` and reads the tasks models only.
 - ``health_context_read`` (#187) — misses overlapping a recorded period or a
   short-sleep cluster, asked as one question and never applied silently; the
   detector lives in ``coaching/health_context.py``.
@@ -38,6 +41,7 @@ from app.domains.coaching.context import CoachContext
 from app.domains.coaching.health_context import health_context_observation
 from app.domains.coaching.reasons import read_missed_reason_mix
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
+from app.domains.coaching.task_stale import task_stale_read
 from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.service import may_read
 from app.domains.sleep.signals import SLEEP_DEVIATION_KIND, sleep_deviation_observation
@@ -156,6 +160,7 @@ SIGNAL_READS: tuple[SignalRead, ...] = (
     free_block_read,
     sleep_deviation_read,
     health_context_read,
+    task_stale_read,
 )
 
 __all__ = [
@@ -163,6 +168,7 @@ __all__ = [
     "SignalRead",
     "free_block_read",
     "health_context_read",
+    "task_stale_read",
     "sleep_deviation_read",
     "timetable_gap_read",
 ]

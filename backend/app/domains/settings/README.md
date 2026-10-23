@@ -44,9 +44,10 @@ Proactive producers call `service.may_initiate(db, user_id, initiation)`; it rea
 | `notifications.service.create_weekly_ready` (weekly "reflection is ready" bell item) | `REFLECTION` | 2 |
 | `notifications.service.create_next_day_plan_ready` (evening "Plan tomorrow" bell item) | `DAY_AHEAD` | 3 |
 | `suggestions.service.generate_goal_nudges` (`goal_nudge` suggestions) | `GOAL_NUDGE` | 4 |
+| `coaching/board.observe_board` ambient line + item suggestions on the whiteboard (#222) | `BOARD` | 3 |
 | Future unprompted plan-change proposals (no producer yet; #176/#182) | `PLAN_CHANGE` | 5 |
 
-Suppressed producers write nothing and return `None` / `[]`.
+Suppressed producers write nothing and return `None` / `[]`. The board's quiet observation and its grounded learning card are not gated: they render on a surface the user opened at every level, and only the ambient line, the suggestions and the learning card's `journal` consent gate them.
 
 Not gated, because they are user-configured reminders or user-initiated surfaces rather than coach agenda:
 - task reminders (`task_reminder`, `task_due`) and planner reminders (`slot_lead`, `slot_start`, `focus_checkin`, `task_checkin`);
