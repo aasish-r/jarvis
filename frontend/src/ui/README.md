@@ -38,7 +38,10 @@ See the live reference at `/design-system` (dev only).
 Colors: `bg-page`, `bg-rail`, `bg-card`, `bg-chip`, `bg-edit`, `bg-button-primary`,
 `border-default`, `border-subtle`, `border-focus`, `text-primary/secondary/muted/
 dim/disabled`, `accent-gold[-soft|-pale|-dark]`, `accent-red[-dark]`, `danger-bg`,
-`scrim`, `life-work-*`, `life-personal-*`.
+`scrim`, `life-work-*`, `life-personal-*`, `note-cream`, `note-sand`,
+`note-butter`, `note-clay`, `note-sage` (warm board-card tints; `cream`,
+`butter`, `clay` and `sage` are the four override swatches, `null` is the
+automatic zone tint, and no other colour is storable).
 
 Type: `text-micro` (9), `text-tiny` (10), `text-label` (11), `text-xs` (12),
 `text-body-sm` (13), `text-sm` (14), `text-prose` (15), `text-lg`, `text-hero`

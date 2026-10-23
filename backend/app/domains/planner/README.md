@@ -45,6 +45,20 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
   - `POST /device/slots/{id}/complete` — mark a slot done with the same completion summary as the JWT route, **without appending a Conversation message**.
   - `POST /device/slots/{id}/snooze|cancel|feedback` — the notification/chat action endpoints.
 
+## Board handoff (`planner.plan_day`)
+
+The whiteboard's **Put today on the calendar** invokes the `planner.plan_day`
+Capability (not an HTTP route) with `{date, task_ids}`. `PlanDayInput.task_ids`
+is optional and ordered: when present, it narrows the day's candidate tasks to
+those owned ids (tasks already attached to a planned block are skipped, tasks
+scheduled today are included because the caller names them), sets
+`DayPlan.unscheduled_tasks` in that order and records
+`DayPlan.preferred_task_order`, which `app/ai/day_planner.py::_build_base_prompt`
+uses as the user's suggested sequence instead of its weekday priority sort.
+Absent `task_ids` the planner behaves exactly as before. `plan_day` is a read:
+it proposes blocks and writes no slot; confirming the proposal goes through the
+ordinary per-block slot actions.
+
 ## Frontend
 
 - `frontend/src/pages/Planner.tsx` (route `/planner`), `api/planner.ts`, `types/planner.ts`, `hooks/useDayPlan.ts`, `hooks/usePlannerSlots.ts`.
