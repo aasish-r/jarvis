@@ -266,7 +266,12 @@ async def test_ambient_action_can_be_undone_by_its_action_id(client, db, sample_
     )
 
     assert undo.status_code == 200, undo.text
-    assert undo.json()["status"] == "undone"
+    body = undo.json()
+    assert body["status"] == "undone"
+    # The write and its undo are both silent: an ambient gesture leaves no
+    # assistant markers in the Conversation at any point in its lifecycle.
+    assert body["message_id"] is None
+    assert await _messages(db) == []
     await db.refresh(task)
     assert task.status == "scheduled"
     assert task.scheduled_date == DAY
