@@ -4,6 +4,7 @@ import { ViewComponentHost } from "../viewComponents";
 export function ViewPanel({
   view,
   scroll = true,
+  fill = false,
 }: {
   view: ViewReference;
   /**
@@ -12,26 +13,48 @@ export function ViewPanel({
    * and the panel sizes to its content.
    */
   scroll?: boolean;
+  /**
+   * A fill view owns the full Pane height: no generic title header, no shared
+   * padded body, and the component scrolls itself. The Panel Set gives it the
+   * available space and puts no scroll wrapper around it.
+   */
+  fill?: boolean;
 }) {
   return (
     <section
-      className="flex min-h-0 flex-col"
+      className={
+        fill ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-col"
+      }
       data-testid="view-panel"
       data-component-id={view.component_id}
+      data-fill={fill ? "true" : undefined}
     >
-      <header className="border-b border-border-subtle px-6 py-4">
-        <h2 className="font-serif text-lg text-text-primary">{view.title}</h2>
-      </header>
-      <div
-        className={
-          scroll ? "min-h-0 flex-1 overflow-y-auto px-6 py-6" : "px-6 py-6"
-        }
-      >
-        <ViewComponentHost
-          componentId={view.component_id}
-          payload={view.params}
-        />
-      </div>
+      {fill ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <ViewComponentHost
+            componentId={view.component_id}
+            payload={view.params}
+          />
+        </div>
+      ) : (
+        <>
+          <header className="border-b border-border-subtle px-6 py-4">
+            <h2 className="font-serif text-lg text-text-primary">
+              {view.title}
+            </h2>
+          </header>
+          <div
+            className={
+              scroll ? "min-h-0 flex-1 overflow-y-auto px-6 py-6" : "px-6 py-6"
+            }
+          >
+            <ViewComponentHost
+              componentId={view.component_id}
+              payload={view.params}
+            />
+          </div>
+        </>
+      )}
     </section>
   );
 }

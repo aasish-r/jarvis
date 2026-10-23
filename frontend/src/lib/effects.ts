@@ -23,6 +23,7 @@ export const EFFECT_RESOURCES = {
     queryKeys.tasks.openTasks(),
     queryKeys.tasks.insights(),
     queryKeys.tasks.board(),
+    queryKeys.tasks.whiteboard(),
     queryKeys.tasks.completedByDate(),
   ],
   goals: () => [queryKeys.goals()],

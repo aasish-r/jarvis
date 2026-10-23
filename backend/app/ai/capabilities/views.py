@@ -45,6 +45,13 @@ class ViewComponentSpec:
     description: str
     form: ViewForm
     actions: Mapping[str, ViewComponentAction] = field(default_factory=dict)
+    fill: bool = False
+    """Whether the view owns the full Pane height.
+
+    A ``fill`` view renders without the Panel Set's shared scroll wrapper and is
+    responsible for its own scrolling (the whiteboard's canvas and mobile list
+    are the first such views).
+    """
 
 
 # The bulk actions every task View Component offers, declared once. A task view
@@ -115,6 +122,15 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
             "reorder": ViewComponentAction("tasks.reorder", "Reorder"),
             **_BULK_TASK_ACTIONS,
         },
+    ),
+    ViewComponentSpec(
+        id="tasks.whiteboard",
+        title="Whiteboard",
+        description="The user's warm paper board: today, this week, someday and crossed off.",
+        form="pane",
+        fill=True,
+        # Ticket #219 is read-only; the board's actions land with #220.
+        actions={},
     ),
     ViewComponentSpec(
         id="fitness.weight_trend",
