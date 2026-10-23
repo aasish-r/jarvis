@@ -91,6 +91,12 @@ class InvokeActionResponse(BaseModel):
     status: str
     pending_action_id: str | None = None
     message_id: str | None = None
+    action_id: str | None = None
+    """The recorded ``AssistantAction`` id, returned for undo on ambient writes.
+
+    An ambient action appends no Conversation message (``message_id`` stays
+    null), so the View Component's own toast owns Undo through this id.
+    """
     views: list[dict[str, Any]] = Field(default_factory=list)
     output: dict[str, Any] | None = None
     message: str = ""
