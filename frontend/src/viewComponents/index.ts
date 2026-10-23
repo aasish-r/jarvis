@@ -134,6 +134,14 @@ function registerDefaultViewComponents(): void {
     form: "pane",
     fill: true,
     component: WhiteboardView,
+    // Every board gesture is one ambient write: the invoke returns an action id
+    // and appends no assistant message, so the board's toast owns Undo (#220).
+    actions: {
+      complete: { capability: "tasks.complete", label: "Complete" },
+      capture: { capability: "tasks.create", label: "Capture" },
+      board_update: { capability: "tasks.board_update", label: "Move card" },
+      plan_day: { capability: "planner.plan_day", label: "Plan day" },
+    },
   });
   registerViewComponent<DayPlanViewPayload>({
     id: "planner.dayPlan",

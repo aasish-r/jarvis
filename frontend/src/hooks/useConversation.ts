@@ -118,7 +118,14 @@ export function useConversation() {
       if (result.views?.length) {
         setLivePanelSet(dedupeByComponent(result.views));
       }
-      await refreshConversation();
+      // An ambient board write returns the trust action id for its toast's
+      // Undo but appends no assistant message (`message_id` stays null), so
+      // there is no Conversation change to refresh. Non-ambient writes return
+      // both and still refresh.
+      const ambient = Boolean(result.action_id) && !result.message_id;
+      if (!ambient) {
+        await refreshConversation();
+      }
       return result;
     },
     [refreshConversation],

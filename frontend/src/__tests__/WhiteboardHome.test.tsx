@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
 import { PanelSet } from "../components/PanelSet";
+import { ToastProvider } from "../ui";
 import type { BoardCard, WhiteboardRead } from "../types/whiteboard";
 
 const conversation = vi.hoisted(() => ({
@@ -134,16 +135,18 @@ const queryClient = new QueryClient({
 function renderHome() {
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/"]}>
-        <Routes>
-          <Route
-            path="/"
-            element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-          >
-            <Route index element={<div>Home</div>} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route
+              path="/"
+              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+            >
+              <Route index element={<div>Home</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -188,16 +191,22 @@ describe("whiteboard home", () => {
 
   it("puts a fill view first in a mixed Panel Set", () => {
     render(
-      <PanelSet
-        views={[
-          {
-            component_id: "tasks.list",
-            title: "Task list",
-            params: { tasks: [{ id: "9", title: "Ship ticket" }] },
-          },
-          { component_id: "tasks.whiteboard", title: "Whiteboard", params: {} },
-        ]}
-      />,
+      <ToastProvider>
+        <PanelSet
+          views={[
+            {
+              component_id: "tasks.list",
+              title: "Task list",
+              params: { tasks: [{ id: "9", title: "Ship ticket" }] },
+            },
+            {
+              component_id: "tasks.whiteboard",
+              title: "Whiteboard",
+              params: {},
+            },
+          ]}
+        />
+      </ToastProvider>,
     );
 
     const panels = screen.getAllByTestId("view-panel");

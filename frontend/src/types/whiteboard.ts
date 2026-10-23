@@ -14,6 +14,15 @@ export type NoteColor = "cream" | "butter" | "clay" | "sage";
 /** The SOMEDAY drawer's ordering: the deterministic coach order or the user's. */
 export type BoardOrderMode = "coach" | "mine";
 
+/**
+ * The zones a card can be dropped or placed into. CROSSED OFF is not a drop
+ * target — completion and restore are the only crossings (#218).
+ */
+export type BoardPlaceZone = Exclude<BoardZone, "crossed_off">;
+
+/** Every card of the board, keyed by zone. */
+export type BoardZones = Record<BoardZone, BoardCard[]>;
+
 export interface BoardCard {
   task_id: string;
   /** The user-facing task reference, e.g. `T-1043`. */
@@ -44,7 +53,7 @@ export interface WhiteboardRead {
   /** The user-local day the read was resolved for, `YYYY-MM-DD`. */
   date: string;
   order_mode: BoardOrderMode;
-  zones: Record<BoardZone, BoardCard[]>;
+  zones: BoardZones;
   counts: Record<BoardZone, number>;
   /** Present in coach mode; null/absent in mine mode. */
   coach_order?: BoardCoachOrderEntry[] | null;
