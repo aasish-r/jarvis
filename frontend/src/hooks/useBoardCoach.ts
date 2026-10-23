@@ -35,6 +35,7 @@ export interface UseBoardCoachOptions {
  */
 export interface BoardCoachState {
   observation: BoardObservation | null;
+  /** The coach's one line; the margin is now its only surface (round 2). */
   ambientLine: string | null;
   suggestions: BoardSuggestion[];
   learningCard: BoardLearningCard | null;
@@ -42,9 +43,10 @@ export interface BoardCoachState {
   /** The suggestion whose capture is in flight, if any. */
   acceptingSuggestionId: string | null;
   dismiss(): Promise<void>;
-  dismissAmbient(): void;
-  replyInChat(line: string): Promise<void>;
+  /** Accept: an ordinary tasks.create through the board's capture action. */
   acceptSuggestion(suggestion: BoardSuggestion): Promise<void>;
+  /** Discuss: a normal user-initiated chat turn about the suggestion. */
+  discussSuggestion(suggestion: BoardSuggestion): Promise<void>;
   /** Capture wired later: the board has no add-note surface yet. */
   notifyCardAdded(): void;
   notifyCrossedOff(): void;
@@ -90,13 +92,7 @@ export function useBoardCoach({
   const fired = useRef<Set<BoardCoachTrigger>>(new Set());
   const alive = useRef(true);
   const inFlight = useRef<AbortController | null>(null);
-  // The channel's identity changes whenever its ambient line does. Keep it in
-  // a ref so `observe` stays stable and the once-on-open read never re-fires.
-  const channelRef = useRef(channel);
-  useEffect(() => {
-    channelRef.current = channel;
-  }, [channel]);
-  // The margin rides the shell's ephemeral channel; without it (a static Pane
+  // The margin rides the shell's client-only seam; without it (a static Pane
   // preview or a unit-rendered board) there is no coach surface to fill.
   const enabled = channel !== null;
 
@@ -112,8 +108,7 @@ export function useBoardCoach({
   const boardDate = board?.date;
   const observe = useCallback(
     async (trigger: BoardCoachTrigger) => {
-      const currentChannel = channelRef.current;
-      if (!currentChannel) return;
+      if (!channel) return;
       const controller = new AbortController();
       inFlight.current = controller;
       try {
@@ -123,7 +118,6 @@ export function useBoardCoach({
         );
         if (!alive.current || controller.signal.aborted) return;
         setResult((previous) => merge(previous, next));
-        if (next.ambient_line) currentChannel.setAmbientLine(next.ambient_line);
       } catch {
         // A coach read is an enhancement: a failed (or aborted) observe never
         // breaks the board and never surfaces an error.
@@ -131,7 +125,7 @@ export function useBoardCoach({
         if (inFlight.current === controller) inFlight.current = null;
       }
     },
-    [boardDate],
+    [boardDate, channel],
   );
 
   const fire = useCallback(
@@ -168,19 +162,6 @@ export function useBoardCoach({
     }
   }
 
-  function dismissAmbient() {
-    setResult((previous) =>
-      previous ? { ...previous, ambient_line: null } : previous,
-    );
-    channel?.setAmbientLine(null);
-  }
-
-  async function replyInChat(line: string) {
-    if (!channel) return;
-    await channel.replyInChat(line);
-    dismissAmbient();
-  }
-
   async function acceptSuggestion(suggestion: BoardSuggestion) {
     if (!viewActions || !componentId || !actions?.capture) return;
     setAcceptingSuggestionId(suggestion.id);
@@ -211,6 +192,15 @@ export function useBoardCoach({
     }
   }
 
+  async function discussSuggestion(suggestion: BoardSuggestion) {
+    if (!channel) return;
+    // A normal user-initiated turn about the suggestion. Nothing is created
+    // and the suggestion stays available.
+    await channel.send(
+      `Let's talk about '${suggestion.title}' — ${suggestion.reason}`,
+    );
+  }
+
   return {
     observation: result?.observation ?? null,
     ambientLine: result?.ambient_line ?? null,
@@ -219,9 +209,8 @@ export function useBoardCoach({
     more: result?.more ?? false,
     acceptingSuggestionId,
     dismiss,
-    dismissAmbient,
-    replyInChat,
     acceptSuggestion,
+    discussSuggestion,
     notifyCardAdded: () => fire("card_added"),
     notifyCrossedOff: () => fire("first_cross_off"),
     notifyPulledToToday: (card) => {

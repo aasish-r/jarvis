@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type {
   BoardCard,
@@ -6,7 +7,17 @@ import type {
 } from "../types/whiteboard";
 import type { ViewComponentAction } from "../viewComponents/registry";
 import { useViewActions } from "../viewComponents/ViewActionsContext";
-import { Button, IconButton, Modal, SectionLabel, Text, useToast } from "../ui";
+import {
+  Button,
+  IconButton,
+  Input,
+  Modal,
+  SectionLabel,
+  Text,
+  useToast,
+} from "../ui";
+import { rankBoardCoach } from "../api/coaching";
+import { lifeAreaLabel } from "../lib/lifeArea";
 
 export interface BacklogDrawerProps {
   open: boolean;
@@ -77,10 +88,36 @@ function coachOrdered(
   });
 }
 
+/** The one-step move the user asked for, and the order it produces. */
+function moveWithin(
+  list: BoardCard[],
+  taskId: string,
+  direction: "earlier" | "later",
+): { params: Record<string, unknown>; next: BoardCard[] } | null {
+  const index = list.findIndex((card) => card.task_id === taskId);
+  const target = direction === "earlier" ? index - 1 : index + 1;
+  if (index === -1 || target < 0 || target >= list.length) return null;
+
+  const next = [...list];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved);
+  const remaining = list.filter((card) => card.task_id !== taskId);
+  const before = remaining[target];
+  const after = remaining[target - 1];
+  const params: Record<string, unknown> = {
+    task_id: taskId,
+    gesture: "place",
+    zone: "someday",
+  };
+  if (after) params.after_task_id = after.task_id;
+  if (before) params.before_task_id = before.task_id;
+  return { params, next };
+}
+
 /**
  * The backlog drawer over SOMEDAY (#223). Coach order is the default view with
- * a deterministic one-line reason per card; My order is the card's own
- * `board_rank`. Every reorder is a positioned `board_update` place, so the
+ * a one-line reason per card: the model ranking when it validates, otherwise
+ * the read's deterministic order. My order is the card's own `board_rank`. Every reorder is a positioned `board_update` place, so the
  * rank persists and the read's derived mode flips to `mine`. TODAY is never
  * reordered here.
  */
@@ -97,6 +134,7 @@ export function BacklogDrawer({
   const [mode, setMode] = useState<DrawerMode>(board?.order_mode ?? "coach");
   const [ordering, setOrdering] = useState<BoardCard[] | null>(null);
   const [whyOpen, setWhyOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const takenOver = useRef(false);
   // Keep the last coach ranking for the session: a drag switches the read to
@@ -111,14 +149,26 @@ export function BacklogDrawer({
     }
   }, [board]);
 
+  // The Coach view asks the coaching endpoint for the model ranking each time
+  // the drawer opens in that mode; the read's coach_order stays the fallback
+  // (and the reason source once the model answer is unavailable). The board
+  // read itself stays deterministic and LLM-free.
+  const rankQuery = useQuery({
+    queryKey: ["coaching", "board-rank", board?.date ?? ""],
+    queryFn: () => rankBoardCoach({ date: board?.date }),
+    enabled: open && mode === "coach",
+    retry: false,
+  });
+  const { refetch: refetchRank } = rankQuery;
+  const modelRanking = rankQuery.data?.ranking ?? null;
+  const rankSource = rankQuery.data?.source ?? null;
+  const rankLoading = rankQuery.isFetching && !modelRanking;
+
   if (!open) return null;
 
-  const ranking = board?.coach_order ?? lastCoachRanking;
+  const ranking = modelRanking ?? board?.coach_order ?? lastCoachRanking;
   const reasons = new Map(
-    (board?.coach_order ?? ranking ?? []).map((entry) => [
-      entry.task_id,
-      entry.reason,
-    ]),
+    (ranking ?? []).map((entry) => [entry.task_id, entry.reason]),
   );
   const displayed =
     ordering ??
@@ -131,7 +181,22 @@ export function BacklogDrawer({
     ? (reasons.get(coachPick.task_id) ?? "The coach would start here")
     : "";
 
-  const parkedDays = [...reasons.values()]
+  // Search filters the visible drawer by title, reference or life area; the
+  // count stays honest ("N of M parked") and reordering pauses while filtering.
+  const needle = query.trim().toLowerCase();
+  const searching = needle.length > 0;
+  const visible = searching
+    ? displayed.filter((card) =>
+        [card.title, card.reference, lifeAreaLabel(card.life_area)].some(
+          (value) => value.toLowerCase().includes(needle),
+        ),
+      )
+    : displayed;
+
+  const visibleReasons = visible
+    .map((card) => reasons.get(card.task_id))
+    .filter((reason): reason is string => Boolean(reason));
+  const parkedDays = visibleReasons
     .map((reason) => /^Parked (\d+) days$/.exec(reason))
     .filter((match): match is RegExpExecArray => match !== null)
     .map((match) => Number(match[1]));
@@ -148,49 +213,123 @@ export function BacklogDrawer({
     }
   }
 
-  async function reorder(taskId: string, direction: "earlier" | "later") {
-    if (!viewActions || !componentId || !actions?.board_update) return;
-    const index = displayed.findIndex((card) => card.task_id === taskId);
-    const target = direction === "earlier" ? index - 1 : index + 1;
-    if (index === -1 || target < 0 || target >= displayed.length) return;
-
-    const next = [...displayed];
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved);
-    const remaining = displayed.filter((card) => card.task_id !== taskId);
-    const before = remaining[target];
-    const after = remaining[target - 1];
-    const params: Record<string, unknown> = {
-      task_id: taskId,
-      gesture: "place",
-      zone: "someday",
-    };
-    if (after) params.after_task_id = after.task_id;
-    if (before) params.before_task_id = before.task_id;
-
-    const previous = ordering;
-    setOrdering(next);
-    setMode("mine");
-    setBusy(true);
-    try {
+  /**
+   * Persist an explicit order into `board_rank` with positioned SOMEDAY
+   * places. Silent: callers own the toast, so an internal copy never adds a
+   * second one. Returns the trust action ids for Undo.
+   */
+  async function copyOrder(ordered: BoardCard[]): Promise<string[]> {
+    if (!viewActions || !componentId) return [];
+    const actionIds: string[] = [];
+    for (const [index, card] of ordered.entries()) {
+      const params: Record<string, unknown> = {
+        task_id: card.task_id,
+        gesture: "place",
+        zone: "someday",
+      };
+      // Build the order as a chain with a single neighbour per write: the
+      // first card goes directly above the second, then each following card
+      // goes directly after the card before it. A single neighbour is always
+      // valid no matter how the server currently orders the null ranks, while
+      // an after+before pair could be inverted relative to the server's
+      // created_at tie-break.
+      if (index === 0) {
+        if (ordered[1]) params.before_task_id = ordered[1].task_id;
+      } else {
+        params.after_task_id = ordered[index - 1].task_id;
+      }
       const result = await viewActions.invokeAction(
         componentId,
         "board_update",
         params,
       );
-      if (!takenOver.current) {
-        takenOver.current = true;
+      if (result.action_id) actionIds.push(result.action_id);
+    }
+    return actionIds;
+  }
+
+  async function reorder(taskId: string, direction: "earlier" | "later") {
+    if (!viewActions || !componentId || !actions?.board_update) return;
+    const move = moveWithin(displayed, taskId, direction);
+    if (!move) return;
+    const previous = ordering;
+
+    // In Coach order the persisted board_rank order can differ from the
+    // displayed model order — and with null ranks the server resolves the
+    // order by created_at, which the client cannot know. A positioned move is
+    // validated against the persisted rank order, so always persist the
+    // displayed order first, then apply the requested move on that consistent
+    // order. My order never needs this.
+    const needsCopy = mode === "coach" && !ordering;
+
+    setBusy(true);
+    if (!needsCopy) {
+      setOrdering(move.next);
+      setMode("mine");
+      try {
+        const result = await viewActions.invokeAction(
+          componentId,
+          "board_update",
+          move.params,
+        );
+        if (!takenOver.current) {
+          takenOver.current = true;
+          toast({
+            message: "Switched to your order — I'll follow it.",
+            actionLabel: result.action_id ? "Undo" : undefined,
+            onAction: result.action_id
+              ? () => void undoOne(result.action_id!)
+              : undefined,
+          });
+        } else {
+          toast({ message: "Reordered." });
+        }
+        void refetchRank();
+      } catch {
+        setOrdering(previous);
         toast({
-          message: "Switched to your order — I'll follow it.",
-          actionLabel: result.action_id ? "Undo" : undefined,
-          onAction: result.action_id
-            ? () => void undoOne(result.action_id!)
-            : undefined,
+          message: "That reorder didn't stick.",
+          tone: "danger",
         });
-      } else {
-        toast({ message: "Reordered." });
+      } finally {
+        setBusy(false);
       }
+      return;
+    }
+
+    const copyTarget = displayed;
+    const copyIds: string[] = [];
+    setOrdering(copyTarget);
+    try {
+      copyIds.push(...(await copyOrder(copyTarget)));
+      const moveResult = await viewActions.invokeAction(
+        componentId,
+        "board_update",
+        move.params,
+      );
+      const actionIds = [...copyIds];
+      if (moveResult.action_id) actionIds.push(moveResult.action_id);
+      setOrdering(move.next);
+      setMode("mine");
+      takenOver.current = true;
+      // The internal copy stays silent; this is the one toast for the gesture.
+      toast({
+        message: "Switched to your order — I'll follow it.",
+        actionLabel: actionIds.length > 0 ? "Undo" : undefined,
+        onAction:
+          actionIds.length > 0 ? () => void undoAll(actionIds) : undefined,
+      });
+      void refetchRank();
     } catch {
+      // Roll the partial copy back so the optimistic order never disagrees
+      // with the persisted rank order; then show the existing quiet error.
+      for (const actionId of [...copyIds].reverse()) {
+        try {
+          await viewActions.undoAction(actionId);
+        } catch {
+          // Best effort: the next board read is authoritative.
+        }
+      }
       setOrdering(previous);
       toast({
         message: "That reorder didn't stick.",
@@ -206,35 +345,12 @@ export function BacklogDrawer({
       return;
     }
     const ordered = coachOrdered(cards, ranking, board?.date);
-    const current = rankOrder(cards);
-    const actionIds: string[] = [];
     const previous = ordering;
     setBusy(true);
     setOrdering(ordered);
     setMode("mine");
     try {
-      let previousId: string | undefined;
-      for (const [index, card] of ordered.entries()) {
-        const params: Record<string, unknown> = {
-          task_id: card.task_id,
-          gesture: "place",
-          zone: "someday",
-        };
-        if (previousId) {
-          params.after_task_id = previousId;
-        } else if (current[0] && current[0].task_id !== card.task_id) {
-          // Anchor the first copy above the current top so its rank is written.
-          params.before_task_id = current[0].task_id;
-        }
-        const result = await viewActions.invokeAction(
-          componentId,
-          "board_update",
-          params,
-        );
-        if (result.action_id) actionIds.push(result.action_id);
-        previousId = card.task_id;
-        if (index === ordered.length - 1) break;
-      }
+      const actionIds = await copyOrder(ordered);
       takenOver.current = true;
       toast({
         message: "Coach order is your order now.",
@@ -242,6 +358,7 @@ export function BacklogDrawer({
         onAction:
           actionIds.length > 0 ? () => void undoAll(actionIds) : undefined,
       });
+      void refetchRank();
     } catch {
       setOrdering(previous);
       toast({
@@ -309,15 +426,22 @@ export function BacklogDrawer({
           </Button>
         </div>
 
+        <Input
+          aria-label="Search backlog"
+          placeholder="Search title, reference or life area"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Text variant="micro" data-testid="backlog-counts">
-            {cards.length} parked
+            {visible.length} of {cards.length} parked
             {olderThanTwoWeeks > 0
               ? ` · ${olderThanTwoWeeks} older than two weeks`
               : ""}
             {oldest !== null ? ` · oldest ${oldest} days` : ""}
           </Text>
-          {ranking ? (
+          {ranking && ranking.length > 0 ? (
             <Button
               variant="ghost"
               size="sm"
@@ -329,20 +453,37 @@ export function BacklogDrawer({
           ) : null}
         </div>
 
-        {whyOpen ? (
-          <Text variant="dim" data-testid="backlog-why">
-            Coach order is deterministic: due within seven days first, then
-            parked days, then moves, then quick wins, then the oldest stable
-            tie-break. My order is your own position; using coach order copies
-            it once and it is yours from then on.
+        {mode === "coach" && rankLoading ? (
+          <Text variant="dim" data-testid="backlog-rank-loading">
+            Ranking your backlog…
+          </Text>
+        ) : null}
+        {mode === "coach" && rankSource === "fallback" ? (
+          <Text variant="micro" data-testid="backlog-rank-fallback">
+            The coach couldn&apos;t rank from your board just now, so this is
+            the plain fallback order.
           </Text>
         ) : null}
 
-        {displayed.length === 0 ? (
+        {whyOpen ? (
+          <Text variant="dim" data-testid="backlog-why">
+            The coach ranks your parked cards from your own board: their due
+            dates, how long they have waited, how often you have moved them and
+            how long they take. It only points — nothing is created or moved. My
+            order is your own position; using coach order copies the suggestion
+            once and it is yours from then on.
+          </Text>
+        ) : null}
+
+        {cards.length === 0 ? (
           <Text variant="dim">Nothing parked. The drawer is empty.</Text>
+        ) : visible.length === 0 ? (
+          <Text variant="dim" data-testid="backlog-empty">
+            No parked cards match “{query.trim()}”.
+          </Text>
         ) : (
           <ul className="flex flex-col gap-2">
-            {displayed.map((card, index) => {
+            {visible.map((card) => {
               const reason = reasons.get(card.task_id);
               return (
                 <li
@@ -370,22 +511,30 @@ export function BacklogDrawer({
                       </span>
                     ) : null}
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <IconButton
-                      label={`Move ${card.title} earlier`}
-                      disabled={busy || index === 0}
-                      onClick={() => void reorder(card.task_id, "earlier")}
-                    >
-                      ↑
-                    </IconButton>
-                    <IconButton
-                      label={`Move ${card.title} later`}
-                      disabled={busy || index === displayed.length - 1}
-                      onClick={() => void reorder(card.task_id, "later")}
-                    >
-                      ↓
-                    </IconButton>
-                  </div>
+                  {!searching ? (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <IconButton
+                        label={`Move ${card.title} earlier`}
+                        disabled={
+                          busy || displayed[0]?.task_id === card.task_id
+                        }
+                        onClick={() => void reorder(card.task_id, "earlier")}
+                      >
+                        ↑
+                      </IconButton>
+                      <IconButton
+                        label={`Move ${card.title} later`}
+                        disabled={
+                          busy ||
+                          displayed[displayed.length - 1]?.task_id ===
+                            card.task_id
+                        }
+                        onClick={() => void reorder(card.task_id, "later")}
+                      >
+                        ↓
+                      </IconButton>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

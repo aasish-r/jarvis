@@ -4,12 +4,13 @@ import type {
   BoardObservation,
   BoardSuggestion,
 } from "../api/coaching";
-import { Button, SectionLabel, Text } from "../ui";
+import { Button, SectionLabel, Text, cn } from "../ui";
 
 export interface CoachMarginProps {
   /** `mobile` renders a slim strip with the rest behind a disclosure. */
   layout?: "desktop" | "mobile";
   observation: BoardObservation | null;
+  /** The coach's one line. The margin is its only surface (round 2). */
   ambientLine: string | null;
   suggestions: BoardSuggestion[];
   learningCard: BoardLearningCard | null;
@@ -17,11 +18,23 @@ export interface CoachMarginProps {
   /** The suggestion whose capture is in flight, if any. */
   busySuggestionId?: string | null;
   onDismiss(): void;
-  onClearAmbient(): void;
-  onReplyInChat(line: string): void;
   onAcceptSuggestion(suggestion: BoardSuggestion): void;
+  onDiscussSuggestion(suggestion: BoardSuggestion): void;
   /** Opens the learning's evidence; wired when the Learnings surface lands. */
   onOpenLearning?(card: BoardLearningCard): void;
+}
+
+/** A paper "tape" strip: the mockup's mark for a found/generated note. */
+function Tape({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "absolute -top-1.5 h-2 w-9 -rotate-2 rounded-sm border border-accent-gold/30 bg-accent-gold-pale",
+        className,
+      )}
+    />
+  );
 }
 
 function ObservationNote({
@@ -39,14 +52,13 @@ function ObservationNote({
   return (
     <div
       data-testid="coach-observation"
-      role="status"
-      aria-live="polite"
-      className="flex flex-col gap-1 rounded-md border border-border-subtle bg-bg-card p-2"
+      className="relative flex flex-col gap-1.5 rounded-sm border border-border-default bg-note-cream p-3 shadow-sm"
     >
+      <Tape className="left-4" />
       <Text as="p" variant="body-strong">
         {observation.statement}
       </Text>
-      <Text as="p" variant="body">
+      <Text as="p" variant="quote">
         {observation.question}
       </Text>
       <Text variant="micro" data-testid="coach-observation-meta">
@@ -78,31 +90,17 @@ function ObservationNote({
   );
 }
 
-function AmbientNote({
-  line,
-  onReplyInChat,
-  onClearAmbient,
-}: {
-  line: string;
-  onReplyInChat(line: string): void;
-  onClearAmbient(): void;
-}) {
+/** The coach line lives only here; a line can simply be ignored (round 2). */
+function AmbientNote({ line }: { line: string }) {
   return (
     <div
       data-testid="coach-ambient"
-      role="status"
-      aria-live="polite"
-      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-dashed border-accent-gold-soft bg-accent-gold-pale/40 p-2"
+      className="relative rounded-sm border border-dashed border-accent-gold-soft bg-accent-gold-pale/40 p-3 shadow-sm"
     >
-      <Text variant="quote" className="min-w-0 flex-1">
+      <Tape className="right-5 rotate-2" />
+      <Text as="p" variant="quote">
         {line}
       </Text>
-      <Button variant="text" size="sm" onClick={() => onReplyInChat(line)}>
-        Reply in chat
-      </Button>
-      <Button variant="text" size="sm" onClick={onClearAmbient}>
-        Dismiss coach line
-      </Button>
     </div>
   );
 }
@@ -111,33 +109,43 @@ function SuggestionList({
   suggestions,
   busySuggestionId,
   onAcceptSuggestion,
+  onDiscussSuggestion,
 }: {
   suggestions: BoardSuggestion[];
   busySuggestionId?: string | null;
   onAcceptSuggestion(suggestion: BoardSuggestion): void;
+  onDiscussSuggestion(suggestion: BoardSuggestion): void;
 }) {
   return (
-    <div className="flex flex-col gap-1">
-      <SectionLabel>Possible cards</SectionLabel>
+    <div className="flex flex-col gap-2" data-testid="coach-suggestions">
+      <SectionLabel>Coach suggestions</SectionLabel>
       {suggestions.slice(0, 2).map((suggestion) => (
         <div
           key={suggestion.id}
           data-testid="coach-suggestion"
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border-subtle bg-bg-card px-2 py-1.5"
+          className="flex flex-col gap-1.5 rounded-sm border border-border-subtle bg-bg-card p-2.5 shadow-sm"
         >
           <Text variant="body-strong">{suggestion.title}</Text>
-          <Text variant="dim" className="min-w-0 flex-1">
-            {suggestion.reason}
-          </Text>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Accept ${suggestion.title}`}
-            disabled={busySuggestionId === suggestion.id}
-            onClick={() => onAcceptSuggestion(suggestion)}
-          >
-            Accept
-          </Button>
+          <Text variant="dim">{suggestion.reason}</Text>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Accept ${suggestion.title}`}
+              disabled={busySuggestionId === suggestion.id}
+              onClick={() => onAcceptSuggestion(suggestion)}
+            >
+              Accept
+            </Button>
+            <Button
+              variant="text"
+              size="sm"
+              aria-label={`Discuss ${suggestion.title}`}
+              onClick={() => onDiscussSuggestion(suggestion)}
+            >
+              Discuss
+            </Button>
+          </div>
         </div>
       ))}
     </div>
@@ -154,19 +162,16 @@ function LearningNote({
   return (
     <div
       data-testid="coach-learning"
-      className="relative flex flex-col gap-0.5 rounded-md border border-border-default bg-note-cream p-2"
+      className="relative flex flex-col gap-1 rounded-sm border border-border-default bg-note-cream p-3 shadow-sm"
     >
       {/* A paper "tape" marks this as a found learning, not a quote slot. */}
-      <span
-        aria-hidden="true"
-        className="absolute -top-1 left-4 h-1 w-8 rounded-sm bg-accent-gold-soft"
-      />
+      <Tape className="left-5 -rotate-2" />
       <SectionLabel>Learning</SectionLabel>
       <Text variant="body-strong">{card.title}</Text>
       <Text as="p" variant="body" className="line-clamp-2">
         {card.lesson}
       </Text>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Text variant="micro">
           {card.evidence_count} reflections · {card.source_date}
         </Text>
@@ -186,13 +191,13 @@ function LearningNote({
 }
 
 /**
- * The coach's quiet margin: at most one grounded observation, one ephemeral
- * line, two proposal cards and one taped learning. Everything here is server
- * copy over the user's own data; the margin never measures or scolds.
+ * The coach's quiet margin: at most one grounded observation, one coach line,
+ * two suggestions (Accept / Discuss) and one taped learning. Everything here is
+ * server copy over the user's own data; the margin never measures or scolds.
  *
- * On the phone this is a slim strip (observation + ambient line); the
- * suggestions and learning sit behind "More from coach" so TODAY stays the
- * first thing under the nav.
+ * Desktop renders it as the board's right-hand column (mockup D's margin): a
+ * header line and compact tape/sticky cards, so the board stays primary. The
+ * phone keeps the slim strip with a "More from coach" disclosure.
  */
 export function CoachMargin({
   layout = "desktop",
@@ -203,9 +208,8 @@ export function CoachMargin({
   more,
   busySuggestionId,
   onDismiss,
-  onClearAmbient,
-  onReplyInChat,
   onAcceptSuggestion,
+  onDiscussSuggestion,
   onOpenLearning,
 }: CoachMarginProps) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -221,10 +225,24 @@ export function CoachMargin({
       data-testid="coach-margin"
       data-layout={layout}
       aria-label="Coach"
-      className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-page p-2"
+      className={cn(
+        "flex flex-col gap-3",
+        mobile && "rounded-md border border-border-subtle bg-bg-page p-2",
+      )}
     >
       <div className="flex items-center justify-between gap-2">
-        <SectionLabel>Coach</SectionLabel>
+        <div className="flex items-baseline gap-2">
+          <SectionLabel>Coach</SectionLabel>
+          {!mobile ? (
+            <span className="flex items-center gap-1 text-micro italic text-text-dim">
+              <span
+                aria-hidden="true"
+                className="h-1 w-1 rounded-pill bg-accent-gold-soft"
+              />
+              reading the board
+            </span>
+          ) : null}
+        </div>
         {hasMore && mobile ? (
           <Button
             variant="text"
@@ -244,18 +262,13 @@ export function CoachMargin({
           showWhy={!mobile}
         />
       ) : null}
-      {ambientLine ? (
-        <AmbientNote
-          line={ambientLine}
-          onReplyInChat={onReplyInChat}
-          onClearAmbient={onClearAmbient}
-        />
-      ) : null}
+      {ambientLine ? <AmbientNote line={ambientLine} /> : null}
       {showMore && suggestions.length > 0 ? (
         <SuggestionList
           suggestions={suggestions}
           busySuggestionId={busySuggestionId}
           onAcceptSuggestion={onAcceptSuggestion}
+          onDiscussSuggestion={onDiscussSuggestion}
         />
       ) : null}
       {showMore && learningCard ? (

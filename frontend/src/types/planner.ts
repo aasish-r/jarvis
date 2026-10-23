@@ -295,6 +295,18 @@ export interface AiPlanResponse {
   };
 }
 
+/** The AI day-plan request. The board handoff adds its ordered task ids. */
+export interface AiPlanRequest {
+  date: string;
+  planning_answer?: string;
+  /**
+   * Ordered task ids from the board's TODAY selection. When set, the planner
+   * narrows its candidates to these tasks and treats the order as the
+   * suggested sequence; absent means the planner chooses as before.
+   */
+  task_ids?: string[];
+}
+
 export interface AiPlanFeedback {
   action: "accept" | "reject" | "modify";
   block_index: number;

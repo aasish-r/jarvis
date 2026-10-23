@@ -10,8 +10,6 @@ import {
   Textarea,
 } from "../ui";
 import { useConversationSpine } from "./useConversationSpine";
-import { CoachBubble } from "./CoachBubble";
-import { useBoardCoachChannel } from "./BoardCoachContext";
 
 export function AssistantConversation() {
   const {
@@ -30,19 +28,10 @@ export function AssistantConversation() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  // The board coach's ambient line. It is client-only and ephemeral: it lives
-  // in the provider's memory, never in `conversation.messages`.
-  const coachChannel = useBoardCoachChannel();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [
-    conversation,
-    pendingUser,
-    streamingText,
-    thinking,
-    coachChannel.ambientLine,
-  ]);
+  }, [conversation, pendingUser, streamingText, thinking]);
 
   /**
    * Clearing ends the current line of thought, so the Side Panel returns to
@@ -111,16 +100,6 @@ export function AssistantConversation() {
             {error}
           </Text>
         )}
-
-        {coachChannel.ambientLine ? (
-          <CoachBubble
-            line={coachChannel.ambientLine}
-            onReply={() =>
-              void coachChannel.replyInChat(coachChannel.ambientLine ?? "")
-            }
-            onDismiss={() => coachChannel.setAmbientLine(null)}
-          />
-        ) : null}
 
         <div ref={bottomRef} />
       </div>
