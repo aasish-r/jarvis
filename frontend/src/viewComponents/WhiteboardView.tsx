@@ -1,10 +1,41 @@
-import { useEffect, useState } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  closestCorners,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  useEffect,
+  useState,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from "react";
 import { useWhiteboard } from "../hooks/useWhiteboard";
-import type { BoardCard, BoardZone } from "../types/whiteboard";
+import {
+  useWhiteboardActions,
+  type BoardNeighbours,
+  type WhiteboardActionHandlers,
+} from "../hooks/useWhiteboardActions";
+import type {
+  BoardCard,
+  BoardPlaceZone,
+  BoardZone,
+  BoardZones,
+  WhiteboardRead,
+} from "../types/whiteboard";
 import type { WhiteboardViewPayload } from "../types/whiteboard";
-import { Button, LoadingText, SectionLabel, Text } from "../ui";
-import type { ViewComponentProps } from "./registry";
-import { WhiteboardCard } from "./WhiteboardCard";
+import { Button, LoadingText, SectionLabel, Text, cn } from "../ui";
+import type { ViewComponentAction, ViewComponentProps } from "./registry";
+import { WhiteboardCard, type WhiteboardCardHandlers } from "./WhiteboardCard";
 
 export type { WhiteboardViewPayload } from "../types/whiteboard";
 
@@ -21,22 +52,18 @@ const ZONES: { id: BoardZone; label: string }[] = [
   { id: "crossed_off", label: "Crossed off" },
 ];
 
-const EMPTY_ZONES: Record<BoardZone, BoardCard[]> = {
+const EMPTY_ZONES: BoardZones = {
   today: [],
   this_week: [],
   someday: [],
   crossed_off: [],
 };
 
-const EMPTY_COUNTS: Record<BoardZone, number> = {
-  today: 0,
-  this_week: 0,
-  someday: 0,
-  crossed_off: 0,
-};
-
 const CROSSED_ONLY_NOTE =
   "Everything else is clear. Here's what you crossed off.";
+
+/** Droppable zone ids are namespaced so a drop can never be mistaken for a card. */
+const ZONE_DROP_PREFIX = "board-zone-";
 
 function useIsMobileLayout(): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -62,6 +89,74 @@ function useIsMobileLayout(): boolean {
   return isMobile;
 }
 
+/** Move one place up within a manual zone; neighbours describe the new slot. */
+function earlierNeighbours(
+  cards: BoardCard[],
+  taskId: string,
+): BoardNeighbours {
+  const index = cards.findIndex((card) => card.task_id === taskId);
+  const remaining = cards.filter((card) => card.task_id !== taskId);
+  const target = index - 1;
+  return {
+    beforeTaskId: remaining[target]?.task_id,
+    afterTaskId: remaining[target - 1]?.task_id,
+  };
+}
+
+/** Move one place down within a manual zone; neighbours describe the new slot. */
+function laterNeighbours(cards: BoardCard[], taskId: string): BoardNeighbours {
+  const index = cards.findIndex((card) => card.task_id === taskId);
+  const remaining = cards.filter((card) => card.task_id !== taskId);
+  const target = index + 1;
+  return {
+    beforeTaskId: remaining[target]?.task_id,
+    afterTaskId: remaining[target - 1]?.task_id,
+  };
+}
+
+/**
+ * The controls for one card. Every gesture has a button/menu equivalent here;
+ * the drag surface only supplies the extra pointer affordance.
+ */
+function handlersFor(
+  card: BoardCard,
+  zoneCards: BoardCard[],
+  boardActions: WhiteboardActionHandlers,
+): WhiteboardCardHandlers {
+  const index = zoneCards.findIndex((item) => item.task_id === card.task_id);
+  const isToday = card.zone === "today";
+  const crossedOff = card.zone === "crossed_off";
+  return {
+    busy: boardActions.busyTaskId === card.task_id,
+    canMoveEarlier: isToday && index > 0,
+    canMoveLater: isToday && index >= 0 && index < zoneCards.length - 1,
+    onComplete: crossedOff ? undefined : () => boardActions.complete(card),
+    onRestore: crossedOff ? () => boardActions.restore(card) : undefined,
+    onMoveEarlier: isToday
+      ? () =>
+          boardActions.place(
+            card,
+            "today",
+            earlierNeighbours(zoneCards, card.task_id),
+          )
+      : undefined,
+    onMoveLater: isToday
+      ? () =>
+          boardActions.place(
+            card,
+            "today",
+            laterNeighbours(zoneCards, card.task_id),
+          )
+      : undefined,
+    onMoveTo: crossedOff
+      ? undefined
+      : (zone: BoardPlaceZone) => boardActions.place(card, zone),
+    onColor: crossedOff
+      ? undefined
+      : (color) => boardActions.color(card, color),
+  };
+}
+
 function GhostCard() {
   return (
     <div
@@ -85,26 +180,46 @@ function EmptyBoard() {
   );
 }
 
-function ZoneCards({ cards }: { cards: BoardCard[] }) {
-  if (cards.length === 0) {
-    return <Text variant="dim">Nothing here.</Text>;
-  }
+function ZoneFrame({
+  zone,
+  count,
+  dropRef,
+  isOver,
+  children,
+}: {
+  zone: { id: BoardZone; label: string };
+  count: number;
+  dropRef?: (node: HTMLElement | null) => void;
+  isOver?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-col gap-2">
-      {cards.map((card) => (
-        <WhiteboardCard key={card.task_id} card={card} />
-      ))}
-    </div>
+    <section
+      ref={dropRef}
+      aria-label={zone.label}
+      data-zone={zone.id}
+      className={cn(
+        "flex min-h-0 flex-col gap-2 rounded-lg transition-colors",
+        isOver && "bg-accent-gold-pale/30",
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <SectionLabel>{zone.label}</SectionLabel>
+        {zone.id === "crossed_off" && count > 0 ? (
+          <Text variant="micro">{count} crossed off</Text>
+        ) : null}
+      </div>
+      {children}
+    </section>
   );
 }
 
-/** Desktop: four labelled zones laid out with grid, no pixel positions. */
-function BoardCanvas({
-  zones,
+function CanvasGrid({
   crossedOnly,
+  children,
 }: {
-  zones: Record<BoardZone, BoardCard[]>;
   crossedOnly: boolean;
+  children: ReactNode;
 }) {
   return (
     <div
@@ -116,52 +231,299 @@ function BoardCanvas({
           {CROSSED_ONLY_NOTE}
         </Text>
       ) : null}
-      {ZONES.map((zone) => (
-        <section
-          key={zone.id}
-          aria-label={zone.label}
-          className="flex min-h-0 flex-col gap-2"
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <SectionLabel>{zone.label}</SectionLabel>
-            {zone.id === "crossed_off" && zones.crossed_off.length > 0 ? (
-              <Text variant="micro">
-                {zones.crossed_off.length} crossed off
-              </Text>
-            ) : null}
-          </div>
-          <ZoneCards cards={zones[zone.id]} />
-        </section>
-      ))}
+      {children}
     </div>
+  );
+}
+
+/** Desktop read-only canvas (no trust spine, e.g. a static preview). */
+function PlainZone({
+  zone,
+  cards,
+}: {
+  zone: { id: BoardZone; label: string };
+  cards: BoardCard[];
+}) {
+  return (
+    <ZoneFrame zone={zone} count={cards.length}>
+      {cards.length === 0 ? (
+        <Text variant="dim">Nothing here.</Text>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {cards.map((card) => (
+            <WhiteboardCard key={card.task_id} card={card} />
+          ))}
+        </div>
+      )}
+    </ZoneFrame>
+  );
+}
+
+function PlainBoardCanvas({
+  zones,
+  crossedOnly,
+}: {
+  zones: BoardZones;
+  crossedOnly: boolean;
+}) {
+  return (
+    <CanvasGrid crossedOnly={crossedOnly}>
+      {ZONES.map((zone) => (
+        <PlainZone key={zone.id} zone={zone} cards={zones[zone.id]} />
+      ))}
+    </CanvasGrid>
+  );
+}
+
+function SortableBoardCard({
+  card,
+  zoneCards,
+  boardActions,
+}: {
+  card: BoardCard;
+  zoneCards: BoardCard[];
+  boardActions: WhiteboardActionHandlers;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: card.task_id, data: { zone: card.zone } });
+  const style = transform
+    ? { transform: CSS.Translate.toString(transform), transition }
+    : { transition };
+  const dragHandleProps = {
+    ...(listeners as unknown as ButtonHTMLAttributes<HTMLButtonElement>),
+    ...attributes,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={cn(isDragging && "opacity-50")}
+    >
+      <WhiteboardCard
+        card={card}
+        handlers={handlersFor(card, zoneCards, boardActions)}
+        dragHandleProps={dragHandleProps}
+      />
+    </div>
+  );
+}
+
+function DndZone({
+  zone,
+  cards,
+  boardActions,
+}: {
+  zone: { id: BoardZone; label: string };
+  cards: BoardCard[];
+  boardActions: WhiteboardActionHandlers;
+}) {
+  const crossedOff = zone.id === "crossed_off";
+  // CROSSED OFF is not a drop target (#218); completion owns that crossing.
+  const { setNodeRef, isOver } = useDroppable({
+    id: `${ZONE_DROP_PREFIX}${zone.id}`,
+    data: { zone: zone.id },
+    disabled: crossedOff,
+  });
+
+  return (
+    <ZoneFrame
+      zone={zone}
+      count={cards.length}
+      dropRef={setNodeRef}
+      isOver={isOver && !crossedOff}
+    >
+      {cards.length === 0 ? (
+        <Text variant="dim">Nothing here.</Text>
+      ) : crossedOff ? (
+        <div className="flex flex-col gap-2">
+          {cards.map((card) => (
+            <WhiteboardCard
+              key={card.task_id}
+              card={card}
+              handlers={handlersFor(card, cards, boardActions)}
+            />
+          ))}
+        </div>
+      ) : (
+        <SortableContext
+          items={cards.map((card) => card.task_id)}
+          strategy={verticalListSortingStrategy}
+        >
+          <div className="flex flex-col gap-2">
+            {cards.map((card) => (
+              <SortableBoardCard
+                key={card.task_id}
+                card={card}
+                zoneCards={cards}
+                boardActions={boardActions}
+              />
+            ))}
+          </div>
+        </SortableContext>
+      )}
+    </ZoneFrame>
+  );
+}
+
+function DndBoardCanvas({
+  zones,
+  crossedOnly,
+  boardActions,
+}: {
+  zones: BoardZones;
+  crossedOnly: boolean;
+  boardActions: WhiteboardActionHandlers;
+}) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  );
+
+  const cardById = new Map<string, BoardCard>();
+  for (const cards of Object.values(zones)) {
+    for (const card of cards) cardById.set(card.task_id, card);
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over) return;
+    const taskId = String(active.id);
+    const card = cardById.get(taskId);
+    if (!card || card.zone === "crossed_off") return;
+
+    const overId = String(over.id);
+    let targetZone: BoardPlaceZone;
+    let overTaskId: string | null = null;
+    if (overId.startsWith(ZONE_DROP_PREFIX)) {
+      const zone = overId.slice(ZONE_DROP_PREFIX.length) as BoardZone;
+      if (zone === "crossed_off") return;
+      targetZone = zone;
+    } else {
+      const overCard = cardById.get(overId);
+      if (!overCard || overCard.zone === "crossed_off") return;
+      if (overCard.task_id === taskId) return;
+      targetZone = overCard.zone;
+      overTaskId = overCard.task_id;
+    }
+
+    // Only TODAY is manually ordered; the other zones keep their read order.
+    if (targetZone === card.zone && card.zone !== "today") return;
+
+    const remaining = zones[targetZone].filter(
+      (item) => item.task_id !== taskId,
+    );
+    let index = remaining.length;
+    if (overTaskId) {
+      const overIndex = remaining.findIndex(
+        (item) => item.task_id === overTaskId,
+      );
+      if (overIndex !== -1) index = overIndex;
+    }
+    const neighbours: BoardNeighbours | undefined =
+      targetZone === "someday"
+        ? undefined
+        : {
+            beforeTaskId: remaining[index]?.task_id,
+            afterTaskId: remaining[index - 1]?.task_id,
+          };
+    boardActions.place(card, targetZone, neighbours);
+  }
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCorners}
+      onDragEnd={handleDragEnd}
+    >
+      <CanvasGrid crossedOnly={crossedOnly}>
+        {ZONES.map((zone) => (
+          <DndZone
+            key={zone.id}
+            zone={zone}
+            cards={zones[zone.id]}
+            boardActions={boardActions}
+          />
+        ))}
+      </CanvasGrid>
+    </DndContext>
+  );
+}
+
+function BoardCanvas({
+  zones,
+  crossedOnly,
+  boardActions,
+}: {
+  zones: BoardZones;
+  crossedOnly: boolean;
+  boardActions: WhiteboardActionHandlers | null;
+}) {
+  return boardActions ? (
+    <DndBoardCanvas
+      zones={zones}
+      crossedOnly={crossedOnly}
+      boardActions={boardActions}
+    />
+  ) : (
+    <PlainBoardCanvas zones={zones} crossedOnly={crossedOnly} />
   );
 }
 
 function MobileSection({
   label,
   cards,
+  boardActions,
 }: {
   label: string;
   cards: BoardCard[];
+  boardActions: WhiteboardActionHandlers | null;
 }) {
   return (
     <section aria-label={label} className="flex flex-col gap-2">
       <SectionLabel>{label}</SectionLabel>
-      <ZoneCards cards={cards} />
+      {cards.length === 0 ? (
+        <Text variant="dim">Nothing here.</Text>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {cards.map((card) => (
+            <WhiteboardCard
+              key={card.task_id}
+              card={card}
+              layout="mobile"
+              handlers={
+                boardActions
+                  ? handlersFor(card, cards, boardActions)
+                  : undefined
+              }
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 
 /**
  * Mobile: a deliberate reduction of the board — Today, This week, a collapsed
- * backlog and Crossed off. No canvas control, no drag, no colour override.
+ * backlog and Crossed off. Up/down stand in for drag, cross-off/restore are
+ * buttons, and a thin dot carries the card's tint. No canvas control appears.
  */
 function MobileBoardList({
   zones,
   crossedOnly,
+  boardActions,
+  onPlanToday,
 }: {
-  zones: Record<BoardZone, BoardCard[]>;
+  zones: BoardZones;
   crossedOnly: boolean;
+  boardActions: WhiteboardActionHandlers | null;
+  onPlanToday?: () => void;
 }) {
   const [backlogOpen, setBacklogOpen] = useState(false);
 
@@ -172,8 +534,16 @@ function MobileBoardList({
     >
       <div className="flex flex-col gap-5 p-4">
         {crossedOnly ? <Text variant="dim">{CROSSED_ONLY_NOTE}</Text> : null}
-        <MobileSection label="Today" cards={zones.today} />
-        <MobileSection label="This week" cards={zones.this_week} />
+        <MobileSection
+          label="Today"
+          cards={zones.today}
+          boardActions={boardActions}
+        />
+        <MobileSection
+          label="This week"
+          cards={zones.this_week}
+          boardActions={boardActions}
+        />
         <section aria-label="Backlog" className="flex flex-col gap-2">
           <Button
             variant="ghost"
@@ -187,24 +557,133 @@ function MobileBoardList({
           </Button>
           {backlogOpen ? (
             <div id="whiteboard-backlog">
-              <ZoneCards cards={zones.someday} />
+              <MobileSection
+                label="Backlog cards"
+                cards={zones.someday}
+                boardActions={boardActions}
+              />
             </div>
           ) : null}
         </section>
-        <MobileSection label="Crossed off" cards={zones.crossed_off} />
+        <MobileSection
+          label="Crossed off"
+          cards={zones.crossed_off}
+          boardActions={boardActions}
+        />
+      </div>
+      {/*
+        Ticket #223 wires the planner handoff here. The callback is the whole
+        wiring seam; until it is supplied the sticky action is present but inert.
+      */}
+      <div className="sticky bottom-0 mt-auto border-t border-border-subtle bg-bg-rail px-4 py-3">
+        <Button
+          variant="gold-outline"
+          size="sm"
+          fullWidth
+          data-testid="whiteboard-plan-today"
+          disabled={!onPlanToday}
+          onClick={() => onPlanToday?.()}
+        >
+          Put today on the calendar
+        </Button>
       </div>
     </div>
   );
 }
 
+function BoardSurface({
+  zones,
+  isMobile,
+  boardActions,
+  onPlanToday,
+}: {
+  zones: BoardZones;
+  isMobile: boolean;
+  boardActions: WhiteboardActionHandlers | null;
+  onPlanToday?: () => void;
+}) {
+  const empty = ZONES.every((zone) => zones[zone.id].length === 0);
+  if (empty) {
+    return (
+      <div
+        data-testid="whiteboard-view"
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <EmptyBoard />
+      </div>
+    );
+  }
+
+  const crossedOnly =
+    zones.crossed_off.length > 0 &&
+    ZONES.every(
+      (zone) => zone.id === "crossed_off" || zones[zone.id].length === 0,
+    );
+
+  return (
+    <div data-testid="whiteboard-view" className="flex min-h-0 flex-1 flex-col">
+      {isMobile ? (
+        <MobileBoardList
+          zones={zones}
+          crossedOnly={crossedOnly}
+          boardActions={boardActions}
+          onPlanToday={onPlanToday}
+        />
+      ) : (
+        <BoardCanvas
+          zones={zones}
+          crossedOnly={crossedOnly}
+          boardActions={boardActions}
+        />
+      )}
+    </div>
+  );
+}
+
+function InteractiveBoard({
+  board,
+  componentId,
+  actions,
+  isMobile,
+  onPlanToday,
+}: {
+  board: WhiteboardRead | null;
+  componentId: string;
+  actions: Record<string, ViewComponentAction>;
+  isMobile: boolean;
+  onPlanToday?: () => void;
+}) {
+  const boardActions = useWhiteboardActions(board, componentId, actions);
+  return (
+    <BoardSurface
+      zones={boardActions.zones}
+      isMobile={isMobile}
+      boardActions={boardActions}
+      onPlanToday={onPlanToday}
+    />
+  );
+}
+
+export interface WhiteboardViewProps extends ViewComponentProps<WhiteboardViewPayload> {
+  /**
+   * Ticket #223's planner handoff seam. The mobile "Put today on the calendar"
+   * action is wired when this callback is supplied; until then it is inert.
+   */
+  onPlanToday?: () => void;
+}
+
 /**
  * `tasks.whiteboard`: the warm paper board from the one board read. It
- * self-fetches (`useWhiteboard`) because the idle home has no Assistant
- * payload; Ticket 1 is read-only, so there are no actions to invoke.
+ * self-fetches (`useWhiteboard`) because the idle home has no Assistant payload.
+ * When the host supplies the action allowlist every gesture goes through the
+ * Conversation trust spine; without it the board renders read-only.
  */
 export function WhiteboardView({
   payload,
-}: ViewComponentProps<WhiteboardViewPayload>) {
+  componentId,
+  actions,
+  onPlanToday,
+}: WhiteboardViewProps) {
   const { board, loading } = useWhiteboard(payload.date);
   const isMobile = useIsMobileLayout();
 
@@ -219,30 +698,24 @@ export function WhiteboardView({
     );
   }
 
-  const zones = board?.zones ?? EMPTY_ZONES;
-  const counts = board?.counts ?? EMPTY_COUNTS;
-  const crossedOnly =
-    counts.crossed_off > 0 &&
-    ZONES.every((zone) => zone.id === "crossed_off" || counts[zone.id] === 0);
-
-  if (ZONES.every((zone) => counts[zone.id] === 0)) {
+  if (componentId && actions) {
     return (
-      <div
-        data-testid="whiteboard-view"
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        <EmptyBoard />
-      </div>
+      <InteractiveBoard
+        board={board}
+        componentId={componentId}
+        actions={actions}
+        isMobile={isMobile}
+        onPlanToday={onPlanToday}
+      />
     );
   }
 
   return (
-    <div data-testid="whiteboard-view" className="flex min-h-0 flex-1 flex-col">
-      {isMobile ? (
-        <MobileBoardList zones={zones} crossedOnly={crossedOnly} />
-      ) : (
-        <BoardCanvas zones={zones} crossedOnly={crossedOnly} />
-      )}
-    </div>
+    <BoardSurface
+      zones={board?.zones ?? EMPTY_ZONES}
+      isMobile={isMobile}
+      boardActions={null}
+      onPlanToday={onPlanToday}
+    />
   );
 }

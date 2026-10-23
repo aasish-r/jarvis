@@ -134,14 +134,15 @@ describe("WhiteboardView", () => {
     mockViewport(false);
   });
 
-  it("declares the board registration with fill and no actions", () => {
+  it("declares the board registration with fill and its action allowlist", () => {
     const def = getViewComponent("tasks.whiteboard");
 
     expect(def).toBeDefined();
     expect(def?.title).toBe("Whiteboard");
     expect(def?.form).toBe("pane");
     expect(def?.fill).toBe(true);
-    expect(def?.actions).toBeUndefined();
+    expect(def?.actions?.board_update.capability).toBe("tasks.board_update");
+    expect(def?.actions?.complete.capability).toBe("tasks.complete");
   });
 
   it("renders the four zones, cards, carried marks and done times", () => {

@@ -28,6 +28,12 @@ export interface InvokeActionResult {
   views?: ViewReference[];
   output?: Record<string, unknown> | null;
   message?: string;
+  /**
+   * The trust action id an ambient board write returns so the surface owns Undo
+   * (no assistant marker message is appended). Absent on non-ambient actions,
+   * which still append their message.
+   */
+  action_id?: string | null;
 }
 
 export interface Conversation {
