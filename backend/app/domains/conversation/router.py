@@ -617,16 +617,21 @@ async def undo_action_route(
         raise HTTPException(status_code=500, detail="Could not undo that action") from None
 
     await actions_service.mark_undone(db, action)
-    message = await append_message(
-        db,
-        conversation.id,
-        "assistant",
-        f"Undone — {action.capability_name.replace('.', ' ')}.",
-        view_references=[view.to_dict() for view in result.views],
-    )
+    message_id: str | None = None
+    if action.message_id is not None:
+        # An ambient write has no marker message, so its undo is silent too: the
+        # board's toast owns the affordance and the Conversation stays clean.
+        message = await append_message(
+            db,
+            conversation.id,
+            "assistant",
+            f"Undone — {action.capability_name.replace('.', ' ')}.",
+            view_references=[view.to_dict() for view in result.views],
+        )
+        message_id = message.id
     await db.commit()
     return {
         "status": "undone",
-        "message_id": message.id,
+        "message_id": message_id,
         "views": [view.to_dict() for view in result.views],
     }
