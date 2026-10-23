@@ -25,6 +25,7 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
     ["openTasks"],
     ["insights"],
     ["board"],
+    ["tasks", "whiteboard"],
     ["tasks"],
   ],
   goals: [["goals"]],

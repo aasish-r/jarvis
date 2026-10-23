@@ -61,6 +61,12 @@ export interface ViewComponentDef<
   form: ViewComponentForm;
   component: ComponentType<ViewComponentProps<P>>;
   actions?: Record<string, ViewComponentAction>;
+  /**
+   * A fill view owns the full Pane height: the Panel Set does not wrap it in the
+   * shared scroll region and the view scrolls its own content. The whiteboard
+   * is the first one; the rest of the registry keeps today's behaviour.
+   */
+  fill?: boolean;
 }
 
 const registry = new Map<string, ViewComponentDef>();

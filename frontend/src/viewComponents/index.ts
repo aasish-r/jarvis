@@ -22,6 +22,7 @@ import { TaskBoardView, type TaskBoardPayload } from "./TaskBoardView";
 import { TaskListView, type TaskListViewPayload } from "./TaskListView";
 import { TaskTodayView, type TaskTodayPayload } from "./TaskTodayView";
 import { WeightTrendView, type WeightTrendPayload } from "./WeightTrendView";
+import { WhiteboardView, type WhiteboardViewPayload } from "./WhiteboardView";
 import { registerViewComponent, type ViewComponentAction } from "./registry";
 
 export * from "./registry";
@@ -31,6 +32,8 @@ export * from "./TaskSummaryList";
 export * from "./TaskBoardView";
 export * from "./TaskBacklogView";
 export * from "./TaskTodayView";
+export * from "./WhiteboardView";
+export * from "./WhiteboardCard";
 export * from "./GoalListView";
 export * from "./GuidelineListView";
 export * from "./NoteListView";
@@ -124,6 +127,13 @@ function registerDefaultViewComponents(): void {
       reorder: { capability: "tasks.reorder", label: "Reorder" },
       ...TASK_BULK_ACTIONS,
     },
+  });
+  registerViewComponent<WhiteboardViewPayload>({
+    id: "tasks.whiteboard",
+    title: "Whiteboard",
+    form: "pane",
+    fill: true,
+    component: WhiteboardView,
   });
   registerViewComponent<DayPlanViewPayload>({
     id: "planner.dayPlan",

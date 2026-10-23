@@ -1,6 +1,6 @@
 import logging
 from datetime import date as DateType
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, create_model
@@ -36,6 +36,7 @@ from app.domains.tasks.schemas import (
     TaskFilter,
     TaskResponse,
     TaskUpdate,
+    WhiteboardRead,
 )
 from app.domains.tasks.service import (
     count_backlog,
@@ -50,6 +51,7 @@ from app.domains.tasks.service import (
     list_tasks,
     list_tasks_for_week,
 )
+from app.domains.tasks.whiteboard import read_whiteboard
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +181,22 @@ async def list_board_route(
         done=[TaskResponse.model_validate(t) for t in buckets["done"]],
         skipped=[TaskResponse.model_validate(t) for t in buckets["skipped"]],
     )
+
+
+@router.get("/whiteboard", response_model=WhiteboardRead)
+async def whiteboard_route(
+    date: Annotated[DateType | None, Query()] = None,
+    order: Annotated[Literal["coach", "mine"] | None, Query()] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The one board read: four zones, counts, carried days and drawer order.
+
+    A named read (like ``service.plannable_tasks``): no writes, no signal state,
+    no LLM. ``date`` defaults to the user-local today through the Clock; an
+    explicit date is still interpreted as that user-local day.
+    """
+    return await read_whiteboard(db, current_user.id, day=date, order=order)
 
 
 @router.get("/insights", response_model=list[InsightResponse])

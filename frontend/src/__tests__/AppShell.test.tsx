@@ -28,7 +28,9 @@ vi.mock("../hooks/useConversation", () => ({
     error: null,
     isStreaming: false,
     panelSet: mockedConversation.panelSet,
-    idleViews: [],
+    idleViews: [
+      { component_id: "tasks.whiteboard", title: "Whiteboard", params: {} },
+    ],
     send: vi.fn(),
     clear: vi.fn(),
     startSessionResolution: vi.fn(),
@@ -38,6 +40,37 @@ vi.mock("../hooks/useConversation", () => ({
     invokeAction: vi.fn(),
   }),
 }));
+
+const mockedWhiteboard = vi.hoisted(() => ({
+  board: {
+    date: "2026-10-23",
+    order_mode: "coach" as const,
+    zones: { today: [], this_week: [], someday: [], crossed_off: [] },
+    counts: { today: 0, this_week: 0, someday: 0, crossed_off: 0 },
+  },
+}));
+
+vi.mock("../hooks/useWhiteboard", () => ({
+  useWhiteboard: () => ({ board: mockedWhiteboard.board, loading: false }),
+}));
+
+/** The shell switches layout on this query; tests run at desktop width. */
+function mockDesktopViewport() {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
 
 vi.mock("../components/BellDropdown", () => ({
   BellDropdown: () => <div data-testid="bell" />,
@@ -91,6 +124,7 @@ function renderShell(initialEntry: string) {
 describe("AppShell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDesktopViewport();
     mockedConversation.panelSet = [];
   });
 
@@ -140,12 +174,12 @@ describe("AppShell", () => {
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
   });
 
-  it("keeps the idle Side Panel to the invitation, with no day line", () => {
+  it("keeps the idle Side Panel to the whiteboard, with no day line", () => {
     renderShell("/");
 
-    expect(
-      screen.getByText("Ask Jarvis to bring something into view."),
-    ).toBeInTheDocument();
+    const panel = screen.getByTestId("view-panel");
+    expect(panel).toHaveAttribute("data-component-id", "tasks.whiteboard");
+    expect(screen.getByText(/nothing on the board yet/i)).toBeInTheDocument();
     // The home idle pane is not a status surface; the day line lives on Journal.
     expect(screen.queryByTestId("coaching-day-line")).not.toBeInTheDocument();
   });
