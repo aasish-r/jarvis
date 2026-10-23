@@ -176,6 +176,68 @@ class BoardResponse(BaseModel):
     skipped: list[TaskResponse]
 
 
+# --- Whiteboard read (#219) --------------------------------------------------
+#
+# The board is a view over tasks; these models are the read's wire contract and
+# the field names are what the web consumes (`.scratch/whiteboard/spec`).
+
+BoardZone = Literal["today", "this_week", "someday", "crossed_off"]
+NoteColor = Literal["cream", "butter", "clay", "sage"]
+AddedBy = Literal["user", "assistant"]
+OrderMode = Literal["coach", "mine"]
+
+
+class BoardCard(BaseModel):
+    """One task rendered as a board card."""
+
+    task_id: str
+    reference: str
+    title: str
+    zone: BoardZone
+    life_area: LifeArea
+    estimated_minutes: int | None
+    scheduled_date: date | None
+    scheduled_time: time | None
+    due_date: date | None
+    completed_at: datetime | None
+    deferred_count: int
+    carried_days: int
+    board_rank: int | None
+    note_color: NoteColor | None
+    added_by: AddedBy | None
+
+
+class CoachOrderEntry(BaseModel):
+    """One SOMEDAY card's place in Coach order, with its one-line reason."""
+
+    task_id: str
+    reason: str
+
+
+class BoardZones(BaseModel):
+    today: list[BoardCard] = Field(default_factory=list)
+    this_week: list[BoardCard] = Field(default_factory=list)
+    someday: list[BoardCard] = Field(default_factory=list)
+    crossed_off: list[BoardCard] = Field(default_factory=list)
+
+
+class BoardCounts(BaseModel):
+    today: int = 0
+    this_week: int = 0
+    someday: int = 0
+    crossed_off: int = 0
+
+
+class WhiteboardRead(BaseModel):
+    """The four zones, counts, carried markers and the drawer's order."""
+
+    date: date
+    order_mode: OrderMode
+    zones: BoardZones
+    counts: BoardCounts
+    coach_order: list[CoachOrderEntry] | None = None
+
+
 class InsightResponse(BaseModel):
     type: str
     severity: str

@@ -42,11 +42,22 @@ push and no prompt are wired here.
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
-  (the explicit extension point, no registry), and the five registered
+  (the explicit extension point, no registry), and the six registered
   detectors: #195's `timetable_gap_read`, #178's `read_missed_reason_mix`,
-  #197's `free_block_read`, the domain's own `health_context_read` (#187) and
+  #197's `free_block_read`, the domain's own `health_context_read` (#187),
   #198's `sleep_deviation_read` (which injects the declared sleep windows from
-  `timetable.service` so the sleep domain never imports the timetable domain).
+  `timetable.service` so the sleep domain never imports the timetable domain)
+  and #222's `task_stale_read`.
+- `task_stale.py` — the board's stale-card detector (#222): an open task parked
+  (unscheduled or carried) at least 14 days or explicitly moved at least three
+  times, stated with the real number, at priority 250 and a seven-day cooldown.
+  It reads the tasks models only (coaching -> tasks).
+- `board.py` — the board's deterministic observe read (#222): at most one
+  digest/quiet-tier observation (reusing the selection contract), one ambient
+  line and up to two proposals gated by `Initiation.BOARD`, one learning card
+  gated by `journal` consent, and the `more` disclosure. Its only write is
+  `record_signal_raised`; it never writes a task, notification, bell item or
+  Conversation message.
 - `reasons.py` — the single reason vocabulary: the closed eight-value `Reason`,
   `reason_from_legacy` (the boundary onto the planner's five stored missed
   reasons), the §5.11 meaning/intervention copy, and the
@@ -140,7 +151,7 @@ reason reaches 60% of them. It reads session feedback under the
 7. Priority is static in v1; it never learns from answers.
 
 Priority families (lower wins): overdue task `100` > fresh journal `200` >
-pattern `300`. Family cooldowns proposed: 1 day / 3 days / 14 days, and two
+board stale card `250` > pattern `300`. Family cooldowns proposed: 1 day / 3 days / 14 days, and two
 consecutive `ignored` outcomes suppress a signal for 30 days — all confirmed at
 Gate A.
 
@@ -557,6 +568,17 @@ state row, the delivery path owns the raise).
 - **No capability.** The signal framework is the delivery path; there is
   deliberately no plan-changing tool for this context.
 
+## Board coach surface (#222)
+
+`POST /api/coaching/board/observe` (`{date?, trigger}`) composes the board's one
+observation, one ambient line, up to two proposals and one grounded learning
+card; `POST /api/coaching/board/dismiss` (`{signal_id}`) records `ignored` so
+the framework's two-ignore suppression applies. The observation and learning
+card render at every push level; the ambient line and proposals need
+`Initiation.BOARD` (levels 3-5); the learning card additionally needs `journal`
+consent and hides at zero evidence. Only `CoachingSignalState` is written (plus
+the `coaching` Effect); the coach never creates, moves or merges a task.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does
@@ -577,6 +599,12 @@ state row, the delivery path owns the raise).
 ## Tests
 
 - `backend/tests/domains/test_coaching_signals.py`.
+- `backend/tests/domains/test_coaching_task_stale.py` (#222: thresholds, real
+  days/move counts, digest tier, owner scoping).
+- `backend/tests/domains/test_coaching_board_observe.py` (#222: one
+  observation + `more`, cooldown to the next candidate, push-level and consent
+  gates, deterministic ambient/suggestions, learning card, dismiss/two-ignore,
+  no task/notification/conversation writes).
 - `backend/tests/domains/test_coaching_delivery.py` (tiers, decay, no-push,
   no-interrupt, no writes).
 - `backend/tests/domains/test_coaching_check_backs.py` (#183: overdue-task

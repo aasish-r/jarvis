@@ -30,10 +30,14 @@ class ViewComponentAction:
 
     The action id is the frontend-facing name (e.g. ``"complete"``); the
     capability name is the trust-routed Capability the endpoint resolves.
+    ``ambient`` writes are silent: the trust action and its undo are still
+    recorded, but ``/actions/invoke`` appends no assistant marker message, so a
+    board gesture never spams the Conversation.
     """
 
     capability: str
     label: str = ""
+    ambient: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,13 @@ class ViewComponentSpec:
     description: str
     form: ViewForm
     actions: Mapping[str, ViewComponentAction] = field(default_factory=dict)
+    fill: bool = False
+    """Whether the view owns the full Pane height.
+
+    A ``fill`` view renders without the Panel Set's shared scroll wrapper and is
+    responsible for its own scrolling (the whiteboard's canvas and mobile list
+    are the first such views).
+    """
 
 
 # The bulk actions every task View Component offers, declared once. A task view
@@ -114,6 +125,22 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
             "reschedule": ViewComponentAction("tasks.reschedule", "Reschedule"),
             "reorder": ViewComponentAction("tasks.reorder", "Reorder"),
             **_BULK_TASK_ACTIONS,
+        },
+    ),
+    ViewComponentSpec(
+        id="tasks.whiteboard",
+        title="Whiteboard",
+        description="The user's warm paper board: today, this week, someday and crossed off.",
+        form="pane",
+        fill=True,
+        actions={
+            # Board gestures are ambient: they record their undo but leave no
+            # assistant marker in the Conversation. The planner handoff is a
+            # normal turn, so it is not ambient.
+            "complete": ViewComponentAction("tasks.complete", "Complete", ambient=True),
+            "capture": ViewComponentAction("tasks.create", "Add note", ambient=True),
+            "board_update": ViewComponentAction("tasks.board_update", "Update board", ambient=True),
+            "plan_day": ViewComponentAction("planner.plan_day", "Put today on the calendar"),
         },
     ),
     ViewComponentSpec(

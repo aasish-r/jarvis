@@ -15,13 +15,18 @@ import { queryKeys } from "../lib/queryKeys";
 import type { ViewReference } from "../types/conversation";
 
 /**
- * Idle Panel Set seam. When the Side Panel is idle it renders the re-surfaced
- * Companion Rail Widgets that already have View Component parity. Full rail
- * parity is deferred to a later ticket, so this is intentionally empty for now;
- * the Side Panel falls back to its empty prompt when both the Panel Set and
- * this list are empty.
+ * Idle Panel Set seam. When the Side Panel is idle on `/` it renders the warm
+ * paper board (#219). A turn's views replace it; when the Panel Set is empty
+ * (fresh conversation) this is what renders. The board self-fetches its read,
+ * so the reference carries no params.
  */
-const IDLE_VIEWS: ViewReference[] = [];
+const IDLE_VIEWS: ViewReference[] = [
+  {
+    component_id: "tasks.whiteboard",
+    title: "Whiteboard",
+    params: {},
+  },
+];
 
 /** Ordered, deduped by component id — a Panel Set holds at most one of each. */
 function dedupeByComponent(views: ViewReference[]): ViewReference[] {
@@ -113,7 +118,14 @@ export function useConversation() {
       if (result.views?.length) {
         setLivePanelSet(dedupeByComponent(result.views));
       }
-      await refreshConversation();
+      // An ambient board write returns the trust action id for its toast's
+      // Undo but appends no assistant message (`message_id` stays null), so
+      // there is no Conversation change to refresh. Non-ambient writes return
+      // both and still refresh.
+      const ambient = Boolean(result.action_id) && !result.message_id;
+      if (!ambient) {
+        await refreshConversation();
+      }
       return result;
     },
     [refreshConversation],

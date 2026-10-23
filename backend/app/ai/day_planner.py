@@ -618,11 +618,20 @@ def _build_base_prompt(
             f"{blocks_text}"
         )
 
-    # Section 4: Pending tasks to schedule
+    # Section 4: Pending tasks to schedule. A board handoff carries the user's
+    # own sequence, which the planner must keep rather than re-sorting.
     if day_plan.unscheduled_tasks:
-        tasks = _prioritize_weekday_tasks(day_plan.unscheduled_tasks, day_plan.date)
-        tasks_text = _format_tasks(tasks)
-        sections.append(f"Pending tasks to schedule:\n{tasks_text}")
+        if getattr(day_plan, "preferred_task_order", None):
+            tasks = day_plan.unscheduled_tasks
+            tasks_text = _format_tasks(tasks)
+            sections.append(
+                "Pending tasks to schedule (the user's intended order — keep this "
+                f"sequence unless a constraint forces otherwise):\n{tasks_text}"
+            )
+        else:
+            tasks = _prioritize_weekday_tasks(day_plan.unscheduled_tasks, day_plan.date)
+            tasks_text = _format_tasks(tasks)
+            sections.append(f"Pending tasks to schedule:\n{tasks_text}")
 
     # Section 5: Guidelines (with weekly pace per D-11)
     if day_plan.guidelines:

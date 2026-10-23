@@ -38,6 +38,9 @@ class Initiation(StrEnum):
     DAY_AHEAD = "day_ahead"
     """The evening "Plan tomorrow" bell item."""
 
+    BOARD = "board"
+    """The whiteboard's ambient coach line and item suggestions (#222)."""
+
     GOAL_NUDGE = "goal_nudge"
     """An unprompted nudge about a goal that is slipping or inactive."""
 
@@ -95,7 +98,7 @@ PUSH_LEVELS: dict[int, PushLevel] = {
             "Directness — observation, then a direct question. Name what you noticed, "
             "then ask one clear question. Challenge only when the user asks."
         ),
-        allows=frozenset({Initiation.REFLECTION, Initiation.DAY_AHEAD}),
+        allows=frozenset({Initiation.REFLECTION, Initiation.DAY_AHEAD, Initiation.BOARD}),
     ),
     4: PushLevel(
         level=4,
@@ -106,7 +109,9 @@ PUSH_LEVELS: dict[int, PushLevel] = {
             "and what happened disagree, name the gap and ask about it. Use only the "
             "user's own past words; never shame."
         ),
-        allows=frozenset({Initiation.REFLECTION, Initiation.DAY_AHEAD, Initiation.GOAL_NUDGE}),
+        allows=frozenset(
+            {Initiation.REFLECTION, Initiation.DAY_AHEAD, Initiation.BOARD, Initiation.GOAL_NUDGE}
+        ),
     ),
     5: PushLevel(
         level=5,
@@ -123,6 +128,7 @@ PUSH_LEVELS: dict[int, PushLevel] = {
             {
                 Initiation.REFLECTION,
                 Initiation.DAY_AHEAD,
+                Initiation.BOARD,
                 Initiation.GOAL_NUDGE,
                 Initiation.PLAN_CHANGE,
             }

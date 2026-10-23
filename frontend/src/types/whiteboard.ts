@@ -1,0 +1,69 @@
+/**
+ * The whiteboard read (#218/#219): one named read over the Tasks domain.
+ *
+ * A board card is a Task rendered as a sticky, not a separate entity. Zone comes
+ * from the existing scheduling fields, order from `board_rank`, tint from
+ * `note_color`, and `added_by` is the provenance marker. The read is
+ * owner-scoped and never writes.
+ */
+export type BoardZone = "today" | "this_week" | "someday" | "crossed_off";
+
+/** The four warm tint swatches; null on a card means "automatic by zone". */
+export type NoteColor = "cream" | "butter" | "clay" | "sage";
+
+/** The SOMEDAY drawer's ordering: the deterministic coach order or the user's. */
+export type BoardOrderMode = "coach" | "mine";
+
+/**
+ * The zones a card can be dropped or placed into. CROSSED OFF is not a drop
+ * target — completion and restore are the only crossings (#218).
+ */
+export type BoardPlaceZone = Exclude<BoardZone, "crossed_off">;
+
+/** Every card of the board, keyed by zone. */
+export type BoardZones = Record<BoardZone, BoardCard[]>;
+
+export interface BoardCard {
+  task_id: string;
+  /** The user-facing task reference, e.g. `T-1043`. */
+  reference: string;
+  title: string;
+  zone: BoardZone;
+  life_area: "work" | "personal";
+  estimated_minutes: number | null;
+  scheduled_date: string | null;
+  scheduled_time: string | null;
+  due_date: string | null;
+  completed_at: string | null;
+  deferred_count: number;
+  /** Days a TODAY card has been carried from an earlier scheduled day. */
+  carried_days: number;
+  board_rank: number | null;
+  note_color: NoteColor | null;
+  added_by: "user" | "assistant" | null;
+}
+
+/** One coach-order entry: the card and its one-line, non-shaming reason. */
+export interface BoardCoachOrderEntry {
+  task_id: string;
+  reason: string;
+}
+
+export interface WhiteboardRead {
+  /** The user-local day the read was resolved for, `YYYY-MM-DD`. */
+  date: string;
+  order_mode: BoardOrderMode;
+  zones: BoardZones;
+  counts: Record<BoardZone, number>;
+  /** Present in coach mode; null/absent in mine mode. */
+  coach_order?: BoardCoachOrderEntry[] | null;
+}
+
+/**
+ * The board self-fetches its read, so a `tasks.whiteboard` View Reference only
+ * carries an optional date. This is the documented exception to payload-driven
+ * task views: the idle home has no Assistant payload to render from.
+ */
+export interface WhiteboardViewPayload extends Record<string, unknown> {
+  date?: string;
+}

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, date, datetime
+from datetime import date as DateType
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -23,6 +25,11 @@ from app.core.auth.dependencies import get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as user_today
+from app.domains.coaching.board import (
+    BOARD_OBSERVE_TRIGGERS,
+    dismiss_board_signal,
+    observe_board,
+)
 from app.domains.coaching.day_line import day_line
 from app.domains.coaching.digest import pending_digest
 from app.domains.coaching.disposition_models import CoachingDisposition
@@ -54,6 +61,54 @@ router = APIRouter(prefix="/api/coaching", tags=["coaching"])
 
 
 # --- schemas -----------------------------------------------------------------
+
+
+class BoardObservationOut(BaseModel):
+    signal_id: str
+    statement: str
+    question: str
+    sample_size: int
+    provenance: str
+
+
+class BoardSuggestionOut(BaseModel):
+    id: str
+    title: str
+    reason: str
+    task_id: str | None = None
+
+
+class BoardLearningCardOut(BaseModel):
+    learning_id: str
+    title: str
+    lesson: str
+    evidence_count: int
+    source_date: date
+
+
+class BoardObserveIn(BaseModel):
+    # ``DateType`` avoids the field name shadowing the imported ``date`` class
+    # while the annotation is resolved.
+    date: DateType | None = None
+    trigger: Literal["opened", "card_added", "first_cross_off", "stale_pulled", "overcommitted"] = (
+        "opened"
+    )
+
+
+class BoardObserveOut(BaseModel):
+    observation: BoardObservationOut | None = None
+    ambient_line: str | None = None
+    suggestions: list[BoardSuggestionOut] = Field(default_factory=list)
+    learning_card: BoardLearningCardOut | None = None
+    more: bool = False
+
+
+class BoardDismissIn(BaseModel):
+    signal_id: str
+
+
+class BoardDismissOut(BaseModel):
+    ok: bool = True
 
 
 class DispositionOut(BaseModel):
@@ -607,6 +662,83 @@ async def answer_review_route(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.commit()
     return _weekly_review_out(draft)
+
+
+# --- board coach surface (#222) ----------------------------------------------
+
+
+@router.post("/board/observe", response_model=BoardObserveOut)
+async def observe_board_route(
+    payload: BoardObserveIn,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> BoardObserveOut:
+    """One deterministic coach read for the whiteboard.
+
+    The only write is the coaching signal state for the raised observation; the
+    response carries at most one observation, one ambient line, two suggestions
+    and one learning card. Gating (``BOARD`` push level, ``journal`` consent) is
+    decided here on the server; the client invents no copy.
+    """
+    if payload.trigger not in BOARD_OBSERVE_TRIGGERS:
+        raise HTTPException(status_code=422, detail="Unknown board trigger")
+    on = await _resolve_date(db, current_user.id, payload.date)
+    read = await observe_board(db, current_user.id, day=on, trigger=payload.trigger)
+    await db.commit()
+    observation = (
+        BoardObservationOut(
+            signal_id=read.observation.signal_id,
+            statement=read.observation.statement,
+            question=read.observation.question,
+            sample_size=read.observation.sample_size,
+            provenance=read.observation.provenance,
+        )
+        if read.observation is not None
+        else None
+    )
+    learning_card = (
+        BoardLearningCardOut(
+            learning_id=read.learning_card.learning_id,
+            title=read.learning_card.title,
+            lesson=read.learning_card.lesson,
+            evidence_count=read.learning_card.evidence_count,
+            source_date=read.learning_card.source_date,
+        )
+        if read.learning_card is not None
+        else None
+    )
+    return BoardObserveOut(
+        observation=observation,
+        ambient_line=read.ambient_line,
+        suggestions=[
+            BoardSuggestionOut(
+                id=suggestion.id,
+                title=suggestion.title,
+                reason=suggestion.reason,
+                task_id=suggestion.task_id,
+            )
+            for suggestion in read.suggestions
+        ],
+        learning_card=learning_card,
+        more=read.more,
+    )
+
+
+@router.post("/board/dismiss", response_model=BoardDismissOut)
+async def dismiss_board_route(
+    payload: BoardDismissIn,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> BoardDismissOut:
+    """Dismiss one raised observation; two consecutive ignores suppress it."""
+    try:
+        await dismiss_board_signal(db, current_user.id, payload.signal_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.commit()
+    return BoardDismissOut()
 
 
 __all__ = ["router"]

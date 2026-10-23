@@ -23,11 +23,15 @@ SIGNAL_SEVERITIES: tuple[SignalSeverity, ...] = ("info", "warning", "critical")
 PRIORITY_DUE_TASK = 100
 PRIORITY_FRESH_JOURNAL = 200
 PRIORITY_PATTERN = 300
+#: A board card parked a long time or moved repeatedly (#222): a task fact that
+#: sits between a due task and an abstract pattern.
+PRIORITY_TASK_STALE = 250
 
 # Proposed family cooldowns and the two-ignore decay (confirmed at Gate A).
 COOLDOWN_DUE_TASK = timedelta(days=1)
 COOLDOWN_FRESH_JOURNAL = timedelta(days=3)
 COOLDOWN_PATTERN = timedelta(days=14)
+COOLDOWN_TASK_STALE = timedelta(days=7)
 TWO_IGNORES_SUPPRESSION = timedelta(days=30)
 
 SIGNAL_OUTCOMES: tuple[str, ...] = ("ignored", "answered", "done", "moved", "dropped")
@@ -92,9 +96,11 @@ __all__ = [
     "COOLDOWN_DUE_TASK",
     "COOLDOWN_FRESH_JOURNAL",
     "COOLDOWN_PATTERN",
+    "COOLDOWN_TASK_STALE",
     "PRIORITY_DUE_TASK",
     "PRIORITY_FRESH_JOURNAL",
     "PRIORITY_PATTERN",
+    "PRIORITY_TASK_STALE",
     "SIGNAL_OUTCOMES",
     "SIGNAL_SEVERITIES",
     "TASK_OVERDUE_SIGNAL_KIND",

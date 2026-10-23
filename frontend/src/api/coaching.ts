@@ -142,3 +142,81 @@ export async function answerWeeklyReview(
   });
   return res.data;
 }
+
+/**
+ * Board coach (#222). `observe` is a deterministic read over the user's own
+ * board — no model call — called on open and after a qualifying gesture, never
+ * on a timer. Its only write is the coaching signal-state row for an
+ * observation it raises, so it declares the `coaching` effect.
+ */
+export type BoardCoachTrigger =
+  | "opened"
+  | "card_added"
+  | "first_cross_off"
+  | "stale_pulled"
+  | "overcommitted";
+
+/** The one grounded observation the board raises at a time. */
+export interface BoardObservation {
+  signal_id: string;
+  statement: string;
+  question: string;
+  /** The real trigger behind the signal (days parked, moves, count). */
+  sample_size: number;
+  /** Where the fact comes from, e.g. the board or a task's history. */
+  provenance: string;
+}
+
+/** A proposal only: accepting it is a normal `tasks.create` by the client. */
+export interface BoardSuggestion {
+  id: string;
+  title: string;
+  reason: string;
+  /** Set when the suggestion points at one existing task. */
+  task_id?: string | null;
+}
+
+/** One learning card, and only when the journal-backed evidence exists. */
+export interface BoardLearningCard {
+  learning_id: string;
+  title: string;
+  lesson: string;
+  evidence_count: number;
+  source_date: string;
+}
+
+export interface BoardObserveResponse {
+  observation: BoardObservation | null;
+  /** The one ephemeral coach line; null when the push level suppresses it. */
+  ambient_line: string | null;
+  /** At most two; empty when the push level suppresses suggestions. */
+  suggestions: BoardSuggestion[];
+  learning_card: BoardLearningCard | null;
+  /** True when a second eligible observation exists behind the first. */
+  more: boolean;
+}
+
+export interface BoardObserveInput {
+  /** The user-local day the board is showing. Omitted = the user's today. */
+  date?: string;
+  trigger: BoardCoachTrigger;
+}
+
+export async function observeBoardCoach(
+  input: BoardObserveInput,
+  signal?: AbortSignal,
+): Promise<BoardObserveResponse> {
+  const res = await api.post<BoardObserveResponse>(
+    "/coaching/board/observe",
+    input,
+    { signal },
+  );
+  return awaitReconciled(res);
+}
+
+export async function dismissBoardCoach(signalId: string): Promise<void> {
+  const res = await api.post<{ ok: boolean }>("/coaching/board/dismiss", {
+    signal_id: signalId,
+  });
+  await awaitReconciled(res);
+}
