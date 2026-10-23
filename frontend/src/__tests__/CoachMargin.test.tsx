@@ -45,9 +45,8 @@ function props(overrides: Partial<CoachMarginProps> = {}): CoachMarginProps {
     learningCard: null,
     more: false,
     onDismiss: vi.fn(),
-    onClearAmbient: vi.fn(),
-    onReplyInChat: vi.fn(),
     onAcceptSuggestion: vi.fn(),
+    onDiscussSuggestion: vi.fn(),
     ...overrides,
   };
 }
@@ -112,31 +111,24 @@ describe("CoachMargin", () => {
     expect(screen.getAllByTestId("coach-observation")).toHaveLength(1);
   });
 
-  it("renders the ambient line as a margin note and replies in chat", () => {
-    const value = renderMargin({
-      ambientLine: "That makes three work items.",
-    });
+  it("keeps the coach line in the margin and offers no dismiss control", () => {
+    renderMargin({ ambientLine: "That makes three work items." });
 
     expect(screen.getByTestId("coach-ambient")).toHaveTextContent(
       "That makes three work items.",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Reply in chat" }));
-    expect(value.onReplyInChat).toHaveBeenCalledWith(
-      "That makes three work items.",
-    );
+    expect(
+      screen.queryByRole("button", { name: "Dismiss coach line" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reply in chat" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("clears the ambient line", () => {
-    const value = renderMargin({ ambientLine: "A gentle line." });
-
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss coach line" }));
-
-    expect(value.onClearAmbient).toHaveBeenCalledTimes(1);
-  });
-
-  it("offers at most two suggestions and accepts one", () => {
+  it("offers at most two coach suggestions and accepts one", () => {
     const value = renderMargin({ suggestions: SUGGESTIONS });
 
+    expect(screen.getByText("Coach suggestions")).toBeInTheDocument();
     expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(2);
     expect(screen.getByText("Write the release note")).toBeInTheDocument();
     expect(screen.getByText("Parked three times.")).toBeInTheDocument();
@@ -148,6 +140,18 @@ describe("CoachMargin", () => {
     );
 
     expect(value.onAcceptSuggestion).toHaveBeenCalledWith(SUGGESTIONS[0]);
+  });
+
+  it("discusses a suggestion as a normal chat turn", () => {
+    const value = renderMargin({ suggestions: SUGGESTIONS });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Discuss Write the release note",
+      }),
+    );
+
+    expect(value.onDiscussSuggestion).toHaveBeenCalledWith(SUGGESTIONS[0]);
   });
 
   it("renders one taped learning card with its evidence count", () => {
@@ -168,7 +172,7 @@ describe("CoachMargin", () => {
 });
 
 describe("CoachMargin mobile strip", () => {
-  it("keeps TODAY first: one observation and the ambient line, with the rest disclosed", async () => {
+  it("keeps TODAY first: one observation and the coach line, with the rest disclosed", () => {
     renderMargin({
       layout: "mobile",
       observation: OBSERVATION,
@@ -178,7 +182,7 @@ describe("CoachMargin mobile strip", () => {
       more: true,
     });
 
-    // The slim strip carries only the observation and the ambient line.
+    // The slim strip carries only the observation and the coach line.
     expect(screen.getByTestId("coach-observation")).toHaveTextContent(
       "Four work cards sit on today.",
     );

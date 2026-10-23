@@ -52,6 +52,10 @@ push and no prompt are wired here.
   (unscheduled or carried) at least 14 days or explicitly moved at least three
   times, stated with the real number, at priority 250 and a seven-day cooldown.
   It reads the tasks models only (coaching -> tasks).
+- `board_rank.py` — the model-ranked Coach order for the SOMEDAY drawer (#6,
+  round 2): grounded facts for every owned SOMEDAY card, one validated LLM call,
+  strict exact-id coverage, and the deterministic whiteboard coach order as the
+  fallback. Read-only: no writes at all.
 - `board.py` — the board's deterministic observe read (#222): at most one
   digest/quiet-tier observation (reusing the selection contract), one ambient
   line and up to two proposals gated by `Initiation.BOARD`, one learning card
@@ -569,6 +573,14 @@ state row, the delivery path owns the raise).
   deliberately no plan-changing tool for this context.
 
 ## Board coach surface (#222)
+
+`POST /api/coaching/board/rank` (`{date?}`) returns the drawer's intelligent
+Coach order `{date, source: "model"|"fallback", ranking: [{task_id, reason}],
+generated_at}`: grounded SOMEDAY facts go to the configured LLM once, and any
+invalid answer (malformed JSON, unknown/duplicate/missing ids, exception, empty
+backlog) falls back to `tasks/whiteboard.py`'s deterministic comparator and
+reasons. It is read-only and never touches the board read, signals, bells or the
+Conversation.
 
 `POST /api/coaching/board/observe` (`{date?, trigger}`) composes the board's one
 observation, one ambient line, up to two proposals and one grounded learning

@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import InputSource
+from app.core.time import today as user_today
 from app.domains.conversation.service import (
     get_or_create_active,
     list_messages,
@@ -30,6 +31,20 @@ from app.domains.suggestions.service import (
 from app.domains.tasks.models import Task
 
 TODAY = datetime.now(UTC).date()
+
+
+@pytest.fixture(autouse=True)
+async def _pin_today_to_the_user_local_day(db, sample_user):
+    """Pin module-level ``TODAY`` to the user-local day the routes read.
+
+    ``datetime.now(UTC).date()`` is not the user's day (ADR-0008): just after
+    local midnight the UTC date is still yesterday, and every date-relative
+    fixture below would be off by one for a full half-hour. Derive the same
+    user-local day the Clock gives the routes so UTC != local still passes.
+    """
+    global TODAY
+    TODAY = await user_today(db, sample_user.id)
+    yield
 
 
 def _task(**overrides) -> Task:

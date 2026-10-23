@@ -30,6 +30,7 @@ from app.domains.coaching.board import (
     dismiss_board_signal,
     observe_board,
 )
+from app.domains.coaching.board_rank import rank_board_backlog
 from app.domains.coaching.day_line import day_line
 from app.domains.coaching.digest import pending_digest
 from app.domains.coaching.disposition_models import CoachingDisposition
@@ -109,6 +110,22 @@ class BoardDismissIn(BaseModel):
 
 class BoardDismissOut(BaseModel):
     ok: bool = True
+
+
+class BoardRankIn(BaseModel):
+    date: DateType | None = None
+
+
+class BoardRankEntryOut(BaseModel):
+    task_id: str
+    reason: str
+
+
+class BoardRankOut(BaseModel):
+    date: date
+    source: Literal["model", "fallback"]
+    ranking: list[BoardRankEntryOut]
+    generated_at: datetime
 
 
 class DispositionOut(BaseModel):
@@ -739,6 +756,31 @@ async def dismiss_board_route(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
     return BoardDismissOut()
+
+
+@router.post("/board/rank", response_model=BoardRankOut)
+async def rank_board_route(
+    payload: BoardRankIn,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> BoardRankOut:
+    """The model-ranked Coach order for the SOMEDAY drawer (#6).
+
+    Read-only: one LLM call over the user's grounded SOMEDAY facts when it
+    validates; otherwise the deterministic whiteboard order with ``source:
+    "fallback"``. No task, signal, bell or conversation write.
+    """
+    on = await _resolve_date(db, current_user.id, payload.date)
+    result = await rank_board_backlog(db, current_user.id, day=on)
+    return BoardRankOut(
+        date=result.date,
+        source=result.source,
+        ranking=[
+            BoardRankEntryOut(task_id=entry.task_id, reason=entry.reason)
+            for entry in result.ranking
+        ],
+        generated_at=result.generated_at,
+    )
 
 
 __all__ = ["router"]
