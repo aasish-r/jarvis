@@ -151,6 +151,10 @@ export function Planner() {
     suggestError,
     plan,
     blockStatuses,
+    acceptingBlockIndices,
+    isWriteInFlight,
+    acceptError,
+    clearAcceptError,
     acceptBlock,
     rejectBlock,
     approveAll,
@@ -487,10 +491,30 @@ export function Planner() {
               <BulkApproveBar
                 totalBlocks={plan.blocks.length}
                 resolvedCount={resolvedCount}
+                isApproving={isWriteInFlight}
                 onApproveAll={approveAll}
                 onRejectAll={rejectAll}
               />
             )}
+
+            {/* A suggested-block write that failed stays pending; say so
+                instead of showing a false ✓ (nothing is placed on failure). */}
+            {!loading && !error && plan && acceptError ? (
+              <div
+                data-testid="accept-error"
+                role="alert"
+                className="flex items-center justify-between gap-3 rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-secondary"
+              >
+                <span className="text-accent-red">{acceptError}</span>
+                <button
+                  type="button"
+                  onClick={clearAcceptError}
+                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-label text-text-muted hover:bg-bg-page"
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
 
             {showBoardSuggestionNote ? (
               <p
@@ -543,6 +567,7 @@ export function Planner() {
                 suggestedBlocks={plan?.blocks}
                 visibleSuggestedBlockIndices={visibleSuggestedBlockIndices}
                 blockStatuses={blockStatuses}
+                acceptingBlockIndices={acceptingBlockIndices}
                 onAcceptBlock={acceptBlock}
                 onRejectBlock={rejectBlock}
                 onHoverSuggestedBlock={setHighlightedBlockIndex}

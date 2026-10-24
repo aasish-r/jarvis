@@ -37,6 +37,8 @@ interface Props {
   blockStatuses?: Record<number, "pending" | "accepted" | "rejected">;
   onAcceptBlock?: (index: number) => void;
   onRejectBlock?: (index: number) => void;
+  /** Indices whose suggested-block slot write is in flight (single-flight). */
+  acceptingBlockIndices?: number[];
   onHoverSuggestedBlock?: (index: number | null) => void;
   highlightedBlockIndex?: number | null;
   visibleSuggestedBlockIndices?: number[];
@@ -67,6 +69,7 @@ export function TimeGrid({
   blockStatuses,
   onAcceptBlock,
   onRejectBlock,
+  acceptingBlockIndices,
   onHoverSuggestedBlock,
   highlightedBlockIndex,
   visibleSuggestedBlockIndices,
@@ -312,6 +315,8 @@ export function TimeGrid({
             return null;
           }
           const status = blockStatuses?.[index] ?? "pending";
+          const suggestedWriteInFlight =
+            (acceptingBlockIndices?.length ?? 0) > 0;
           // Rejected blocks handle their own fade-out, then unmount.
           // Accepted blocks unmount once the real scheduled slot exists —
           // otherwise the persisted overlay shadows the real GridBlock and
@@ -325,6 +330,8 @@ export function TimeGrid({
               status={status}
               onAccept={onAcceptBlock ?? (() => {})}
               onReject={onRejectBlock ?? (() => {})}
+              isAccepting={acceptingBlockIndices?.includes(index) ?? false}
+              acceptDisabled={suggestedWriteInFlight}
               onHover={onHoverSuggestedBlock}
               isHighlighted={highlightedBlockIndex === index}
               taskMap={taskMap}

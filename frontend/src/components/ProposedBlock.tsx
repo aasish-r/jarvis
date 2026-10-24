@@ -1,6 +1,6 @@
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import type { SuggestedBlock } from "../types/planner";
@@ -11,11 +11,15 @@ interface Props {
   block: SuggestedBlock;
   index: number;
   status: "pending" | "accepted" | "rejected";
-  onAccept: (index: number) => void;
+  onAccept: (index: number) => void | Promise<unknown>;
   onReject: (index: number) => void;
   onHover?: (index: number | null) => void;
   isHighlighted?: boolean;
   taskMap?: Record<string, string>;
+  /** This block's slot write is in flight right now. */
+  isAccepting?: boolean;
+  /** Any suggested-plan write is in flight; accept/reject controls are locked. */
+  acceptDisabled?: boolean;
 }
 
 /** Ghost blocks shorter than this get one clipped line and a flat control row. */
@@ -45,6 +49,11 @@ function getBlockTitle(
  * controls: a short block's content must not spill into the next block, while
  * its controls must stay inside the block box so they are reliably clickable
  * (no clipping by the grid rows or the proposal note — QA round 4 F-09).
+ *
+ * Accepting is a real write: the ✓ only appears once the parent has confirmed
+ * the slot (`status === "accepted"`), never from this component's local
+ * animation. A local single-flight guard stops the click + Enter double path
+ * from submitting the same block twice.
  */
 export function ProposedBlock({
   block,
@@ -55,15 +64,23 @@ export function ProposedBlock({
   onHover,
   isHighlighted,
   taskMap,
+  isAccepting = false,
+  acceptDisabled = false,
 }: Props) {
   const [isHovered, setIsHovered] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [animState, setAnimState] = useState<
-    "idle" | "accepting" | "accepted" | "rejecting" | "rejected"
+    "idle" | "accepting" | "rejecting" | "rejected"
   >("idle");
+  const submittingRef = useRef(false);
 
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Controls are locked while any suggested-plan write is in flight, so a
+  // second accept cannot race the first one (the hook enforces the same rule).
+  const controlsDisabled = acceptDisabled || isAccepting || isSubmitting;
 
   // A suggestion is movable: the user can accept the task at another time by
   // dragging the ghost block to a slot first. The drag only re-times local
@@ -73,7 +90,7 @@ export function ProposedBlock({
     useDraggable({
       id: `suggested-${index}`,
       data: { zone: "suggested", type: "suggested", index, block },
-      disabled: status !== "pending",
+      disabled: status !== "pending" || controlsDisabled,
     });
   const dragTransform = transform
     ? CSS.Translate.toString(transform)
@@ -94,21 +111,31 @@ export function ProposedBlock({
         ? "var(--color-accent-gold)"
         : "var(--color-accent-gold-soft)";
 
-  // Handle accept with animation
-  const handleAccept = () => {
-    if (prefersReducedMotion) {
-      onAccept(index);
+  // Handle accept with animation. The decision is reported to the parent, which
+  // owns the write; the ✓ comes from `status`, so a failed write leaves the
+  // block pending and visibly unaccepted.
+  const handleAccept = async () => {
+    if (status !== "pending" || controlsDisabled || submittingRef.current) {
       return;
     }
-    setAnimState("accepting");
-    setTimeout(() => {
-      setAnimState("accepted");
-      onAccept(index);
-    }, 400);
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    try {
+      if (!prefersReducedMotion) {
+        setAnimState("accepting");
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      await onAccept(index);
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      setAnimState("idle");
+    }
   };
 
   // Handle reject with animation
   const handleReject = () => {
+    if (status !== "pending" || controlsDisabled) return;
     if (prefersReducedMotion) {
       onReject(index);
       return;
@@ -128,28 +155,30 @@ export function ProposedBlock({
     return null;
   }
 
-  // Determine visual state
-  const isAccepted = status === "accepted" || animState === "accepted";
+  // Determine visual state. `isAccepted` is parent-confirmed only — never the
+  // local animation — so the checkmark means the slot really exists.
+  const isAccepted = status === "accepted";
   const edgeColor = isAccepted
     ? "var(--color-accent-gold-pale)"
     : "var(--color-accent-gold-soft)";
-  const isAccepting = animState === "accepting";
+  const showAcceptingGlow = isAccepting || animState === "accepting";
   const isRejecting = animState === "rejecting";
-  const showControls = status === "pending" && !isAccepting && !isRejecting;
+  const showControls =
+    status === "pending" && !showAcceptingGlow && !isRejecting;
 
   // Build style based on state
   const getBackgroundStyle = (): React.CSSProperties => {
     if (isAccepted) {
       return { backgroundColor: "var(--color-bg-card)" };
     }
-    const opacity = isHovered && !isAccepting ? 0.1 : 0.05;
+    const opacity = isHovered && !showAcceptingGlow ? 0.1 : 0.05;
     return {
       background: `repeating-linear-gradient(-45deg, rgba(200,155,99,${opacity}), rgba(200,155,99,${opacity}) 4px, transparent 4px, transparent 8px)`,
     };
   };
 
   const getBoxShadow = (): string => {
-    if (isAccepting) {
+    if (showAcceptingGlow) {
       return "0 0 0 4px rgba(34,197,94,0.2)";
     }
     if (isHighlighted) {
@@ -179,7 +208,7 @@ export function ProposedBlock({
       {...listeners}
       {...attributes}
       className={`absolute ${
-        status === "pending"
+        status === "pending" && !controlsDisabled
           ? isDragging
             ? "cursor-grabbing"
             : "cursor-grab"
@@ -212,12 +241,12 @@ export function ProposedBlock({
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" && status === "pending") {
-          handleAccept();
+          if (!controlsDisabled) void handleAccept();
         } else if (
           (e.key === "Delete" || e.key === "Backspace") &&
           status === "pending"
         ) {
-          handleReject();
+          if (!controlsDisabled) handleReject();
         }
       }}
     >
@@ -283,12 +312,15 @@ export function ProposedBlock({
       </div>
 
       {/* Accept/Reject controls — a sibling of the clipped body, inside the
-          block box at every block height, so nothing can intercept the click. */}
+          block box at every block height, so nothing can intercept the click.
+          They are locked (not hidden) while a suggested-plan write is in
+          flight so the user sees the decision is being applied. */}
       {showControls && (
         <AcceptRejectControls
           onAccept={handleAccept}
           onReject={handleReject}
           visible={isHovered}
+          disabled={controlsDisabled}
           orientation={isShort ? "horizontal" : "vertical"}
         />
       )}

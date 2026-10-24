@@ -10,7 +10,7 @@ import type { SuggestedPlan } from "../../types/planner";
 
 const mocks = vi.hoisted(() => ({
   suggestPlan: vi.fn(),
-  createSlot: vi.fn(async () => ({ id: "slot-1" })),
+  createSlot: vi.fn(),
 }));
 
 vi.mock("../../api/planner", () => ({
@@ -67,10 +67,21 @@ async function loadPlan(
   await waitFor(() => expect(result.current.plan).not.toBeNull());
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 beforeEach(() => {
   mocks.suggestPlan.mockReset();
   mocks.createSlot.mockReset();
   mocks.suggestPlan.mockResolvedValue(plan);
+  mocks.createSlot.mockResolvedValue({ id: "slot-1" });
 });
 
 describe("useSuggestedPlan", () => {
@@ -111,16 +122,60 @@ describe("useSuggestedPlan", () => {
     expect(result.current.blockStatuses[0]).toBe("accepted");
   });
 
-  it("still marks the block accepted when the slot write fails", async () => {
+  it("keeps a block pending and surfaces an error when the slot write fails", async () => {
+    mocks.createSlot.mockRejectedValueOnce(new Error("boom"));
+    const { result } = renderPlan();
+    await loadPlan(result);
+
+    let accepted: boolean | undefined;
+    await act(async () => {
+      accepted = await result.current.acceptBlock(1);
+    });
+
+    // No false ✓: the block is still pending and the failure is visible.
+    expect(accepted).toBe(false);
+    expect(result.current.blockStatuses[1]).toBe("pending");
+    expect(result.current.acceptError).toMatch(/Couldn't place that block/);
+  });
+
+  it("retries a failed accept and clears the error once the write lands", async () => {
     mocks.createSlot.mockRejectedValueOnce(new Error("boom"));
     const { result } = renderPlan();
     await loadPlan(result);
 
     await act(async () => {
-      await result.current.acceptBlock(1);
+      await result.current.acceptBlock(0);
+    });
+    expect(result.current.blockStatuses[0]).toBe("pending");
+    expect(result.current.acceptError).not.toBeNull();
+
+    await act(async () => {
+      await result.current.acceptBlock(0);
+    });
+    expect(result.current.blockStatuses[0]).toBe("accepted");
+    expect(result.current.acceptError).toBeNull();
+  });
+
+  it("writes a block at most once when it is accepted twice", async () => {
+    const gate = deferred<{ id: string }>();
+    mocks.createSlot.mockReturnValue(gate.promise);
+    const { result } = renderPlan();
+    await loadPlan(result);
+
+    let firstResult: boolean | undefined;
+    let secondResult: boolean | undefined;
+    await act(async () => {
+      const first = result.current.acceptBlock(0);
+      const second = result.current.acceptBlock(0);
+      gate.resolve({ id: "slot-1" });
+      [firstResult, secondResult] = await Promise.all([first, second]);
     });
 
-    expect(result.current.blockStatuses[1]).toBe("accepted");
+    expect(mocks.createSlot).toHaveBeenCalledTimes(1);
+    expect(firstResult).toBe(true);
+    expect(secondResult).toBe(false);
+    expect(result.current.blockStatuses[0]).toBe("accepted");
+    expect(result.current.acceptingBlockIndices).toEqual([]);
   });
 
   it("re-times a moved suggestion and accepts the moved window", async () => {
@@ -186,6 +241,66 @@ describe("useSuggestedPlan", () => {
     );
     expect(result.current.blockStatuses).toEqual({
       0: "rejected",
+      1: "accepted",
+    });
+  });
+
+  it("marks only the blocks that really landed on a partial Approve All", async () => {
+    mocks.createSlot.mockImplementation(
+      async (request: { task_ids?: string[] }) => {
+        if (request.task_ids?.includes("task-2")) throw new Error("boom");
+        return { id: "slot-1" };
+      },
+    );
+    const { result } = renderPlan();
+    await loadPlan(result);
+
+    await act(async () => {
+      await result.current.approveAll();
+    });
+
+    expect(mocks.createSlot).toHaveBeenCalledTimes(2);
+    expect(result.current.blockStatuses).toEqual({
+      0: "accepted",
+      1: "pending",
+    });
+    expect(result.current.acceptError).toMatch(/1 of 2 blocks/);
+  });
+
+  it("leaves every block pending when Approve All writes all fail", async () => {
+    mocks.createSlot.mockRejectedValue(new Error("boom"));
+    const { result } = renderPlan();
+    await loadPlan(result);
+
+    await act(async () => {
+      await result.current.approveAll();
+    });
+
+    expect(mocks.createSlot).toHaveBeenCalledTimes(2);
+    expect(result.current.blockStatuses).toEqual({
+      0: "pending",
+      1: "pending",
+    });
+    expect(result.current.acceptError).toMatch(/2 of 2 blocks/);
+  });
+
+  it("runs the bulk write once when Approve All is clicked twice", async () => {
+    const gate = deferred<void>();
+    mocks.createSlot.mockReturnValue(gate.promise);
+    const { result } = renderPlan();
+    await loadPlan(result);
+
+    await act(async () => {
+      const first = result.current.approveAll();
+      const second = result.current.approveAll();
+      gate.resolve();
+      await Promise.all([first, second]);
+    });
+
+    // One create per pending block, not one per click.
+    expect(mocks.createSlot).toHaveBeenCalledTimes(2);
+    expect(result.current.blockStatuses).toEqual({
+      0: "accepted",
       1: "accepted",
     });
   });

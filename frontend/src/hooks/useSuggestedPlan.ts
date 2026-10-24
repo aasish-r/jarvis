@@ -11,20 +11,62 @@ import type {
 export type SuggestedBlockStatus = "pending" | "accepted" | "rejected";
 export type SuggestedBlockStatuses = Record<number, SuggestedBlockStatus>;
 
+/** Failure copy the Planner shows when a suggested-block write does not land. */
+export function acceptanceErrorMessage(
+  failed: number,
+  attempted: number,
+): string {
+  if (attempted <= 1) {
+    return "Couldn't place that block — nothing was booked. Try again.";
+  }
+  return `Couldn't place ${failed} of ${attempted} blocks — ${failed === 1 ? "it is" : "they are"} still pending. Try again.`;
+}
+
 /**
  * The deterministic board handoff suggestion.
  *
  * A suggestion is a read: nothing is booked until the user accepts a block.
  * Accepting goes through the normal slot-create path, and the server declares
- * the `dayPlan` effect so the grid refreshes on its own. Accept/reject status
- * is per block index and lives in this hook (no cross-page persistence — a
- * plain Planner load never shows ghost blocks).
+ * the `dayPlan` effect so the grid refreshes on its own.
+ *
+ * Acceptance is honest and single-flight: a block only becomes "accepted"
+ * after `POST /planner/slots` resolves, a failed write keeps it pending and
+ * surfaces an error, and the in-flight guards below stop a double click (or
+ * the reduced-motion/immediate accept path racing the rail) from writing twice.
+ * Accept/reject status is per block index and lives in this hook (no
+ * cross-page persistence — a plain Planner load never shows ghost blocks).
  */
 export function useSuggestedPlan(date: string) {
   const [plan, setPlan] = useState<SuggestedPlan | null>(null);
   const [blockStatuses, setBlockStatuses] = useState<SuggestedBlockStatuses>(
     {},
   );
+  const [acceptingBlockIndices, setAcceptingBlockIndices] = useState<number[]>(
+    [],
+  );
+  const [acceptError, setAcceptError] = useState<string | null>(null);
+
+  // The guards need the current state synchronously: a second click can arrive
+  // before React re-renders with the first write's pending status.
+  const blockStatusesRef = useRef<SuggestedBlockStatuses>({});
+  const inFlightRef = useRef<Set<number>>(new Set());
+  const approvingAllRef = useRef(false);
+  // Bumped whenever the suggestion is replaced/discarded so a write that lands
+  // afterwards cannot mutate a suggestion it no longer belongs to.
+  const planVersionRef = useRef(0);
+
+  const publishStatuses = useCallback((statuses: SuggestedBlockStatuses) => {
+    blockStatusesRef.current = statuses;
+    setBlockStatuses(statuses);
+  }, []);
+
+  const publishInFlight = useCallback(() => {
+    setAcceptingBlockIndices(
+      Array.from(inFlightRef.current).sort((left, right) => left - right),
+    );
+  }, []);
+
+  const clearAcceptError = useCallback(() => setAcceptError(null), []);
 
   const suggestion = useMutation({
     mutationFn: (taskIds?: string[]) => suggestPlan(date, taskIds),
@@ -33,8 +75,13 @@ export function useSuggestedPlan(date: string) {
       data.blocks.forEach((_block, index) => {
         statuses[index] = "pending";
       });
+      planVersionRef.current += 1;
+      inFlightRef.current.clear();
+      approvingAllRef.current = false;
+      publishStatuses(statuses);
+      publishInFlight();
+      setAcceptError(null);
       setPlan(data);
-      setBlockStatuses(statuses);
     },
   });
   const { mutate: runSuggest, reset: resetSuggestion } = suggestion;
@@ -45,10 +92,15 @@ export function useSuggestedPlan(date: string) {
   useEffect(() => {
     if (suggestedDateRef.current === date) return;
     suggestedDateRef.current = date;
+    planVersionRef.current += 1;
+    inFlightRef.current.clear();
+    approvingAllRef.current = false;
+    publishStatuses({});
+    publishInFlight();
+    setAcceptError(null);
     setPlan(null);
-    setBlockStatuses({});
     resetSuggestion();
-  }, [date, resetSuggestion]);
+  }, [date, resetSuggestion, publishStatuses, publishInFlight]);
 
   const suggest = useCallback(
     (taskIds?: string[]) => runSuggest(taskIds),
@@ -56,52 +108,108 @@ export function useSuggestedPlan(date: string) {
   );
 
   const acceptBlock = useCallback(
-    async (index: number) => {
-      const block = plan?.blocks[index];
-      if (!block) return;
+    async (index: number): Promise<boolean> => {
+      const activePlan = plan;
+      const block = activePlan?.blocks[index];
+      if (!activePlan || !block) return false;
+      // Single-flight across the whole suggestion: the bulk write and a single
+      // accept (from a click, Enter, or the reduced-motion path) cannot both
+      // run, and the same block cannot be written twice.
+      if (approvingAllRef.current || inFlightRef.current.size > 0) return false;
+      if ((blockStatusesRef.current[index] ?? "pending") !== "pending") {
+        return false;
+      }
 
+      const version = planVersionRef.current;
+      inFlightRef.current.add(index);
+      publishInFlight();
+      setAcceptError(null);
       try {
         await createSlot(blockToSlotRequest(block, date));
+        if (planVersionRef.current !== version) return false;
+        publishStatuses({ ...blockStatusesRef.current, [index]: "accepted" });
+        return true;
       } catch {
-        // Slot creation failed — still mark the decision so the user sees
-        // which suggestions were reviewed.
+        if (planVersionRef.current === version) {
+          setAcceptError(acceptanceErrorMessage(1, 1));
+        }
+        return false;
+      } finally {
+        inFlightRef.current.delete(index);
+        publishInFlight();
       }
-      setBlockStatuses((statuses) => ({ ...statuses, [index]: "accepted" }));
     },
-    [plan, date],
+    [plan, date, publishStatuses, publishInFlight],
   );
 
-  const rejectBlock = useCallback((index: number) => {
-    setBlockStatuses((statuses) => ({ ...statuses, [index]: "rejected" }));
-  }, []);
+  const rejectBlock = useCallback(
+    (index: number) => {
+      // A block with a write in flight is owned by that write.
+      if (inFlightRef.current.has(index)) return;
+      if ((blockStatusesRef.current[index] ?? "pending") !== "pending") return;
+      publishStatuses({ ...blockStatusesRef.current, [index]: "rejected" });
+    },
+    [publishStatuses],
+  );
 
   const approveAll = useCallback(async () => {
-    const pending = pendingBlocks(plan, blockStatuses);
+    const activePlan = plan;
+    if (!activePlan) return;
+    if (approvingAllRef.current || inFlightRef.current.size > 0) return;
+    const pending = pendingBlocks(activePlan, blockStatusesRef.current);
     if (pending.length === 0) return;
 
-    // Create every pending slot; the server's dayPlan effect refreshes the grid.
-    await Promise.all(
-      pending.map(({ block }) =>
-        createSlot(blockToSlotRequest(block, date)).catch(() => null),
-      ),
+    const version = planVersionRef.current;
+    approvingAllRef.current = true;
+    for (const { index } of pending) inFlightRef.current.add(index);
+    publishInFlight();
+    setAcceptError(null);
+
+    // Create every pending slot, keeping each result so only the blocks that
+    // really landed are marked accepted. The server's dayPlan effect refreshes
+    // the grid for the successful ones.
+    const results = await Promise.all(
+      pending.map(async ({ block, index }) => {
+        try {
+          await createSlot(blockToSlotRequest(block, date));
+          return { index, placed: true };
+        } catch {
+          return { index, placed: false };
+        }
+      }),
     );
 
-    setBlockStatuses((statuses) => {
-      const next = { ...statuses };
-      for (const { index } of pending) next[index] = "accepted";
-      return next;
-    });
-  }, [plan, blockStatuses, date]);
+    try {
+      if (planVersionRef.current !== version) return;
+      const placedIndices = results
+        .filter((result) => result.placed)
+        .map((result) => result.index);
+      if (placedIndices.length > 0) {
+        const next = { ...blockStatusesRef.current };
+        for (const index of placedIndices) next[index] = "accepted";
+        publishStatuses(next);
+      }
+      const failedCount = results.length - placedIndices.length;
+      if (failedCount > 0) {
+        setAcceptError(acceptanceErrorMessage(failedCount, results.length));
+      }
+    } finally {
+      approvingAllRef.current = false;
+      for (const { index } of pending) inFlightRef.current.delete(index);
+      publishInFlight();
+    }
+  }, [plan, date, publishStatuses, publishInFlight]);
 
   const rejectAll = useCallback(() => {
-    setBlockStatuses((statuses) => {
-      const next = { ...statuses };
-      for (const key of Object.keys(next)) {
-        if (next[Number(key)] === "pending") next[Number(key)] = "rejected";
+    const next = { ...blockStatusesRef.current };
+    for (const key of Object.keys(next)) {
+      const index = Number(key);
+      if (next[index] === "pending" && !inFlightRef.current.has(index)) {
+        next[index] = "rejected";
       }
-      return next;
-    });
-  }, []);
+    }
+    publishStatuses(next);
+  }, [publishStatuses]);
 
   /**
    * Re-time one suggestion in place (a ghost block dragged to another slot).
@@ -109,6 +217,8 @@ export function useSuggestedPlan(date: string) {
    * moved time, and nothing is booked until the user accepts.
    */
   const moveSuggestedBlock = useCallback((index: number, startsAt: string) => {
+    if (inFlightRef.current.has(index)) return;
+    if ((blockStatusesRef.current[index] ?? "pending") !== "pending") return;
     setPlan((current) => {
       const block = current?.blocks[index];
       if (!current || !block) return current;
@@ -138,6 +248,13 @@ export function useSuggestedPlan(date: string) {
     suggestError: suggestion.error,
     plan,
     blockStatuses,
+    /** Indices whose slot write is in flight right now. */
+    acceptingBlockIndices,
+    /** True while any suggested-block write is in flight (single-flight). */
+    isWriteInFlight: acceptingBlockIndices.length > 0,
+    /** Failure from the last accept/approve-all, for the Planner to show. */
+    acceptError,
+    clearAcceptError,
     acceptBlock,
     rejectBlock,
     approveAll,
