@@ -134,6 +134,15 @@ export async function deferTask(
   return res.data;
 }
 
+/**
+ * One task by id. The detail editor needs the full record, while a board card
+ * only carries the summary fields — this is the read that fills the gap.
+ */
+export async function getTask(id: string): Promise<TaskResponse> {
+  const res = await api.get<TaskResponse>(`/tasks/${id}`);
+  return res.data;
+}
+
 export async function getTaskEvents(id: string): Promise<TaskEvent[]> {
   const res = await api.get<TaskEvent[]>(`/tasks/${id}/events`);
   return res.data;

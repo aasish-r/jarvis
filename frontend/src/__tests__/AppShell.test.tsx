@@ -9,7 +9,7 @@ import {
 } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
-import { ToastProvider } from "../ui";
+import { ConfirmProvider, ToastProvider } from "../ui";
 
 const mockedConversation = vi.hoisted(() => ({
   panelSet: [] as {
@@ -106,20 +106,22 @@ const queryClient = new QueryClient({
 function renderShell(initialEntry: string) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={[initialEntry]}>
-          <NavHarness />
-          <Routes>
-            <Route
-              path="/"
-              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-            >
-              <Route index element={<div>Home</div>} />
-              <Route path="goals" element={<div>Goals workspace</div>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
+      <ConfirmProvider>
+        <ToastProvider>
+          <MemoryRouter initialEntries={[initialEntry]}>
+            <NavHarness />
+            <Routes>
+              <Route
+                path="/"
+                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+              >
+                <Route index element={<div>Home</div>} />
+                <Route path="goals" element={<div>Goals workspace</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </ConfirmProvider>
     </QueryClientProvider>,
   );
 }
