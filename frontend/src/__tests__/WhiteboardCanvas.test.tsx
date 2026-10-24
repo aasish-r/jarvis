@@ -235,6 +235,22 @@ describe("WhiteboardCanvas actions", () => {
     // view action; it is deliberately absent from the allowlist.
   });
 
+  it("makes the whole note the press-and-hold drag surface", () => {
+    state.board = read({
+      today: [
+        card({ task_id: "1", reference: "T-1043", title: "Write the spec" }),
+      ],
+    });
+    renderBoard();
+
+    // The pointer listener sits on the paper itself, not only the ⠿ handle, so
+    // the note can be grabbed anywhere. Its buttons still guard their own
+    // presses (covered by the click tests above).
+    within(region("Today"))
+      .getAllByRole("article")
+      .forEach((note) => expect(note).toHaveClass("cursor-grab"));
+  });
+
   it("crosses a card off through the complete action and lands it in Crossed off", async () => {
     state.board = read({
       today: [

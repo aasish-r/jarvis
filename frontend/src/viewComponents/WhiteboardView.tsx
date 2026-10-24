@@ -1,11 +1,13 @@
 import {
   DndContext,
+  DragOverlay,
   PointerSensor,
   closestCorners,
   useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragStartEvent,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -18,17 +20,18 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type HTMLAttributes,
   type ReactNode,
 } from "react";
 import { useWhiteboard } from "../hooks/useWhiteboard";
 import { useBoardCoach, type BoardCoachState } from "../hooks/useBoardCoach";
 import {
   useWhiteboardActions,
-  type BoardNeighbours,
   type WhiteboardActionHandlers,
 } from "../hooks/useWhiteboardActions";
 import type {
   BoardCard,
+  BoardNeighbours,
   BoardPlaceZone,
   BoardZone,
   BoardZones,
@@ -50,6 +53,7 @@ import {
   backlogPage,
   filterBacklog,
 } from "../lib/backlogFilter";
+import { ZONE_DROP_PREFIX, resolveBoardDrop } from "../lib/boardDrop";
 import { BacklogDrawer } from "../components/BacklogDrawer";
 import { CoachMargin } from "../components/CoachMargin";
 import { usePlannerHandoff } from "../components/PlannerHandoff";
@@ -84,8 +88,14 @@ const CROSSED_ONLY_NOTE =
 /** Why the scheduling action can't run: the handoff has nothing to send. */
 const NOTHING_TODAY_NOTE = "Nothing on today's board";
 
-/** Droppable zone ids are namespaced so a drop can never be mistaken for a card. */
-const ZONE_DROP_PREFIX = "board-zone-";
+/**
+ * Press-and-hold before a card drags. Holding anywhere on a note grabs it, so
+ * an ordinary click on its buttons or menu stays an ordinary click (#round 5).
+ */
+const DRAG_DELAY_MS = 200;
+
+/** How far the pointer may drift before the held press stops counting as one. */
+const DRAG_TOLERANCE_PX = 8;
 
 function useIsMobileLayout(): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -362,6 +372,7 @@ function ZoneFrame({
   count,
   dropRef,
   isOver,
+  hint,
   action,
   children,
 }: {
@@ -369,6 +380,8 @@ function ZoneFrame({
   count: number;
   dropRef?: (node: HTMLElement | null) => void;
   isOver?: boolean;
+  /** Overrides the zone's standing hint, e.g. while a note hovers it. */
+  hint?: string;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -396,7 +409,7 @@ function ZoneFrame({
             {zone.label}
           </span>
           <Text variant="dim" className="hidden truncate xl:inline">
-            {style.hint}
+            {hint ?? style.hint}
           </Text>
         </div>
         <div className="flex shrink-0 items-baseline gap-2">
@@ -489,24 +502,28 @@ function SortableBoardCard({
     transition,
     isDragging,
   } = useSortable({ id: card.task_id, data: { zone: card.zone } });
-  const style = transform
-    ? { transform: CSS.Translate.toString(transform), transition }
-    : { transition };
-  const dragHandleProps = {
-    ...(listeners as unknown as ButtonHTMLAttributes<HTMLButtonElement>),
-    ...attributes,
-  };
+  // The floating DragOverlay carries the note while it moves, so the source
+  // slot only holds a faint ghost instead of transforming (and clipping) here.
+  const style =
+    !isDragging && transform
+      ? { transform: CSS.Translate.toString(transform), transition }
+      : { transition };
+  // Pointer listeners sit on the whole note (grab anywhere); the handle keeps
+  // the keyboard/aria attributes so the note stays one accessible target.
+  const dragSurfaceProps = listeners as unknown as HTMLAttributes<HTMLElement>;
+  const dragHandleProps =
+    attributes as unknown as ButtonHTMLAttributes<HTMLButtonElement>;
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={cn(isDragging && "z-20 opacity-90")}
+      className={cn(isDragging && "opacity-40")}
     >
       <WhiteboardCard
         card={card}
-        dragging={isDragging}
         handlers={handlersFor(card, zoneCards, boardActions)}
+        dragSurfaceProps={dragSurfaceProps}
         dragHandleProps={dragHandleProps}
       />
     </div>
@@ -569,11 +586,11 @@ function DndZone({
   const backlog = useBacklogWindow(cards);
   const zoneCards = someday ? backlog.visible : cards;
   const noMatch = someday && backlog.searching && zoneCards.length === 0;
-  // CROSSED OFF is not a drop target (#218); completion owns that crossing.
+  // Every zone is a drop target: the three place zones take a placement and
+  // CROSSED OFF takes a completion (a drop there crosses the note off).
   const { setNodeRef, isOver } = useDroppable({
     id: `${ZONE_DROP_PREFIX}${zone.id}`,
     data: { zone: zone.id },
-    disabled: crossedOff,
   });
 
   return (
@@ -581,7 +598,8 @@ function DndZone({
       zone={zone}
       count={cards.length}
       dropRef={setNodeRef}
-      isOver={isOver && !crossedOff}
+      isOver={isOver}
+      hint={crossedOff && isOver ? "drop to cross it off" : undefined}
       action={
         someday && onOpenBacklog ? (
           <div className="flex items-center gap-1">
@@ -668,8 +686,14 @@ function DndBoardCanvas({
   boardActions: WhiteboardActionHandlers;
   onOpenBacklog?: () => void;
 }) {
+  const [activeCard, setActiveCard] = useState<BoardCard | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        delay: DRAG_DELAY_MS,
+        tolerance: DRAG_TOLERANCE_PX,
+      },
+    }),
   );
 
   const cardById = new Map<string, BoardCard>();
@@ -677,56 +701,34 @@ function DndBoardCanvas({
     for (const card of cards) cardById.set(card.task_id, card);
   }
 
+  function handleDragStart(event: DragStartEvent) {
+    setActiveCard(cardById.get(String(event.active.id)) ?? null);
+  }
+
   function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over) return;
-    const taskId = String(active.id);
-    const card = cardById.get(taskId);
-    if (!card || card.zone === "crossed_off") return;
-
-    const overId = String(over.id);
-    let targetZone: BoardPlaceZone;
-    let overTaskId: string | null = null;
-    if (overId.startsWith(ZONE_DROP_PREFIX)) {
-      const zone = overId.slice(ZONE_DROP_PREFIX.length) as BoardZone;
-      if (zone === "crossed_off") return;
-      targetZone = zone;
-    } else {
-      const overCard = cardById.get(overId);
-      if (!overCard || overCard.zone === "crossed_off") return;
-      if (overCard.task_id === taskId) return;
-      targetZone = overCard.zone;
-      overTaskId = overCard.task_id;
+    setActiveCard(null);
+    const card = cardById.get(String(event.active.id));
+    if (!card) return;
+    const drop = resolveBoardDrop({
+      zones,
+      card,
+      overId: event.over ? String(event.over.id) : null,
+    });
+    if (!drop) return;
+    if (drop.kind === "complete") {
+      boardActions.complete(card);
+      return;
     }
-
-    // Only TODAY is manually ordered; the other zones keep their read order.
-    if (targetZone === card.zone && card.zone !== "today") return;
-
-    const remaining = zones[targetZone].filter(
-      (item) => item.task_id !== taskId,
-    );
-    let index = remaining.length;
-    if (overTaskId) {
-      const overIndex = remaining.findIndex(
-        (item) => item.task_id === overTaskId,
-      );
-      if (overIndex !== -1) index = overIndex;
-    }
-    const neighbours: BoardNeighbours | undefined =
-      targetZone === "someday"
-        ? undefined
-        : {
-            beforeTaskId: remaining[index]?.task_id,
-            afterTaskId: remaining[index - 1]?.task_id,
-          };
-    boardActions.place(card, targetZone, neighbours);
+    boardActions.place(card, drop.zone, drop.neighbours);
   }
 
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={closestCorners}
+      onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onDragCancel={() => setActiveCard(null)}
     >
       <CanvasGrid crossedOnly={crossedOnly}>
         {ZONES.map((zone) => (
@@ -739,6 +741,25 @@ function DndBoardCanvas({
           />
         ))}
       </CanvasGrid>
+      {/*
+        The lifted note floats in a portal: a card must be able to cross out of
+        its own section (and the board's scroll box) without being clipped.
+      */}
+      <DragOverlay className="pointer-events-none">
+        {activeCard ? (
+          <div className="w-[288px]">
+            <WhiteboardCard
+              card={activeCard}
+              dragging
+              handlers={handlersFor(
+                activeCard,
+                zones[activeCard.zone],
+                boardActions,
+              )}
+            />
+          </div>
+        ) : null}
+      </DragOverlay>
     </DndContext>
   );
 }
