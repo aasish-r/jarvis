@@ -3,7 +3,7 @@ import type { GoalResponse } from "../types/goals";
 import type {
   GCalEvent,
   PlannerDigitalWellbeing,
-  ProposedBlock as ProposedBlockType,
+  SuggestedBlock,
   RecurrenceScope,
   SlotCreateRequest,
   SlotUpdateRequest,
@@ -33,13 +33,13 @@ interface Props {
   finishedBlockId?: string | null;
   onFinishedEditorClosed?: () => void;
   onFinishedSlotUpdate?: (id: string, data: SlotUpdateRequest) => Promise<void>;
-  proposedBlocks?: ProposedBlockType[];
+  suggestedBlocks?: SuggestedBlock[];
   blockStatuses?: Record<number, "pending" | "accepted" | "rejected">;
   onAcceptBlock?: (index: number) => void;
   onRejectBlock?: (index: number) => void;
-  onHoverProposedBlock?: (index: number | null) => void;
+  onHoverSuggestedBlock?: (index: number | null) => void;
   highlightedBlockIndex?: number | null;
-  visibleProposedBlockIndices?: number[];
+  visibleSuggestedBlockIndices?: number[];
   taskMap?: Record<string, string>;
   goals?: GoalResponse[];
 }
@@ -63,13 +63,13 @@ export function TimeGrid({
   finishedBlockId,
   onFinishedEditorClosed,
   onFinishedSlotUpdate,
-  proposedBlocks,
+  suggestedBlocks,
   blockStatuses,
   onAcceptBlock,
   onRejectBlock,
-  onHoverProposedBlock,
+  onHoverSuggestedBlock,
   highlightedBlockIndex,
-  visibleProposedBlockIndices,
+  visibleSuggestedBlockIndices,
   taskMap,
   goals,
 }: Props) {
@@ -103,10 +103,12 @@ export function TimeGrid({
     return result;
   }, []);
   const isToday = selectedDate === formatLocalDate(now);
-  const visibleProposedBlockIndexSet = useMemo(
+  const visibleSuggestedBlockIndexSet = useMemo(
     () =>
-      visibleProposedBlockIndices ? new Set(visibleProposedBlockIndices) : null,
-    [visibleProposedBlockIndices],
+      visibleSuggestedBlockIndices
+        ? new Set(visibleSuggestedBlockIndices)
+        : null,
+    [visibleSuggestedBlockIndices],
   );
 
   const updateDraftSelection = (startTime: string, currentTime: string) => {
@@ -301,11 +303,11 @@ export function TimeGrid({
           />
         ))}
 
-        {/* Proposed AI blocks */}
-        {proposedBlocks?.map((block, index) => {
+        {/* Suggested ghost blocks from the board handoff */}
+        {suggestedBlocks?.map((block, index) => {
           if (
-            visibleProposedBlockIndexSet &&
-            !visibleProposedBlockIndexSet.has(index)
+            visibleSuggestedBlockIndexSet &&
+            !visibleSuggestedBlockIndexSet.has(index)
           ) {
             return null;
           }
@@ -317,14 +319,13 @@ export function TimeGrid({
           if (status === "rejected" || status === "accepted") return null;
           return (
             <ProposedBlock
-              key={`proposed-${index}`}
+              key={`suggested-${index}`}
               block={block}
               index={index}
               status={status}
               onAccept={onAcceptBlock ?? (() => {})}
               onReject={onRejectBlock ?? (() => {})}
-              selectedDate={selectedDate}
-              onHover={onHoverProposedBlock}
+              onHover={onHoverSuggestedBlock}
               isHighlighted={highlightedBlockIndex === index}
               taskMap={taskMap}
             />

@@ -241,35 +241,6 @@ async def test_turn_handles_a_multi_step_task_request_and_names_the_task(db, sam
 
 
 @pytest.mark.asyncio
-async def test_turn_plan_my_day_produces_a_plan_view(db, sample_user, monkeypatch):
-    from tests.test_planner_capability import ScriptedPlannerLLM, _proposal
-
-    # The trust seam injects the model factory; stub it so the planner's own
-    # reasoning uses a scripted client instead of a real adapter (ADR-0010).
-    monkeypatch.setattr(
-        "app.ai.trust.get_llm_client", lambda _alias=None: ScriptedPlannerLLM(_proposal())
-    )
-    llm = ToolCallingLLM("planner__plan_day", {})
-
-    events = [
-        event
-        async for event in stream_turn(
-            db, sample_user.id, "plan my day", llm, build_default_registry()
-        )
-    ]
-
-    plan_views = [
-        e.view for e in events if e.type == "view" and e.view.component_id == "planner.dayPlan"
-    ]
-    assert len(plan_views) == 1
-    assert plan_views[0].params["proposal"]["blocks"][0]["starts_at"] == "09:00"
-
-    conversation = await get_or_create_active(db, sample_user.id)
-    messages = await list_messages(db, conversation.id)
-    assert messages[-1].view_references[0]["component_id"] == "planner.dayPlan"
-
-
-@pytest.mark.asyncio
 async def test_turn_resolves_a_health_statement_and_logs_it(db, sample_user):
     from app.domains.nutrition.models import NutritionLog
 

@@ -2,7 +2,6 @@
 
 from datetime import date
 
-from app.ai.day_planner import DAY_PLAN_SYSTEM
 from app.ai.prompts import extraction_prompt, suggestion_judge_prompt
 from app.ai.task_parser import TASK_PARSE_SYSTEM
 
@@ -125,9 +124,3 @@ def test_task_parse_prompt_mentions_life_area():
     assert "life_area" in TASK_PARSE_SYSTEM
     assert "work" in TASK_PARSE_SYSTEM
     assert "personal" in TASK_PARSE_SYSTEM
-
-
-def test_day_plan_prompt_mentions_life_area():
-    assert "life_area" in DAY_PLAN_SYSTEM
-    assert "work" in DAY_PLAN_SYSTEM
-    assert "personal" in DAY_PLAN_SYSTEM

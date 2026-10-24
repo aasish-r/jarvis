@@ -250,66 +250,36 @@ export interface SlotUpdateRequest {
   occurrence_date?: string;
 }
 
-// ---- AI Day Planner types (Phase 11) ----
+// ---- Suggested day plan (deterministic board handoff) ----
 
-export interface ProposedBlock {
+/**
+ * One suggested block from `POST /api/planner/suggest`. Times are wall-clock
+ * `HH:MM` on the requested day; the server never suggests a block in the past.
+ */
+export interface SuggestedBlock {
   starts_at: string;
   ends_at: string;
-  block_type: string;
-  effort_category: string | null;
+  block_type: BlockType;
   life_area?: LifeArea;
   task_ids: string[];
-  reasoning: string;
-  is_existing_move: boolean;
 }
 
-export interface SkippedTask {
+export interface SuggestedSkippedTask {
   task_id: string;
   reasoning: string;
 }
 
-export interface ProposedDayPlan {
-  blocks: ProposedBlock[];
-  skipped_tasks: SkippedTask[];
-  plan_summary: string;
-}
-
-export interface AiPlanResponse {
-  error: boolean;
-  proposal?: ProposedDayPlan;
-  soft_warnings?: Array<{
-    guideline_id: string;
-    detail: string;
-  }>;
-  violations?: Array<{
-    block_index: number;
-    constraint: string;
-    detail: string;
-  }>;
-  attempts: number;
-  message?: string;
-  question?: {
-    id: string;
-    prompt: string;
-    choices: Array<{ id: string; label: string }>;
-  };
-}
-
-/** The AI day-plan request. The board handoff adds its ordered task ids. */
-export interface AiPlanRequest {
+export interface SuggestedPlan {
   date: string;
-  planning_answer?: string;
-  /**
-   * Ordered task ids from the board's TODAY selection. When set, the planner
-   * narrows its candidates to these tasks and treats the order as the
-   * suggested sequence; absent means the planner chooses as before.
-   */
+  blocks: SuggestedBlock[];
+  skipped_tasks: SuggestedSkippedTask[];
+}
+
+/**
+ * The deterministic suggestion request. The board handoff adds TODAY's ordered
+ * task ids; the server treats that order as the suggested sequence.
+ */
+export interface SuggestPlanRequest {
+  date?: string;
   task_ids?: string[];
-}
-
-export interface AiPlanFeedback {
-  action: "accept" | "reject" | "modify";
-  block_index: number;
-  reason?: string;
-  date: string;
 }

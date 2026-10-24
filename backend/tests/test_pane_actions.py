@@ -626,12 +626,12 @@ def test_planner_views_declare_their_allowlists():
     assert session is not None
     assert session.actions["resolve"].capability == "planner.resolve_session"
 
-    # The day-plan Pane exposes its slot writes through the trust spine.
-    day_plan = get_view_component_spec("planner.dayPlan")
-    assert day_plan is not None
-    assert day_plan.actions["create_slot"].capability == "planner.create_slot"
-    assert day_plan.actions["update_slot"].capability == "planner.update_slot"
-    assert day_plan.actions["delete_slot"].capability == "planner.delete_slot"
+    # The day-calendar Pane exposes its slot writes through the trust spine.
+    day_calendar = get_view_component_spec("planner.dayCalendar")
+    assert day_calendar is not None
+    assert day_calendar.actions["create_slot"].capability == "planner.create_slot"
+    assert day_calendar.actions["update_slot"].capability == "planner.update_slot"
+    assert day_calendar.actions["delete_slot"].capability == "planner.delete_slot"
 
 
 @pytest.mark.asyncio
@@ -655,7 +655,7 @@ async def test_planner_delete_slot_action_is_destructive_and_stages(client, db, 
     response = await _invoke(
         client,
         sample_user.id,
-        component_id="planner.dayPlan",
+        component_id="planner.dayCalendar",
         action_id="delete_slot",
         params={"block_id": block.id},
     )
@@ -684,7 +684,7 @@ async def test_planner_action_unknown_params_are_rejected(client, db, sample_use
     response = await _invoke(
         client,
         sample_user.id,
-        component_id="planner.dayPlan",
+        component_id="planner.dayCalendar",
         action_id="create_slot",
         params={
             "block_type": "focus",
@@ -703,7 +703,7 @@ async def test_planner_action_invalid_params_are_rejected(client, db, sample_use
     response = await _invoke(
         client,
         sample_user.id,
-        component_id="planner.dayPlan",
+        component_id="planner.dayCalendar",
         action_id="create_slot",
         params={"block_type": "focus"},
     )

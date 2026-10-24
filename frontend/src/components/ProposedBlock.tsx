@@ -1,28 +1,30 @@
 import { useState } from "react";
 import { resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
-import type { ProposedBlock as ProposedBlockType } from "../types/planner";
+import type { SuggestedBlock } from "../types/planner";
 import { AcceptRejectControls } from "./AcceptRejectControls";
 import { LifeAreaChip } from "./LifeAreaChip";
 
 interface Props {
-  block: ProposedBlockType;
+  block: SuggestedBlock;
   index: number;
   status: "pending" | "accepted" | "rejected";
   onAccept: (index: number) => void;
   onReject: (index: number) => void;
-  selectedDate: string;
   onHover?: (index: number | null) => void;
   isHighlighted?: boolean;
   taskMap?: Record<string, string>;
 }
+
+/** Ghost blocks shorter than this get one clipped line and a flat control row. */
+const COMPACT_BLOCK_HEIGHT_PX = 56;
 
 function formatTimeRange(startsAt: string, endsAt: string): string {
   return `${startsAt.slice(0, 5)} - ${endsAt.slice(0, 5)}`;
 }
 
 function getBlockTitle(
-  block: ProposedBlockType,
+  block: SuggestedBlock,
   taskMap?: Record<string, string>,
 ): string {
   if (taskMap) {
@@ -34,6 +36,14 @@ function getBlockTitle(
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/**
+ * A greyed ghost block from the board handoff suggestion.
+ *
+ * The visible body is a separate, clipped layer from the Accept/Reject
+ * controls: a short block's content must not spill into the next block, while
+ * its controls must stay inside the block box so they are reliably clickable
+ * (no clipping by the grid rows or the proposal note — QA round 4 F-09).
+ */
 export function ProposedBlock({
   block,
   index,
@@ -56,6 +66,7 @@ export function ProposedBlock({
   const topPx = timeToPixel(block.starts_at);
   const bottomPx = timeToPixel(block.ends_at);
   const heightPx = Math.max(bottomPx - topPx, MIN_TIME_BLOCK_HEIGHT_PX);
+  const isShort = heightPx < COMPACT_BLOCK_HEIGHT_PX;
 
   const title = getBlockTitle(block, taskMap);
   const timeRange = formatTimeRange(block.starts_at, block.ends_at);
@@ -103,8 +114,12 @@ export function ProposedBlock({
 
   // Determine visual state
   const isAccepted = status === "accepted" || animState === "accepted";
+  const edgeColor = isAccepted
+    ? "var(--color-accent-gold-pale)"
+    : "var(--color-accent-gold-soft)";
   const isAccepting = animState === "accepting";
   const isRejecting = animState === "rejecting";
+  const showControls = status === "pending" && !isAccepting && !isRejecting;
 
   // Build style based on state
   const getBackgroundStyle = (): React.CSSProperties => {
@@ -144,30 +159,21 @@ export function ProposedBlock({
 
   return (
     <div
-      className="absolute rounded-md overflow-hidden"
+      className="absolute"
       style={{
         top: topPx,
         height: heightPx,
         left: 52,
         right: 8,
-        borderWidth: 1,
-        borderStyle: "solid",
-        borderColor: isAccepted
-          ? "var(--color-accent-gold-pale)"
-          : "var(--color-accent-gold-soft)",
-        borderLeftWidth: 3,
-        borderLeftColor: lifeAreaBorderColor,
         zIndex: 9,
         opacity: getOpacity(),
         transform: getTransform(),
-        boxShadow: getBoxShadow(),
         transition: prefersReducedMotion
           ? "none"
-          : "opacity 300ms ease, transform 300ms ease, box-shadow 200ms ease, background 200ms ease",
-        ...getBackgroundStyle(),
+          : "opacity 300ms ease, transform 300ms ease",
       }}
       data-block-id={index}
-      aria-label={`Proposed: ${title}, ${timeRange}. Press Enter to accept or Delete to reject.`}
+      aria-label={`Suggested: ${title}, ${timeRange}. Press Enter to accept or Delete to reject.`}
       role="gridcell"
       onMouseEnter={() => {
         setIsHovered(true);
@@ -189,49 +195,75 @@ export function ProposedBlock({
       }}
       tabIndex={0}
     >
-      {/* AI badge or accepted checkmark */}
-      {isAccepted ? (
-        <div
-          className="absolute top-1 right-1 text-label font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
-          style={{
-            boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
-          }}
-        >
-          &#10003;
-        </div>
-      ) : (
-        <div
-          className="absolute top-1 right-1 text-label font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
-          style={{
-            boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
-          }}
-        >
-          AI
-        </div>
-      )}
-
-      {/* Content */}
-      <div className="p-1.5 h-full flex flex-col justify-center relative pr-8">
-        <span className="text-label font-medium text-text-primary leading-tight truncate">
-          {title}
-        </span>
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-micro font-medium uppercase tracking-wide text-text-muted">
-            {block.block_type.replace(/_/g, " ")}
-          </span>
-          <div className="min-w-0">
-            <LifeAreaChip lifeArea={lifeArea} />
+      {/* Visible body — clipped so short blocks never spill into the next one */}
+      <div
+        className="absolute inset-0 rounded-md overflow-hidden"
+        style={{
+          borderWidth: 1,
+          borderStyle: "solid",
+          // Longhand colours only: mixing `borderColor` with `borderLeftColor`
+          // trips React's shorthand/non-shorthand dev warning on re-render.
+          borderTopColor: edgeColor,
+          borderRightColor: edgeColor,
+          borderBottomColor: edgeColor,
+          borderLeftWidth: 3,
+          borderLeftColor: lifeAreaBorderColor,
+          boxShadow: getBoxShadow(),
+          transition: prefersReducedMotion
+            ? "none"
+            : "box-shadow 200ms ease, background 200ms ease",
+          ...getBackgroundStyle(),
+        }}
+      >
+        {/* Accepted checkmark (ghost blocks never carry an "AI" badge) */}
+        {isAccepted && (
+          <div
+            className="absolute top-1 right-1 text-label font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
+            style={{
+              boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
+            }}
+          >
+            &#10003;
           </div>
-        </div>
-        <span className="text-tiny text-text-dim mt-0.5">{timeRange}</span>
+        )}
+
+        {isShort ? (
+          // Short blocks (10–30 min) show one clipped line: title + time only.
+          <div className="flex h-full min-w-0 items-center gap-1.5 px-1.5 pr-16">
+            <span className="min-w-0 truncate text-label font-medium leading-tight text-text-primary">
+              {title}
+            </span>
+            <span className="shrink-0 whitespace-nowrap text-tiny leading-tight text-text-dim">
+              {timeRange}
+            </span>
+          </div>
+        ) : (
+          // Tall blocks keep the full presentation, still clipped by the body.
+          <div className="flex h-full min-w-0 flex-col justify-center p-1.5 pr-8">
+            <span className="text-label font-medium leading-tight text-text-primary truncate">
+              {title}
+            </span>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-micro font-medium uppercase tracking-wide text-text-muted">
+                {block.block_type.replace(/_/g, " ")}
+              </span>
+              <div className="min-w-0">
+                <LifeAreaChip lifeArea={lifeArea} />
+              </div>
+            </div>
+            <span className="text-tiny text-text-dim mt-0.5">{timeRange}</span>
+          </div>
+        )}
       </div>
 
-      {/* Accept/Reject controls — only for pending blocks */}
-      {status === "pending" && !isAccepting && !isRejecting && (
+      {/* Accept/Reject controls — a sibling of the clipped body, inside the
+          block box at every block height, so nothing can intercept the click. */}
+      {showControls && (
         <AcceptRejectControls
           onAccept={handleAccept}
           onReject={handleReject}
           visible={isHovered}
+          orientation={isShort ? "horizontal" : "vertical"}
         />
       )}
     </div>

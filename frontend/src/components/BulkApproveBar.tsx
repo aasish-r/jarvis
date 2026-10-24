@@ -24,7 +24,8 @@ export function BulkApproveBar({
         animation: "slideInFromTop 200ms ease-out",
       }}
       role="toolbar"
-      aria-label="Proposal actions"
+      aria-label="Suggested plan actions"
+      data-testid="bulk-approve-bar"
     >
       <style>{`
         @keyframes slideInFromTop {
@@ -44,7 +45,7 @@ export function BulkApproveBar({
         <strong>
           {pendingCount} block{pendingCount !== 1 ? "s" : ""}
         </strong>{" "}
-        proposed by Jarvis
+        suggested from your board
       </span>
 
       {/* Center: counter pill */}

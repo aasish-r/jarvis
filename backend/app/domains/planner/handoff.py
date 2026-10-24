@@ -1,10 +1,13 @@
-"""The board's ordered task handoff into a day plan (#4, round 2).
+"""The board's ordered task handoff into a day plan (#4, rounds 2 and 4).
 
-Both entry points share one selection: the `planner.plan_day` Capability and
-`POST /api/planner/ai-plan` accept optional ordered task ids from the board and
-narrow the computed ``DayPlan`` to them, keeping the user's sequence as the
-suggested one. The helper lives in the planner domain so a REST route can use it
-without importing the AI capability layer.
+The one selection helper behind ``POST /api/planner/suggest``: the board sends
+TODAY's card ids in manual order, and this narrows the computed ``DayPlan``'s
+candidate rail to exactly those tasks, in that order, so the planner domain's
+deterministic packer (``suggest.py``) presents them as the user sequenced them.
+The helper lives in the planner domain so the REST route can use it without
+importing the AI capability layer. A task already attached to a planned block
+is not a candidate; an unknown or foreign id is a ``LookupError`` (a 4xx at the
+route), never a silently dropped selection. No slot is written.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ async def select_tasks_in_order(
     The board hands over TODAY's ids in manual order, so the order is the
     suggested sequence rather than something the planner re-derives. Tasks
     already attached to a planned block are not candidates; an unknown or
-    foreign id is a ``LookupError`` (a 4xx at both surfaces), never a silently
+    foreign id is a ``LookupError`` (a 4xx at the route), never a silently
     dropped selection. No slot is written.
     """
     on_planned_blocks = {
@@ -40,5 +43,4 @@ async def select_tasks_in_order(
         seen.add(task_id)
         selected.append(TaskSummaryOut.model_validate(task))
     day_plan.unscheduled_tasks = selected
-    day_plan.preferred_task_order = [task.id for task in selected]
     return day_plan

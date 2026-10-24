@@ -135,12 +135,10 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         fill=True,
         actions={
             # Board gestures are ambient: they record their undo but leave no
-            # assistant marker in the Conversation. The planner handoff is a
-            # normal turn, so it is not ambient.
+            # assistant marker in the Conversation.
             "complete": ViewComponentAction("tasks.complete", "Complete", ambient=True),
             "capture": ViewComponentAction("tasks.create", "Add note", ambient=True),
             "board_update": ViewComponentAction("tasks.board_update", "Update board", ambient=True),
-            "plan_day": ViewComponentAction("planner.plan_day", "Put today on the calendar"),
         },
     ),
     ViewComponentSpec(
@@ -189,17 +187,6 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         form="both",
         actions={
             "log": ViewComponentAction("mental.log_session", "Log session"),
-        },
-    ),
-    ViewComponentSpec(
-        id="planner.dayPlan",
-        title="Your day plan",
-        description="A proposed day plan with accept/reject controls per block.",
-        form="pane",
-        actions={
-            "create_slot": ViewComponentAction("planner.create_slot", "Create slot"),
-            "update_slot": ViewComponentAction("planner.update_slot", "Update slot"),
-            "delete_slot": ViewComponentAction("planner.delete_slot", "Delete slot"),
         },
     ),
     ViewComponentSpec(

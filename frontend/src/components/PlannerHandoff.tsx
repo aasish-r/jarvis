@@ -10,12 +10,12 @@ export interface PlannerHandoffRequest {
 type OpenPlannerHandoff = (request: PlannerHandoffRequest) => void;
 
 /**
- * The route context seam for the board → Planner handoff (round 2).
+ * The route context seam for the board → Planner handoff.
  *
  * "Put today on the calendar" navigates straight to the existing Planner with
- * the board's ordered task ids in route state; the Planner auto-runs its own AI
- * plan flow once with them. There is no handoff modal and nothing is booked by
- * the navigation.
+ * the board's ordered task ids in route state; the Planner asks the server for
+ * one deterministic suggested plan with them, shows greyed ghost blocks, and
+ * books nothing until the user accepts. There is no handoff modal.
  */
 const PlannerHandoffContext = createContext<OpenPlannerHandoff | null>(null);
 
