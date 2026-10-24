@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import type { BoardRankResponse } from "../api/coaching";
 import type { InvokeActionResult } from "../types/conversation";
 import { ToastProvider } from "../ui";
 import type {
@@ -124,7 +125,6 @@ function renderDrawer(
               capture: { capability: "tasks.create", label: "Capture" },
               board_update: { capability: "tasks.board_update", label: "Move" },
               complete: { capability: "tasks.complete", label: "Complete" },
-              plan_day: { capability: "planner.plan_day", label: "Plan day" },
             }}
           />
         </ViewActionsProvider>
@@ -138,6 +138,18 @@ async function press(element: HTMLElement) {
   await act(async () => {
     fireEvent.click(element);
   });
+}
+
+/**
+ * The drawer disables reorder and Use coach order until the Coach ranking has
+ * settled; tests that exercise those controls wait for the loading line to go.
+ */
+async function waitForRankingToSettle() {
+  await waitFor(() =>
+    expect(
+      screen.queryByTestId("backlog-rank-loading"),
+    ).not.toBeInTheDocument(),
+  );
 }
 
 function drawerCards() {
@@ -232,6 +244,63 @@ describe("BacklogDrawer", () => {
     expect(screen.getByText(/ranking your backlog/i)).toBeInTheDocument();
   });
 
+  it("disables reorder and Use coach order until the ranking settles", async () => {
+    // F-05: clicking ↑/↓ while "Ranking your backlog…" showed silently
+    // switched the drawer to My order and abandoned the coach view.
+    let settleRanking!: (value: BoardRankResponse) => void;
+    coachApi.rankBoardCoach.mockImplementation(
+      () =>
+        new Promise<BoardRankResponse>((resolve) => {
+          settleRanking = resolve;
+        }),
+    );
+    const { invokeAction } = renderDrawer(
+      board({ someday: PARKED_CARDS, coachOrder: COACH_ORDER }),
+    );
+
+    expect(screen.getByTestId("backlog-rank-loading")).toBeInTheDocument();
+    const earlier = screen.getByRole("button", {
+      name: "Move Second parked earlier",
+    });
+    const later = screen.getByRole("button", {
+      name: "Move First parked later",
+    });
+    const useCoachOrder = screen.getByRole("button", {
+      name: "Use coach order",
+    });
+    expect(earlier).toBeDisabled();
+    expect(later).toBeDisabled();
+    expect(useCoachOrder).toBeDisabled();
+
+    // A disabled arrow is inert: no write and no silent switch to My order.
+    await press(earlier);
+    expect(invokeAction).not.toHaveBeenCalled();
+    expect(screen.getByTestId("backlog-mode-coach")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.queryByText(/switched to your order/i),
+    ).not.toBeInTheDocument();
+
+    await act(async () => {
+      settleRanking({
+        date: "2026-10-23",
+        source: "model",
+        ranking: COACH_ORDER,
+        generated_at: "2026-10-23T09:00:00Z",
+      });
+    });
+    await waitForRankingToSettle();
+
+    expect(
+      screen.getByRole("button", { name: "Move Second parked earlier" }),
+    ).not.toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Use coach order" }),
+    ).not.toBeDisabled();
+  });
+
   it("refetches the ranking after a board write", async () => {
     coachApi.rankBoardCoach.mockResolvedValue({
       date: "2026-10-23",
@@ -244,6 +313,7 @@ describe("BacklogDrawer", () => {
     await waitFor(() =>
       expect(coachApi.rankBoardCoach).toHaveBeenCalledTimes(1),
     );
+    await waitForRankingToSettle();
     await press(
       screen.getByRole("button", { name: "Move Second parked earlier" }),
     );
@@ -317,9 +387,16 @@ describe("BacklogDrawer", () => {
   });
 
   it("reorders through board_update and switches to My order", async () => {
+    coachApi.rankBoardCoach.mockResolvedValue({
+      date: "2026-10-23",
+      source: "model",
+      ranking: COACH_ORDER,
+      generated_at: "2026-10-23T09:00:00Z",
+    });
     const { invokeAction, undoAction } = renderDrawer(
       board({ someday: PARKED_CARDS, coachOrder: COACH_ORDER }),
     );
+    await waitForRankingToSettle();
 
     await press(
       screen.getByRole("button", { name: "Move Second parked earlier" }),
@@ -640,7 +717,14 @@ describe("BacklogDrawer", () => {
   });
 
   it("treats the first reorder as the user taking over", async () => {
+    coachApi.rankBoardCoach.mockResolvedValue({
+      date: "2026-10-23",
+      source: "model",
+      ranking: COACH_ORDER,
+      generated_at: "2026-10-23T09:00:00Z",
+    });
     renderDrawer(board({ someday: PARKED_CARDS, coachOrder: COACH_ORDER }));
+    await waitForRankingToSettle();
 
     await press(
       screen.getByRole("button", { name: "Move Second parked earlier" }),
