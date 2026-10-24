@@ -128,13 +128,15 @@ async def test_health_api_contract(client, db, fake_gcs):
         f"/api/health/suggestions/{suggestion.id}/confirm", headers=headers, json=confirm_payload
     )
     assert confirmed.status_code == 200, confirmed.text
-    assert (
-        await client.post(
-            f"/api/health/suggestions/{suggestion.id}/confirm",
-            headers=headers,
-            json=confirm_payload,
-        )
-    ).status_code == 200
+    # A resolved suggestion is a one-shot: confirming again is 409 like the
+    # generic suggestion approve route, not a second materialization.
+    repeated = await client.post(
+        f"/api/health/suggestions/{suggestion.id}/confirm",
+        headers=headers,
+        json=confirm_payload,
+    )
+    assert repeated.status_code == 409, repeated.text
+    assert repeated.json()["error"] == "already_resolved"
 
     brief = await client.post(
         "/api/health/briefs",

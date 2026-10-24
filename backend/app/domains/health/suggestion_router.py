@@ -4,7 +4,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.domains.health.journal import confirm_health_suggestion
+from app.domains.health.journal import (
+    HealthSuggestionAlreadyResolvedError,
+    confirm_health_suggestion,
+)
 from app.domains.health.schemas import HealthSuggestionConfirmRequest
 from app.domains.health.service import serialize_occurrence
 
@@ -25,6 +28,13 @@ async def confirm_health_suggestion_route(
         )
     try:
         occurrence = await confirm_health_suggestion(db, current_user.id, suggestion_id, payload)
+    except HealthSuggestionAlreadyResolvedError as exc:
+        # Match the generic ``POST /api/suggestions/{id}/approve`` contract: a
+        # resolved row never materializes a second record.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error": "already_resolved", "message": str(exc)},
+        ) from exc
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
