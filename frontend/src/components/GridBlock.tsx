@@ -12,6 +12,7 @@ import {
   isResolved as isResolvedSlot,
   isRunning as isRunningSlot,
 } from "../lib/slotStatus";
+import { laneInsets } from "../lib/blockLanes";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import { Chip } from "../ui";
 import { LifeAreaChip } from "./LifeAreaChip";
@@ -42,6 +43,10 @@ interface Props {
   openEditor?: boolean;
   onFinishedEditorClosed?: () => void;
   now?: Date;
+  /** Column this block occupies when another block shares its window. */
+  lane?: number;
+  /** Columns in this block's overlap group; 1 means full width. */
+  laneCount?: number;
 }
 
 function getBlockTimes(
@@ -183,6 +188,8 @@ export function GridBlock({
   openEditor = false,
   onFinishedEditorClosed,
   now = new Date(),
+  lane = 0,
+  laneCount = 1,
 }: Props) {
   const { startsAt, endsAt: persistedEndsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
@@ -371,8 +378,7 @@ export function GridBlock({
       style={{
         top: topPx,
         height: heightPx,
-        left: 52,
-        right: 8,
+        ...laneInsets(lane, laneCount),
         borderLeftWidth: 3,
         borderLeftColor: isTask ? lifeAreaBorderColor(lifeArea) : "#bdbdbd",
         transition: prefersReducedMotion ? "none" : "all 120ms ease-out",

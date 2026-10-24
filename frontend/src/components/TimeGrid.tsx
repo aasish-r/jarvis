@@ -9,6 +9,7 @@ import type {
   SlotUpdateRequest,
   TimeBlockOut,
 } from "../types/planner";
+import { assignLanes, type LaneSpan } from "../lib/blockLanes";
 import { formatLocalDate } from "../lib/dates";
 import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
 import { nowToPixel, timeToPixel } from "../lib/timeGrid";
@@ -44,6 +45,11 @@ interface Props {
   visibleSuggestedBlockIndices?: number[];
   taskMap?: Record<string, string>;
   goals?: GoalResponse[];
+}
+
+/** The React key (and lane id) for a calendar event without a stable id. */
+function gcalBlockId(event: GCalEvent, index: number): string {
+  return (event.id as string | undefined) || `gcal-${event.start}-${index}`;
 }
 
 interface DraftSelection {
@@ -95,6 +101,32 @@ export function TimeGrid({
     });
     return ids;
   }, [scheduledBlocks]);
+  const lanePlacements = useMemo(() => {
+    const spans: LaneSpan[] = [];
+    for (const block of scheduledBlocks) {
+      const start = Date.parse(block.starts_at);
+      if (!Number.isFinite(start)) continue;
+      const end = block.ends_at ? Date.parse(block.ends_at) : start;
+      spans.push({
+        id: block.id,
+        start,
+        end: Number.isFinite(end) ? end : start,
+      });
+    }
+    gcalEvents.forEach((event, index) => {
+      // All-day events carry no clock window to divide up.
+      if (event.all_day === true) return;
+      const start = Date.parse(String(event.start ?? ""));
+      const end = Date.parse(String(event.end ?? ""));
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return;
+      spans.push({
+        id: gcalBlockId(event, index),
+        start,
+        end,
+      });
+    });
+    return assignLanes(spans);
+  }, [scheduledBlocks, gcalEvents]);
   const slots = useMemo(() => {
     const result: { time: string; isHour: boolean }[] = [];
     for (let h = 0; h < 24; h++) {
@@ -277,6 +309,8 @@ export function TimeGrid({
             key={block.id}
             block={block}
             type="task"
+            lane={lanePlacements.get(block.id)?.lane ?? 0}
+            laneCount={lanePlacements.get(block.id)?.laneCount ?? 1}
             tasks={openTasks}
             goals={goals ?? []}
             otherLinkedIds={otherLinkedIds}
@@ -296,15 +330,21 @@ export function TimeGrid({
         ))}
 
         {/* GCal event blocks */}
-        {gcalEvents.map((event) => (
-          <GridBlock
-            key={(event.id as string) || `gcal-${event.start}`}
-            block={event}
-            type="gcal"
-            tasks={openTasks}
-            otherLinkedIds={otherLinkedIds}
-          />
-        ))}
+        {gcalEvents.map((event, index) => {
+          const gcalId = gcalBlockId(event, index);
+          const placement = lanePlacements.get(gcalId);
+          return (
+            <GridBlock
+              key={gcalId}
+              block={event}
+              type="gcal"
+              lane={placement?.lane ?? 0}
+              laneCount={placement?.laneCount ?? 1}
+              tasks={openTasks}
+              otherLinkedIds={otherLinkedIds}
+            />
+          );
+        })}
 
         {/* Suggested ghost blocks from the board handoff */}
         {suggestedBlocks?.map((block, index) => {

@@ -143,6 +143,18 @@ export function Planner() {
   const { data: goals = [] } = useGoals();
   const { tasks: openTasks } = useOpenTasks();
 
+  // Build id-to-title map for suggested block title resolution. Suggested
+  // blocks reference the board's TODAY task ids, which the day plan's rail does
+  // not carry (tasks scheduled for today sit outside `plannable_tasks`); the
+  // open-task read shares the grid's cached query, so titles resolve without an
+  // extra request. The suggestion hook needs this before it renders, because
+  // accepting a ghost block writes this title onto the slot.
+  const taskMap = useMemo(() => {
+    const map = buildTaskMap(dayPlan?.unscheduled_tasks ?? []);
+    for (const task of openTasks) map[task.id] = task.title;
+    return map;
+  }, [dayPlan?.unscheduled_tasks, openTasks]);
+
   // Deterministic board handoff suggestion (no AI planner, nothing placed
   // until the user accepts a ghost block).
   const {
@@ -160,7 +172,7 @@ export function Planner() {
     approveAll,
     rejectAll,
     moveSuggestedBlock,
-  } = useSuggestedPlan(selectedDate);
+  } = useSuggestedPlan(selectedDate, taskMap);
 
   const handleDragEnd = usePlannerDragReschedule({
     selectedDate,
@@ -282,16 +294,6 @@ export function Planner() {
     setSearchParams,
   ]);
 
-  // Build id-to-title map for suggested block title resolution. Suggested
-  // blocks reference the board's TODAY task ids, which the day plan's rail does
-  // not carry (tasks scheduled for today sit outside `plannable_tasks`); the
-  // open-task read shares the grid's cached query, so titles resolve without an
-  // extra request.
-  const taskMap = useMemo(() => {
-    const map = buildTaskMap(dayPlan?.unscheduled_tasks ?? []);
-    for (const task of openTasks) map[task.id] = task.title;
-    return map;
-  }, [dayPlan?.unscheduled_tasks, openTasks]);
   const filteredScheduledBlocks = useMemo(
     () =>
       (dayPlan?.scheduled_blocks ?? []).filter((block) =>

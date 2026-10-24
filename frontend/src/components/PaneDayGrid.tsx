@@ -1,5 +1,5 @@
 import { useDraggable, type DragEndEvent } from "@dnd-kit/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cadenceLabel } from "../lib/recurrence";
 import {
   addMinutesToTime,
@@ -18,6 +18,7 @@ import {
   isCancelled as isCancelledSlot,
   isRunning as isRunningSlot,
 } from "../lib/slotStatus";
+import { assignLanes, laneInsets, type LaneSpan } from "../lib/blockLanes";
 import { formatLocalDate } from "../lib/dates";
 import {
   MIN_TIME_BLOCK_HEIGHT_PX,
@@ -94,6 +95,8 @@ function moveBlockByDelta(
 function PaneGridBlock({
   block,
   now,
+  lane = 0,
+  laneCount = 1,
   onResize,
   onComplete,
   onUncomplete,
@@ -101,6 +104,8 @@ function PaneGridBlock({
 }: {
   block: TimeBlockOut;
   now: Date;
+  lane?: number;
+  laneCount?: number;
   onResize: PaneDayGridProps["onResize"];
   onComplete: (blockId: string) => void;
   onUncomplete: (blockId: string) => void;
@@ -183,8 +188,7 @@ function PaneGridBlock({
       style={{
         top: topPx,
         height: heightPx,
-        left: GUTTER,
-        right: 8,
+        ...laneInsets(lane, laneCount, { gutter: GUTTER }),
         borderLeftWidth: 3,
         borderLeftStyle: "solid",
         borderLeftColor: lifeAreaBorder(block.life_area),
@@ -317,6 +321,20 @@ export function PaneDayGrid({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [returnSignal, setReturnSignal] = useState(0);
   const isToday = date === formatLocalDate(now);
+  const lanePlacements = useMemo(() => {
+    const spans: LaneSpan[] = [];
+    for (const block of blocks) {
+      const start = Date.parse(block.starts_at);
+      if (!Number.isFinite(start)) continue;
+      const end = block.ends_at ? Date.parse(block.ends_at) : start;
+      spans.push({
+        id: block.id,
+        start,
+        end: Number.isFinite(end) ? end : start,
+      });
+    }
+    return assignLanes(spans);
+  }, [blocks]);
 
   useEffect(() => {
     const refresh = () => setReturnSignal((signal) => signal + 1);
@@ -406,6 +424,8 @@ export function PaneDayGrid({
               key={block.id}
               block={block}
               now={now}
+              lane={lanePlacements.get(block.id)?.lane ?? 0}
+              laneCount={lanePlacements.get(block.id)?.laneCount ?? 1}
               onResize={onResize}
               onComplete={onComplete}
               onUncomplete={onUncomplete}
