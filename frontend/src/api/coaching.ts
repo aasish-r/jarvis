@@ -167,11 +167,23 @@ export interface BoardObservation {
   provenance: string;
 }
 
+/** Why the coach is suggesting this; it also decides the Discuss wording. */
+export type BoardSuggestionKind =
+  | "carried"
+  | "quick_win"
+  | "stale"
+  | "overcommitted";
+
 /** A proposal only: accepting it is a normal `tasks.create` by the client. */
 export interface BoardSuggestion {
   id: string;
+  /** The instruction-style line the coach margin shows. */
   title: string;
+  /** A plain human phrase, e.g. "carried 3 days" or "parked 21 days ·". */
   reason: string;
+  kind: BoardSuggestionKind;
+  /** The real task title, so Discuss names the task; null for overcommitted. */
+  task_title: string | null;
   /** Set when the suggestion points at one existing task. */
   task_id?: string | null;
 }

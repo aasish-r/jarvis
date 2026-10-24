@@ -77,6 +77,26 @@ function isStale(card: BoardCard): boolean {
   );
 }
 
+/**
+ * The Discuss turn in the user's voice. `title` is the coach's instruction
+ * line, so it is only ever a fallback name; `task_title` is the real task.
+ */
+function discussMessage(suggestion: BoardSuggestion): string {
+  const task = suggestion.task_title ?? suggestion.title;
+  switch (suggestion.kind) {
+    case "carried":
+      return `Can we talk about "${task}"? It's been ${suggestion.reason} — should it stay on today's board, or go back to the backlog?`;
+    case "quick_win":
+      return `Can we talk about "${task}"? It looks like a quick win. Should I put it on today's board?`;
+    case "stale":
+      return `Can we talk about "${task}"? It's been ${suggestion.reason} — is it still worth keeping?`;
+    case "overcommitted":
+      return `Today's board has ${suggestion.reason}. Can we talk about what actually fits?`;
+    default:
+      return `Can we talk about "${task}"? ${suggestion.reason}`;
+  }
+}
+
 export function useBoardCoach({
   board,
   componentId,
@@ -195,10 +215,9 @@ export function useBoardCoach({
   async function discussSuggestion(suggestion: BoardSuggestion) {
     if (!channel) return;
     // A normal user-initiated turn about the suggestion. Nothing is created
-    // and the suggestion stays available.
-    await channel.send(
-      `Let's talk about '${suggestion.title}' — ${suggestion.reason}`,
-    );
+    // and the suggestion stays available. The message names the real task —
+    // never the coach's instruction sentence — and asks the relevant question.
+    await channel.send(discussMessage(suggestion));
   }
 
   return {

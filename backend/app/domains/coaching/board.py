@@ -17,11 +17,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import to_local
 from app.domains.coaching.context import CoachContext, coach_context
 from app.domains.coaching.delivery import DeliveryTier, compute_delivery
 from app.domains.coaching.models import CoachingSignalState
@@ -56,6 +57,8 @@ OVERCOMMITTED_CARDS = 5
 OVERCOMMITTED_MINUTES = 6 * 60
 QUICK_WIN_MINUTES = 30
 
+SuggestionKind = Literal["carried", "quick_win", "stale", "overcommitted"]
+
 
 @dataclass(frozen=True)
 class BoardObservation:
@@ -76,6 +79,10 @@ class BoardSuggestion:
     id: str
     title: str
     reason: str
+    kind: SuggestionKind = "overcommitted"
+    #: The real task title the suggestion talks about; null for the day-shape
+    #: suggestion, which names no single card.
+    task_title: str | None = None
     task_id: str | None = None
 
 
@@ -182,7 +189,17 @@ def _ambient_line(fact: tuple[str, Any, Any]) -> str:
         return f"'{first.title}' is a quick {first.estimated_minutes}-minute win if you have a gap."
     if kind == "overcommitted":
         return f"{first} cards today and about {second} minutes of work — more than a day holds?"
+    if kind == "stale":
+        _, parked_days, moves = second
+        return f"'{first}' has been parked {_days_label(parked_days)} — still worth keeping?"
     return str(first)
+
+
+def _stale_reason(parked_days: int, moves: int) -> str:
+    reason = f"parked {_days_label(parked_days)}"
+    if moves > 0:
+        reason += f" · moved {moves}×"
+    return reason
 
 
 def _suggestion(fact: tuple[str, Any, Any]) -> BoardSuggestion:
@@ -192,26 +209,35 @@ def _suggestion(fact: tuple[str, Any, Any]) -> BoardSuggestion:
             id=f"carried:{first.task_id}",
             title=f"Decide whether '{first.title}' still belongs today",
             reason=f"carried {_days_label(first.carried_days)}",
+            kind="carried",
+            task_title=first.title,
             task_id=first.task_id,
         )
     if kind == "quick_win":
         return BoardSuggestion(
             id=f"quick_win:{first.task_id}",
             title=f"Knock out '{first.title}' ({first.estimated_minutes} min)",
-            reason="quick win",
+            reason=f"quick win · {first.estimated_minutes} min",
+            kind="quick_win",
+            task_title=first.title,
             task_id=first.task_id,
         )
     if kind == "stale":
+        task_id, parked_days, moves = second
         return BoardSuggestion(
-            id=f"stale:{second}",
+            id=f"stale:{task_id}",
             title=f"Decide on '{first}' — keep it or let it go",
-            reason="parked a while",
-            task_id=second,
+            reason=_stale_reason(parked_days, moves),
+            kind="stale",
+            task_title=first,
+            task_id=task_id,
         )
     return BoardSuggestion(
         id="overcommitted:today",
         title="Pick the three things today actually needs",
-        reason=f"{first} cards, about {second} min",
+        reason=f"{first} cards · about {second} min",
+        kind="overcommitted",
+        task_title=None,
     )
 
 
@@ -245,7 +271,12 @@ async def _facts(
         if ref_id:
             task = await tasks_service.get_task(db, ctx.user_id, ref_id)
             if task is not None:
-                facts.append(("stale", task.title, task.id))
+                parked_days = 0
+                if task.created_at is not None:
+                    parked_days = max(
+                        0, (ctx.today - to_local(task.created_at, ctx.tz).date()).days
+                    )
+                facts.append(("stale", task.title, (task.id, parked_days, task.deferred_count)))
     return facts
 
 
@@ -335,6 +366,7 @@ async def dismiss_board_signal(db: AsyncSession, user_id: str, signal_id: str) -
 
 __all__ = [
     "BOARD_OBSERVE_TRIGGERS",
+    "SuggestionKind",
     "BoardCoachRead",
     "BoardLearningCard",
     "BoardObservation",

@@ -628,13 +628,17 @@ describe("Planner", () => {
     expect(mocks.generate).not.toHaveBeenCalled();
   });
 
-  it("auto-places the board handoff proposal once and confirms quietly", async () => {
+  it("keeps the board handoff as a pending proposal and creates no slots", async () => {
     const view = renderPlanner({
       pathname: "/planner",
       search: "?from=board",
       state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
     });
     await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+    expect(mocks.generate).toHaveBeenCalledWith(undefined, [
+      "task-personal",
+      "task-work",
+    ]);
 
     // The proposal arrives from the (mocked) generate mutation.
     mocks.aiPlan.generateResult = {
@@ -644,17 +648,24 @@ describe("Planner", () => {
     };
     view.refresh();
 
-    expect(await screen.findByTestId("board-handoff-placed")).toHaveTextContent(
-      "Placed on your calendar — drag to adjust.",
+    expect(await screen.findByTestId("board-proposal-note")).toHaveTextContent(
+      "From your board — review the suggested plan. Nothing is placed until you accept.",
     );
-    await waitFor(() => expect(mocks.approveAll).toHaveBeenCalledTimes(1));
+    // Ghosted suggestions are on the grid, and nothing was committed.
+    expect(screen.getByTestId("time-grid").getAttribute("data-proposed")).toBe(
+      "2",
+    );
+    expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(mocks.createSlot).not.toHaveBeenCalled();
 
-    // Re-renders must not place a second time.
+    // A re-render neither re-generates nor places anything.
     view.refresh();
-    expect(mocks.approveAll).toHaveBeenCalledTimes(1);
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+    expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(mocks.createSlot).not.toHaveBeenCalled();
   });
 
-  it("does not auto-place a plain Planner load", async () => {
+  it("keeps a plain Planner load proposal-only", async () => {
     mocks.aiPlan.generateResult = {
       error: false,
       proposal: mocks.aiPlan.proposal!,
@@ -664,12 +675,11 @@ describe("Planner", () => {
 
     await waitFor(() => expect(mocks.dayPlanDate).toBe(todayLocalIso()));
     expect(mocks.approveAll).not.toHaveBeenCalled();
-    expect(
-      screen.queryByTestId("board-handoff-placed"),
-    ).not.toBeInTheDocument();
+    expect(mocks.createSlot).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("board-proposal-note")).not.toBeInTheDocument();
   });
 
-  it("does not auto-place the journal handoff", async () => {
+  it("keeps the journal handoff proposal-only", async () => {
     mocks.aiPlan.generateResult = {
       error: false,
       proposal: mocks.aiPlan.proposal!,
@@ -679,12 +689,11 @@ describe("Planner", () => {
 
     await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
     expect(mocks.approveAll).not.toHaveBeenCalled();
-    expect(
-      screen.queryByTestId("board-handoff-placed"),
-    ).not.toBeInTheDocument();
+    expect(mocks.createSlot).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("board-proposal-note")).not.toBeInTheDocument();
   });
 
-  it("waits through the tradeoff question, then places once", async () => {
+  it("waits through the tradeoff question and still only proposes", async () => {
     const view = renderPlanner({
       pathname: "/planner",
       search: "?from=board",
@@ -706,7 +715,7 @@ describe("Planner", () => {
     view.refresh();
     expect(mocks.approveAll).not.toHaveBeenCalled();
 
-    // Answering re-runs the planner; the proposal that follows is placed once.
+    // Answering re-runs the planner with the board's ordered ids.
     fireEvent.click(
       await screen.findByRole("button", { name: "Protect the writing" }),
     );
@@ -717,7 +726,7 @@ describe("Planner", () => {
 
     mocks.aiPlan.generateResult = {
       error: false,
-      proposal: {
+      proposal: mocks.aiPlan.proposal ?? {
         blocks: [
           {
             starts_at: "09:00",
@@ -739,12 +748,13 @@ describe("Planner", () => {
     view.refresh();
 
     expect(
-      await screen.findByTestId("board-handoff-placed"),
+      await screen.findByTestId("board-proposal-note"),
     ).toBeInTheDocument();
-    await waitFor(() => expect(mocks.approveAll).toHaveBeenCalledTimes(1));
+    expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(mocks.createSlot).not.toHaveBeenCalled();
   });
 
-  it("places once under StrictMode double effects", async () => {
+  it("generates once and never places under StrictMode double effects", async () => {
     mocks.aiPlan.generateResult = {
       error: false,
       proposal: mocks.aiPlan.proposal!,
@@ -767,8 +777,10 @@ describe("Planner", () => {
     );
 
     expect(
-      await screen.findByTestId("board-handoff-placed"),
+      await screen.findByTestId("board-proposal-note"),
     ).toBeInTheDocument();
-    expect(mocks.approveAll).toHaveBeenCalledTimes(1);
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+    expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(mocks.createSlot).not.toHaveBeenCalled();
   });
 });
