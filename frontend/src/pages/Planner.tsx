@@ -8,20 +8,16 @@ import {
 } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
-import { FeedbackModal } from "../components/FeedbackModal";
 import { RecurrenceScopeDialog } from "../components/RecurrenceScopeDialog";
 import { ResolutionSheet } from "../components/ResolutionSheet";
 import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
-import { PlanErrorCard } from "../components/PlanErrorCard";
-import { PlanLoadingOverlay } from "../components/PlanLoadingOverlay";
 import { PlannerHeader } from "../components/PlannerHeader";
+import { PlannerRail } from "../components/PlannerRail";
 import { PlannerSetupCard } from "../components/PlannerSetupCard";
-import { ReasoningRail } from "../components/ReasoningRail";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
-import { useAiPlan } from "../hooks/useAiPlan";
-import { useAuth } from "../hooks/useAuth";
+import { useSuggestedPlan } from "../hooks/useSuggestedPlan";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { usePlannerDragReschedule } from "../hooks/usePlannerDragReschedule";
@@ -30,18 +26,14 @@ import { useSlotCompletion } from "../hooks/useSlotCompletion";
 import { useFocusSession } from "../hooks/useFocusSession";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
+import { useOpenTasks } from "../hooks/useOpenTasks";
 import { todayLocalIso } from "../lib/dates";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
 import { targetFromBlock, type ResolutionTarget } from "../lib/resolution";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { isRunning } from "../lib/slotStatus";
-import { ViewComponentHost } from "../viewComponents";
 import type { LifeArea } from "../types/api";
-import type {
-  AiPlanResponse,
-  RecurrenceScope,
-  TimeBlockOut,
-} from "../types/planner";
+import type { RecurrenceScope, TimeBlockOut } from "../types/planner";
 
 type LifeAreaFilter = "all" | LifeArea;
 
@@ -90,8 +82,7 @@ export function Planner() {
   const [resolveTarget, setResolveTarget] = useState<ResolutionTarget | null>(
     null,
   );
-  const generatedFromJournal = useRef(false);
-  const generatedFromBoard = useRef(false);
+  const suggestedFromBoard = useRef(false);
 
   const setSelectedDate = useCallback(
     (next: string) => {
@@ -123,22 +114,22 @@ export function Planner() {
     finishError,
   } = useFocusSession(selectedDate);
   const { settings, update: updateSettings } = useSettings();
-  const { user } = useAuth();
   const { data: goals = [] } = useGoals();
+  const { tasks: openTasks } = useOpenTasks();
 
-  // AI plan state
+  // Deterministic board handoff suggestion (no AI planner, nothing placed
+  // until the user accepts a ghost block).
   const {
-    generate,
-    isGenerating,
-    generateError,
-    generateResult,
-    proposal,
+    suggest,
+    isSuggesting,
+    suggestError,
+    plan,
     blockStatuses,
     acceptBlock,
     rejectBlock,
     approveAll,
     rejectAll,
-  } = useAiPlan(selectedDate, user?.id ?? "");
+  } = useSuggestedPlan(selectedDate);
 
   const handleDragEnd = usePlannerDragReschedule({
     selectedDate,
@@ -172,37 +163,26 @@ export function Planner() {
     clearAction,
   } = usePlannerNotificationActions({ dayPlan, refetch });
 
-  useEffect(() => {
-    if (
-      searchParams.get("from") !== "journal" ||
-      generatedFromJournal.current ||
-      !dayPlan
-    )
-      return;
-    generatedFromJournal.current = true;
-    generate();
-  }, [dayPlan, generate, searchParams]);
-
   // `?from=board` — the whiteboard handoff. It carries TODAY's task ids in
-  // manual order through route state and runs the existing AI plan flow once;
-  // the result stays a proposal in the normal Planner UI (ghost blocks,
-  // accept/reject, Approve all) and is never auto-placed. A direct
-  // ?from=board load with no state stays unchanged.
+  // manual order through route state; once the day plan has loaded, ask for one
+  // deterministic suggestion and show it as ghost blocks. Nothing is placed
+  // until the user accepts a block.
+  const fromBoard = searchParams.get("from") === "board";
   const handoffTaskIds =
     (location.state as { taskIds?: string[] } | null)?.taskIds ?? null;
+  const handoffTaskCount = handoffTaskIds?.length ?? 0;
 
   useEffect(() => {
     if (
-      searchParams.get("from") !== "board" ||
-      generatedFromBoard.current ||
+      !fromBoard ||
+      suggestedFromBoard.current ||
       !dayPlan ||
-      !handoffTaskIds ||
-      handoffTaskIds.length === 0
+      handoffTaskCount === 0
     )
       return;
-    generatedFromBoard.current = true;
-    generate(undefined, handoffTaskIds);
-  }, [dayPlan, generate, handoffTaskIds, searchParams]);
+    suggestedFromBoard.current = true;
+    suggest(handoffTaskIds ?? undefined);
+  }, [dayPlan, fromBoard, handoffTaskIds, handoffTaskCount, suggest]);
 
   // `?slot_id=<id>&action=resolve` — the end-of-slot check-in deep link (#209
   // emits it). It opens the resolution sheet for a block of the selected day
@@ -243,11 +223,16 @@ export function Planner() {
     setSearchParams,
   ]);
 
-  // Build id-to-title map for proposed block title resolution
-  const taskMap = useMemo(
-    () => buildTaskMap(dayPlan?.unscheduled_tasks ?? []),
-    [dayPlan?.unscheduled_tasks],
-  );
+  // Build id-to-title map for suggested block title resolution. Suggested
+  // blocks reference the board's TODAY task ids, which the day plan's rail does
+  // not carry (tasks scheduled for today sit outside `plannable_tasks`); the
+  // open-task read shares the grid's cached query, so titles resolve without an
+  // extra request.
+  const taskMap = useMemo(() => {
+    const map = buildTaskMap(dayPlan?.unscheduled_tasks ?? []);
+    for (const task of openTasks) map[task.id] = task.title;
+    return map;
+  }, [dayPlan?.unscheduled_tasks, openTasks]);
   const filteredScheduledBlocks = useMemo(
     () =>
       (dayPlan?.scheduled_blocks ?? []).filter((block) =>
@@ -266,10 +251,10 @@ export function Planner() {
       ),
     [dayPlan?.unscheduled_tasks, lifeAreaFilter],
   );
-  const visibleProposedBlockIndices = useMemo(() => {
-    if (!proposal || lifeAreaFilter === "all") return undefined;
+  const visibleSuggestedBlockIndices = useMemo(() => {
+    if (!plan || lifeAreaFilter === "all") return undefined;
     const visible: number[] = [];
-    proposal.blocks.forEach((block, index) => {
+    plan.blocks.forEach((block, index) => {
       if (
         matchesLifeAreaFilter(block.life_area ?? "personal", lifeAreaFilter)
       ) {
@@ -277,48 +262,31 @@ export function Planner() {
       }
     });
     return visible;
-  }, [proposal, lifeAreaFilter]);
+  }, [plan, lifeAreaFilter]);
 
   const [deleteTarget, setDeleteTarget] = useState<TimeBlockOut | null>(null);
   const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<
     number | null
   >(null);
-  const [aiPlanDismissed, setAiPlanDismissed] = useState(false);
-  const [feedbackTarget, setFeedbackTarget] = useState<number | null>(null);
-
-  // Derive AI plan error from generateError or error response (no effect needed)
-  // Hide while generating or dismissed
-  const aiPlanError: AiPlanResponse | null =
-    aiPlanDismissed || isGenerating
-      ? null
-      : generateError
-        ? {
-            error: true,
-            violations: [],
-            attempts: 0,
-            message: generateError.message,
-          }
-        : generateResult?.error
-          ? generateResult
-          : null;
 
   // Calculate resolved count for bulk bar
-  const resolvedCount = proposal
+  const resolvedCount = plan
     ? Object.values(blockStatuses).filter(
-        (s) => s === "accepted" || s === "rejected",
+        (status) => status === "accepted" || status === "rejected",
       ).length
     : 0;
-  const hasPendingBlocks = proposal
-    ? Object.values(blockStatuses).some((s) => s === "pending") ||
-      proposal.blocks.length > Object.keys(blockStatuses).length
+  const hasPendingBlocks = plan
+    ? Object.values(blockStatuses).some((status) => status === "pending") ||
+      plan.blocks.length > Object.keys(blockStatuses).length
     : false;
-  // The board handoff stays a proposal: show the quiet context line only while
-  // its suggested blocks are still waiting for the user's decision.
-  const showBoardProposalNote =
-    searchParams.get("from") === "board" &&
-    Boolean(handoffTaskIds?.length) &&
-    Boolean(proposal) &&
-    hasPendingBlocks;
+  // The board handoff stays a suggestion: show the quiet context line only
+  // while its ghost blocks are still waiting for the user's decision.
+  const showBoardSuggestionNote =
+    fromBoard && handoffTaskCount > 0 && Boolean(plan) && hasPendingBlocks;
+  // A handoff with nothing on TODAY's board must say so instead of silently
+  // landing on the plain planner (QA round 4 F-03).
+  const showNothingToPlace = fromBoard && handoffTaskCount === 0;
+  const skippedTaskCount = plan?.skipped_tasks.length ?? 0;
 
   const showSetupCard = settings?.show_planner_setup !== false;
 
@@ -355,8 +323,8 @@ export function Planner() {
 
   return (
     <div className="relative h-full min-h-0">
-      {/* Main planner layout. The Workspace owns drag-and-drop; a Pane that
-          renders `planner.dayPlan` carries no drag affordances. */}
+      {/* Main planner layout. The Workspace owns drag-and-drop; the grid
+          renders scheduled blocks with their own edit affordances. */}
       <WorkspaceDnd
         onDragEnd={handleDragEnd}
         renderOverlay={renderPlannerOverlay}
@@ -439,36 +407,62 @@ export function Planner() {
               </div>
             )}
 
-            {/* AI plan error card */}
-            {!loading && !error && aiPlanError && (
-              <PlanErrorCard
-                violations={aiPlanError.violations ?? []}
-                message={aiPlanError.message}
-                onRetry={() => {
-                  setAiPlanDismissed(false); // Allow new errors to show after retry
-                  generate();
-                }}
-                onDismiss={() => setAiPlanDismissed(true)}
-              />
+            {/* Suggestion error — quiet and retryable; nothing is placed */}
+            {!loading && !error && suggestError && !isSuggesting && (
+              <div
+                data-testid="suggest-error"
+                className="flex items-center justify-between gap-3 rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-secondary"
+              >
+                <span>
+                  Couldn&apos;t build a suggestion from your board. Nothing was
+                  placed.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => suggest(handoffTaskIds ?? undefined)}
+                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-label text-accent-gold hover:bg-bg-page"
+                >
+                  Try again
+                </button>
+              </div>
             )}
 
             {/* Bulk approve bar */}
-            {!loading && !error && proposal && hasPendingBlocks && (
+            {!loading && !error && plan && hasPendingBlocks && (
               <BulkApproveBar
-                totalBlocks={proposal.blocks.length}
+                totalBlocks={plan.blocks.length}
                 resolvedCount={resolvedCount}
                 onApproveAll={approveAll}
                 onRejectAll={rejectAll}
               />
             )}
 
-            {showBoardProposalNote ? (
+            {showBoardSuggestionNote ? (
               <p
                 data-testid="board-proposal-note"
                 className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-secondary"
               >
                 From your board — review the suggested plan. Nothing is placed
                 until you accept.
+              </p>
+            ) : null}
+
+            {showNothingToPlace ? (
+              <p
+                data-testid="board-empty-note"
+                className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-secondary"
+              >
+                Nothing on today&apos;s board to place.
+              </p>
+            ) : null}
+
+            {skippedTaskCount > 0 ? (
+              <p
+                data-testid="suggest-skipped-note"
+                className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-muted"
+              >
+                {skippedTaskCount} task{skippedTaskCount === 1 ? "" : "s"}{" "}
+                didn&apos;t fit today — still in the rail.
               </p>
             ) : null}
 
@@ -491,61 +485,23 @@ export function Planner() {
                 finishedBlockId={finishedBlockId}
                 onFinishedEditorClosed={clearFinishedBlock}
                 onFinishedSlotUpdate={handleFinishedSlotUpdate}
-                proposedBlocks={proposal?.blocks}
-                visibleProposedBlockIndices={visibleProposedBlockIndices}
+                suggestedBlocks={plan?.blocks}
+                visibleSuggestedBlockIndices={visibleSuggestedBlockIndices}
                 blockStatuses={blockStatuses}
                 onAcceptBlock={acceptBlock}
-                onRejectBlock={(index) => setFeedbackTarget(index)}
-                onHoverProposedBlock={setHighlightedBlockIndex}
+                onRejectBlock={rejectBlock}
+                onHoverSuggestedBlock={setHighlightedBlockIndex}
                 highlightedBlockIndex={highlightedBlockIndex}
                 taskMap={taskMap}
               />
             )}
-
-            {/* Loading overlay during AI generation */}
-            <PlanLoadingOverlay visible={isGenerating} />
           </div>
 
-          {/* Right: Reasoning Rail with Plan My Day button + proposal reasoning */}
+          {/* Right: Planner rail — Guidelines + digital wellbeing */}
           <div className="hidden md:block group-data-[conversation=open]:hidden">
-            <ReasoningRail
+            <PlannerRail
               guidelines={dayPlan.guidelines}
               digitalWellbeing={dayPlan.digital_wellbeing}
-              proposal={proposal}
-              blockStatuses={blockStatuses}
-              unscheduledTasks={dayPlan.unscheduled_tasks}
-              visibleProposedBlockIndices={visibleProposedBlockIndices}
-              onHoverBlock={setHighlightedBlockIndex}
-              highlightedBlockIndex={highlightedBlockIndex}
-              onGenerate={() => generate()}
-              isGenerating={isGenerating}
-              hasProposal={!!proposal}
-              softWarnings={generateResult?.soft_warnings}
-              question={generateResult?.question}
-              onAnswerQuestion={(answer) =>
-                // Keep the board's ordered selection through the tradeoff
-                // round-trip; a plain/journal answer still passes no ids.
-                generate(
-                  answer,
-                  searchParams.get("from") === "board"
-                    ? (handoffTaskIds ?? undefined)
-                    : undefined,
-                )
-              }
-              proposalView={
-                proposal ? (
-                  <ViewComponentHost
-                    componentId="planner.dayPlan"
-                    payload={{
-                      date: selectedDate,
-                      proposal,
-                      task_titles: taskMap,
-                      soft_warnings: generateResult?.soft_warnings,
-                      visible_block_indices: visibleProposedBlockIndices,
-                    }}
-                  />
-                ) : null
-              }
             />
           </div>
         </div>
@@ -589,20 +545,6 @@ export function Planner() {
             setDeleteTarget(null);
           }}
           onClose={() => setDeleteTarget(null)}
-        />
-      )}
-
-      {/* Feedback modal for reject reason capture (mounted only when active) */}
-      {feedbackTarget !== null && (
-        <FeedbackModal
-          onSubmit={(reason) => {
-            rejectBlock(feedbackTarget, reason);
-            setFeedbackTarget(null);
-          }}
-          onSkip={() => {
-            rejectBlock(feedbackTarget);
-            setFeedbackTarget(null);
-          }}
         />
       )}
 

@@ -66,12 +66,10 @@ def test_whiteboard_actions_declare_the_expected_ambient_flags():
         "complete": "tasks.complete",
         "capture": "tasks.create",
         "board_update": "tasks.board_update",
-        "plan_day": "planner.plan_day",
     }
     assert spec.actions["complete"].ambient is True
     assert spec.actions["capture"].ambient is True
     assert spec.actions["board_update"].ambient is True
-    assert spec.actions["plan_day"].ambient is False
 
     # Every other view keeps the non-ambient behaviour: this is additive.
     tasks_list = get_view_component_spec("tasks.list")

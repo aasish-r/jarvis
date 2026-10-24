@@ -7,10 +7,8 @@ at 20:00 UTC it is already tomorrow in Asia/Kolkata.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
-from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from app.ai.day_planner import _format_scheduled_blocks
 from app.core.time import today as user_today
 from app.domains.goals.aggregation import list_open_goals
 from app.domains.planner import service as planner_service
@@ -126,24 +124,6 @@ async def test_task_effort_window_uses_instants_not_date_strings(db):
     goals = await list_open_goals(db, user.id)
 
     assert next(item for item in goals if item["id"] == goal.id)["effort_this_week"] == 1
-
-
-def test_day_planner_renders_the_local_wall_clock():
-    block = SimpleNamespace(
-        id="block-1",
-        title="Deep work",
-        block_type="focus",
-        starts_at=datetime(2026, 10, 20, 19, 0, tzinfo=UTC),  # 00:30 IST
-        ends_at=datetime(2026, 10, 20, 20, 0, tzinfo=UTC),
-        tasks=[],
-        effort_category=None,
-        life_area="work",
-    )
-
-    text = _format_scheduled_blocks([block], IST)
-
-    assert "00:30" in text
-    assert "19:00" not in text
 
 
 def test_gcal_helpers_are_the_clock_seam():

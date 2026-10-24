@@ -1,13 +1,12 @@
 import type {
-  AiPlanFeedback,
-  AiPlanRequest,
-  AiPlanResponse,
   CompletionOut,
   DayPlan,
   MomentumOut,
   RecurrenceScope,
   SlotCreateRequest,
   SlotUpdateRequest,
+  SuggestedPlan,
+  SuggestPlanRequest,
   TimeBlockOut,
 } from "../types/planner";
 import api, { awaitReconciled } from "./client";
@@ -84,20 +83,18 @@ export async function finishFocusSession(id: string): Promise<TimeBlockOut> {
   return res.data;
 }
 
-// ---- AI Day Plan endpoints (Phase 11) ----
+// ---- Deterministic day suggestion (board handoff) ----
 
-export async function generateAiPlan(
+/**
+ * Ask the server for a suggested plan. `taskIds` is the board's ordered TODAY
+ * selection; omitted means the computed day's unscheduled tasks in their
+ * computed order. A read: nothing is booked until the caller accepts a block.
+ */
+export async function suggestPlan(
   date: string,
-  planning_answer?: string,
-  task_ids?: string[],
-): Promise<AiPlanResponse> {
-  const body: AiPlanRequest = { date, planning_answer, task_ids };
-  const res = await api.post<AiPlanResponse>("/planner/ai-plan", body);
+  taskIds?: string[],
+): Promise<SuggestedPlan> {
+  const body: SuggestPlanRequest = { date, task_ids: taskIds };
+  const res = await api.post<SuggestedPlan>("/planner/suggest", body);
   return res.data;
-}
-
-export async function submitAiPlanFeedback(
-  data: AiPlanFeedback,
-): Promise<void> {
-  await api.post("/planner/ai-plan/feedback", data);
 }

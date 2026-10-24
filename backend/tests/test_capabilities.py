@@ -273,15 +273,15 @@ def test_view_component_specs_declare_a_form():
         assert spec.form in ("pane", "workspace", "both"), spec.id
 
     assert get_view_component_spec("tasks.board").form == "both"
-    assert get_view_component_spec("planner.dayPlan").form == "pane"
+    assert get_view_component_spec("planner.dayCalendar").form == "pane"
     assert get_view_component_spec("does.not.exist") is None
 
     workspace_ids = {spec.id for spec in views_by_form("workspace")}
     assert "tasks.board" in workspace_ids
-    assert "planner.dayPlan" not in workspace_ids
+    assert "planner.dayCalendar" not in workspace_ids
 
     pane_ids = {spec.id for spec in views_by_form("pane")}
-    assert {"planner.dayPlan", "tasks.backlog"} <= pane_ids
+    assert {"planner.dayCalendar", "tasks.backlog"} <= pane_ids
     assert "assistant.confirmation" in pane_ids
 
 

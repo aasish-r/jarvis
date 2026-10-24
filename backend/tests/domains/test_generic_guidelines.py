@@ -5,14 +5,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.ai.day_planner import DayPlanner, _format_guidelines
-from app.ai.guideline_evaluator import (
-    audit_generic_reality,
-    validate_generic_plan,
-)
-from app.ai.schemas import ProposedBlock
+from app.ai.guideline_evaluator import audit_generic_reality
 from app.domains.planner.compute_day import _evaluate_guidelines
-from app.domains.planner.schemas import GenericProgress, GuidelineProgressOut
 
 _TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
@@ -55,62 +49,6 @@ async def test_create_generic_guideline_api(client, auth_and_user):
 
 
 # ---- Unit Tests for GuidelineEvaluator ----
-
-
-@pytest.mark.asyncio
-async def test_validate_generic_plan_evaluator():
-    from app.ai.guideline_evaluator import (
-        GenericPlanValidationResponse,
-        GenericViolationLLMResponse,
-    )
-
-    # Mock LLM Client
-    mock_llm = MagicMock()
-    mock_llm.complete = AsyncMock(
-        return_value=GenericPlanValidationResponse(
-            violations=[
-                GenericViolationLLMResponse(
-                    guideline_id="g-1",
-                    block_index=1,
-                    reason="Violated because you scheduled deep work at 7 PM",
-                )
-            ]
-        )
-    )
-
-    proposed_blocks = [
-        ProposedBlock(
-            starts_at="09:00",
-            ends_at="10:00",
-            block_type="task",
-            effort_category="deep_work",
-            reasoning="test",
-        ),
-        ProposedBlock(
-            starts_at="19:00",
-            ends_at="20:00",
-            block_type="task",
-            effort_category="deep_work",
-            reasoning="test",
-        ),
-    ]
-
-    generic_guidelines = [
-        GuidelineProgressOut(
-            guideline_id="g-1",
-            kind="generic",
-            is_hard=True,
-            dow_applies_today=True,
-            generic=GenericProgress(text="Do not schedule deep work after 6 PM"),
-        )
-    ]
-
-    violations = await validate_generic_plan(mock_llm, proposed_blocks, generic_guidelines)
-    assert len(violations) == 1
-    assert violations[0].gcal_event_id == "g-1"
-    assert violations[0].time_block_id == "1"
-    assert violations[0].summary == "Do not schedule deep work after 6 PM"
-    assert violations[0].reason == "Violated because you scheduled deep work at 7 PM"
 
 
 @pytest.mark.asyncio
@@ -164,113 +102,11 @@ async def test_audit_generic_reality_evaluator():
     assert audit_results["g-2"]["reasoning"] == "You slept less than 7 hours."
 
 
-# ---- Format Guidelines Test ----
-
-
-def test_format_generic_guidelines():
-    guidelines = [
-        GuidelineProgressOut(
-            guideline_id="g-1",
-            kind="generic",
-            is_hard=True,
-            dow_applies_today=True,
-            generic=GenericProgress(text="No caffeine after 2 PM"),
-        )
-    ]
-    formatted = _format_guidelines(guidelines)
-    assert "- [HARD] No caffeine after 2 PM" in formatted
-
-
-# ---- DayPlanner Integration Test ----
-
-
-@pytest.mark.asyncio
-async def test_day_planner_generic_guideline_validation():
-    from app.ai.guideline_evaluator import (
-        GenericViolationLLMResponse,
-    )
-    from app.domains.planner.schemas import DayPlan
-
-    # Mock Planner LLM call return
-    mock_llm = MagicMock()
-
-    async def fake_complete(prompt, response_model, system_prompt=None, temperature=None):
-        if response_model.__name__ == "ProposedDayPlan":
-            return response_model(
-                blocks=[
-                    ProposedBlock(
-                        starts_at="19:00",
-                        ends_at="20:00",
-                        block_type="task",
-                        effort_category="deep_work",
-                        reasoning="violating session",
-                    )
-                ],
-                skipped_tasks=[],
-                plan_summary="Plan that violates caffeine limit",
-            )
-        elif response_model.__name__ == "GenericPlanValidationResponse":
-            return response_model(
-                violations=[
-                    GenericViolationLLMResponse(
-                        guideline_id="g-1",
-                        block_index=0,
-                        reason="Deep work session at 7 PM violates the guideline.",
-                    )
-                ]
-            )
-        return None
-
-    mock_llm.complete = AsyncMock(side_effect=fake_complete)
-    mock_llm.model = "test-model"
-
-    planner = DayPlanner(mock_llm)
-
-    day_plan = DayPlan(
-        date=date(2026, 7, 4),
-        scheduled_blocks=[],
-        gcal_events=[],
-        unscheduled_tasks=[],
-        guidelines=[
-            GuidelineProgressOut(
-                guideline_id="g-1",
-                kind="generic",
-                is_hard=True,
-                dow_applies_today=True,
-                generic=GenericProgress(text="No work after 6 PM"),
-            )
-        ],
-        digital_wellbeing={
-            "segments": [],
-            "focus_block_compliance": [],
-            "focus_summary": {
-                "today_focus_minutes": 0,
-                "in_block_distraction_minutes": 0,
-                "blocks": [],
-            },
-        },
-    )
-
-    with (
-        patch("app.ai.day_planner._get_recent_sleep", new=AsyncMock(return_value=None)),
-        patch("app.ai.day_planner._get_recent_feedback", new=AsyncMock(return_value=None)),
-        patch("app.ai.day_planner._get_active_learnings_context", new=AsyncMock(return_value=None)),
-        patch("app.ai.day_planner.log_llm_call", new=AsyncMock()),
-        patch("app.ai.day_planner.user_tz", new=AsyncMock(return_value=ZoneInfo("UTC"))),
-    ):
-        result = await planner.generate_from_db(db=AsyncMock(), user_id="u-1", day_plan=day_plan)
-
-        # Should fail validation because guideline is hard and was violated
-        assert result["error"] is True
-        assert result["attempts"] == 3  # hit max attempts due to validation failures
-
-
 # ---- Compute Day Integration Test ----
 
 
 @pytest.mark.asyncio
 async def test_compute_day_evaluates_generic_guidelines(db, sample_user):
-    from zoneinfo import ZoneInfo
 
     from app.ai.guideline_evaluator import GenericRealityAuditResponse, GenericRealityGuidelineAudit
     from app.domains.guidelines.service import create_guideline

@@ -22,10 +22,10 @@ Owns the per-user `ai_audit_logs` trail: one row per AI/assistant call recording
 
 ## Behavior and gotchas
 
-- The write path lives outside this domain: `app/ai/audit.py::log_llm_call` inserts rows (`input_summary` truncated to 500 chars); other writers include `app/ai/day_planner.py`, `app/domains/tasks/actions.py`, the journal judge, and monthly reflections.
-- `action_type` values seen in code include `assistant_capability:<name>`, `day_plan_feedback`, `judge`, and `monthly_reflection`.
+- The write path lives outside this domain: `app/ai/audit.py::log_llm_call` inserts rows (`input_summary` truncated to 500 chars); other writers include `app/domains/tasks/actions.py`, the journal judge, and monthly reflections.
+- `action_type` values seen in code include `assistant_capability:<name>`, `judge`, and `monthly_reflection`.
 - No ordering is applied to `list_audit_logs`; callers get insertion/DB order.
 
 ## Tests
 
-- Backend: `backend/tests/test_audit.py` (router + reads). Write-path coverage lives with the callers: `test_day_planner.py`, `test_journal.py`, `test_monthly_reflections.py`, `test_task_actions.py`, `test_assistant_trust.py`.
+- Backend: `backend/tests/test_audit.py` (router + reads). Write-path coverage lives with the callers: `test_journal.py`, `test_monthly_reflections.py`, `test_task_actions.py`, `test_assistant_trust.py`.
