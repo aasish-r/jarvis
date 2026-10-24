@@ -165,31 +165,45 @@ export interface BoardObservation {
   sample_size: number;
   /** Where the fact comes from, e.g. the board or a task's history. */
   provenance: string;
+  /** The card the note is about, so the margin never repeats it as a card. */
+  subject_task_id?: string | null;
 }
 
 /** Why the coach is suggesting this; it also decides the Discuss wording. */
 export type BoardSuggestionKind =
   | "carried"
+  | "due_today"
   | "quick_win"
-  | "stale"
-  | "overcommitted";
+  | "due_this_week"
+  | "stale";
+
+/**
+ * The margin heading a suggestion belongs to: where accepting it puts the card.
+ * "Worth a look" is Discuss-only and moves nothing.
+ */
+export type BoardSuggestionSection = "today" | "this_week" | "worth_a_look";
 
 /**
  * A proposal only. An actionable one is accepted with one `tasks.board_update`
- * gesture on the named card (`carried` keeps it today, `quick_win` puts it on
- * today); the decision kinds are Discuss-only. Accept never creates a task.
+ * gesture on the named card (`carried` keeps it today, `due_today`/`quick_win`
+ * put it on today, `due_this_week` schedules it on `on_date`); the stale kind is
+ * Discuss-only. Accept never creates a task.
  */
 export interface BoardSuggestion {
   id: string;
   /** The instruction-style line the coach margin shows. */
   title: string;
-  /** A plain human phrase, e.g. "carried 3 days" or "parked 21 days ·". */
+  /** A plain human phrase, e.g. "carried 3 days" or "due Thu 27 Oct". */
   reason: string;
   kind: BoardSuggestionKind;
-  /** The real task title, so Discuss names the task; null for overcommitted. */
-  task_title: string | null;
-  /** Set when the suggestion points at one existing task. */
-  task_id?: string | null;
+  /** The heading the margin shows it under; the server owns the grouping. */
+  section: BoardSuggestionSection;
+  /** The real task title, so Discuss names the task. */
+  task_title: string;
+  /** The existing task the suggestion acts on. */
+  task_id: string;
+  /** The day an `Add to this week` accept schedules; null for other kinds. */
+  on_date?: string | null;
 }
 
 /** One learning card, and only when the journal-backed evidence exists. */
@@ -205,7 +219,7 @@ export interface BoardObserveResponse {
   observation: BoardObservation | null;
   /** The one ephemeral coach line; null when the push level suppresses it. */
   ambient_line: string | null;
-  /** At most two; empty when the push level suppresses suggestions. */
+  /** At most two per section; empty when the push level suppresses them. */
   suggestions: BoardSuggestion[];
   learning_card: BoardLearningCard | null;
   /** True when a second eligible observation exists behind the first. */

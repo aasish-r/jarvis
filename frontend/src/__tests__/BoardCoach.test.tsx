@@ -110,9 +110,10 @@ const OBSERVATION: BoardObservation = {
 
 const SUGGESTION: BoardSuggestion = {
   id: "sug-1",
-  title: "Decide whether it still belongs today",
+  title: "Keep 'Review the migration diff' on today",
   reason: "carried 3 days",
   kind: "carried",
+  section: "today",
   task_title: "Review the migration diff",
   task_id: "task-9",
 };
@@ -129,7 +130,9 @@ const DISCUSS_CASES: Array<{
       title: "Decide whether it still belongs today",
       reason: "carried 3 days",
       kind: "carried",
+      section: "today",
       task_title: "Review the migration diff",
+      task_id: "task-carried",
     },
     expected:
       "Can we talk about \"Review the migration diff\"? It's been carried 3 days — should it stay on today's board, or go back to the backlog?",
@@ -141,7 +144,9 @@ const DISCUSS_CASES: Array<{
       title: "Decide whether to add a quick card",
       reason: "quick win · 10 min",
       kind: "quick_win",
+      section: "today",
       task_title: "Buy stamps",
+      task_id: "task-stamps",
     },
     expected:
       'Can we talk about "Buy stamps"? It looks like a quick win. Should I put it on today\'s board?',
@@ -153,22 +158,40 @@ const DISCUSS_CASES: Array<{
       title: "Decide whether to keep it",
       reason: "parked 21 days · moved 4×",
       kind: "stale",
+      section: "worth_a_look",
       task_title: "Reorganise the bookshelf",
+      task_id: "task-shelf",
     },
     expected:
       'Can we talk about "Reorganise the bookshelf"? It\'s been parked 21 days · moved 4× — is it still worth keeping?',
   },
   {
-    label: "overcommitted",
+    label: "due_today",
     suggestion: {
-      id: "sug-over",
-      title: "Decide what fits today",
-      reason: "6 cards · about 360 min",
-      kind: "overcommitted",
-      task_title: null,
+      id: "sug-due",
+      title: "'Post the form' is due — put it on today?",
+      reason: "due 2 days ago",
+      kind: "due_today",
+      section: "today",
+      task_title: "Post the form",
+      task_id: "task-post",
     },
     expected:
-      "Today's board has 6 cards · about 360 min. Can we talk about what actually fits?",
+      "Can we talk about \"Post the form\"? It's due 2 days ago — should I put it on today's board?",
+  },
+  {
+    label: "due_this_week",
+    suggestion: {
+      id: "sug-week",
+      title: "'Write the talk' is due Thursday — give it a day",
+      reason: "due Thu 27 Oct",
+      kind: "due_this_week",
+      section: "this_week",
+      task_title: "Write the talk",
+      task_id: "task-talk",
+    },
+    expected:
+      'Can we talk about "Write the talk"? It\'s due Thu 27 Oct — should I give it a day this week?',
   },
   {
     label: "fallback",
@@ -177,9 +200,11 @@ const DISCUSS_CASES: Array<{
       title: "Some instruction line",
       reason: "a plain reason",
       kind: "mystery" as BoardSuggestion["kind"],
-      task_title: null,
+      section: "worth_a_look",
+      task_title: "Some task",
+      task_id: "task-mystery",
     },
-    expected: 'Can we talk about "Some instruction line"? a plain reason',
+    expected: 'Can we talk about "Some task"? a plain reason',
   },
 ];
 
@@ -359,6 +384,7 @@ describe("board coach observe", () => {
       title: "Knock out 'Buy stamps' (10 min)",
       reason: "quick win · 10 min",
       kind: "quick_win",
+      section: "today",
       task_title: "Buy stamps",
       task_id: "task-7",
     };
@@ -377,6 +403,46 @@ describe("board coach observe", () => {
         "tasks.whiteboard",
         "board_update",
         { task_id: "task-7", gesture: "place", zone: "today" },
+      ),
+    );
+    expect(actions.invokeAction).not.toHaveBeenCalledWith(
+      "tasks.whiteboard",
+      "capture",
+      expect.anything(),
+    );
+  });
+
+  it("accepts a this-week suggestion on the card's own due date", async () => {
+    const week: BoardSuggestion = {
+      id: "week-1",
+      title: "'Write the talk' is due Thursday — give it a day",
+      reason: "due Thu 27 Oct",
+      kind: "due_this_week",
+      section: "this_week",
+      task_title: "Write the talk",
+      task_id: "task-8",
+      on_date: "2026-10-27",
+    };
+    coachApi.observeBoardCoach.mockResolvedValue(
+      observeResponse({ suggestions: [week] }),
+    );
+    const { actions } = renderBoard();
+
+    await screen.findByTestId("coach-suggestion");
+    await press(
+      screen.getByRole("button", { name: "Add to this week: Write the talk" }),
+    );
+
+    await waitFor(() =>
+      expect(actions.invokeAction).toHaveBeenCalledWith(
+        "tasks.whiteboard",
+        "board_update",
+        {
+          task_id: "task-8",
+          gesture: "place",
+          zone: "this_week",
+          on_date: "2026-10-27",
+        },
       ),
     );
     expect(actions.invokeAction).not.toHaveBeenCalledWith(
@@ -419,6 +485,7 @@ describe("board coach observe", () => {
       title: "Decide on 'Reorganise the bookshelf' — keep it or let it go",
       reason: "parked 21 days · moved 4×",
       kind: "stale",
+      section: "worth_a_look",
       task_title: "Reorganise the bookshelf",
       task_id: "task-3",
     };
@@ -447,7 +514,7 @@ describe("board coach observe", () => {
     await screen.findByTestId("coach-suggestion");
     await press(
       screen.getByRole("button", {
-        name: "Discuss Decide whether it still belongs today",
+        name: "Discuss Keep 'Review the migration diff' on today",
       }),
     );
 

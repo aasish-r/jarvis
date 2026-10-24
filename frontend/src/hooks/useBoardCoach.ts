@@ -46,7 +46,8 @@ export interface BoardCoachState {
   dismiss(): Promise<void>;
   /**
    * Accept: one board gesture on the existing card the suggestion names
-   * (`Keep it today` / `Add to today`). Decision suggestions have no accept.
+   * (`Keep it today`, `Add to today`, `Add to this week`). Decision
+   * suggestions have no accept.
    */
   acceptSuggestion(suggestion: BoardSuggestion): Promise<void>;
   /** Discuss: a normal user-initiated chat turn about the suggestion. */
@@ -95,16 +96,18 @@ function isStale(card: BoardCard): boolean {
  * line, so it is only ever a fallback name; `task_title` is the real task.
  */
 function discussMessage(suggestion: BoardSuggestion): string {
-  const task = suggestion.task_title ?? suggestion.title;
+  const task = suggestion.task_title;
   switch (suggestion.kind) {
     case "carried":
       return `Can we talk about "${task}"? It's been ${suggestion.reason} — should it stay on today's board, or go back to the backlog?`;
+    case "due_today":
+      return `Can we talk about "${task}"? It's ${suggestion.reason} — should I put it on today's board?`;
+    case "due_this_week":
+      return `Can we talk about "${task}"? It's ${suggestion.reason} — should I give it a day this week?`;
     case "quick_win":
       return `Can we talk about "${task}"? It looks like a quick win. Should I put it on today's board?`;
     case "stale":
       return `Can we talk about "${task}"? It's been ${suggestion.reason} — is it still worth keeping?`;
-    case "overcommitted":
-      return `Today's board has ${suggestion.reason}. Can we talk about what actually fits?`;
     default:
       return `Can we talk about "${task}"? ${suggestion.reason}`;
   }
@@ -200,18 +203,19 @@ export function useBoardCoach({
 
   async function acceptSuggestion(suggestion: BoardSuggestion) {
     const accept = suggestionAccept(suggestion);
-    const taskId = suggestion.task_id;
-    if (!accept || !taskId) return;
+    if (!accept) return;
     if (!viewActions || !componentId || !actions?.board_update) return;
-    const cardTitle = suggestion.task_title ?? suggestion.title;
+    const taskId = suggestion.task_id;
+    const cardTitle = suggestion.task_title;
     setAcceptingSuggestionId(suggestion.id);
     try {
       // One board gesture on the card the suggestion names: the coach never
       // creates a task, and the instruction line never becomes a card title.
+      // `due_this_week` also carries the card's own due date.
       const result = await viewActions.invokeAction(
         componentId,
         "board_update",
-        { task_id: taskId, gesture: "place", zone: "today" },
+        { task_id: taskId, gesture: "place", ...accept.params },
       );
       if (result.status === "pending") {
         // A staged write has not landed; keep the suggestion available.

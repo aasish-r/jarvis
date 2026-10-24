@@ -76,12 +76,14 @@ def test_board_update_is_a_write_capability():
 
 def test_board_update_input_accepts_exactly_one_gesture():
     assert BoardUpdateInput(task_id="t", gesture="place", zone="today")
+    assert BoardUpdateInput(task_id="t", gesture="place", zone="this_week", on_date="2026-10-25")
     assert BoardUpdateInput(task_id="t", gesture="color", color=None)
     assert BoardUpdateInput(task_id="t", gesture="restore")
 
     invalid = [
         {"task_id": "t", "gesture": "place"},
         {"task_id": "t", "gesture": "place", "zone": "today", "color": "sage"},
+        {"task_id": "t", "gesture": "place", "zone": "today", "on_date": "2026-10-25"},
         {"task_id": "t", "gesture": "place", "zone": "crossed_off"},
         {"task_id": "t", "gesture": "color"},
         {"task_id": "t", "gesture": "color", "zone": "today", "color": "sage"},
@@ -162,6 +164,81 @@ async def test_place_this_week_schedules_the_default_slot_tomorrow(context):
     assert task.status == "scheduled"
     assert task.board_rank == 1024
     assert task.id in await _zone_ids(context, "this_week")
+
+
+async def test_place_this_week_on_a_named_day_schedules_that_day(context):
+    task = await _task(context)
+
+    await _update(
+        context,
+        task_id=task.id,
+        gesture="place",
+        zone="this_week",
+        on_date=DAY + timedelta(days=3),
+    )
+
+    await context.db.refresh(task)
+    assert task.scheduled_date == DAY + timedelta(days=3)
+    assert task.scheduled_time is None
+    assert task.status == "scheduled"
+    assert task.id in await _zone_ids(context, "this_week")
+
+
+async def test_place_rejects_a_named_day_outside_the_board_week(context):
+    for on_date in (DAY, DAY - timedelta(days=1), DAY + timedelta(days=8)):
+        task = await _task(context)
+        with pytest.raises(ValueError):
+            await _update(
+                context,
+                task_id=task.id,
+                gesture="place",
+                zone="this_week",
+                on_date=on_date,
+            )
+        await context.db.refresh(task)
+        assert task.scheduled_date is None
+        assert task.status == "confirmed"
+
+
+async def test_place_rejects_a_named_day_for_another_zone(context):
+    task = await _task(context)
+
+    with pytest.raises(ValueError):
+        await _update(
+            context,
+            task_id=task.id,
+            gesture="place",
+            zone="today",
+            on_date=DAY,
+        )
+
+    await context.db.refresh(task)
+    assert task.scheduled_date is None
+
+
+async def test_undo_restores_a_named_day_placement(context):
+    task = await _task(
+        context,
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=2),
+        scheduled_time=time(9, 0),
+        board_rank=2048,
+    )
+
+    result = await _update(
+        context,
+        task_id=task.id,
+        gesture="place",
+        zone="this_week",
+        on_date=DAY + timedelta(days=4),
+    )
+    await _apply_undo(context, result)
+
+    await context.db.refresh(task)
+    assert task.scheduled_date == DAY - timedelta(days=2)
+    assert task.scheduled_time == time(9, 0)
+    assert task.board_rank == 2048
+    assert task.status == "scheduled"
 
 
 async def test_place_someday_clears_the_day_without_bumping_deferred_count(context):
