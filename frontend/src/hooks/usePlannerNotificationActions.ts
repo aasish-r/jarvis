@@ -35,7 +35,8 @@ export function usePlannerNotificationActions({
       !notificationSlotId ||
       !notificationAction ||
       notificationAction === "checkin" ||
-      // `resolve` belongs to the resolution sheet (#208), not to snooze/cancel.
+      // `resolve` selects and highlights the block (the Planner owns it); it is
+      // not a snooze/cancel action.
       notificationAction === "resolve"
     )
       return;

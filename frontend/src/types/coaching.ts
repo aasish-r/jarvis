@@ -10,7 +10,11 @@
 /** The three terminal dispositions a day item may carry (Ruling 1). */
 export type DispositionOutcome = "done" | "moved" | "dropped";
 
-/** The closed eight-reason taxonomy (#178); a reason is required to leave `open`. */
+/**
+ * The closed eight-reason taxonomy (#178). A reason is optional on a `dropped`
+ * disposition (it is the annotation of the cancel gesture, never a gate); the
+ * digest answer flow still asks for one.
+ */
 export type CoachingReason =
   | "no-cue"
   | "capacity"

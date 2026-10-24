@@ -288,19 +288,6 @@ async def _coaching_check_backs_job() -> None:
         logger.exception("Coaching check-back staging job failed")
 
 
-async def _auto_miss_sweep_job() -> None:
-    """Hourly auto-miss sweep."""
-    try:
-        from app.core.db import async_session
-        from app.domains.planner.service import sweep_auto_missed
-
-        async with async_session() as db:
-            await sweep_auto_missed(db)
-            await db.commit()
-    except Exception:
-        logger.exception("Auto-miss sweep job failed")
-
-
 async def _dispatch_notifications_job() -> None:
     try:
         from app.core.db import async_session
@@ -345,14 +332,6 @@ def register_jobs() -> None:
         _gcal_busy_sync_job,
         trigger=CronTrigger.from_crontab("10 */6 * * *"),
         id="gcal_busy_sync",
-        replace_existing=True,
-        max_instances=1,
-        coalesce=True,
-    )
-    scheduler.add_job(
-        _auto_miss_sweep_job,
-        trigger=CronTrigger.from_crontab("5 * * * *"),
-        id="auto_miss_sweep",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

@@ -47,6 +47,7 @@ Requires `ANDROID_HOME` with platform `android-36` and JDK 17+.
 
 ## Rules
 
+- **Powerful but simple**: the product gets more powerful by making a few primitives do more, never by adding modes, screens, nouns or confirmations. A capability should ride on an action the user already takes on the object; when a flow needs a second surface to explain the first, a parallel control for an action that already exists, or a step to record something the model could derive, fix the model instead of the UI. If two affordances do the same job, delete one.
 - **Feature work**: use `/feature-delivery` for every enhancement or non-production change. It is this repo's main flow.
 - **Debugging**: `/diagnosing-bugs` for the hard or intermittent ones; `/production-debug` for anything on the live GCP instance — pull real logs and data, never guess from local code.
 - **Design system**: build all frontend UI from `frontend/src/ui` (see its `README.md`). Lint enforces the palette, type sizes, radius/shadow, and colour literals in class strings; colour values outside class strings come from the `frontend/src/ui` tokens.

@@ -252,7 +252,7 @@ async def test_complete_slot_capability_returns_completion_and_undo(db, sample_u
     assert result.undo.capability == "planner.restore_slot"
     assert result.undo.params == {"block_id": block_id, "status": "planned"}
 
-    with pytest.raises(ValueError, match="only planned"):
+    with pytest.raises(ValueError, match="only a planned or legacy missed"):
         await _run(db, sample_user, "planner.complete_slot", CompleteSlotInput(block_id=block_id))
 
 

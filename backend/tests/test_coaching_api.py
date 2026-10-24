@@ -289,6 +289,103 @@ async def test_a_bad_destination_is_a_clear_400(client, db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_dropped_needs_no_reason(client, db, sample_user):
+    """#223: the cancel gesture is the record; a reason is optional."""
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    response = await client.post(
+        "/api/coaching/dispositions",
+        headers=_headers(sample_user.id),
+        json={"ref_id": block.id, "outcome": "dropped", "day": TODAY.isoformat()},
+    )
+
+    assert response.status_code == 200, response.text
+    disposition = response.json()["item"]["disposition"]
+    assert disposition["status"] == "dropped"
+    assert disposition["reason"] is None
+    await db.refresh(block)
+    assert block.status == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_drop_scope_and_reason_validation_is_a_clear_400(client, db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+    url = "/api/coaching/dispositions"
+    headers = _headers(sample_user.id)
+
+    bad_scope = await client.post(
+        url, headers=headers, json={"ref_id": block.id, "outcome": "dropped", "scope": "sometimes"}
+    )
+    assert bad_scope.status_code == 400
+    assert "drop scope" in bad_scope.json()["detail"]
+
+    scope_on_done = await client.post(
+        url, headers=headers, json={"ref_id": block.id, "outcome": "done", "scope": "all"}
+    )
+    assert scope_on_done.status_code == 400
+    assert "only applies when dropping" in scope_on_done.json()["detail"]
+
+    scope_on_move = await client.post(
+        url, headers=headers, json={"ref_id": block.id, "outcome": "moved", "scope": "this"}
+    )
+    assert scope_on_move.status_code == 400
+    assert "only applies when dropping" in scope_on_move.json()["detail"]
+
+    unknown_reason = await client.post(
+        url, headers=headers, json={"ref_id": block.id, "outcome": "dropped", "reason": "nope"}
+    )
+    assert unknown_reason.status_code == 400
+    assert "Unknown coaching reason" in unknown_reason.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_drop_scope_this_cancels_one_occurrence_of_a_series(client, db, sample_user):
+    """The cancel popover's scope reaches the planner's own scoped delete."""
+    headers = _headers(sample_user.id)
+    start = datetime.combine(TODAY, datetime.min.time()).replace(hour=9)
+    created = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "title": "Morning writing",
+            "starts_at": start.isoformat(),
+            "ends_at": (start + timedelta(hours=1)).isoformat(),
+            "recurrence": {"freq": "weekly", "weekdays": [0, 1, 2, 3, 4, 5, 6]},
+        },
+    )
+    assert created.status_code == 200, created.text
+    slot_id = created.json()["id"]
+
+    response = await client.post(
+        "/api/coaching/dispositions",
+        headers=headers,
+        json={
+            "ref_id": slot_id,
+            "outcome": "dropped",
+            "scope": "this",
+            "day": TODAY.isoformat(),
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["item"]["disposition"]["status"] == "dropped"
+    cancelled = await db.get(TimeBlock, slot_id)
+    await db.refresh(cancelled)
+    assert cancelled.status == "cancelled"
+
+    tomorrow = TODAY + timedelta(days=1)
+    day = await client.get(f"/api/planner/day?date={tomorrow.isoformat()}", headers=headers)
+    assert day.status_code == 200, day.text
+    tomorrow_blocks = day.json()["scheduled_blocks"]
+    assert [block["status"] for block in tomorrow_blocks] == ["planned"]
+
+
+@pytest.mark.asyncio
 async def test_skip_defers_one_day_without_touching_the_task(client, db, sample_user):
     task = await _overdue_task(db, sample_user.id)
     suggestion = await coaching_suggestions.create_coaching_check_back(

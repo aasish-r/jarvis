@@ -8,7 +8,7 @@ import type {
 } from "../types/planner";
 import { Button, IconButton } from "../ui";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
-import { canResolve } from "../lib/slotStatus";
+import { CancelBlockPopover } from "./CancelBlockPopover";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { SlotFormFields } from "./SlotFormFields";
 import {
@@ -25,16 +25,14 @@ interface SlotEditorProps {
   goals: GoalResponse[];
   otherLinkedIds?: Set<string>;
   onUpdate: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
-  onDelete: (id: string, scope?: RecurrenceScope) => void;
-  /** Opens the resolution sheet for an ended, unresolved block (#208). */
-  onResolve?: (block: TimeBlockOut) => void;
   onClose: () => void;
 }
 
 /**
- * An ended block is one the day has finished asking about: it was planned (or
- * the sweep guessed `missed`) and its own end has passed. The rule lives in
- * `slotStatus` so this editor and the grids agree on when Resolve appears.
+ * The block's only editor. It owns the time/title edit (a silent plan edit —
+ * saving writes a slot update, never a disposition) and the block's cancel
+ * control, which opens the compact reason popover. Completion is the block's
+ * tick in the grid, not a control here.
  */
 export function SlotEditor({
   block,
@@ -43,14 +41,18 @@ export function SlotEditor({
   goals,
   otherLinkedIds,
   onUpdate,
-  onDelete,
-  onResolve,
   onClose,
 }: SlotEditorProps) {
   const scopeResolveRef = useRef<
     ((scope: RecurrenceScope | null) => void) | null
   >(null);
   const [scopeOpen, setScopeOpen] = useState(false);
+  const [cancelAnchor, setCancelAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const cancelOpen = cancelAnchor !== null;
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
   const requestScope = useCallback(
     () =>
@@ -95,10 +97,12 @@ export function SlotEditor({
     computePosition,
   );
 
-  // Click-outside handler
+  // Click-outside handler. While the cancel popover is open it owns dismissal:
+  // clicking inside it is outside this element's DOM because it is portalled.
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (scopeOpen) return; // the scope dialog owns the click
+      if (cancelOpen) return; // the cancel popover owns the click
       const target = e.target as Element | null;
       // A portaled modal (the repeat editor) is outside this element's DOM but
       // still belongs to the editor; don't close on clicks inside it.
@@ -115,21 +119,24 @@ export function SlotEditor({
       clearTimeout(timer);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [onClose, ref, scopeOpen]);
+  }, [onClose, ref, scopeOpen, cancelOpen]);
 
-  // Close on Escape
+  // Close on Escape, except while the cancel popover is open: it handles its
+  // own Escape dismissal and the editor stays where it is.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (scopeOpen || cancelOpen) return;
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, scopeOpen, cancelOpen]);
 
-  const handleDelete = () => {
-    onDelete(block.id);
-    onClose();
-  };
+  function openCancel() {
+    const rect = cancelButtonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setCancelAnchor({ x: rect.left, y: rect.bottom + 4 });
+  }
 
   return (
     <div
@@ -162,35 +169,33 @@ export function SlotEditor({
         />
 
         <div className="mt-3 flex items-center justify-between gap-2">
-          <button
+          <Button
+            ref={cancelButtonRef}
             type="button"
-            onClick={handleDelete}
-            className="rounded border border-border-default px-2 py-1.5 text-label text-accent-red hover:border-accent-red"
+            size="sm"
+            variant="ghost"
+            onClick={openCancel}
           >
-            Delete slot
-          </button>
-          <div className="flex items-center gap-2">
-            {onResolve && canResolve(block) && (
-              <Button
-                size="sm"
-                variant="gold-outline"
-                onClick={(event) => {
-                  // The editor is portalled inside the grid block, so a click
-                  // bubbles through React to the block's own "open editor"
-                  // handler and would reopen it after it closes (#208).
-                  event.stopPropagation();
-                  onResolve(block);
-                }}
-              >
-                Resolve
-              </Button>
-            )}
-            <Button type="submit" variant="gold" size="sm">
-              Save changes
-            </Button>
-          </div>
+            Cancel slot
+          </Button>
+          <Button type="submit" variant="gold" size="sm">
+            Save changes
+          </Button>
         </div>
       </form>
+
+      {cancelOpen && cancelAnchor && (
+        <CancelBlockPopover
+          block={block}
+          x={cancelAnchor.x}
+          y={cancelAnchor.y}
+          onDismiss={() => setCancelAnchor(null)}
+          onCommitted={() => {
+            setCancelAnchor(null);
+            onClose();
+          }}
+        />
+      )}
 
       <RecurrenceScopeDialog
         open={scopeOpen}

@@ -651,8 +651,9 @@ complete_slot_capability = Capability(
     name="planner.complete_slot",
     description=(
         "Mark a slot done and witness it. Works on any slot that is still "
-        "planned, including slots the user created manually. Use when the user "
-        "says they finished a slot."
+        "planned (including slots the user created manually), and on a legacy "
+        "missed row — one tick completes either. Use when the user says they "
+        "finished a slot."
     ),
     input_schema=CompleteSlotInput,
     output_schema=CompletionOut,

@@ -5,7 +5,6 @@ import { BulkActionBar, type BulkVerb } from "../components/BulkActionBar";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
 import { QuickAddModal } from "../components/QuickAddModal";
-import { ResolutionSheet } from "../components/ResolutionSheet";
 import { TaskFilterBar } from "../components/TaskFilterBar";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { WeekStrip } from "../components/WeekStrip";
@@ -18,7 +17,6 @@ import { useTaskFilterState } from "../hooks/useTaskFilterState";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { useWeekTasks } from "../hooks/useWeekTasks";
 import { formatLocalDate, getMonday } from "../lib/dates";
-import { targetFromTask, type ResolutionTarget } from "../lib/resolution";
 import { duePresets, scheduledPresets } from "../lib/taskFilters";
 import type { TaskResponse } from "../types/tasks";
 import {
@@ -105,9 +103,6 @@ export function Tasks() {
   } = useBoardTasks(taskFilter);
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
-  const [resolveTarget, setResolveTarget] = useState<ResolutionTarget | null>(
-    null,
-  );
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
@@ -411,21 +406,6 @@ export function Tasks() {
               task={detailTask}
               onClose={() => setDetailTask(null)}
               onUpdate={refreshBoth}
-              onResolve={(task) => {
-                // One sheet at a time: the detail modal hands over to it.
-                setDetailTask(null);
-                setResolveTarget(targetFromTask(task));
-              }}
-            />
-          )}
-          {resolveTarget && (
-            <ResolutionSheet
-              target={resolveTarget}
-              onClose={() => setResolveTarget(null)}
-              onResolved={() => {
-                refreshBoth();
-                setResolveTarget(null);
-              }}
             />
           )}
           {showBulkBar && bulkNotice && (

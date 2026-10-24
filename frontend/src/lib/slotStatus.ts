@@ -5,24 +5,28 @@ import type { SlotStatus, TimeBlockOut } from "../types/planner";
  *
  * A slot's status is the only thing that decides which actions a renderer may
  * offer. The Workspace (GridBlock, TimeGrid), the day-calendar Pane
- * (PaneDayGrid), the slot editor, the Planner page, the drag hook and the
- * session-resolution Pane all ask this module instead of re-deriving
- * `status === "..."`, so the two grids cannot drift again.
+ * (PaneDayGrid), the slot editor, the Planner page and the drag hook all ask
+ * this module instead of re-deriving `status === "..."`, so the two grids
+ * cannot drift again.
  *
  * Decisions recorded here:
  *
- * - **The Pane's stricter rule wins.** A `cancelled` slot may not be moved or
- *   resized. It used to stay draggable in the Workspace while the Pane refused
- *   it; `canDrag` is false for both now. It can still be opened and removed.
+ * - **The Pane's stricter rule wins.** Only a `planned` slot may be moved or
+ *   resized (`canDrag`). A move is a silent plan edit — it rewrites the time
+ *   span and records nothing — so a done, cancelled or legacy `missed` slot is
+ *   out. It used to stay draggable in the Workspace while the Pane refused it.
  * - **A done slot can be reopened.** `canReopen` is the Pane's existing
  *   `done -> planned` toggle, not the Workspace's disabled "Done" button.
- * - **Completion is `planned -> done` only.** A `missed` slot can be marked
- *   done when the user corrects the auto-miss sweep, but that is a resolution,
- *   not a completion.
- * - **`canResolve` = `planned` or `missed` and the block has ended.** The day
- *   has finished asking about an ended block. `in_progress` belongs to Finish,
- *   a done/cancelled block is already resolved, and strict `<` keeps a block
- *   unresolved at the exact instant it ends.
+ * - **The tick is the completion gesture.** It completes `planned` and legacy
+ *   `missed` blocks: `missed` may only remain on rows written by the removed
+ *   auto-miss sweep, and the tick corrects that guess.
+ * - **An ended planned block is derived-missed, never stored.**
+ *   `isUnanswered(block, now)` is the display rule: status `planned`, has an
+ *   `ends_at`, and that end is strictly before `now`. Both grids render it with
+ *   the missed styling and the same tick still completes it.
+ * - **Cancel is the block's own gesture too.** The slot editor's compact cancel
+ *   popover writes one `dropped` disposition (reason optional); this table only
+ *   decides whether the block may be opened to reach it.
  *
  * The transitions are the legal manual edges the backend supports; they are
  * deliberately a table rather than a chain, because `done` reaches back to
@@ -91,9 +95,13 @@ export function isResolved(block: Pick<TimeBlockOut, "status">): boolean {
   return hasOutcome(block) || isCancelled(block);
 }
 
-/** Whether a planned block can be marked done. */
+/**
+ * Whether the block's tick may complete it. The tick accepts a planned block
+ * and a legacy `missed` row (the removed auto-miss sweep's guess), both of
+ * which the backend's complete route accepts.
+ */
 export function canComplete(block: Pick<TimeBlockOut, "status">): boolean {
-  return block.status === "planned";
+  return block.status === "planned" || block.status === "missed";
 }
 
 /** Whether a done block can be reopened to planned. */
@@ -103,30 +111,35 @@ export function canReopen(block: Pick<TimeBlockOut, "status">): boolean {
 
 /**
  * Whether the block may be moved or resized. Both rewrite the slot's time span,
- * so a running timer (Finish owns it) and a cancelled slot (terminal) are out.
+ * and a move is a silent plan edit, so only a `planned` block is fair game: a
+ * running timer (Finish owns it), a done block, a cancelled block and a legacy
+ * `missed` block are not the plan any more.
  */
 export function canDrag(block: Pick<TimeBlockOut, "status">): boolean {
-  return !isRunning(block) && !isCancelled(block);
+  return block.status === "planned";
 }
 
 /**
  * Whether the slot editor or detail popover may be opened. Every status except
  * the running timer can be inspected; in particular a cancelled slot can still
- * be opened and removed.
+ * be opened, and its own cancel control stays available.
  */
 export function canEdit(block: Pick<TimeBlockOut, "status">): boolean {
   return !isRunning(block);
 }
 
 /**
- * Whether the end-of-slot resolution sheet may be offered. Only a planned or
- * missed block whose own end has passed; see the module docstring for the rule.
+ * Whether the block is a derived-missed block: still `planned` on the server,
+ * but its own end has passed. The grids render it like a missed block and the
+ * tick still completes it; nothing is ever stored as `missed` for it.
+ *
+ * Strictly `<` keeps a block unanswered at the exact instant it ends.
  */
-export function canResolve(
+export function isUnanswered(
   block: Pick<TimeBlockOut, "status" | "ends_at">,
   now: Date = new Date(),
 ): boolean {
-  if (block.status !== "planned" && block.status !== "missed") return false;
+  if (block.status !== "planned") return false;
   if (!block.ends_at) return false;
   const endsAt = new Date(block.ends_at).getTime();
   return Number.isFinite(endsAt) && endsAt < now.getTime();

@@ -104,6 +104,7 @@ vi.mock("../../components/TimeGrid", () => ({
     onRejectBlock,
     acceptingBlockIndices,
     taskMap,
+    highlightBlockId,
   }: {
     scheduledBlocks: Array<{
       id: string;
@@ -120,6 +121,7 @@ vi.mock("../../components/TimeGrid", () => ({
     onRejectBlock?: (index: number) => void;
     acceptingBlockIndices?: number[];
     taskMap?: Record<string, string>;
+    highlightBlockId?: string | null;
   }) => {
     grid.taskMap = taskMap ?? null;
     return (
@@ -131,6 +133,7 @@ vi.mock("../../components/TimeGrid", () => ({
           visibleSuggestedBlockIndices?.length ?? suggestedBlocks?.length ?? 0
         }
         data-accepting={(acceptingBlockIndices ?? []).join(",")}
+        data-highlight={highlightBlockId ?? ""}
       >
         {scheduledBlocks.map((block) => (
           <span key={block.id}>{block.title}</span>
@@ -549,12 +552,17 @@ describe("Planner", () => {
     expect(screen.queryByTestId("day-close")).toBeNull();
   });
 
-  it("opens the resolution sheet from a ?action=resolve deep link and clears the query", async () => {
+  it("highlights the block from a ?action=resolve deep link instead of opening a sheet", async () => {
     renderPlanner("/planner?date=2026-05-28&slot_id=block-work&action=resolve");
 
-    expect(
-      await screen.findByRole("dialog", { name: "Work focus" }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("time-grid")).toHaveAttribute(
+        "data-highlight",
+        "block-work",
+      ),
+    );
+    // The block's own controls are the resolution: no sheet opens.
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByTestId("search")).toHaveTextContent("?date=2026-05-28");
     expect(screen.getByTestId("search")).not.toHaveTextContent("slot_id");
     expect(screen.getByTestId("search")).not.toHaveTextContent("action");
@@ -566,10 +574,13 @@ describe("Planner", () => {
     expect(
       await screen.findByText("This slot is no longer available."),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: /Work focus/ })).toBeNull();
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-highlight",
+      "",
+    );
   });
 
-  it("opens the resolution sheet for a task-block check-in deep link", async () => {
+  it("highlights a task-block check-in deep link the same way", async () => {
     // #209 emits the same `action=resolve` link for task blocks; the handler
     // must not care which check-in kind produced it.
     mocks.dayPlan.dayPlan?.scheduled_blocks.push({
@@ -588,9 +599,13 @@ describe("Planner", () => {
 
     renderPlanner("/planner?date=2026-05-28&slot_id=block-task&action=resolve");
 
-    expect(
-      await screen.findByRole("dialog", { name: "Inbox zero" }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("time-grid")).toHaveAttribute(
+        "data-highlight",
+        "block-task",
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByTestId("search")).toHaveTextContent("?date=2026-05-28");
     expect(screen.getByTestId("search")).not.toHaveTextContent("action");
   });

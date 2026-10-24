@@ -189,12 +189,18 @@ class DispositionIn(BaseModel):
     ref_type: str | None = None
     ref_id: str
     outcome: str
+    # Optional for every outcome: done is one tap, moved is a destination, and a
+    # cancel/drop is the gesture itself. When given it must be one of the eight.
     reason: str | None = None
     note: str | None = Field(default=None, max_length=2000)
     client_action_id: str | None = Field(default=None, max_length=200)
     day: date | None = None
+    # Recurrence scope for a cancel/drop only (this | following | all, default
+    # this). Sending it with done/moved is a 400. Optional at the schema level so
+    # Android's legacy ``moved`` still parses; the domain validates the value.
+    scope: str | None = None
     # Optional at the schema level so Android's legacy ``moved`` still parses; the
-    # web requires it before it will call this route.
+    # web owns the destination before it will call this route.
     destination: MoveDestinationIn | None = None
 
 
@@ -484,10 +490,14 @@ async def create_disposition_route(
 ) -> DispositionResultOut:
     """Resolve one item. ``done`` is one tap; a move may carry a destination.
 
-    Validation (missing destination pieces, a bad scope, an item from another
-    day) is a 400 with the domain's own message. The legacy Android ``moved``
-    without a destination is still accepted: it records the outcome without
-    rescheduling.
+    The reason is optional for every outcome. A cancel/drop may carry a
+    recurrence ``scope`` (``this | following | all``, default ``this``) so the
+    web's cancel popover ends one occurrence, this-and-following, or the whole
+    series in one write; sending a scope with ``done``/``moved`` is a 400, as is
+    an unknown scope. Validation (missing destination pieces, a bad scope, an
+    item from another day) is a 400 with the domain's own message. The legacy
+    Android ``moved`` without a destination is still accepted: it records the
+    outcome without rescheduling.
     """
     destination = (
         payload.destination.model_dump(mode="json") if payload.destination is not None else None
@@ -503,6 +513,7 @@ async def create_disposition_route(
             note=payload.note,
             day=payload.day,
             destination=destination,
+            scope=payload.scope,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
