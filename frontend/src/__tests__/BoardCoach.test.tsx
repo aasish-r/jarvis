@@ -321,7 +321,7 @@ describe("board coach observe", () => {
     );
   });
 
-  it("accepts a suggestion through the board's capture action", async () => {
+  it("accepts a carried suggestion by re-dating the card to today — never by creating a card", async () => {
     coachApi.observeBoardCoach.mockResolvedValue(
       observeResponse({ suggestions: [SUGGESTION] }),
     );
@@ -330,21 +330,112 @@ describe("board coach observe", () => {
     await screen.findByTestId("coach-suggestion");
     await press(
       screen.getByRole("button", {
-        name: "Accept Decide whether it still belongs today",
+        name: "Keep it today: Review the migration diff",
       }),
     );
 
     await waitFor(() =>
       expect(actions.invokeAction).toHaveBeenCalledWith(
         "tasks.whiteboard",
-        "capture",
-        { title: "Decide whether it still belongs today" },
+        "board_update",
+        { task_id: "task-9", gesture: "place", zone: "today" },
       ),
     );
-    // Accepting is a normal tasks.create; the coach writes nothing itself.
+    // Accepting is a board gesture on the existing card: it must never call
+    // tasks.create with the coach's instruction sentence as a task title.
+    expect(actions.invokeAction).not.toHaveBeenCalledWith(
+      "tasks.whiteboard",
+      "capture",
+      expect.anything(),
+    );
     await waitFor(() =>
       expect(screen.queryByTestId("coach-suggestion")).not.toBeInTheDocument(),
     );
+  });
+
+  it("accepts a quick win by putting the card on today", async () => {
+    const quickWin: BoardSuggestion = {
+      id: "quick-1",
+      title: "Knock out 'Buy stamps' (10 min)",
+      reason: "quick win · 10 min",
+      kind: "quick_win",
+      task_title: "Buy stamps",
+      task_id: "task-7",
+    };
+    coachApi.observeBoardCoach.mockResolvedValue(
+      observeResponse({ suggestions: [quickWin] }),
+    );
+    const { actions } = renderBoard();
+
+    await screen.findByTestId("coach-suggestion");
+    await press(
+      screen.getByRole("button", { name: "Add to today: Buy stamps" }),
+    );
+
+    await waitFor(() =>
+      expect(actions.invokeAction).toHaveBeenCalledWith(
+        "tasks.whiteboard",
+        "board_update",
+        { task_id: "task-7", gesture: "place", zone: "today" },
+      ),
+    );
+    expect(actions.invokeAction).not.toHaveBeenCalledWith(
+      "tasks.whiteboard",
+      "capture",
+      expect.anything(),
+    );
+  });
+
+  it("never re-offers an accepted suggestion when the board observes again", async () => {
+    coachApi.observeBoardCoach.mockResolvedValue(
+      observeResponse({ suggestions: [SUGGESTION] }),
+    );
+    renderBoard();
+
+    await screen.findByTestId("coach-suggestion");
+    await press(
+      screen.getByRole("button", {
+        name: "Keep it today: Review the migration diff",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("coach-suggestion")).not.toBeInTheDocument(),
+    );
+
+    // A board gesture re-observes; a stale server read repeating the accepted
+    // suggestion must not bring it back.
+    await press(
+      screen.getByRole("button", { name: "Complete Write the spec" }),
+    );
+    await waitFor(() =>
+      expect(coachApi.observeBoardCoach).toHaveBeenCalledTimes(2),
+    );
+    expect(screen.queryByTestId("coach-suggestion")).not.toBeInTheDocument();
+  });
+
+  it("offers Discuss only for decision suggestions", async () => {
+    const stale: BoardSuggestion = {
+      id: "stale-1",
+      title: "Decide on 'Reorganise the bookshelf' — keep it or let it go",
+      reason: "parked 21 days · moved 4×",
+      kind: "stale",
+      task_title: "Reorganise the bookshelf",
+      task_id: "task-3",
+    };
+    coachApi.observeBoardCoach.mockResolvedValue(
+      observeResponse({ suggestions: [stale] }),
+    );
+    renderBoard();
+
+    await screen.findByTestId("coach-suggestion");
+    expect(
+      screen.getByRole("button", {
+        name: "Discuss Decide on 'Reorganise the bookshelf' — keep it or let it go",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Keep it today|Add to today/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("discusses a suggestion as a normal user turn and writes nothing", async () => {

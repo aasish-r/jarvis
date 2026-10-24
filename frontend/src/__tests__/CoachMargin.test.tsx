@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../ui";
 import { CoachMargin, type CoachMarginProps } from "../components/CoachMargin";
@@ -23,6 +23,7 @@ const SUGGESTIONS: BoardSuggestion[] = [
     reason: "quick win · 15 min",
     kind: "quick_win",
     task_title: "Write the release note",
+    task_id: "task-1",
   },
   {
     id: "sug-2",
@@ -30,6 +31,7 @@ const SUGGESTIONS: BoardSuggestion[] = [
     reason: "parked 21 days",
     kind: "stale",
     task_title: "Book the dentist",
+    task_id: "task-2",
   },
 ];
 
@@ -129,7 +131,7 @@ describe("CoachMargin", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("offers at most two coach suggestions and accepts one", () => {
+  it("offers at most two coach suggestions and accepts a quick win on today", () => {
     const value = renderMargin({ suggestions: SUGGESTIONS });
 
     expect(screen.getByText("Coach suggestions")).toBeInTheDocument();
@@ -139,11 +141,28 @@ describe("CoachMargin", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Accept Write the release note",
+        name: "Add to today: Write the release note",
       }),
     );
 
     expect(value.onAcceptSuggestion).toHaveBeenCalledWith(SUGGESTIONS[0]);
+  });
+
+  it("keeps decision suggestions Discuss-only instead of offering a guess", () => {
+    renderMargin({ suggestions: SUGGESTIONS });
+
+    // The stale suggestion is a question ("keep it or let it go?"): it offers
+    // a conversation, never a one-tap write that would have to guess the answer.
+    const stale = screen.getAllByTestId("coach-suggestion")[1];
+    expect(stale).toHaveTextContent("Book the dentist");
+    expect(
+      within(stale).getByRole("button", { name: "Discuss Book the dentist" }),
+    ).toBeInTheDocument();
+    expect(
+      within(stale).queryByRole("button", {
+        name: /Keep it today|Add to today/,
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("discusses a suggestion as a normal chat turn", () => {

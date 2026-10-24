@@ -174,7 +174,11 @@ export type BoardSuggestionKind =
   | "stale"
   | "overcommitted";
 
-/** A proposal only: accepting it is a normal `tasks.create` by the client. */
+/**
+ * A proposal only. An actionable one is accepted with one `tasks.board_update`
+ * gesture on the named card (`carried` keeps it today, `quick_win` puts it on
+ * today); the decision kinds are Discuss-only. Accept never creates a task.
+ */
 export interface BoardSuggestion {
   id: string;
   /** The instruction-style line the coach margin shows. */
