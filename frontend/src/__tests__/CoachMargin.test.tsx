@@ -22,6 +22,7 @@ const SUGGESTIONS: BoardSuggestion[] = [
     title: "Write the release note",
     reason: "quick win · 15 min",
     kind: "quick_win",
+    section: "today",
     task_title: "Write the release note",
     task_id: "task-1",
   },
@@ -30,10 +31,22 @@ const SUGGESTIONS: BoardSuggestion[] = [
     title: "Book the dentist",
     reason: "parked 21 days",
     kind: "stale",
+    section: "worth_a_look",
     task_title: "Book the dentist",
     task_id: "task-2",
   },
 ];
+
+const WEEK_SUGGESTION: BoardSuggestion = {
+  id: "sug-3",
+  title: "'Write the talk' is due Thursday — give it a day",
+  reason: "due Thu 27 Oct",
+  kind: "due_this_week",
+  section: "this_week",
+  task_title: "Write the talk",
+  task_id: "task-3",
+  on_date: "2026-10-27",
+};
 
 const LEARNING: BoardLearningCard = {
   learning_id: "learn-1",
@@ -131,10 +144,19 @@ describe("CoachMargin", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("offers at most two coach suggestions and accepts a quick win on today", () => {
+  it("groups suggestions by destination and accepts a quick win on today", () => {
     const value = renderMargin({ suggestions: SUGGESTIONS });
 
-    expect(screen.getByText("Coach suggestions")).toBeInTheDocument();
+    expect(screen.getByTestId("coach-suggestions-today")).toHaveTextContent(
+      "Add to today",
+    );
+    expect(
+      screen.getByTestId("coach-suggestions-worth_a_look"),
+    ).toHaveTextContent("Worth a look");
+    // A section with nothing under it is not rendered.
+    expect(
+      screen.queryByTestId("coach-suggestions-this_week"),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(2);
     expect(screen.getByText("Write the release note")).toBeInTheDocument();
     expect(screen.getByText("parked 21 days")).toBeInTheDocument();
@@ -146,6 +168,40 @@ describe("CoachMargin", () => {
     );
 
     expect(value.onAcceptSuggestion).toHaveBeenCalledWith(SUGGESTIONS[0]);
+  });
+
+  it("never repeats the card the observation note names", () => {
+    renderMargin({
+      observation: { ...OBSERVATION, subject_task_id: "task-1" },
+      suggestions: SUGGESTIONS,
+    });
+
+    // The quick win names task-1, the same card as the note above it.
+    expect(
+      screen.queryByText("Write the release note"),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(1);
+    expect(
+      screen.getByTestId("coach-suggestions-worth_a_look"),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the three destination sections in order when all have cards", () => {
+    renderMargin({ suggestions: [...SUGGESTIONS, WEEK_SUGGESTION] });
+
+    const sections = screen.getAllByTestId(/^coach-suggestions-/);
+    expect(sections).toHaveLength(3);
+    expect(sections[0]).toHaveTextContent("Add to today");
+    expect(sections[1]).toHaveTextContent("Add to this week");
+    expect(sections[2]).toHaveTextContent("Worth a look");
+
+    const weekSection = screen.getByTestId("coach-suggestions-this_week");
+    expect(weekSection).toHaveTextContent("due Thu 27 Oct");
+    expect(
+      within(weekSection).getByRole("button", {
+        name: "Add to this week: Write the talk",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("keeps decision suggestions Discuss-only instead of offering a guess", () => {
@@ -160,7 +216,7 @@ describe("CoachMargin", () => {
     ).toBeInTheDocument();
     expect(
       within(stale).queryByRole("button", {
-        name: /Keep it today|Add to today/,
+        name: /Keep it today|Add to today|Add to this week/,
       }),
     ).not.toBeInTheDocument();
   });
@@ -233,6 +289,30 @@ describe("CoachMargin mobile strip", () => {
     expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(2);
     expect(screen.getByTestId("coach-learning")).toBeInTheDocument();
     expect(moreButton).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows the same section and button labels after expanding", () => {
+    renderMargin({
+      layout: "mobile",
+      suggestions: [...SUGGESTIONS, WEEK_SUGGESTION],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "More from coach" }));
+
+    expect(screen.getByTestId("coach-suggestions-today")).toHaveTextContent(
+      "Add to today",
+    );
+    expect(screen.getByTestId("coach-suggestions-this_week")).toHaveTextContent(
+      "Add to this week",
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Add to today: Write the release note",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add to this week: Write the talk" }),
+    ).toBeInTheDocument();
   });
 
   it("works as a standalone strip when only the observation exists", () => {

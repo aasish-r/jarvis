@@ -1,28 +1,34 @@
 """The deterministic board observe read (#222).
 
 The board is a surface the user opened, so it may carry one grounded
-observation, one ambient line, up to two proposals and one learning card. No
-model call happens here: every line is a template over facts from the tasks
-domain (the whiteboard read), and the only write is the coaching signal state
-for the observation the framework selected.
+observation, one ambient line, a small set of destination-scoped suggestions
+and one learning card. No model call happens here: every line is a template over
+facts from the tasks domain (the whiteboard read and the stale rule), and the
+only write is the coaching signal state for the observation the framework
+selected.
 
 Gating (the server owns it, the client invents nothing):
 
 - the observation and the learning card are available at every push level;
 - the ambient line and the suggestions need ``Initiation.BOARD`` (levels 3–5);
 - the learning card additionally needs ``journal`` consent.
+
+Suggestions are grouped by where an accept puts the card — TODAY or THIS WEEK —
+plus a Discuss-only group for parked cards. A suggestion always names a real
+card and the client turns it into one board gesture on that card; the coach
+never creates a task.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any, Literal
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import to_local
 from app.domains.coaching.context import CoachContext, coach_context
 from app.domains.coaching.delivery import DeliveryTier, compute_delivery
 from app.domains.coaching.models import CoachingSignalState
@@ -38,12 +44,14 @@ from app.domains.coaching.service import (
     record_signal_raised,
 )
 from app.domains.coaching.signals import PRIORITY_PATTERN, Signal
+from app.domains.coaching.task_stale import StaleTask, stale_tasks
 from app.domains.learnings.models import Learning, LearningEvidence
 from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.push import Initiation
 from app.domains.settings.service import may_initiate, may_read
 from app.domains.tasks import service as tasks_service
-from app.domains.tasks.whiteboard import read_whiteboard
+from app.domains.tasks.schemas import BoardCard, WhiteboardRead
+from app.domains.tasks.whiteboard import THIS_WEEK_DAYS, read_whiteboard
 
 BOARD_OBSERVE_TRIGGERS: tuple[str, ...] = (
     "opened",
@@ -56,8 +64,25 @@ BOARD_OBSERVE_TRIGGERS: tuple[str, ...] = (
 OVERCOMMITTED_CARDS = 5
 OVERCOMMITTED_MINUTES = 6 * 60
 QUICK_WIN_MINUTES = 30
+#: Each section stays short; the margin is a quiet column, not a queue.
+SECTION_CAP = 2
 
-SuggestionKind = Literal["carried", "quick_win", "stale", "overcommitted"]
+SuggestionKind = Literal["carried", "due_today", "quick_win", "due_this_week", "stale"]
+SuggestionSection = Literal["today", "this_week", "worth_a_look"]
+
+#: One destination per kind, so a suggestion can never claim the wrong heading.
+KIND_SECTIONS: dict[SuggestionKind, SuggestionSection] = {
+    "carried": "today",
+    "due_today": "today",
+    "quick_win": "today",
+    "due_this_week": "this_week",
+    "stale": "worth_a_look",
+}
+
+SECTION_ORDER: tuple[SuggestionSection, ...] = ("today", "this_week", "worth_a_look")
+
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 @dataclass(frozen=True)
@@ -72,18 +97,30 @@ class BoardObservation:
     kind: str = ""
     ref_type: str | None = None
     ref_id: str | None = None
+    #: The one ref the client sees: when the observation is about a card, the
+    #: margin uses it to avoid repeating that card as a suggestion below the
+    #: note (the sticky observation can outlive the read that composed it).
+    subject_task_id: str | None = None
 
 
 @dataclass(frozen=True)
 class BoardSuggestion:
+    """One destination-scoped proposal over an existing board card.
+
+    ``section`` is the heading the margin shows. ``on_date`` is the day an
+    ``Add to this week`` accept schedules the card for; it is null for every
+    other kind, whose destination needs no extra date.
+    """
+
     id: str
     title: str
     reason: str
-    kind: SuggestionKind = "overcommitted"
-    #: The real task title the suggestion talks about; null for the day-shape
-    #: suggestion, which names no single card.
-    task_title: str | None = None
-    task_id: str | None = None
+    kind: SuggestionKind
+    section: SuggestionSection
+    #: The real task title the suggestion talks about.
+    task_title: str
+    task_id: str
+    on_date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -181,103 +218,205 @@ def _days_label(days: int) -> str:
     return "1 day" if days == 1 else f"{days} days"
 
 
-def _ambient_line(fact: tuple[str, Any, Any]) -> str:
-    kind, first, second = fact
-    if kind == "carried":
-        return f"'{first.title}' has been carried {_days_label(first.carried_days)} — still today?"
-    if kind == "quick_win":
-        return f"'{first.title}' is a quick {first.estimated_minutes}-minute win if you have a gap."
-    if kind == "overcommitted":
-        return f"{first} cards today and about {second} minutes of work — more than a day holds?"
-    if kind == "stale":
-        _, parked_days, moves = second
-        return f"'{first}' has been parked {_days_label(parked_days)} — still worth keeping?"
-    return str(first)
+def _calendar_label(day: date) -> str:
+    return f"{_WEEKDAYS[day.weekday()][:3]} {day.day} {_MONTHS[day.month - 1]}"
 
 
-def _stale_reason(parked_days: int, moves: int) -> str:
-    reason = f"parked {_days_label(parked_days)}"
-    if moves > 0:
-        reason += f" · moved {moves}×"
-    return reason
+def _due_reason(day: date, due: date) -> str:
+    """One plain line for a deadline, never shaming the user."""
+    delta = (due - day).days
+    if delta == 0:
+        return "due today"
+    if delta < 0:
+        days = abs(delta)
+        return "due 1 day ago" if days == 1 else f"due {days} days ago"
+    return f"due {_calendar_label(due)}"
 
 
-def _suggestion(fact: tuple[str, Any, Any]) -> BoardSuggestion:
-    kind, first, second = fact
-    if kind == "carried":
-        return BoardSuggestion(
-            id=f"carried:{first.task_id}",
-            title=f"Decide whether '{first.title}' still belongs today",
-            reason=f"carried {_days_label(first.carried_days)}",
-            kind="carried",
-            task_title=first.title,
-            task_id=first.task_id,
+def _duration_label(minutes: int) -> str:
+    hours, rest = divmod(minutes, 60)
+    if not hours:
+        return f"{minutes} min"
+    if not rest:
+        return f"{hours} h"
+    return f"{hours} h {rest} min"
+
+
+def _ambient_line(today_cards: Sequence[BoardCard]) -> str | None:
+    """The day-shape line, and only that: it never repeats a suggestion card."""
+    minutes = sum(card.estimated_minutes or 30 for card in today_cards)
+    if len(today_cards) >= OVERCOMMITTED_CARDS or minutes > OVERCOMMITTED_MINUTES:
+        return (
+            f"{len(today_cards)} cards today and about {_duration_label(minutes)} of work "
+            "— more than a day holds?"
         )
-    if kind == "quick_win":
-        return BoardSuggestion(
-            id=f"quick_win:{first.task_id}",
-            title=f"Knock out '{first.title}' ({first.estimated_minutes} min)",
-            reason=f"quick win · {first.estimated_minutes} min",
-            kind="quick_win",
-            task_title=first.title,
-            task_id=first.task_id,
-        )
-    if kind == "stale":
-        task_id, parked_days, moves = second
-        return BoardSuggestion(
-            id=f"stale:{task_id}",
-            title=f"Decide on '{first}' — keep it or let it go",
-            reason=_stale_reason(parked_days, moves),
-            kind="stale",
-            task_title=first,
-            task_id=task_id,
-        )
+    return None
+
+
+def _suggestion(
+    *,
+    kind: SuggestionKind,
+    task_id: str,
+    task_title: str,
+    title: str,
+    reason: str,
+    on_date: date | None = None,
+) -> BoardSuggestion:
     return BoardSuggestion(
-        id="overcommitted:today",
-        title="Pick the three things today actually needs",
-        reason=f"{first} cards · about {second} min",
-        kind="overcommitted",
-        task_title=None,
+        id=f"{kind}:{task_id}",
+        title=title,
+        reason=reason,
+        kind=kind,
+        section=KIND_SECTIONS[kind],
+        task_title=task_title,
+        task_id=task_id,
+        on_date=on_date,
     )
 
 
-async def _facts(
-    db: AsyncSession, ctx: CoachContext, observation: BoardObservation | None
-) -> list[tuple[str, Any, Any]]:
-    """Grounded facts in a fixed precedence: carried, quick win, shape, stale.
+def _build_suggestions(
+    day: date,
+    board: WhiteboardRead,
+    observation: BoardObservation | None,
+    stale: Sequence[StaleTask],
+) -> list[BoardSuggestion]:
+    """Every section in display order, capped per section, one card per task.
 
-    No calendar or health read happens here; the shape uses only the board's own
-    open count and minute estimates.
+    The rules, all in the user's local day: a deadline wins over a quick win, a
+    carried card stays in TODAY, and a card the observation already names is
+    never repeated as a suggestion.
     """
-    board = await read_whiteboard(db, ctx.user_id, day=ctx.today)
-    facts: list[tuple[str, Any, Any]] = []
-    carried = next((card for card in board.zones.today if card.carried_days > 0), None)
+    observation_task_id = (
+        observation.ref_id if observation is not None and observation.ref_type == "task" else None
+    )
+    # The note already names this card; no section may repeat it.
+    used: set[str] = {observation_task_id} if observation_task_id else set()
+    week_end = day + timedelta(days=THIS_WEEK_DAYS)
+
+    today: list[BoardSuggestion] = []
+    carried = next(
+        (card for card in board.zones.today if card.carried_days > 0 and card.task_id not in used),
+        None,
+    )
     if carried is not None:
-        facts.append(("carried", carried, None))
-    quick_win = None
-    for card in board.zones.someday:
-        minutes = card.estimated_minutes
-        if minutes is not None and 0 < minutes <= QUICK_WIN_MINUTES:
-            quick_win = card
-            break
+        today.append(
+            _suggestion(
+                kind="carried",
+                task_id=carried.task_id,
+                task_title=carried.title,
+                title=f"Keep '{carried.title}' on today",
+                reason=f"carried {_days_label(carried.carried_days)}",
+            )
+        )
+        used.add(carried.task_id)
+
+    due_cards = sorted(
+        (
+            (card, card.due_date)
+            for card in board.zones.someday
+            if card.due_date is not None and card.due_date <= day and card.task_id not in used
+        ),
+        key=lambda pair: pair[1],
+    )
+    for card, due in due_cards:
+        if due < day:
+            title = f"'{card.title}' is due — put it on today?"
+        else:
+            title = f"'{card.title}' is due today — put it on today?"
+        today.append(
+            _suggestion(
+                kind="due_today",
+                task_id=card.task_id,
+                task_title=card.title,
+                title=title,
+                reason=_due_reason(day, due),
+            )
+        )
+        used.add(card.task_id)
+
+    quick_win = next(
+        (
+            card
+            for card in board.zones.someday
+            if card.task_id not in used
+            and card.estimated_minutes is not None
+            and 0 < card.estimated_minutes <= QUICK_WIN_MINUTES
+            # A deadline inside the week owns the card; it is offered there.
+            and (card.due_date is None or card.due_date > week_end)
+        ),
+        None,
+    )
     if quick_win is not None:
-        facts.append(("quick_win", quick_win, None))
-    today = board.zones.today
-    minutes = sum(card.estimated_minutes or 30 for card in today)
-    if len(today) >= OVERCOMMITTED_CARDS or minutes > OVERCOMMITTED_MINUTES:
-        facts.append(("overcommitted", len(today), minutes))
-    if observation is not None and observation.kind == "task_stale":
-        ref_id = observation.ref_id
-        if ref_id:
-            task = await tasks_service.get_task(db, ctx.user_id, ref_id)
-            if task is not None:
-                parked_days = 0
-                if task.created_at is not None:
-                    parked_days = max(
-                        0, (ctx.today - to_local(task.created_at, ctx.tz).date()).days
-                    )
-                facts.append(("stale", task.title, (task.id, parked_days, task.deferred_count)))
-    return facts
+        minutes = quick_win.estimated_minutes
+        today.append(
+            _suggestion(
+                kind="quick_win",
+                task_id=quick_win.task_id,
+                task_title=quick_win.title,
+                title=f"Knock out '{quick_win.title}' ({minutes} min)",
+                reason=f"quick win · {minutes} min",
+            )
+        )
+        used.add(quick_win.task_id)
+
+    this_week: list[BoardSuggestion] = []
+    week_cards = sorted(
+        (
+            (card, card.due_date)
+            for card in board.zones.someday
+            if card.due_date is not None
+            and day + timedelta(days=1) < card.due_date <= week_end
+            and card.task_id not in used
+        ),
+        key=lambda pair: pair[1],
+    )
+    for card, due in week_cards:
+        this_week.append(
+            _suggestion(
+                kind="due_this_week",
+                task_id=card.task_id,
+                task_title=card.title,
+                title=f"'{card.title}' is due {_WEEKDAYS[due.weekday()]} — give it a day",
+                reason=_due_reason(day, due),
+                on_date=due,
+            )
+        )
+        used.add(card.task_id)
+
+    worth: list[BoardSuggestion] = []
+    for item in stale:
+        task = item.task
+        # SOMEDAY only: a carried card is a TODAY card.
+        if task.scheduled_date is not None:
+            continue
+        if task.id in used:  # includes the card the observation already names
+            continue
+        moves = task.deferred_count
+        if item.trigger == "parked":
+            reason = f"parked {_days_label(item.parked_days)}"
+            if moves > 0:
+                reason += f" · moved {moves}×"
+        else:
+            reason = f"moved {moves}×"
+        worth.append(
+            _suggestion(
+                kind="stale",
+                task_id=task.id,
+                task_title=task.title,
+                title=f"Decide on '{task.title}' — keep it or let it go",
+                reason=reason,
+            )
+        )
+        used.add(task.id)
+
+    sections: dict[SuggestionSection, list[BoardSuggestion]] = {
+        "today": today,
+        "this_week": this_week,
+        "worth_a_look": worth,
+    }
+    return [
+        suggestion for section in SECTION_ORDER for suggestion in sections[section][:SECTION_CAP]
+    ]
 
 
 async def observe_board(
@@ -287,7 +426,7 @@ async def observe_board(
     day: date | None = None,
     trigger: str = "opened",
 ) -> BoardCoachRead:
-    """Compose the board's one observation, one line, two proposals and a card.
+    """Compose the board's one observation, one line, sectioned proposals and a card.
 
     ``trigger`` is the client's user action (open / gesture); the server owns
     cooldowns, so the trigger never changes what is true, only when the client
@@ -310,15 +449,17 @@ async def observe_board(
             kind=selected.kind,
             ref_type=selected.ref_type,
             ref_id=selected.ref_id,
+            subject_task_id=selected.ref_id if selected.ref_type == "task" else None,
         )
 
     ambient_line: str | None = None
     suggestions: list[BoardSuggestion] = []
     if await may_initiate(db, user_id, Initiation.BOARD):
-        facts = await _facts(db, ctx, observation)
-        if facts:
-            ambient_line = _ambient_line(facts[0])
-            suggestions = [_suggestion(fact) for fact in facts[:2]]
+        # The coach's offers must not change with the drawer's My/Coach mode, so
+        # the suggestion read always uses the deterministic Coach order.
+        board = await read_whiteboard(db, ctx.user_id, day=ctx.today, order="coach")
+        ambient_line = _ambient_line(board.zones.today)
+        suggestions = _build_suggestions(ctx.today, board, observation, await stale_tasks(ctx))
 
     return BoardCoachRead(
         observation=observation,
@@ -366,11 +507,12 @@ async def dismiss_board_signal(db: AsyncSession, user_id: str, signal_id: str) -
 
 __all__ = [
     "BOARD_OBSERVE_TRIGGERS",
-    "SuggestionKind",
     "BoardCoachRead",
     "BoardLearningCard",
     "BoardObservation",
     "BoardSuggestion",
+    "SuggestionKind",
+    "SuggestionSection",
     "dismiss_board_signal",
     "observe_board",
 ]

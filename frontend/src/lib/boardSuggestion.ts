@@ -8,28 +8,36 @@
  * and the underlying suggestion was never resolved; the same suggestion came
  * back on the next observe and the coach looked like it kept suggesting more.
  *
- * Two kinds name a one-tap board action without inventing content:
+ * Each kind names a one-tap board move without inventing content:
  *
  * - `carried` — the card is still in TODAY because yesterday's date is on it;
  *   "Keep it today" re-dates it to the user's today.
+ * - `due_today` — a SOMEDAY card whose deadline is today or already past;
+ *   "Add to today" puts it on today.
  * - `quick_win` — a small SOMEDAY card; "Add to today" puts it on today.
+ * - `due_this_week` — a SOMEDAY card due inside the next seven days; the accept
+ *   schedules it on its own due date (`on_date`), not blindly tomorrow.
  *
- * `stale` ("keep it or let it go?") and `overcommitted` ("what actually
- * fits?") are questions, not actions: a one-tap accept would have to guess the
- * user's answer, so they stay Discuss-only.
+ * `stale` ("keep it or let it go?") is a question, not an action: a one-tap
+ * accept would have to guess the user's answer, so it stays Discuss-only.
  */
 
 import type { BoardSuggestion } from "../api/coaching";
 
-/** The single board write a one-tap accept performs. */
-export type SuggestionAcceptAction = "place_today";
+/** The board write an accept performs: one `place` gesture on the named card. */
+export interface SuggestionAcceptParams {
+  zone: "today" | "this_week";
+  /** Present only for `due_this_week`: the day the card is scheduled for. */
+  on_date?: string;
+}
 
 export interface SuggestionAccept {
-  action: SuggestionAcceptAction;
   /** The concrete thing the tap does; also the button's visible copy. */
   label: string;
   /** Toast copy once the write lands; the real card title, never the instruction. */
   done(taskTitle: string): string;
+  /** The `board_update` parameters besides the task id and the gesture. */
+  params: SuggestionAcceptParams;
 }
 
 /**
@@ -40,19 +48,28 @@ export interface SuggestionAccept {
 export function suggestionAccept(
   suggestion: BoardSuggestion,
 ): SuggestionAccept | null {
-  if (!suggestion.task_id) return null;
   switch (suggestion.kind) {
     case "carried":
       return {
-        action: "place_today",
         label: "Keep it today",
         done: (title) => `Kept "${title}" on today.`,
+        params: { zone: "today" },
       };
+    case "due_today":
     case "quick_win":
       return {
-        action: "place_today",
         label: "Add to today",
         done: (title) => `Added "${title}" to today.`,
+        params: { zone: "today" },
+      };
+    case "due_this_week":
+      // The server always sends the target day; without it there is no honest
+      // "this week" date to write, so the card stays Discuss-only.
+      if (!suggestion.on_date) return null;
+      return {
+        label: "Add to this week",
+        done: (title) => `Added "${title}" to this week.`,
+        params: { zone: "this_week", on_date: suggestion.on_date },
       };
     default:
       return null;

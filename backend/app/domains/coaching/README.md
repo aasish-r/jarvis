@@ -51,7 +51,10 @@ push and no prompt are wired here.
 - `task_stale.py` — the board's stale-card detector (#222): an open task parked
   (unscheduled or carried) at least 14 days or explicitly moved at least three
   times, stated with the real number, at priority 250 and a seven-day cooldown.
-  It reads the tasks models only (coaching -> tasks).
+  `stale_tasks` is the shared, ordered trigger read (`StaleTask` carries the
+  parked count and which rule caught it) and `task_stale_read` adapts it into
+  signals; the board's "Worth a look" group reads the same facts. It reads the
+  tasks models only (coaching -> tasks).
 - The assistant-facing read `coaching.board_context` lives in
   `backend/app/ai/capabilities/coaching_board.py`: `{date?}` → `{date, counts,
   today, someday, coach_order}` from the whiteboard read (read-only,
@@ -62,12 +65,19 @@ push and no prompt are wired here.
   round 2): grounded facts for every owned SOMEDAY card, one validated LLM call,
   strict exact-id coverage, and the deterministic whiteboard coach order as the
   fallback. Read-only: no writes at all.
-- `board.py` — the board's deterministic observe read (#222): at most one
+- `board.py` — the board's deterministic observe read (#222/#229): at most one
   digest/quiet-tier observation (reusing the selection contract), one ambient
-  line and up to two proposals gated by `Initiation.BOARD`, one learning card
-  gated by `journal` consent, and the `more` disclosure. Its only write is
-  `record_signal_raised`; it never writes a task, notification, bell item or
-  Conversation message.
+  line for the overcommitted day shape, up to two suggestions per destination
+  section, one learning card gated by `journal` consent, and the `more`
+  disclosure. Suggestions say where an accept puts the card: `today` holds the
+  carried card, a card due today or overdue, and the one quick win; `this_week`
+  holds cards due inside the next seven days and carries each card's target due
+  date (`on_date`); `worth_a_look` holds parked cards and is Discuss-only. A
+  card appears once across sections and never repeats the task the observation
+  names; the observation carries that task id as `subject_task_id` so the
+  sticky client note can keep the same promise after a later read. Gated by
+  `Initiation.BOARD`. Its only write is `record_signal_raised`;
+  it never writes a task, notification, bell item or Conversation message.
 - `reasons.py` — the single reason vocabulary: the closed eight-value `Reason`,
   `reason_from_legacy` (the boundary onto the planner's five stored missed
   reasons), the §5.11 meaning/intervention copy, and the
@@ -592,29 +602,39 @@ state row, the delivery path owns the raise).
 - **No capability.** The signal framework is the delivery path; there is
   deliberately no plan-changing tool for this context.
 
-## Board coach surface (#222)
+## Board coach surface (#222, #229)
 
-Board suggestions are structured for the client's Discuss message (#3, round
-3): `{id, title, reason, kind: carried|quick_win|stale|overcommitted, task_title,
-task_id}`. `task_title` is the real card title and is null only for the
-overcommitted day-shape suggestion; reasons are plain human phrases ("carried 3
-days", "quick win · 25 min", "parked 21 days · moved 4×", "5 cards · about 150
-min"). The client composes the chat message; no instruction sentence is ever
-passed as a task name.
+Board suggestions are structured for the client's Discuss message and for the
+margin's destination sections: `{id, title, reason, kind, section, task_title,
+task_id, on_date}`. Every suggestion names a real card, so `task_title` and
+`task_id` are always present; `on_date` is the target day of an
+`Add to this week` accept and is null for every other kind. Kinds and their one
+destination: `carried` / `due_today` / `quick_win` → `today`; `due_this_week` →
+`this_week`; `stale` → `worth_a_look`. Reasons are plain human phrases ("carried
+3 days", "due 2 days ago", "quick win · 25 min", "due Thu 27 Oct", "parked 21
+days · moved 4×"). The client composes the chat message; no instruction sentence
+is ever passed as a task name.
+
+The overcommitted day shape is **not** a suggestion: it is the margin's one
+ambient line ("5 cards today and about 2 h 30 min of work — more than a day
+holds?"), so the line and the cards never restate each other. Sections hold at
+most two cards, a card appears in one section only, and the task the raised
+observation names is never repeated as a card — the observation carries it as
+`subject_task_id`, and the client applies the same rule when its sticky note
+outlives the read that composed it.
 
 Accepting a suggestion is **one board gesture on the card it names**, never a
-create (review round 4). `carried` → `Keep it today` (re-date the carried card to
-the user's today) and `quick_win` → `Add to today` (place the parked card on
-today) both go through the board's `tasks.board_update` place-today gesture;
-the underlying fact then disappears from the next observe. `stale` and
-`overcommitted` are questions ("keep it or let it go?", "what actually
-fits?"), so a one-tap accept would have to guess the answer: they are
-Discuss-only. The coach still never creates, moves or merges a task on its own,
-and an accepted suggestion is dropped from later observes in the session (an
-undo re-enables it). The old accept path called `tasks.create` with the
-instruction line as the title, so every tap appended a junk card and the same
-suggestion returned forever; both the append and the repeat are what the round-4 review
-removed.
+create (review round 4). `carried` → `Keep it today`; `due_today` and
+`quick_win` → `Add to today`; both go through the board's `tasks.board_update`
+place-today gesture. `due_this_week` → `Add to this week`, which passes the
+card's own due date as `on_date` so the card lands on its deadline day rather
+than blindly tomorrow. `stale` is a question ("keep it or let it go?"), so a
+one-tap accept would have to guess the answer: it is Discuss-only. The coach
+still never creates, moves or merges a task on its own, and an accepted
+suggestion is dropped from later observes in the session (an undo re-enables
+it). The old accept path called `tasks.create` with the instruction line as the
+title, so every tap appended a junk card and the same suggestion returned
+forever; both the append and the repeat are what the round-4 review removed.
 
 `POST /api/coaching/board/rank` (`{date?}`) returns the drawer's intelligent
 Coach order `{date, source: "model"|"fallback", ranking: [{task_id, reason}],
@@ -625,10 +645,10 @@ reasons. It is read-only and never touches the board read, signals, bells or the
 Conversation.
 
 `POST /api/coaching/board/observe` (`{date?, trigger}`) composes the board's one
-observation, one ambient line, up to two proposals and one grounded learning
-card; `POST /api/coaching/board/dismiss` (`{signal_id}`) records `ignored` so
+observation, one ambient line, up to two suggestions per destination section and
+one grounded learning card; `POST /api/coaching/board/dismiss` (`{signal_id}`) records `ignored` so
 the framework's two-ignore suppression applies. The observation and learning
-card render at every push level; the ambient line and proposals need
+card render at every push level; the ambient line and suggestions need
 `Initiation.BOARD` (levels 3-5); the learning card additionally needs `journal`
 consent and hides at zero evidence. Only `CoachingSignalState` is written (plus
 the `coaching` Effect); the coach never creates, moves or merges a task.

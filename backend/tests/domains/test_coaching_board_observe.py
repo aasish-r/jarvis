@@ -55,6 +55,21 @@ async def _stale_task(db, user_id: str, *, title: str, days: int) -> Task:
     )
 
 
+async def _parked_task(db, user_id: str, *, title: str, parked: int = 21, moves: int = 0) -> Task:
+    """An unscheduled (SOMEDAY) card aged into the stale rule."""
+    return await _task(
+        db,
+        user_id,
+        title,
+        created_at=datetime.combine(DAY - timedelta(days=parked), datetime.min.time()),
+        deferred_count=moves,
+    )
+
+
+def _sections(body) -> list[tuple[str, str]]:
+    return [(item["section"], item["kind"]) for item in body["suggestions"]]
+
+
 async def _observe(client, user_id: str, *, trigger: str = "opened"):
     return await client.post(
         "/api/coaching/board/observe",
@@ -116,6 +131,10 @@ async def test_observe_returns_one_observation_the_more_flag_and_writes_only_coa
     assert observation["sample_size"] in (20, 30)
     assert isinstance(observation["provenance"], str)
     assert observation["provenance"] in {"Board · Parked one", "Board · Parked two"}
+    # The client gets the named card so the sticky note is never duplicated as a
+    # suggestion below it.
+    assert observation["subject_task_id"] in {first.id, second.id}
+    assert observation["signal_id"].split(":")[-1] == observation["subject_task_id"]
     assert body["more"] is True
     assert "coaching" in response.headers.get("x-data-effects", "").split(",")
 
@@ -173,13 +192,13 @@ async def test_push_levels_one_and_two_keep_the_observation_but_hide_the_ambient
 
     await _set_push_level(db, sample_user.id, 3)
     # The raised observation is cooling down now, but the read still composes the
-    # deterministic ambient line and proposals from the same grounded facts.
+    # deterministic suggestions from the same grounded facts. The ambient line is
+    # reserved for the day shape, and two cards is not an overcommitted day.
     loud = (await _observe(client, sample_user.id)).json()
-    assert loud["ambient_line"] is not None
-    assert "carried" in loud["ambient_line"].lower()
-    assert 1 <= len(loud["suggestions"]) <= 2
-    assert loud["suggestions"][0]["id"]
-    assert loud["suggestions"][0]["title"]
+    assert loud["ambient_line"] is None
+    assert loud["suggestions"]
+    assert [item["section"] for item in loud["suggestions"]] == ["today"]
+    assert loud["suggestions"][0]["kind"] == "carried"
     assert loud["suggestions"][0]["task_id"] in {parked.id, carried.id}
 
     again = (await _observe(client, sample_user.id)).json()
@@ -198,10 +217,13 @@ async def test_carried_copy_is_pluralised(client, db, sample_user):
 
     body = (await _observe(client, sample_user.id)).json()
 
-    assert body["ambient_line"] is not None
-    assert "has been carried 1 day —" in body["ambient_line"]
-    assert "1 days" not in body["ambient_line"]
+    # The carried fact is a card now; the ambient line stays reserved for the
+    # day's shape, so it is absent on this quiet board.
+    assert body["ambient_line"] is None
+    assert body["suggestions"][0]["kind"] == "carried"
+    assert body["suggestions"][0]["section"] == "today"
     assert body["suggestions"][0]["reason"] == "carried 1 day"
+    assert "1 days" not in body["suggestions"][0]["reason"]
 
 
 async def test_suggestions_carry_kind_task_title_and_human_reasons(client, db, sample_user):
@@ -218,46 +240,235 @@ async def test_suggestions_carry_kind_task_title_and_human_reasons(client, db, s
     suggestions = body["suggestions"]
 
     assert [suggestion["kind"] for suggestion in suggestions] == ["carried", "quick_win"]
+    assert suggestions[0]["section"] == "today"
     assert suggestions[0]["task_title"] == "Carried card"
+    assert suggestions[0]["title"] == "Keep 'Carried card' on today"
     assert suggestions[0]["reason"] == "carried 3 days"
     assert suggestions[0]["task_id"]
+    assert suggestions[0]["on_date"] is None
+    assert suggestions[1]["section"] == "today"
     assert suggestions[1]["task_title"] == "Quick card"
     assert suggestions[1]["reason"] == "quick win · 25 min"
 
 
 async def test_a_stale_observation_suggestion_states_parked_days_and_moves(client, db, sample_user):
-    # Unscheduled (SOMEDAY) and parked 21 local days from the day it landed.
-    await _task(
-        db,
-        sample_user.id,
-        "Parked and moved",
-        created_at=datetime(2026, 10, 2, 12, 0, 0),
-        deferred_count=4,
-    )
+    moved = await _parked_task(db, sample_user.id, title="Parked and moved", parked=21, moves=4)
+    # A second stale card keeps the group visible: the one the observation note
+    # already names is never repeated as a card.
+    other = await _parked_task(db, sample_user.id, title="Older parked", parked=25)
 
     body = (await _observe(client, sample_user.id)).json()
     suggestions = body["suggestions"]
+    observation_task_id = body["observation"]["signal_id"].split(":")[-1]
 
     assert len(suggestions) == 1
-    assert suggestions[0]["kind"] == "stale"
-    assert suggestions[0]["task_title"] == "Parked and moved"
-    assert suggestions[0]["reason"] == "parked 21 days · moved 4×"
+    card = suggestions[0]
+    assert card["kind"] == "stale"
+    assert card["section"] == "worth_a_look"
+    assert card["task_id"] != observation_task_id
+    assert card["task_id"] in {moved.id, other.id}
+    expected_reason = (
+        "parked 21 days · moved 4×" if card["task_id"] == moved.id else "parked 25 days"
+    )
+    assert card["reason"] == expected_reason
 
 
-async def test_the_overcommitted_suggestion_names_no_single_task(client, db, sample_user):
+async def test_the_day_shape_is_one_ambient_line_not_a_card(client, db, sample_user):
     for index in range(5):
         await _task(
-            db, sample_user.id, f"Today card {index}", status="scheduled", scheduled_date=DAY
+            db,
+            sample_user.id,
+            f"Today card {index}",
+            status="scheduled",
+            scheduled_date=DAY,
+            estimated_minutes=30,
         )
 
     body = (await _observe(client, sample_user.id)).json()
+
+    assert body["ambient_line"] is not None
+    assert "5 cards today and about 2 h 30 min of work" in body["ambient_line"]
+    assert "more than a day holds" in body["ambient_line"]
+    assert body["suggestions"] == []
+
+
+async def test_today_section_offers_carried_then_the_nearest_deadline(client, db, sample_user):
+    await _task(
+        db,
+        sample_user.id,
+        "Call the dentist",
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=1),
+    )
+    late = await _task(db, sample_user.id, "Post the form", due_date=DAY - timedelta(days=3))
+    today_due = await _task(db, sample_user.id, "Pay the bill", due_date=DAY)
+    await _task(db, sample_user.id, "Quick card", estimated_minutes=10)
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    # The section caps at two: the carried card, then the nearest deadline. The
+    # quick win and the second deadline wait for the next pass.
+    assert _sections(body) == [("today", "carried"), ("today", "due_today")]
+    carried, overdue = body["suggestions"]
+    assert carried["title"] == "Keep 'Call the dentist' on today"
+    assert carried["reason"] == "carried 1 day"
+    assert overdue["task_id"] == late.id
+    assert overdue["title"] == "'Post the form' is due — put it on today?"
+    assert overdue["reason"] == "due 3 days ago"
+    offered = {item["task_id"] for item in body["suggestions"]}
+    assert today_due.id not in offered
+
+
+async def test_a_due_today_card_is_an_add_to_today(client, db, sample_user):
+    card = await _task(db, sample_user.id, "Pay the bill", due_date=DAY)
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    assert _sections(body) == [("today", "due_today")]
+    suggestion = body["suggestions"][0]
+    assert suggestion["task_id"] == card.id
+    assert suggestion["task_title"] == "Pay the bill"
+    assert suggestion["title"] == "'Pay the bill' is due today — put it on today?"
+    assert suggestion["reason"] == "due today"
+    assert suggestion["on_date"] is None
+
+
+async def test_a_deadline_inside_the_week_wins_over_a_quick_win(client, db, sample_user):
+    due_soon = await _task(
+        db,
+        sample_user.id,
+        "Write the talk",
+        estimated_minutes=15,
+        due_date=DAY + timedelta(days=3),
+    )
+    far = await _task(
+        db,
+        sample_user.id,
+        "Renew the pass",
+        estimated_minutes=10,
+        due_date=DAY + timedelta(days=10),
+    )
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    # The 15-minute card due this week is offered to the week, not as a today
+    # quick win; the far deadline does not claim a week slot, so it is the win.
+    assert _sections(body) == [("today", "quick_win"), ("this_week", "due_this_week")]
+    quick, week = body["suggestions"]
+    assert quick["task_id"] == far.id
+    assert quick["reason"] == "quick win · 10 min"
+    assert week["task_id"] == due_soon.id
+    assert week["on_date"] == (DAY + timedelta(days=3)).isoformat()
+
+
+async def test_this_week_section_orders_by_due_date_and_caps_at_two(client, db, sample_user):
+    seven = await _task(db, sample_user.id, "Day seven", due_date=DAY + timedelta(days=7))
+    two = await _task(db, sample_user.id, "Day two", due_date=DAY + timedelta(days=2))
+    five = await _task(db, sample_user.id, "Day five", due_date=DAY + timedelta(days=5))
+    tomorrow = await _task(db, sample_user.id, "Day one", due_date=DAY + timedelta(days=1))
+    await _task(db, sample_user.id, "Day eight", due_date=DAY + timedelta(days=8))
+
+    body = (await _observe(client, sample_user.id)).json()
     suggestions = body["suggestions"]
 
-    assert len(suggestions) == 1
-    assert suggestions[0]["kind"] == "overcommitted"
-    assert suggestions[0]["task_title"] is None
-    assert suggestions[0]["task_id"] is None
-    assert suggestions[0]["reason"] == "5 cards · about 150 min"
+    assert _sections(body) == [
+        ("this_week", "due_this_week"),
+        ("this_week", "due_this_week"),
+    ]
+    assert [item["task_id"] for item in suggestions] == [two.id, five.id]
+    assert [item["on_date"] for item in suggestions] == [
+        (DAY + timedelta(days=2)).isoformat(),
+        (DAY + timedelta(days=5)).isoformat(),
+    ]
+    # DAY is a Friday: two days out is Sunday.
+    assert suggestions[0]["title"] == "'Day two' is due Sunday — give it a day"
+    assert suggestions[0]["reason"] == "due Sun 25 Oct"
+    offered = {item["task_id"] for item in suggestions}
+    # A card due tomorrow is neither today's nor this week's offer; eight days
+    # out is beyond the horizon.
+    assert tomorrow.id not in offered
+    assert seven.id not in offered
+
+
+async def test_the_carried_card_the_observation_names_is_not_repeated(client, db, sample_user):
+    named = await _task(
+        db,
+        sample_user.id,
+        "Old promise",
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=20),
+        created_at=datetime(2026, 10, 2, 12, 0, 0),
+    )
+    other = await _task(
+        db,
+        sample_user.id,
+        "Still carried",
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=1),
+        created_at=datetime(2026, 10, 20, 12, 0, 0),
+    )
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    assert body["observation"]["subject_task_id"] == named.id
+    offered = [item["task_id"] for item in body["suggestions"]]
+    assert named.id not in offered
+    assert other.id in offered
+
+
+async def test_the_quick_win_does_not_follow_the_drawers_order(client, db, sample_user):
+    older = await _parked_task(db, sample_user.id, title="Older win", parked=10)
+    older.estimated_minutes = 20
+    older.board_rank = 2048
+    newer = await _parked_task(db, sample_user.id, title="Newer win", parked=2)
+    newer.estimated_minutes = 20
+    newer.board_rank = 1024
+    await db.flush()
+
+    # My order would put the newer card first (lower rank); the coach's offer
+    # must not change with the drawer's mode.
+    body = (await _observe(client, sample_user.id)).json()
+    quick = next(item for item in body["suggestions"] if item["kind"] == "quick_win")
+
+    assert quick["task_id"] == older.id
+
+
+async def test_a_card_due_on_the_seventh_day_is_offered(client, db, sample_user):
+    seven = await _task(db, sample_user.id, "Day seven", due_date=DAY + timedelta(days=7))
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    assert _sections(body) == [("this_week", "due_this_week")]
+    assert body["suggestions"][0]["task_id"] == seven.id
+    assert body["suggestions"][0]["on_date"] == (DAY + timedelta(days=7)).isoformat()
+
+
+async def test_a_card_past_the_seven_day_horizon_is_not_offered(client, db, sample_user):
+    await _task(db, sample_user.id, "Day eight", due_date=DAY + timedelta(days=8))
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    assert body["suggestions"] == []
+
+
+async def test_one_card_is_offered_once_even_when_it_fits_two_kinds(client, db, sample_user):
+    # Due today and small: the deadline wins, so it appears under today once and
+    # never again as the quick win.
+    card = await _task(db, sample_user.id, "Pay the bill", due_date=DAY, estimated_minutes=10)
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    assert _sections(body) == [("today", "due_today")]
+    assert [item["task_id"] for item in body["suggestions"]] == [card.id]
+
+
+async def test_a_week_card_is_not_offered_on_today(client, db, sample_user):
+    await _task(db, sample_user.id, "Due now", due_date=DAY - timedelta(days=1))
+
+    body = (await _observe(client, sample_user.id)).json()
+
+    assert _sections(body) == [("today", "due_today")]
+    assert body["suggestions"][0]["on_date"] is None
 
 
 async def test_learning_card_is_grounded_and_gated_by_journal_consent(client, db, sample_user):
@@ -336,8 +547,8 @@ async def test_board_initiation_is_allowed_only_from_level_three(client, db, sam
         assert body["ambient_line"] is None
         assert body["suggestions"] == []
     else:
-        assert body["ambient_line"] is not None
         assert body["suggestions"]
+        assert body["suggestions"][0]["section"] == "today"
 
 
 async def test_a_foreign_users_signal_cannot_be_dismissed(client, db, sample_user):
