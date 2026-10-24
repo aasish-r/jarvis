@@ -15,6 +15,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   useEffect,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
@@ -34,7 +35,21 @@ import type {
   WhiteboardRead,
 } from "../types/whiteboard";
 import type { WhiteboardViewPayload } from "../types/whiteboard";
-import { Button, Heading, LoadingText, SectionLabel, Text, cn } from "../ui";
+import {
+  Button,
+  Heading,
+  Input,
+  LoadingText,
+  SectionLabel,
+  Text,
+  cn,
+} from "../ui";
+import {
+  BACKLOG_PAGE_SIZE,
+  backlogLoadMoreLabel,
+  backlogPage,
+  filterBacklog,
+} from "../lib/backlogFilter";
 import { BacklogDrawer } from "../components/BacklogDrawer";
 import { CoachMargin } from "../components/CoachMargin";
 import { usePlannerHandoff } from "../components/PlannerHandoff";
@@ -65,6 +80,9 @@ const EMPTY_ZONES: BoardZones = {
 
 const CROSSED_ONLY_NOTE =
   "Everything else is clear. Here's what you crossed off.";
+
+/** Why the scheduling action can't run: the handoff has nothing to send. */
+const NOTHING_TODAY_NOTE = "Nothing on today's board";
 
 /** Droppable zone ids are namespaced so a drop can never be mistaken for a card. */
 const ZONE_DROP_PREFIX = "board-zone-";
@@ -156,6 +174,7 @@ function BoardHeader({
   const open =
     zones.today.length + zones.this_week.length + zones.someday.length;
   const crossed = zones.crossed_off.length;
+  const nothingToday = zones.today.length === 0;
   const formatted = formatBoardDate(date);
   return (
     <header
@@ -179,6 +198,8 @@ function BoardHeader({
           variant="gold-outline"
           size="sm"
           data-testid="whiteboard-plan-today"
+          disabled={nothingToday}
+          title={nothingToday ? NOTHING_TODAY_NOTE : undefined}
           onClick={onPlanToday}
         >
           Put today on the calendar
@@ -492,6 +513,46 @@ function SortableBoardCard({
   );
 }
 
+/**
+ * The in-place search + paging the SOMEDAY zone and the phone backlog share.
+ * The full ordered list always comes from the one board read; this only narrows
+ * what is drawn. The query resets the page, and a shrinking zone snaps the page
+ * back too so a card moving out can never leave the window past the end.
+ */
+function useBacklogWindow(cards: BoardCard[]) {
+  const [query, setQuery] = useState("");
+  const [loaded, setLoaded] = useState(BACKLOG_PAGE_SIZE);
+  const lastCount = useRef(cards.length);
+
+  useEffect(() => {
+    const shrank = cards.length < lastCount.current;
+    lastCount.current = cards.length;
+    if (shrank) {
+      // Paging is derived from the new list length, not an event.
+      setLoaded(BACKLOG_PAGE_SIZE);
+    }
+  }, [cards.length]);
+
+  const filtered = filterBacklog(cards, query);
+  const { visible, remaining } = backlogPage(filtered, loaded);
+
+  return {
+    query,
+    searching: query.trim().length > 0,
+    visible,
+    remaining,
+    search(next: string) {
+      setQuery(next);
+      setLoaded(BACKLOG_PAGE_SIZE);
+    },
+    loadMore() {
+      setLoaded((count) =>
+        Math.min(filtered.length, count + BACKLOG_PAGE_SIZE),
+      );
+    },
+  };
+}
+
 function DndZone({
   zone,
   cards,
@@ -504,6 +565,10 @@ function DndZone({
   onOpenBacklog?: () => void;
 }) {
   const crossedOff = zone.id === "crossed_off";
+  const someday = zone.id === "someday";
+  const backlog = useBacklogWindow(cards);
+  const zoneCards = someday ? backlog.visible : cards;
+  const noMatch = someday && backlog.searching && zoneCards.length === 0;
   // CROSSED OFF is not a drop target (#218); completion owns that crossing.
   const { setNodeRef, isOver } = useDroppable({
     id: `${ZONE_DROP_PREFIX}${zone.id}`,
@@ -518,15 +583,26 @@ function DndZone({
       dropRef={setNodeRef}
       isOver={isOver && !crossedOff}
       action={
-        zone.id === "someday" && onOpenBacklog ? (
-          <Button
-            variant="text"
-            size="sm"
-            aria-label="Open backlog drawer"
-            onClick={onOpenBacklog}
-          >
-            More
-          </Button>
+        someday && onOpenBacklog ? (
+          <div className="flex items-center gap-1">
+            <Input
+              type="search"
+              aria-label="Search Someday cards"
+              placeholder="Search"
+              data-testid="someday-search"
+              value={backlog.query}
+              onChange={(event) => backlog.search(event.target.value)}
+              className="w-36"
+            />
+            <Button
+              variant="text"
+              size="sm"
+              aria-label="Open backlog drawer"
+              onClick={onOpenBacklog}
+            >
+              More
+            </Button>
+          </div>
         ) : undefined
       }
     >
@@ -543,21 +619,39 @@ function DndZone({
           ))}
         </div>
       ) : (
-        <SortableContext
-          items={cards.map((card) => card.task_id)}
-          strategy={verticalListSortingStrategy}
-        >
-          <div className="flex flex-col gap-2">
-            {cards.map((card) => (
-              <SortableBoardCard
-                key={card.task_id}
-                card={card}
-                zoneCards={cards}
-                boardActions={boardActions}
-              />
-            ))}
-          </div>
-        </SortableContext>
+        <>
+          <SortableContext
+            items={zoneCards.map((card) => card.task_id)}
+            strategy={verticalListSortingStrategy}
+          >
+            <div className="flex flex-col gap-2">
+              {zoneCards.map((card) => (
+                <SortableBoardCard
+                  key={card.task_id}
+                  card={card}
+                  zoneCards={cards}
+                  boardActions={boardActions}
+                />
+              ))}
+            </div>
+          </SortableContext>
+          {noMatch ? (
+            <Text variant="dim" data-testid="someday-no-match">
+              No Someday cards match “{backlog.query.trim()}”.
+            </Text>
+          ) : null}
+          {someday && !noMatch && backlog.remaining > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="someday-load-more"
+              onClick={backlog.loadMore}
+              className="self-start"
+            >
+              {backlogLoadMoreLabel(backlog.remaining)}
+            </Button>
+          ) : null}
+        </>
       )}
     </ZoneFrame>
   );
@@ -707,6 +801,103 @@ function MobileSection({
 }
 
 /**
+ * The phone's collapsed backlog: the same in-place search and one-page-at-a-time
+ * list as the canvas SOMEDAY zone, so a dense backlog never renders every card.
+ */
+function MobileBacklog({
+  cards,
+  boardActions,
+  onOpenBacklog,
+}: {
+  cards: BoardCard[];
+  boardActions: WhiteboardActionHandlers | null;
+  onOpenBacklog?: () => void;
+}) {
+  const [backlogOpen, setBacklogOpen] = useState(false);
+  const backlog = useBacklogWindow(cards);
+  const noMatch =
+    backlog.searching && backlog.visible.length === 0 && cards.length > 0;
+
+  return (
+    <section aria-label="Backlog" className="flex flex-col gap-2">
+      <div className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="flex-1"
+          aria-expanded={backlogOpen}
+          aria-controls="whiteboard-backlog"
+          onClick={() => setBacklogOpen((open) => !open)}
+        >
+          Backlog · {cards.length} parked
+        </Button>
+        {onOpenBacklog ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Open backlog drawer"
+            onClick={onOpenBacklog}
+          >
+            More
+          </Button>
+        ) : null}
+      </div>
+      {backlogOpen ? (
+        <div id="whiteboard-backlog" className="flex flex-col gap-2">
+          {cards.length === 0 ? (
+            <Text variant="dim">Nothing here.</Text>
+          ) : (
+            <>
+              <Input
+                type="search"
+                aria-label="Search Someday cards"
+                placeholder="Search parked cards"
+                data-testid="someday-search"
+                value={backlog.query}
+                onChange={(event) => backlog.search(event.target.value)}
+              />
+              {noMatch ? (
+                <Text variant="dim" data-testid="someday-no-match">
+                  No Someday cards match “{backlog.query.trim()}”.
+                </Text>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-2">
+                    {backlog.visible.map((card) => (
+                      <WhiteboardCard
+                        key={card.task_id}
+                        card={card}
+                        layout="mobile"
+                        handlers={
+                          boardActions
+                            ? handlersFor(card, cards, boardActions)
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </div>
+                  {backlog.remaining > 0 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-testid="someday-load-more"
+                      onClick={backlog.loadMore}
+                      className="self-start"
+                    >
+                      {backlogLoadMoreLabel(backlog.remaining)}
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
  * Mobile: a deliberate reduction of the board — Today, This week, a collapsed
  * backlog and Crossed off. Up/down stand in for drag, cross-off/restore are
  * buttons, and a thin dot carries the card's tint. No canvas control appears.
@@ -726,8 +917,6 @@ function MobileBoardList({
   onPlanToday?: () => void;
   onOpenBacklog?: () => void;
 }) {
-  const [backlogOpen, setBacklogOpen] = useState(false);
-
   return (
     <div
       data-testid="whiteboard-mobile-list"
@@ -749,39 +938,11 @@ function MobileBoardList({
           cards={zones.this_week}
           boardActions={boardActions}
         />
-        <section aria-label="Backlog" className="flex flex-col gap-2">
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="flex-1"
-              aria-expanded={backlogOpen}
-              aria-controls="whiteboard-backlog"
-              onClick={() => setBacklogOpen((open) => !open)}
-            >
-              Backlog · {zones.someday.length} parked
-            </Button>
-            {onOpenBacklog ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="Open backlog drawer"
-                onClick={onOpenBacklog}
-              >
-                More
-              </Button>
-            ) : null}
-          </div>
-          {backlogOpen ? (
-            <div id="whiteboard-backlog">
-              <MobileSection
-                label="Backlog cards"
-                cards={zones.someday}
-                boardActions={boardActions}
-              />
-            </div>
-          ) : null}
-        </section>
+        <MobileBacklog
+          cards={zones.someday}
+          boardActions={boardActions}
+          onOpenBacklog={onOpenBacklog}
+        />
         <MobileSection
           label="Crossed off"
           cards={zones.crossed_off}
@@ -791,6 +952,8 @@ function MobileBoardList({
       {/*
         Ticket #223 wires the planner handoff here. The callback is the whole
         wiring seam; until it is supplied the sticky action is present but inert.
+        An empty TODAY is why the action was a silent no-op, so it is disabled
+        until the board actually has something to hand off (F-03).
       */}
       <div className="sticky bottom-0 mt-auto border-t border-border-subtle bg-bg-rail px-4 py-3">
         <Button
@@ -798,7 +961,8 @@ function MobileBoardList({
           size="sm"
           fullWidth
           data-testid="whiteboard-plan-today"
-          disabled={!onPlanToday}
+          disabled={!onPlanToday || zones.today.length === 0}
+          title={zones.today.length === 0 ? NOTHING_TODAY_NOTE : undefined}
           onClick={() => onPlanToday?.()}
         >
           Put today on the calendar
