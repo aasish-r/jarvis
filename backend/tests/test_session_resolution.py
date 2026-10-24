@@ -11,6 +11,7 @@ Three seams:
 """
 
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -111,9 +112,32 @@ async def test_session_resolution_payload_lists_the_slot_tasks(db, sample_user):
     db.add(block)
     await db.flush()
 
-    payload = build_session_resolution_payload(block, None)
+    payload = build_session_resolution_payload(block, None, ZoneInfo("Asia/Kolkata"))
 
     assert payload["block"]["tasks"] == [{"id": task.id, "title": "Draft the outline"}]
+
+
+@pytest.mark.asyncio
+async def test_session_resolution_payload_reports_the_users_local_time(db, sample_user):
+    """The Pane slices `HH:MM` off the payload, so the payload must be local.
+
+    A raw UTC instant read as a local wall clock shows the check-in time 05:30
+    off — the same missing-conversion bug the Assistant hit on 2026-10-24.
+    """
+    from app.ai.capabilities.planner import build_session_resolution_payload
+
+    block = _block(sample_user.id)
+    block.tasks = []
+    db.add(block)
+    await db.flush()
+    tz = ZoneInfo("Asia/Kolkata")
+
+    payload = build_session_resolution_payload(block, None, tz)
+
+    starts_at = block.starts_at.replace(tzinfo=UTC).astimezone(tz)
+    ends_at = block.ends_at.replace(tzinfo=UTC).astimezone(tz)
+    assert payload["block"]["starts_at"] == starts_at.strftime("%Y-%m-%dT%H:%M")
+    assert payload["block"]["ends_at"] == ends_at.strftime("%Y-%m-%dT%H:%M")
 
 
 @pytest.mark.asyncio

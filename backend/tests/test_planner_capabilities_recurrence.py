@@ -1,6 +1,7 @@
 """Planner capabilities for recurrence, completion, focus, and the day pane."""
 
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -369,6 +370,13 @@ async def test_finish_focus_resolves_and_undo_restores_running(db, sample_user):
     assert result.output["summary"].startswith("Focus ended")
     assert result.views[0].component_id == "planner.sessionResolution"
     assert (await get_slot(db, sample_user.id, block_id)).status == "done"
+
+    # `start_focus` and `finish_focus` describe the same instant, and both use the
+    # user's local wall clock — one result must never quote the UTC clock.
+    assert result.output["started_at"] == started.output["started_at"]
+    block_start = (await get_slot(db, sample_user.id, block_id)).starts_at
+    local_start = block_start.replace(tzinfo=UTC).astimezone(ZoneInfo("Asia/Kolkata"))
+    assert started.output["started_at"] == local_start.strftime("%Y-%m-%dT%H:%M")
 
     restore = _registry().get("planner.restore_slot")
     await restore.run(
