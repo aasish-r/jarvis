@@ -3,6 +3,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type CSSProperties,
+  type HTMLAttributes,
 } from "react";
 import {
   IconButton,
@@ -119,7 +120,12 @@ interface Props {
   /** Canvas cards get the menu and drag handle; the phone list gets up/down. */
   layout?: "canvas" | "mobile";
   handlers?: WhiteboardCardHandlers;
-  /** dnd-kit sortable bindings, supplied by the canvas wrapper. */
+  /**
+   * dnd-kit pointer bindings for the whole note: pressing and holding anywhere
+   * on the paper picks it up, not only its handle (#round 5).
+   */
+  dragSurfaceProps?: HTMLAttributes<HTMLElement>;
+  /** dnd-kit keyboard/aria bindings, kept on the handle affordance. */
   dragHandleProps?: ButtonHTMLAttributes<HTMLButtonElement>;
   /** dnd-kit is mid-drag: the sticky straightens and lifts (#round 2). */
   dragging?: boolean;
@@ -134,6 +140,7 @@ export function WhiteboardCard({
   card,
   layout = "canvas",
   handlers,
+  dragSurfaceProps,
   dragHandleProps,
   dragging = false,
 }: Props) {
@@ -144,6 +151,7 @@ export function WhiteboardCard({
   const crossedOff = card.zone === "crossed_off";
   const assistant = card.added_by === "assistant";
   const canvas = layout === "canvas";
+  const draggable = Boolean(dragSurfaceProps);
   const effectiveTint = card.note_color
     ? NOTE_TINT[card.note_color]
     : ZONE_TINT[card.zone];
@@ -174,6 +182,7 @@ export function WhiteboardCard({
 
   return (
     <article
+      {...dragSurfaceProps}
       data-testid={`whiteboard-card-${card.task_id}`}
       data-zone={card.zone}
       data-note-color={card.note_color ?? "auto"}
@@ -190,6 +199,7 @@ export function WhiteboardCard({
       className={cn(
         "relative flex flex-col gap-1.5 rounded-sm border p-3 shadow-sm",
         canvas && "w-full max-w-[320px] hover:shadow-floating",
+        draggable && "cursor-grab select-none active:cursor-grabbing",
         effectiveTint,
         assistant && "border-dashed",
         dragging && "shadow-floating",
@@ -236,6 +246,8 @@ export function WhiteboardCard({
             <IconButton
               label={`Complete ${card.title}`}
               disabled={busy}
+              // A press on a control is a click, never the start of a card drag.
+              onPointerDown={(event) => event.stopPropagation()}
               onClick={handlers.onComplete}
               className="rounded-pill border border-border-default"
             >
@@ -255,7 +267,11 @@ export function WhiteboardCard({
             </IconButton>
           ) : null}
           {layout === "canvas" && handlers ? (
-            <span ref={menuAnchor} className="inline-flex">
+            <span
+              ref={menuAnchor}
+              className="inline-flex"
+              onPointerDown={(event) => event.stopPropagation()}
+            >
               <IconButton
                 label={`Card actions for ${card.reference}`}
                 aria-haspopup="menu"

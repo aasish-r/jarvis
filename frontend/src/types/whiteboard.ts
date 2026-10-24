@@ -15,13 +15,23 @@ export type NoteColor = "cream" | "butter" | "clay" | "sage";
 export type BoardOrderMode = "coach" | "mine";
 
 /**
- * The zones a card can be dropped or placed into. CROSSED OFF is not a drop
- * target — completion and restore are the only crossings (#218).
+ * The zones a note can be placed into. CROSSED OFF is a drop target too, but a
+ * drop there is a completion rather than a placement, so it is not a
+ * `BoardPlaceZone`; restoring a crossed-off note stays with its button/menu.
  */
 export type BoardPlaceZone = Exclude<BoardZone, "crossed_off">;
 
 /** Every card of the board, keyed by zone. */
 export type BoardZones = Record<BoardZone, BoardCard[]>;
+
+/**
+ * The two neighbours a board drop may name. `beforeTaskId` is the card the
+ * moved one lands above; `afterTaskId` is the card it lands below.
+ */
+export interface BoardNeighbours {
+  beforeTaskId?: string;
+  afterTaskId?: string;
+}
 
 export interface BoardCard {
   task_id: string;

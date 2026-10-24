@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type {
   BoardCard,
+  BoardNeighbours,
   BoardPlaceZone,
   BoardZones,
   NoteColor,
@@ -22,12 +23,6 @@ const PLACE_LABELS: Record<BoardPlaceZone, string> = {
   this_week: "This week",
   someday: "Someday",
 };
-
-/** The two neighbours a drop may name. `before` is below, `after` is above. */
-export interface BoardNeighbours {
-  beforeTaskId?: string;
-  afterTaskId?: string;
-}
 
 /**
  * Everything the board surface needs to act: the zones to render (with the
