@@ -1,9 +1,11 @@
 name: Android Release
 
+# The same `v*` release tag also deploys the web app (deploy-prod.yml), so one
+# tag ships both surfaces. versionName is derived from the tag: v1.2.0 -> 1.2.0.
 on:
   push:
     tags:
-      - 'app-v*'
+      - 'v*'
   workflow_dispatch:
     inputs:
       release_notes:
@@ -68,7 +70,7 @@ jobs:
         id: version
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            name="${GITHUB_REF_NAME#app-v}"
+            name="${GITHUB_REF_NAME#v}"
           else
             name="0.0.0-${GITHUB_RUN_NUMBER}"
           fi
@@ -85,7 +87,7 @@ jobs:
           notes="${INPUT_NOTES:-}"
           if [[ -z "$notes" ]]; then
             if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-              notes="Jarvis Assist ${GITHUB_REF_NAME#app-v}"
+              notes="Jarvis Assist ${GITHUB_REF_NAME#v}"
             else
               notes="Jarvis Assist manual release #${GITHUB_RUN_NUMBER}"
             fi

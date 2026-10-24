@@ -87,8 +87,9 @@ JARVIS_VERSION_NAME=1.2.0 JARVIS_VERSION_CODE=42 ./distribute.sh "notes"
 
 ### CI release
 
-Pushing a tag like `app-v1.2.0` runs `.github/workflows/android-release.yml`, which builds, signs, and distributes to
-`jarvis-testers` and derives `versionName` from the tag. Run it manually from the Actions tab (`workflow_dispatch`) to pass
+Pushing a release tag like `v1.2.0` runs `.github/workflows/android-release.yml`, which builds, signs, and distributes to
+`jarvis-testers` and derives `versionName` from the tag. The same tag also deploys the web app (`deploy-prod.yml`), so one
+tag ships both surfaces. Run it manually from the Actions tab (`workflow_dispatch`) to pass
 custom release notes or a different group. CI authenticates through the existing GCP Workload Identity Federation setup and
 signs with the `ANDROID_*` secrets.
 
