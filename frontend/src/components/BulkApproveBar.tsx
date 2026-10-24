@@ -3,6 +3,8 @@ interface Props {
   resolvedCount: number;
   onApproveAll: () => void;
   onRejectAll: () => void;
+  /** A suggested-plan write is in flight; the bulk write is single-flight. */
+  isApproving?: boolean;
 }
 
 export function BulkApproveBar({
@@ -10,6 +12,7 @@ export function BulkApproveBar({
   resolvedCount,
   onApproveAll,
   onRejectAll,
+  isApproving = false,
 }: Props) {
   const pendingCount = totalBlocks - resolvedCount;
   const acceptedCount = resolvedCount; // resolved = accepted + rejected; display as "accepted" count
@@ -60,7 +63,9 @@ export function BulkApproveBar({
       <button
         type="button"
         onClick={onApproveAll}
-        className="bg-accent-gold text-white text-xs font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity"
+        disabled={isApproving}
+        aria-busy={isApproving || undefined}
+        className="bg-accent-gold text-white text-xs font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
       >
         Approve All
       </button>

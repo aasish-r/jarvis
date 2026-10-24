@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   rejectBlock: vi.fn(),
   approveAll: vi.fn(),
   rejectAll: vi.fn(),
+  clearAcceptError: vi.fn(),
   updateSettings: vi.fn(),
   openTasks: [] as Array<{ id: string; title: string }>,
   dayPlanDate: "",
@@ -47,6 +48,10 @@ const mocks = vi.hoisted(() => ({
     suggestError: Error | null;
     plan: SuggestedPlan | null;
     blockStatuses: SuggestedBlockStatuses;
+    acceptingBlockIndices: number[];
+    isWriteInFlight: boolean;
+    acceptError: string | null;
+    clearAcceptError: ReturnType<typeof vi.fn>;
     acceptBlock: ReturnType<typeof vi.fn>;
     rejectBlock: ReturnType<typeof vi.fn>;
     approveAll: ReturnType<typeof vi.fn>;
@@ -97,6 +102,7 @@ vi.mock("../../components/TimeGrid", () => ({
     onFinishedSlotUpdate,
     onAcceptBlock,
     onRejectBlock,
+    acceptingBlockIndices,
     taskMap,
   }: {
     scheduledBlocks: Array<{
@@ -112,6 +118,7 @@ vi.mock("../../components/TimeGrid", () => ({
     onFinishedSlotUpdate?: (id: string) => Promise<void>;
     onAcceptBlock?: (index: number) => void;
     onRejectBlock?: (index: number) => void;
+    acceptingBlockIndices?: number[];
     taskMap?: Record<string, string>;
   }) => {
     grid.taskMap = taskMap ?? null;
@@ -123,6 +130,7 @@ vi.mock("../../components/TimeGrid", () => ({
         data-visible-suggested={
           visibleSuggestedBlockIndices?.length ?? suggestedBlocks?.length ?? 0
         }
+        data-accepting={(acceptingBlockIndices ?? []).join(",")}
       >
         {scheduledBlocks.map((block) => (
           <span key={block.id}>{block.title}</span>
@@ -281,6 +289,7 @@ beforeEach(() => {
   mocks.rejectBlock.mockReset();
   mocks.approveAll.mockReset();
   mocks.rejectAll.mockReset();
+  mocks.clearAcceptError.mockReset();
   mocks.updateSettings.mockReset();
   mocks.openTasks = [];
   grid.taskMap = null;
@@ -366,6 +375,10 @@ beforeEach(() => {
     suggestError: null,
     plan: null,
     blockStatuses: {},
+    acceptingBlockIndices: [],
+    isWriteInFlight: false,
+    acceptError: null,
+    clearAcceptError: mocks.clearAcceptError,
     acceptBlock: mocks.acceptBlock,
     rejectBlock: mocks.rejectBlock,
     approveAll: mocks.approveAll,
@@ -715,6 +728,39 @@ describe("Planner", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reject All" }));
     expect(mocks.rejectAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an accept failure and keeps the block pending instead of a false ✓", async () => {
+    showSuggestedPlan();
+    mocks.suggested.acceptError =
+      "Couldn't place that block — nothing was booked. Try again.";
+    renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByTestId("accept-error")).toHaveTextContent(
+      "Couldn't place that block",
+    );
+    // Still pending, so the bulk bar (and the retry path) remain available.
+    expect(screen.getByTestId("bulk-approve-bar")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(mocks.clearAcceptError).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables Approve All and locks the per-block controls while a write is in flight", async () => {
+    showSuggestedPlan();
+    mocks.suggested.isWriteInFlight = true;
+    mocks.suggested.acceptingBlockIndices = [0];
+    renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByRole("button", { name: "Approve All" })).toBeDisabled();
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-accepting",
+      "0",
+    );
+    // The grid's per-block controls receive the in-flight flag.
+    expect(mocks.acceptBlock).not.toHaveBeenCalled();
   });
 
   it("shows a quiet line for tasks that did not fit today", async () => {

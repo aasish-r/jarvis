@@ -50,6 +50,8 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 
 The whiteboard's **Put today on the calendar** navigates to `/planner?from=board` with route state `{taskIds, date}` (TODAY's cards in manual order). The Planner then calls `POST /api/planner/suggest`; nothing is booked by the navigation or by the suggestion — the returned windows are ghost blocks until the user accepts one, and accepting goes through the ordinary `POST /api/planner/slots` write. The handoff is deterministic: no model is called.
 
+Acceptance is honest and single-flight in the client (`frontend/src/hooks/useSuggestedPlan.ts`): a ghost block is marked accepted only after its `POST /slots` write resolves; a failed write leaves it pending (still retryable) and shows an inline error instead of a ✓. Approve All writes the pending blocks individually, marks only the ones that landed accepted, reports how many failed, and leaves the rest pending; while any write is in flight the bulk action and the per-block accept controls are disabled so a double click cannot create two slots. The server contract is unchanged and `create_slot` stays non-idempotent — the client is responsible for one write per accepted block.
+
 Request: `{date?: "YYYY-MM-DD", task_ids?: string[]}`. `date` defaults to the user's local today (an invalid date is `400`). `task_ids` is the board's ordered selection, narrowed through `handoff.select_tasks_in_order`: the order is preserved, tasks already attached to a block are skipped, and an unknown/foreign id is `422`. Absent `task_ids` means the computed day's `unscheduled_tasks` in their computed order.
 
 Response:

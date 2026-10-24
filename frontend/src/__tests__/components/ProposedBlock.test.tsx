@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProposedBlock } from "../../components/ProposedBlock";
 import type { SuggestedBlock } from "../../types/planner";
@@ -29,6 +29,14 @@ function makeBlock(overrides: Partial<SuggestedBlock> = {}): SuggestedBlock {
 }
 
 const taskMap = { "task-1": "Write the spec" };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
 
 function renderBlock(props: Partial<Parameters<typeof ProposedBlock>[0]> = {}) {
   return render(
@@ -139,7 +147,7 @@ describe("ProposedBlock", () => {
     );
   });
 
-  it("accepts and rejects from a real click, even on a short block", () => {
+  it("accepts and rejects from a real click, even on a short block", async () => {
     mockMatchMedia(true); // reduced motion: the decision fires immediately
     const onAccept = vi.fn();
     const onReject = vi.fn();
@@ -149,11 +157,85 @@ describe("ProposedBlock", () => {
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
     expect(onAccept).toHaveBeenCalledWith(0);
 
+    // The accept is single-flight: wait for its round-trip before deciding the
+    // (mock) block again, exactly as a real confirmed/unmounted block would.
+    await act(async () => {});
+
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     expect(onReject).toHaveBeenCalledWith(0);
   });
 
-  it("keeps the keyboard affordance (Enter accepts, Delete rejects)", () => {
+  it("shows the ✓ only once the parent confirms the slot", async () => {
+    mockMatchMedia(false);
+    vi.useFakeTimers();
+    try {
+      const onAccept = vi.fn();
+      const view = renderBlock({ onAccept });
+
+      fireEvent.mouseEnter(screen.getByRole("gridcell"));
+      fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+      // The animation starts but nothing has been written yet.
+      expect(onAccept).not.toHaveBeenCalled();
+      expect(screen.queryByText("\u2713")).toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(onAccept).toHaveBeenCalledWith(0);
+      // The parent has not confirmed the accepted status yet.
+      expect(screen.queryByText("\u2713")).toBeNull();
+
+      view.rerender(
+        <ProposedBlock
+          block={makeBlock()}
+          index={0}
+          status="accepted"
+          onAccept={onAccept}
+          onReject={vi.fn()}
+          taskMap={taskMap}
+        />,
+      );
+      expect(screen.getByText("\u2713")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("submits an accept only once when the reduced-motion control is double-clicked", async () => {
+    mockMatchMedia(true);
+    const gate = deferred<void>();
+    const onAccept = vi.fn(() => gate.promise);
+    renderBlock({ onAccept });
+
+    fireEvent.mouseEnter(screen.getByRole("gridcell"));
+    const accept = screen.getByRole("button", { name: "Accept" });
+    fireEvent.click(accept);
+    fireEvent.click(accept);
+
+    expect(onAccept).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      gate.resolve();
+      await gate.promise;
+    });
+  });
+
+  it("locks the decision controls while another suggested write is in flight", () => {
+    const onAccept = vi.fn();
+    const onReject = vi.fn();
+    renderBlock({ onAccept, onReject, acceptDisabled: true });
+
+    fireEvent.mouseEnter(screen.getByRole("gridcell"));
+
+    expect(screen.getByRole("button", { name: "Accept" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+
+    fireEvent.keyDown(screen.getByRole("gridcell"), { key: "Enter" });
+    expect(onAccept).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keyboard affordance (Enter accepts, Delete rejects)", async () => {
     mockMatchMedia(true);
     const onAccept = vi.fn();
     const onReject = vi.fn();
@@ -162,6 +244,9 @@ describe("ProposedBlock", () => {
     const cell = screen.getByRole("gridcell");
     fireEvent.keyDown(cell, { key: "Enter" });
     expect(onAccept).toHaveBeenCalledWith(0);
+
+    // Enter's write owns the block until its round-trip settles.
+    await act(async () => {});
 
     fireEvent.keyDown(cell, { key: "Delete" });
     expect(onReject).toHaveBeenCalledWith(0);

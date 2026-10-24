@@ -3,6 +3,12 @@ interface Props {
   onReject: () => void;
   visible: boolean;
   /**
+   * Lock both decisions while a suggested-plan write is in flight. Locking
+   * (rather than hiding) keeps the control's meaning visible and makes the
+   * single-flight rule legible; the hook enforces it as well.
+   */
+  disabled?: boolean;
+  /**
    * `vertical` is a 52px column that needs a tall block; `horizontal` is a
    * 24px-tall row that stays inside short blocks so the controls are never
    * clipped by the ghost block's own bounds.
@@ -14,6 +20,7 @@ export function AcceptRejectControls({
   onAccept,
   onReject,
   visible,
+  disabled = false,
   orientation = "vertical",
 }: Props) {
   const prefersReducedMotion =
@@ -42,14 +49,15 @@ export function AcceptRejectControls({
           e.stopPropagation();
           onAccept();
         }}
-        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-gold hover:bg-accent-gold-pale transition-all"
+        disabled={disabled}
+        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-gold hover:bg-accent-gold-pale transition-all disabled:cursor-not-allowed disabled:opacity-50"
         style={{
           transition: prefersReducedMotion
             ? "none"
             : "border-color 150ms ease, background-color 150ms ease, transform 150ms ease",
         }}
         onMouseEnter={(e) => {
-          if (!prefersReducedMotion) {
+          if (!prefersReducedMotion && !disabled) {
             (e.currentTarget as HTMLElement).style.transform = "scale(1.1)";
           }
         }}
@@ -79,14 +87,15 @@ export function AcceptRejectControls({
           e.stopPropagation();
           onReject();
         }}
-        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-red hover:bg-danger-bg transition-all"
+        disabled={disabled}
+        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-red hover:bg-danger-bg transition-all disabled:cursor-not-allowed disabled:opacity-50"
         style={{
           transition: prefersReducedMotion
             ? "none"
             : "border-color 150ms ease, background-color 150ms ease, transform 150ms ease",
         }}
         onMouseEnter={(e) => {
-          if (!prefersReducedMotion) {
+          if (!prefersReducedMotion && !disabled) {
             (e.currentTarget as HTMLElement).style.transform = "scale(1.1)";
           }
         }}
