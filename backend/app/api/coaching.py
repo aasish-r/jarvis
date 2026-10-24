@@ -70,15 +70,21 @@ class BoardObservationOut(BaseModel):
     question: str
     sample_size: int
     provenance: str
+    #: The card the note is about, so the margin never repeats it as a card.
+    subject_task_id: str | None = None
 
 
 class BoardSuggestionOut(BaseModel):
     id: str
     title: str
     reason: str
-    kind: Literal["carried", "quick_win", "stale", "overcommitted"]
-    task_title: str | None = None
-    task_id: str | None = None
+    kind: Literal["carried", "due_today", "quick_win", "due_this_week", "stale"]
+    #: The margin heading: where accepting the suggestion puts the card.
+    section: Literal["today", "this_week", "worth_a_look"]
+    task_title: str
+    task_id: str
+    #: The day an ``Add to this week`` accept schedules; null otherwise.
+    on_date: DateType | None = None
 
 
 class BoardLearningCardOut(BaseModel):
@@ -706,9 +712,11 @@ async def observe_board_route(
     """One deterministic coach read for the whiteboard.
 
     The only write is the coaching signal state for the raised observation; the
-    response carries at most one observation, one ambient line, two suggestions
-    and one learning card. Gating (``BOARD`` push level, ``journal`` consent) is
-    decided here on the server; the client invents no copy.
+    response carries at most one observation, one ambient line, up to two
+    suggestions per section and one learning card. Gating (``BOARD`` push level,
+    ``journal`` consent) is decided here on the server; the client invents no
+    copy. The suggestions are grouped by destination: add to today, add to this
+    week, and the Discuss-only worth-a-look cards.
     """
     if payload.trigger not in BOARD_OBSERVE_TRIGGERS:
         raise HTTPException(status_code=422, detail="Unknown board trigger")
@@ -722,6 +730,7 @@ async def observe_board_route(
             question=read.observation.question,
             sample_size=read.observation.sample_size,
             provenance=read.observation.provenance,
+            subject_task_id=read.observation.subject_task_id,
         )
         if read.observation is not None
         else None
@@ -746,8 +755,10 @@ async def observe_board_route(
                 title=suggestion.title,
                 reason=suggestion.reason,
                 kind=suggestion.kind,
+                section=suggestion.section,
                 task_title=suggestion.task_title,
                 task_id=suggestion.task_id,
+                on_date=suggestion.on_date,
             )
             for suggestion in read.suggestions
         ],

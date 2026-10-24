@@ -11,6 +11,7 @@ The capability is a plain write, so the trust spine auto-applies it and records
 its ``tasks.restore`` undo exactly like any other task write.
 """
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -53,6 +54,14 @@ class BoardUpdateInput(BaseModel):
             "field must be present; null restores the automatic zone tint."
         ),
     )
+    on_date: date | None = Field(
+        default=None,
+        description=(
+            "Optional target day when placing in 'this_week': it must be after "
+            "the board's day and inside the next seven days. Omit for the "
+            "board's default (tomorrow) and for every other zone."
+        ),
+    )
 
     @model_validator(mode="after")
     def _exactly_one_gesture(self) -> "BoardUpdateInput":
@@ -62,14 +71,18 @@ class BoardUpdateInput(BaseModel):
                 raise ValueError("place requires a zone")
             if "color" in fields:
                 raise ValueError("place does not take a color")
+            if "on_date" in fields and self.zone != "this_week":
+                raise ValueError("on_date is only for this_week placement")
         elif self.gesture == "color":
-            extras = sorted({"zone", "before_task_id", "after_task_id"} & fields)
+            extras = sorted({"zone", "before_task_id", "after_task_id", "on_date"} & fields)
             if extras:
                 raise ValueError(f"color does not take {', '.join(extras)}")
             if "color" not in fields:
                 raise ValueError("color requires the color field (null clears the tint)")
         else:
-            extras = sorted({"zone", "before_task_id", "after_task_id", "color"} & fields)
+            extras = sorted(
+                {"zone", "before_task_id", "after_task_id", "color", "on_date"} & fields
+            )
             if extras:
                 raise ValueError(f"restore does not take {', '.join(extras)}")
         return self
@@ -89,6 +102,7 @@ async def _run_board_update(
         before_task_id=params.before_task_id,
         after_task_id=params.after_task_id,
         color=params.color,
+        on_date=params.on_date,
     )
     return CapabilityResult(
         output=task_output(result.task),
@@ -99,9 +113,10 @@ async def _run_board_update(
 board_update_capability = Capability(
     name="tasks.board_update",
     description=(
-        "Move one board card into today, this week or someday, reorder it among "
-        "its neighbours, set or clear its colour, or restore a crossed-off card. "
-        "Apps immediately and can be undone."
+        "Move one board card into today, this week (optionally onto a named "
+        "day inside the next seven days) or someday, reorder it among its "
+        "neighbours, set or clear its colour, or restore a crossed-off card. "
+        "Applies immediately and can be undone."
     ),
     input_schema=BoardUpdateInput,
     output_schema=TaskMutationOutput,
