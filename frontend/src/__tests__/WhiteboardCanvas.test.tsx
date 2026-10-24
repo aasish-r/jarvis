@@ -225,6 +225,13 @@ function searchSomeday(value: string) {
   });
 }
 
+/** Open the folded row that holds THIS WEEK and SOMEDAY. */
+async function expandLaterRow() {
+  await press(
+    await screen.findByRole("button", { name: /this week & someday/i }),
+  );
+}
+
 async function openCardMenu(reference: string) {
   await press(
     screen.getByRole("button", { name: `Card actions for ${reference}` }),
@@ -349,6 +356,7 @@ describe("WhiteboardCanvas actions", () => {
       ],
     });
     renderBoard();
+    await expandLaterRow();
 
     await press(screen.getByRole("button", { name: "Open backlog drawer" }));
 
@@ -373,6 +381,7 @@ describe("WhiteboardCanvas actions", () => {
         { task_id: "1", gesture: "place", zone: "this_week" },
       ),
     );
+    await expandLaterRow();
     expect(
       within(region("This week")).getByText("Write the spec"),
     ).toBeInTheDocument();
@@ -792,6 +801,7 @@ describe("WhiteboardCanvas mobile list", () => {
 
   it("offers the same compact More action on the phone", async () => {
     renderBoard();
+    await expandLaterRow();
 
     await press(screen.getByRole("button", { name: "Open backlog drawer" }));
 
@@ -802,9 +812,12 @@ describe("WhiteboardCanvas mobile list", () => {
     state.board = read({ someday: somedayCards(7) });
     renderBoard();
 
-    // Collapsed: no parked cards, just the count and the drawer action.
+    // Folded: no parked cards, just the row control and its count.
     expect(screen.queryAllByRole("article")).toHaveLength(0);
-    await press(screen.getByRole("button", { name: /backlog · 7 parked/i }));
+    const fold = screen.getByRole("button", { name: /this week & someday/i });
+    expect(fold).toHaveTextContent("7");
+
+    await expandLaterRow();
 
     expect(screen.getAllByRole("article")).toHaveLength(5);
     const loadMore = screen.getByTestId("someday-load-more");
@@ -846,6 +859,7 @@ describe("WhiteboardCanvas SOMEDAY paging and search", () => {
 
   it("shows one page with a Load more that appends the next five in place", async () => {
     renderBoard();
+    await expandLaterRow();
 
     expect(somedayRegionCards()).toHaveLength(5);
     expect(
@@ -876,6 +890,7 @@ describe("WhiteboardCanvas SOMEDAY paging and search", () => {
 
   it("filters the zone live and resets paging when the query changes", async () => {
     renderBoard();
+    await expandLaterRow();
     await press(screen.getByTestId("someday-load-more"));
     expect(somedayRegionCards()).toHaveLength(10);
 
@@ -899,8 +914,9 @@ describe("WhiteboardCanvas SOMEDAY paging and search", () => {
     );
   });
 
-  it("shows a quiet no-match state when the search matches nothing", () => {
+  it("shows a quiet no-match state when the search matches nothing", async () => {
     renderBoard();
+    await expandLaterRow();
 
     searchSomeday("zzz nothing parked");
 
@@ -913,6 +929,7 @@ describe("WhiteboardCanvas SOMEDAY paging and search", () => {
 
   it("resets paging when the SOMEDAY zone shrinks", async () => {
     const { invokeAction } = renderBoard();
+    await expandLaterRow();
     await press(screen.getByTestId("someday-load-more"));
     expect(somedayRegionCards()).toHaveLength(10);
 
@@ -938,6 +955,7 @@ describe("WhiteboardCanvas SOMEDAY paging and search", () => {
 
   it("keeps the backlog drawer action reachable next to the search", async () => {
     renderBoard();
+    await expandLaterRow();
 
     const someday = region("Someday");
     expect(

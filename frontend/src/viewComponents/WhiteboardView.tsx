@@ -2,10 +2,11 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  closestCorners,
+  pointerWithin,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -54,7 +55,11 @@ import {
   backlogPage,
   filterBacklog,
 } from "../lib/backlogFilter";
-import { ZONE_DROP_PREFIX, resolveBoardDrop } from "../lib/boardDrop";
+import {
+  ZONE_DROP_PREFIX,
+  pickBoardCollision,
+  resolveBoardDrop,
+} from "../lib/boardDrop";
 import { BacklogDrawer } from "../components/BacklogDrawer";
 import { BoardTaskDetailModal } from "../components/BoardTaskDetailModal";
 import { CoachMargin } from "../components/CoachMargin";
@@ -70,12 +75,29 @@ export type { WhiteboardViewPayload } from "../types/whiteboard";
  */
 const MOBILE_QUERY = "(max-width: 767px)";
 
-const ZONES: { id: BoardZone; label: string }[] = [
+type ZoneDef = { id: BoardZone; label: string };
+
+/** The folded second row: its open state and how much THIS WEEK + SOMEDAY hold. */
+type LaterRow = { open: boolean; count: number };
+
+/**
+ * The board reads as two rows. The first row is the day itself: what is left
+ * to do beside what already got crossed off. The second row is everything
+ * beyond the day — this week and the backlog — and it stays folded away until
+ * asked for, so the screen answers "what do I do now?" before "what is left?".
+ */
+const ROW_ONE_ZONES: ZoneDef[] = [
   { id: "today", label: "Today" },
-  { id: "this_week", label: "This week" },
-  { id: "someday", label: "Someday" },
   { id: "crossed_off", label: "Crossed off" },
 ];
+const ROW_TWO_ZONES: ZoneDef[] = [
+  { id: "this_week", label: "This week" },
+  { id: "someday", label: "Someday" },
+];
+const ZONES: ZoneDef[] = [...ROW_ONE_ZONES, ...ROW_TWO_ZONES];
+
+/** The second row's control and its target share this id. */
+const LATER_ROW_ID = "whiteboard-later-row";
 
 const EMPTY_ZONES: BoardZones = {
   today: [],
@@ -98,6 +120,14 @@ const DRAG_DELAY_MS = 200;
 
 /** How far the pointer may drift before the held press stops counting as one. */
 const DRAG_TOLERANCE_PX = 8;
+
+/**
+ * Only what the pointer is actually over can receive a release. Over the folded
+ * second row (or the coach margin) the collision list is empty, so the drop is
+ * a no-op instead of snapping to whichever section happens to be nearest.
+ */
+const boardCollisionDetection: CollisionDetection = (args) =>
+  pickBoardCollision(pointerWithin(args));
 
 function useIsMobileLayout(): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -384,7 +414,7 @@ function ZoneFrame({
   action,
   children,
 }: {
-  zone: { id: BoardZone; label: string };
+  zone: ZoneDef;
   count: number;
   dropRef?: (node: HTMLElement | null) => void;
   isOver?: boolean;
@@ -400,7 +430,7 @@ function ZoneFrame({
       aria-label={zone.label}
       data-zone={zone.id}
       className={cn(
-        "flex min-h-0 flex-col gap-3 rounded-lg border p-3 transition-colors",
+        "flex min-h-0 flex-col gap-3 overflow-hidden rounded-lg border p-3 transition-colors",
         style.panel,
         isOver && "bg-accent-gold-pale/40",
       )}
@@ -424,44 +454,100 @@ function ZoneFrame({
           {zone.id === "crossed_off" && count > 0 ? (
             <Text variant="micro">{count} crossed off</Text>
           ) : null}
-          {action}
         </div>
       </div>
-      {children}
+      {/* SOMEDAY's search sits on its own line: a zone is often only half the
+          canvas wide, and the tape + search + drawer link did not fit there. */}
+      {action ? (
+        <div className="flex shrink-0 items-center justify-end gap-1">
+          {action}
+        </div>
+      ) : null}
+      {/* Each zone scrolls inside the board, so a long TODAY never pushes the
+          folded second row out of reach. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+        {children}
+      </div>
     </section>
+  );
+}
+
+/**
+ * The fold over the board's second row. It is the row's own label, so the
+ * hiding is legible: the user can see that THIS WEEK and SOMEDAY are waiting
+ * and how much is there, without being shown all of it.
+ */
+function LaterRowToggle({
+  laterRow,
+  onToggle,
+  controlsId,
+}: {
+  laterRow: LaterRow;
+  onToggle: () => void;
+  controlsId: string;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      fullWidth
+      className="min-h-11"
+      aria-expanded={laterRow.open}
+      aria-controls={laterRow.open ? controlsId : undefined}
+      onClick={onToggle}
+    >
+      <span className="flex w-full items-center justify-between gap-2">
+        <span>This week &amp; Someday</span>
+        <span>
+          {laterRow.count > 0 ? `${laterRow.count} · ` : ""}
+          {laterRow.open ? "Hide" : "Show"}
+        </span>
+      </span>
+    </Button>
   );
 }
 
 function CanvasGrid({
   crossedOnly,
-  children,
+  laterRow,
+  onToggleLater,
+  rowOne,
+  rowTwo,
 }: {
   crossedOnly: boolean;
-  children: ReactNode;
+  laterRow: LaterRow;
+  onToggleLater: () => void;
+  rowOne: ReactNode;
+  rowTwo: ReactNode;
 }) {
   return (
     <div
       data-testid="whiteboard-canvas"
-      className="grid min-h-0 auto-rows-min grid-cols-1 items-start gap-4 md:grid-cols-2"
+      className="flex min-h-96 flex-1 flex-col gap-3"
     >
-      {crossedOnly ? (
-        <Text variant="dim" className="md:col-span-2">
-          {CROSSED_ONLY_NOTE}
-        </Text>
+      {crossedOnly ? <Text variant="dim">{CROSSED_ONLY_NOTE}</Text> : null}
+      <div className="grid min-h-0 flex-[3] grid-cols-1 grid-rows-1 gap-4 md:grid-cols-2">
+        {rowOne}
+      </div>
+      <LaterRowToggle
+        laterRow={laterRow}
+        onToggle={onToggleLater}
+        controlsId={LATER_ROW_ID}
+      />
+      {laterRow.open ? (
+        <div
+          id={LATER_ROW_ID}
+          className="grid min-h-0 flex-[2] grid-cols-1 grid-rows-1 gap-4 md:grid-cols-2"
+        >
+          {rowTwo}
+        </div>
       ) : null}
-      {children}
     </div>
   );
 }
 
 /** Desktop read-only canvas (no trust spine, e.g. a static preview). */
-function PlainZone({
-  zone,
-  cards,
-}: {
-  zone: { id: BoardZone; label: string };
-  cards: BoardCard[];
-}) {
+function PlainZone({ zone, cards }: { zone: ZoneDef; cards: BoardCard[] }) {
   return (
     <ZoneFrame zone={zone} count={cards.length}>
       {cards.length === 0 ? (
@@ -480,16 +566,26 @@ function PlainZone({
 function PlainBoardCanvas({
   zones,
   crossedOnly,
+  laterRow,
+  onToggleLater,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
+  laterRow: LaterRow;
+  onToggleLater: () => void;
 }) {
   return (
-    <CanvasGrid crossedOnly={crossedOnly}>
-      {ZONES.map((zone) => (
+    <CanvasGrid
+      crossedOnly={crossedOnly}
+      laterRow={laterRow}
+      onToggleLater={onToggleLater}
+      rowOne={ROW_ONE_ZONES.map((zone) => (
         <PlainZone key={zone.id} zone={zone} cards={zones[zone.id]} />
       ))}
-    </CanvasGrid>
+      rowTwo={ROW_TWO_ZONES.map((zone) => (
+        <PlainZone key={zone.id} zone={zone} cards={zones[zone.id]} />
+      ))}
+    />
   );
 }
 
@@ -598,7 +694,7 @@ function DndZone({
   onOpenCard,
   onRequestDelete,
 }: {
-  zone: { id: BoardZone; label: string };
+  zone: ZoneDef;
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers;
   onOpenBacklog?: () => void;
@@ -711,6 +807,8 @@ function DndBoardCanvas({
   zones,
   crossedOnly,
   boardActions,
+  laterRow,
+  onToggleLater,
   onOpenBacklog,
   onOpenCard,
   onRequestDelete,
@@ -718,6 +816,8 @@ function DndBoardCanvas({
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers;
+  laterRow: LaterRow;
+  onToggleLater: () => void;
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
   onRequestDelete?: (card: BoardCard) => void;
@@ -758,30 +858,36 @@ function DndBoardCanvas({
     boardActions.place(card, drop.zone, drop.neighbours);
   }
 
+  const renderZone = (zone: ZoneDef) => (
+    <DndZone
+      key={zone.id}
+      zone={zone}
+      cards={zones[zone.id]}
+      boardActions={boardActions}
+      onOpenBacklog={onOpenBacklog}
+      onOpenCard={onOpenCard}
+      onRequestDelete={onRequestDelete}
+    />
+  );
+
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={boardCollisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       onDragCancel={() => setActiveCard(null)}
     >
-      <CanvasGrid crossedOnly={crossedOnly}>
-        {ZONES.map((zone) => (
-          <DndZone
-            key={zone.id}
-            zone={zone}
-            cards={zones[zone.id]}
-            boardActions={boardActions}
-            onOpenBacklog={onOpenBacklog}
-            onOpenCard={onOpenCard}
-            onRequestDelete={onRequestDelete}
-          />
-        ))}
-      </CanvasGrid>
+      <CanvasGrid
+        crossedOnly={crossedOnly}
+        laterRow={laterRow}
+        onToggleLater={onToggleLater}
+        rowOne={ROW_ONE_ZONES.map(renderZone)}
+        rowTwo={ROW_TWO_ZONES.map(renderZone)}
+      />
       {/*
         The lifted note floats in a portal: a card must be able to cross out of
-        its own section (and the board's scroll box) without being clipped.
+        its own section (and the zone's scroll box) without being clipped.
       */}
       <DragOverlay className="pointer-events-none">
         {activeCard ? (
@@ -806,6 +912,8 @@ function BoardCanvas({
   zones,
   crossedOnly,
   boardActions,
+  laterRow,
+  onToggleLater,
   onOpenBacklog,
   onOpenCard,
   onRequestDelete,
@@ -813,6 +921,8 @@ function BoardCanvas({
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers | null;
+  laterRow: LaterRow;
+  onToggleLater: () => void;
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
   onRequestDelete?: (card: BoardCard) => void;
@@ -822,12 +932,19 @@ function BoardCanvas({
       zones={zones}
       crossedOnly={crossedOnly}
       boardActions={boardActions}
+      laterRow={laterRow}
+      onToggleLater={onToggleLater}
       onOpenBacklog={onOpenBacklog}
       onOpenCard={onOpenCard}
       onRequestDelete={onRequestDelete}
     />
   ) : (
-    <PlainBoardCanvas zones={zones} crossedOnly={crossedOnly} />
+    <PlainBoardCanvas
+      zones={zones}
+      crossedOnly={crossedOnly}
+      laterRow={laterRow}
+      onToggleLater={onToggleLater}
+    />
   );
 }
 
@@ -868,10 +985,11 @@ function MobileSection({
 }
 
 /**
- * The phone's collapsed backlog: the same in-place search and one-page-at-a-time
- * list as the canvas SOMEDAY zone, so a dense backlog never renders every card.
+ * The phone's SOMEDAY section: the same in-place search and one-page-at-a-time
+ * list as the canvas zone, so a dense backlog never renders every card. The
+ * row fold above it owns the collapsed state; this is only the contents.
  */
-function MobileBacklog({
+function MobileSomeday({
   cards,
   boardActions,
   onOpenBacklog,
@@ -882,24 +1000,14 @@ function MobileBacklog({
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
 }) {
-  const [backlogOpen, setBacklogOpen] = useState(false);
   const backlog = useBacklogWindow(cards);
   const noMatch =
     backlog.searching && backlog.visible.length === 0 && cards.length > 0;
 
   return (
-    <section aria-label="Backlog" className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="flex-1"
-          aria-expanded={backlogOpen}
-          aria-controls="whiteboard-backlog"
-          onClick={() => setBacklogOpen((open) => !open)}
-        >
-          Backlog · {cards.length} parked
-        </Button>
+    <section aria-label="Someday" className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <SectionLabel>Someday</SectionLabel>
         {onOpenBacklog ? (
           <Button
             variant="ghost"
@@ -911,70 +1019,69 @@ function MobileBacklog({
           </Button>
         ) : null}
       </div>
-      {backlogOpen ? (
-        <div id="whiteboard-backlog" className="flex flex-col gap-2">
-          {cards.length === 0 ? (
-            <Text variant="dim">Nothing here.</Text>
+      {cards.length === 0 ? (
+        <Text variant="dim">Nothing here.</Text>
+      ) : (
+        <>
+          <Input
+            type="search"
+            aria-label="Search Someday cards"
+            placeholder="Search parked cards"
+            data-testid="someday-search"
+            value={backlog.query}
+            onChange={(event) => backlog.search(event.target.value)}
+          />
+          {noMatch ? (
+            <Text variant="dim" data-testid="someday-no-match">
+              No Someday cards match “{backlog.query.trim()}”.
+            </Text>
           ) : (
             <>
-              <Input
-                type="search"
-                aria-label="Search Someday cards"
-                placeholder="Search parked cards"
-                data-testid="someday-search"
-                value={backlog.query}
-                onChange={(event) => backlog.search(event.target.value)}
-              />
-              {noMatch ? (
-                <Text variant="dim" data-testid="someday-no-match">
-                  No Someday cards match “{backlog.query.trim()}”.
-                </Text>
-              ) : (
-                <>
-                  <div className="flex flex-col gap-2">
-                    {backlog.visible.map((card) => (
-                      <WhiteboardCard
-                        key={card.task_id}
-                        card={card}
-                        layout="mobile"
-                        handlers={
-                          boardActions
-                            ? handlersFor(card, cards, boardActions, onOpenCard)
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </div>
-                  {backlog.remaining > 0 ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      data-testid="someday-load-more"
-                      onClick={backlog.loadMore}
-                      className="self-start"
-                    >
-                      {backlogLoadMoreLabel(backlog.remaining)}
-                    </Button>
-                  ) : null}
-                </>
-              )}
+              <div className="flex flex-col gap-2">
+                {backlog.visible.map((card) => (
+                  <WhiteboardCard
+                    key={card.task_id}
+                    card={card}
+                    layout="mobile"
+                    handlers={
+                      boardActions
+                        ? handlersFor(card, cards, boardActions, onOpenCard)
+                        : undefined
+                    }
+                  />
+                ))}
+              </div>
+              {backlog.remaining > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="someday-load-more"
+                  onClick={backlog.loadMore}
+                  className="self-start"
+                >
+                  {backlogLoadMoreLabel(backlog.remaining)}
+                </Button>
+              ) : null}
             </>
           )}
-        </div>
-      ) : null}
+        </>
+      )}
     </section>
   );
 }
 
 /**
- * Mobile: a deliberate reduction of the board — Today, This week, a collapsed
- * backlog and Crossed off. Up/down stand in for drag, cross-off/restore are
- * buttons, and a thin dot carries the card's tint. No canvas control appears.
+ * Mobile: the same two rows, reduced to a list — Today and Crossed off first,
+ * then the folded This week + Someday row. Up/down stand in for drag,
+ * cross-off/restore are buttons, and a thin dot carries the card's tint. No
+ * canvas control appears.
  */
 function MobileBoardList({
   zones,
   crossedOnly,
   boardActions,
+  laterRow,
+  onToggleLater,
   coachSlot,
   onPlanToday,
   onOpenBacklog,
@@ -983,6 +1090,8 @@ function MobileBoardList({
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers | null;
+  laterRow: LaterRow;
+  onToggleLater: () => void;
   coachSlot?: ReactNode;
   onPlanToday?: () => void;
   onOpenBacklog?: () => void;
@@ -1006,23 +1115,32 @@ function MobileBoardList({
           onOpenCard={onOpenCard}
         />
         <MobileSection
-          label="This week"
-          cards={zones.this_week}
-          boardActions={boardActions}
-          onOpenCard={onOpenCard}
-        />
-        <MobileBacklog
-          cards={zones.someday}
-          boardActions={boardActions}
-          onOpenBacklog={onOpenBacklog}
-          onOpenCard={onOpenCard}
-        />
-        <MobileSection
           label="Crossed off"
           cards={zones.crossed_off}
           boardActions={boardActions}
           onOpenCard={onOpenCard}
         />
+        <LaterRowToggle
+          laterRow={laterRow}
+          onToggle={onToggleLater}
+          controlsId="whiteboard-later-row"
+        />
+        {laterRow.open ? (
+          <div id="whiteboard-later-row" className="flex flex-col gap-5">
+            <MobileSection
+              label="This week"
+              cards={zones.this_week}
+              boardActions={boardActions}
+              onOpenCard={onOpenCard}
+            />
+            <MobileSomeday
+              cards={zones.someday}
+              boardActions={boardActions}
+              onOpenBacklog={onOpenBacklog}
+              onOpenCard={onOpenCard}
+            />
+          </div>
+        ) : null}
       </div>
       {/*
         Ticket #223 wires the planner handoff here. The callback is the whole
@@ -1097,6 +1215,12 @@ function BoardSurface({
       (zone) => zone.id === "crossed_off" || zones[zone.id].length === 0,
     );
 
+  // Starts folded: the day is the default screen, the rest is one row away.
+  const [laterOpen, setLaterOpen] = useState(false);
+  const laterCount = zones.this_week.length + zones.someday.length;
+  const laterRow: LaterRow = { open: laterOpen, count: laterCount };
+  const toggleLater = () => setLaterOpen((open) => !open);
+
   const boardBody = empty ? (
     <EmptyBoard />
   ) : (
@@ -1104,6 +1228,8 @@ function BoardSurface({
       zones={zones}
       crossedOnly={crossedOnly}
       boardActions={boardActions}
+      laterRow={laterRow}
+      onToggleLater={toggleLater}
       onOpenBacklog={onOpenBacklog}
       onOpenCard={onOpenCard}
       onRequestDelete={onRequestDelete}
@@ -1120,6 +1246,8 @@ function BoardSurface({
           zones={zones}
           crossedOnly={crossedOnly}
           boardActions={boardActions}
+          laterRow={laterRow}
+          onToggleLater={toggleLater}
           coachSlot={coachSlot}
           onPlanToday={onPlanToday}
           onOpenBacklog={onOpenBacklog}
