@@ -588,6 +588,20 @@ days", "quick win · 25 min", "parked 21 days · moved 4×", "5 cards · about 1
 min"). The client composes the chat message; no instruction sentence is ever
 passed as a task name.
 
+Accepting a suggestion is **one board gesture on the card it names**, never a
+create (review round 4). `carried` → `Keep it today` (re-date the carried card to
+the user's today) and `quick_win` → `Add to today` (place the parked card on
+today) both go through the board's `tasks.board_update` place-today gesture;
+the underlying fact then disappears from the next observe. `stale` and
+`overcommitted` are questions ("keep it or let it go?", "what actually
+fits?"), so a one-tap accept would have to guess the answer: they are
+Discuss-only. The coach still never creates, moves or merges a task on its own,
+and an accepted suggestion is dropped from later observes in the session (an
+undo re-enables it). The old accept path called `tasks.create` with the
+instruction line as the title, so every tap appended a junk card and the same
+suggestion returned forever; both the append and the repeat are what the round-4 review
+removed.
+
 `POST /api/coaching/board/rank` (`{date?}`) returns the drawer's intelligent
 Coach order `{date, source: "model"|"fallback", ranking: [{task_id, reason}],
 generated_at}`: grounded SOMEDAY facts go to the configured LLM once, and any

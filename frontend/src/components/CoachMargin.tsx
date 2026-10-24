@@ -5,6 +5,7 @@ import type {
   BoardSuggestion,
 } from "../api/coaching";
 import { Button, SectionLabel, Text, cn } from "../ui";
+import { suggestionAccept } from "../lib/boardSuggestion";
 
 export interface CoachMarginProps {
   /** `mobile` renders a slim strip with the rest behind a disclosure. */
@@ -119,35 +120,43 @@ function SuggestionList({
   return (
     <div className="flex flex-col gap-2" data-testid="coach-suggestions">
       <SectionLabel>Coach suggestions</SectionLabel>
-      {suggestions.slice(0, 2).map((suggestion) => (
-        <div
-          key={suggestion.id}
-          data-testid="coach-suggestion"
-          className="flex flex-col gap-1.5 rounded-sm border border-border-subtle bg-bg-card p-2.5 shadow-sm"
-        >
-          <Text variant="body-strong">{suggestion.title}</Text>
-          <Text variant="dim">{suggestion.reason}</Text>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Accept ${suggestion.title}`}
-              disabled={busySuggestionId === suggestion.id}
-              onClick={() => onAcceptSuggestion(suggestion)}
-            >
-              Accept
-            </Button>
-            <Button
-              variant="text"
-              size="sm"
-              aria-label={`Discuss ${suggestion.title}`}
-              onClick={() => onDiscussSuggestion(suggestion)}
-            >
-              Discuss
-            </Button>
+      {suggestions.slice(0, 2).map((suggestion) => {
+        const accept = suggestionAccept(suggestion);
+        const taskTitle = suggestion.task_title ?? suggestion.title;
+        return (
+          <div
+            key={suggestion.id}
+            data-testid="coach-suggestion"
+            className="flex flex-col gap-1.5 rounded-sm border border-border-subtle bg-bg-card p-2.5 shadow-sm"
+          >
+            <Text variant="body-strong">{suggestion.title}</Text>
+            <Text variant="dim">{suggestion.reason}</Text>
+            <div className="flex items-center gap-1">
+              {/* A one-tap accept only where the suggestion names a board
+                  action; the decision suggestions stay Discuss-only. */}
+              {accept ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`${accept.label}: ${taskTitle}`}
+                  disabled={busySuggestionId === suggestion.id}
+                  onClick={() => onAcceptSuggestion(suggestion)}
+                >
+                  {accept.label}
+                </Button>
+              ) : null}
+              <Button
+                variant="text"
+                size="sm"
+                aria-label={`Discuss ${suggestion.title}`}
+                onClick={() => onDiscussSuggestion(suggestion)}
+              >
+                Discuss
+              </Button>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -192,8 +201,10 @@ function LearningNote({
 
 /**
  * The coach's quiet margin: at most one grounded observation, one coach line,
- * two suggestions (Accept / Discuss) and one taped learning. Everything here is
- * server copy over the user's own data; the margin never measures or scolds.
+ * two suggestions and one taped learning. An actionable suggestion carries a
+ * one-tap board gesture on its card; the decision ones offer Discuss alone.
+ * Everything here is server copy over the user's own data; the margin never
+ * measures or scolds.
  *
  * Desktop renders it as the board's right-hand column (mockup D's margin): a
  * header line and compact tape/sticky cards, so the board stays primary. The

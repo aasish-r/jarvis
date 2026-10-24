@@ -9,6 +9,7 @@ import {
   type BoardSuggestion,
 } from "../api/coaching";
 import { useOptionalBoardCoachChannel } from "../components/BoardCoachContext";
+import { suggestionAccept } from "../lib/boardSuggestion";
 import type { BoardCard, WhiteboardRead } from "../types/whiteboard";
 import { useToast } from "../ui";
 import { useViewActions } from "../viewComponents/ViewActionsContext";
@@ -22,7 +23,7 @@ const OVERCOMMITTED_WORK_CARDS = 3;
 
 export interface UseBoardCoachOptions {
   board: WhiteboardRead | null;
-  /** The View Component id + allowlist, so an accepted suggestion is capture. */
+  /** The View Component id + allowlist an accepted suggestion writes through. */
   componentId?: string;
   actions?: Record<string, ViewComponentAction>;
 }
@@ -40,10 +41,13 @@ export interface BoardCoachState {
   suggestions: BoardSuggestion[];
   learningCard: BoardLearningCard | null;
   more: boolean;
-  /** The suggestion whose capture is in flight, if any. */
+  /** The suggestion whose board gesture is in flight, if any. */
   acceptingSuggestionId: string | null;
   dismiss(): Promise<void>;
-  /** Accept: an ordinary tasks.create through the board's capture action. */
+  /**
+   * Accept: one board gesture on the existing card the suggestion names
+   * (`Keep it today` / `Add to today`). Decision suggestions have no accept.
+   */
   acceptSuggestion(suggestion: BoardSuggestion): Promise<void>;
   /** Discuss: a normal user-initiated chat turn about the suggestion. */
   discussSuggestion(suggestion: BoardSuggestion): Promise<void>;
@@ -54,17 +58,26 @@ export interface BoardCoachState {
   notifyOvercommitted(todayCards: BoardCard[]): void;
 }
 
-/** Keep the last non-empty answer for each surface; a later null never erases. */
+/**
+ * Keep the last non-empty answer for each surface; a later null never erases.
+ * A suggestion the user already accepted is dropped from both sides: the
+ * server re-derives suggestions from the board on every observe, so a read
+ * that lands after the write (or before the board refreshes) would otherwise
+ * put the accepted suggestion straight back.
+ */
 function merge(
   previous: BoardObserveResponse | null,
   next: BoardObserveResponse,
+  handled: ReadonlySet<string>,
 ): BoardObserveResponse {
+  const keep = (suggestions: BoardSuggestion[]) =>
+    suggestions.filter((suggestion) => !handled.has(suggestion.id));
   return {
     observation: next.observation ?? previous?.observation ?? null,
     ambient_line: next.ambient_line ?? previous?.ambient_line ?? null,
     suggestions: next.suggestions.length
-      ? next.suggestions
-      : (previous?.suggestions ?? []),
+      ? keep(next.suggestions)
+      : keep(previous?.suggestions ?? []),
     learning_card: next.learning_card ?? previous?.learning_card ?? null,
     more: next.more || Boolean(previous?.more),
   };
@@ -110,6 +123,9 @@ export function useBoardCoach({
     string | null
   >(null);
   const fired = useRef<Set<BoardCoachTrigger>>(new Set());
+  // Suggestions the user accepted this session; surviving observes never
+  // re-offer them. Undoing the gesture removes the id so the fact can return.
+  const handled = useRef<Set<string>>(new Set());
   const alive = useRef(true);
   const inFlight = useRef<AbortController | null>(null);
   // The margin rides the shell's client-only seam; without it (a static Pane
@@ -137,7 +153,7 @@ export function useBoardCoach({
           controller.signal,
         );
         if (!alive.current || controller.signal.aborted) return;
-        setResult((previous) => merge(previous, next));
+        setResult((previous) => merge(previous, next, handled.current));
       } catch {
         // A coach read is an enhancement: a failed (or aborted) observe never
         // breaks the board and never surfaces an error.
@@ -183,14 +199,26 @@ export function useBoardCoach({
   }
 
   async function acceptSuggestion(suggestion: BoardSuggestion) {
-    if (!viewActions || !componentId || !actions?.capture) return;
+    const accept = suggestionAccept(suggestion);
+    const taskId = suggestion.task_id;
+    if (!accept || !taskId) return;
+    if (!viewActions || !componentId || !actions?.board_update) return;
+    const cardTitle = suggestion.task_title ?? suggestion.title;
     setAcceptingSuggestionId(suggestion.id);
     try {
-      // Accepting is an ordinary tasks.create through the view allowlist; the
-      // coach itself never writes anything.
-      await viewActions.invokeAction(componentId, "capture", {
-        title: suggestion.title,
-      });
+      // One board gesture on the card the suggestion names: the coach never
+      // creates a task, and the instruction line never becomes a card title.
+      const result = await viewActions.invokeAction(
+        componentId,
+        "board_update",
+        { task_id: taskId, gesture: "place", zone: "today" },
+      );
+      if (result.status === "pending") {
+        // A staged write has not landed; keep the suggestion available.
+        toast({ message: "Confirm in the panel." });
+        return;
+      }
+      handled.current.add(suggestion.id);
       setResult((previous) =>
         previous
           ? {
@@ -201,10 +229,29 @@ export function useBoardCoach({
             }
           : previous,
       );
-      toast({ message: `Added "${suggestion.title}" to the board.` });
+      const actionId = result.action_id;
+      if (!actionId) {
+        toast({ message: accept.done(cardTitle) });
+        return;
+      }
+      const undo = async () => {
+        try {
+          await viewActions.undoAction(actionId);
+          // The card is back where it was, so the suggestion is true again;
+          // drop the guard and let the next observe re-offer it.
+          handled.current.delete(suggestion.id);
+        } catch {
+          toast({ message: "Couldn't undo that.", tone: "danger" });
+        }
+      };
+      toast({
+        message: accept.done(cardTitle),
+        actionLabel: "Undo",
+        onAction: () => void undo(),
+      });
     } catch {
       toast({
-        message: "Couldn't add that card. The board is unchanged.",
+        message: "Couldn't move that card. The board is unchanged.",
         tone: "danger",
       });
     } finally {
