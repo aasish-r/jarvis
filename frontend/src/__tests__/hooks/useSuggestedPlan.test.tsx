@@ -50,8 +50,8 @@ function makeWrapper() {
   };
 }
 
-function renderPlan(date = "2026-05-28") {
-  return renderHook(({ day }) => useSuggestedPlan(day), {
+function renderPlan(date = "2026-05-28", taskTitles?: Record<string, string>) {
+  return renderHook(({ day }) => useSuggestedPlan(day, taskTitles), {
     wrapper: makeWrapper(),
     initialProps: { day: date },
   });
@@ -120,6 +120,26 @@ describe("useSuggestedPlan", () => {
       task_ids: ["task-1"],
     });
     expect(result.current.blockStatuses[0]).toBe("accepted");
+  });
+
+  it("accepts with the task title the ghost block displayed", async () => {
+    const { result } = renderPlan("2026-05-28", {
+      "task-1": "Demo · Backlog idea 6",
+    });
+    await loadPlan(result);
+
+    await act(async () => {
+      await result.current.acceptBlock(0);
+    });
+
+    // Without an explicit title the server names the slot after the task's
+    // goal, so an accepted ghost block used to rename itself on accept.
+    expect(mocks.createSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Demo · Backlog idea 6",
+        task_ids: ["task-1"],
+      }),
+    );
   });
 
   it("keeps a block pending and surfaces an error when the slot write fails", async () => {
@@ -366,6 +386,51 @@ describe("blockToSlotRequest", () => {
       life_area: "work",
       task_ids: ["task-1"],
     });
+  });
+
+  it("sends the resolved task title on the create request", () => {
+    expect(
+      blockToSlotRequest(
+        {
+          starts_at: "08:00",
+          ends_at: "08:45",
+          block_type: "task",
+          task_ids: ["task-1"],
+        },
+        "2026-05-28",
+        { "task-1": "Review the migration diff" },
+      ),
+    ).toMatchObject({ title: "Review the migration diff" });
+  });
+
+  it("leads with the first task when a block carries several", () => {
+    expect(
+      blockToSlotRequest(
+        {
+          starts_at: "08:00",
+          ends_at: "08:45",
+          block_type: "task",
+          task_ids: ["task-1", "task-2"],
+        },
+        "2026-05-28",
+        { "task-2": "Second task" },
+      ),
+    ).toMatchObject({ title: "Second task" });
+  });
+
+  it("omits the title when no task title is known", () => {
+    expect(
+      blockToSlotRequest(
+        {
+          starts_at: "08:00",
+          ends_at: "08:45",
+          block_type: "task",
+          task_ids: ["task-1"],
+        },
+        "2026-05-28",
+        {},
+      ),
+    ).not.toHaveProperty("title");
   });
 
   it("defaults a missing life_area to personal", () => {

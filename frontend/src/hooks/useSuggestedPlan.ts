@@ -11,6 +11,8 @@ import type {
 export type SuggestedBlockStatus = "pending" | "accepted" | "rejected";
 export type SuggestedBlockStatuses = Record<number, SuggestedBlockStatus>;
 
+const NO_TASK_TITLES: Record<string, string> = {};
+
 /** Failure copy the Planner shows when a suggested-block write does not land. */
 export function acceptanceErrorMessage(
   failed: number,
@@ -36,7 +38,10 @@ export function acceptanceErrorMessage(
  * Accept/reject status is per block index and lives in this hook (no
  * cross-page persistence — a plain Planner load never shows ghost blocks).
  */
-export function useSuggestedPlan(date: string) {
+export function useSuggestedPlan(
+  date: string,
+  taskTitles: Record<string, string> = NO_TASK_TITLES,
+) {
   const [plan, setPlan] = useState<SuggestedPlan | null>(null);
   const [blockStatuses, setBlockStatuses] = useState<SuggestedBlockStatuses>(
     {},
@@ -125,7 +130,7 @@ export function useSuggestedPlan(date: string) {
       publishInFlight();
       setAcceptError(null);
       try {
-        await createSlot(blockToSlotRequest(block, date));
+        await createSlot(blockToSlotRequest(block, date, taskTitles));
         if (planVersionRef.current !== version) return false;
         publishStatuses({ ...blockStatusesRef.current, [index]: "accepted" });
         return true;
@@ -139,7 +144,7 @@ export function useSuggestedPlan(date: string) {
         publishInFlight();
       }
     },
-    [plan, date, publishStatuses, publishInFlight],
+    [plan, date, taskTitles, publishStatuses, publishInFlight],
   );
 
   const rejectBlock = useCallback(
@@ -171,7 +176,7 @@ export function useSuggestedPlan(date: string) {
     const results = await Promise.all(
       pending.map(async ({ block, index }) => {
         try {
-          await createSlot(blockToSlotRequest(block, date));
+          await createSlot(blockToSlotRequest(block, date, taskTitles));
           return { index, placed: true };
         } catch {
           return { index, placed: false };
@@ -198,7 +203,7 @@ export function useSuggestedPlan(date: string) {
       for (const { index } of pending) inFlightRef.current.delete(index);
       publishInFlight();
     }
-  }, [plan, date, publishStatuses, publishInFlight]);
+  }, [plan, date, taskTitles, publishStatuses, publishInFlight]);
 
   const rejectAll = useCallback(() => {
     const next = { ...blockStatusesRef.current };
@@ -273,8 +278,14 @@ export function useSuggestedPlan(date: string) {
 export function blockToSlotRequest(
   block: SuggestedBlock,
   date: string,
+  taskTitles: Record<string, string> = NO_TASK_TITLES,
 ): SlotCreateRequest {
+  const title = acceptedBlockTitle(block, taskTitles);
   return {
+    // Without an explicit title the server names the block after the task's
+    // goal (or its effort category), so an accepted ghost block would rename
+    // itself on accept. Send the name the user actually saw.
+    ...(title ? { title } : {}),
     block_type: block.block_type,
     source: "ai",
     starts_at: `${date}T${block.starts_at}:00`,
@@ -282,6 +293,23 @@ export function blockToSlotRequest(
     life_area: block.life_area ?? "personal",
     task_ids: block.task_ids,
   };
+}
+
+/**
+ * The task title the ghost block displayed, so the accepted block keeps that
+ * name. Multi-task suggestions lead with the first task, matching the ghost's
+ * "first +N more" label. Returns undefined when no title is known, letting the
+ * server's derivation stand.
+ */
+export function acceptedBlockTitle(
+  block: SuggestedBlock,
+  taskTitles: Record<string, string>,
+): string | undefined {
+  for (const taskId of block.task_ids) {
+    const title = taskTitles[taskId];
+    if (title) return title;
+  }
+  return undefined;
 }
 
 /** The blocks still waiting on the user, with their original indices. */
