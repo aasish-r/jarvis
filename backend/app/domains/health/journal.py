@@ -16,6 +16,21 @@ HEALTH_SUGGESTION_DOMAINS = {
 }
 
 
+class HealthSuggestionAlreadyResolvedError(Exception):
+    """A health confirm targeted a suggestion that is no longer pending.
+
+    Only a ``pending`` health suggestion may materialize an occurrence through
+    this route. An ``approved``/``dismissed`` row was already resolved — possibly
+    by the generic suggestion-approve path, whose occurrence carries no
+    ``source_suggestion_id`` (the dedupe key this route writes) — so confirming
+    it again would materialize a second occurrence.
+    """
+
+    def __init__(self, status: str) -> None:
+        self.status = status
+        super().__init__(f"Suggestion is already {status}")
+
+
 def validate_health_extracted_item(
     suggestion: Suggestion, source_date: date
 ) -> HealthOccurrenceCreate:
@@ -63,6 +78,8 @@ async def confirm_health_suggestion(
     ).scalar_one_or_none()
     if suggestion is None:
         raise LookupError("Suggestion not found")
+    if suggestion.status != "pending":
+        raise HealthSuggestionAlreadyResolvedError(suggestion.status)
     if HEALTH_SUGGESTION_DOMAINS.get(suggestion.type) != request.domain:
         raise ValueError("Suggestion domain does not match request")
 
@@ -95,10 +112,9 @@ async def confirm_health_suggestion(
         source_suggestion_id=suggestion.id,
         source_excerpt=(suggestion.parsed_data or {}).get("source_excerpt"),
     )
-    if suggestion.status == "pending":
-        suggestion.status = "approved"
-        suggestion.resolved_at = datetime.now(UTC)
-        await db.flush()
+    suggestion.status = "approved"
+    suggestion.resolved_at = datetime.now(UTC)
+    await db.flush()
     write_effect(EffectResource.health)
     return occurrence
 
