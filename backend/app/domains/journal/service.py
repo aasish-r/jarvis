@@ -359,6 +359,19 @@ def _normalize_body(text: str | None) -> str:
     return " ".join((text or "").lower().split())
 
 
+def _quote_still_backed(suggestion, content: str) -> bool:
+    """True when a journal-mined candidate's source sentence is still in the entry.
+
+    Journal mining stores the exact sentence it classified as the candidate's
+    ``quote``. Rebuild replay is keyed on what the new text still backs, so a
+    sentence the user deleted takes its approved task with it.
+    """
+    quote = str((suggestion.parsed_data or {}).get("quote") or "").strip()
+    if not quote:
+        return False
+    return _normalize_body(quote) in _normalize_body(content)
+
+
 def _dedupe_items(items: list) -> list:
     """Drop later items that repeat an earlier (type + normalized body_text)."""
     seen: set[tuple[str, str]] = set()
@@ -653,12 +666,15 @@ async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     entry's derived rows and replays only the approved proposals whose item is
     still present, from their stored ``parsed_data`` (no LLM). That is what
     keeps an approved task alive across a rebuild while letting a paragraph the
-    user deleted take its derived row with it. Items that were replayed are not
-    judged again.
+    user deleted take its derived row with it. Journal-mined coaching candidates
+    come from a different pipeline, so they are replayed by their stored quote
+    instead of by ``(type, body_text)``. Items that were replayed are not judged
+    again.
 
     The caller owns the commit and holds ``extraction_lock``: a failure midway
     must roll back, so the clear + replay never leave a half-rebuilt entry.
     """
+    from app.domains.suggestions import coaching as coaching_suggestions
     from app.domains.suggestions.service import approve_suggestion, list_by_input_source
 
     content_at_start = entry.content
@@ -678,7 +694,15 @@ async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     )
     by_key = {(item.type, _normalize_body(item.body_text)): i for i, item in enumerate(items)}
     to_replay: list[tuple[int, object]] = []
+    candidates_to_replay: list = []
     for suggestion in approved:
+        if suggestion.type == coaching_suggestions.COACHING_CANDIDATE:
+            # Mining's candidate body copy never equals an extracted item, so
+            # match it against the entry text through the quote it stored. An
+            # approved candidate whose sentence is gone stays gone.
+            if _quote_still_backed(suggestion, content_at_start):
+                candidates_to_replay.append(suggestion)
+            continue
         if suggestion.type in _REBUILD_NON_RECORD_TYPES:
             continue
         index = by_key.get((suggestion.type, _normalize_body(suggestion.body_text)))
@@ -703,12 +727,26 @@ async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource)
                 exc_info=True,
             )
 
+    # The clear removed the task each approved candidate had created; replay the
+    # approve seam once per candidate, so a rebuild never doubles the task.
+    for suggestion in candidates_to_replay:
+        try:
+            await approve_suggestion(db, suggestion)
+        except ValueError:
+            logger.warning(
+                "Rebuild replay skipped invalid coaching candidate id=%s user=%s",
+                suggestion.id,
+                user_id,
+                exc_info=True,
+            )
+
     remaining = [item for i, item in enumerate(items) if i not in replayed]
     logger.info(
-        "Rebuild entry=%s user=%s items=%d replayed=%d",
+        "Rebuild entry=%s user=%s items=%d replayed=%d candidates_replayed=%d",
         entry.id,
         user_id,
         len(items),
         len(replayed),
+        len(candidates_to_replay),
     )
     return await _reconcile_items(db, user_id, entry, remaining, content_at_start)
