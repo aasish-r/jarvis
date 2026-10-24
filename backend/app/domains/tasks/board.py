@@ -236,6 +236,7 @@ async def _place(
     zone: PlaceZone,
     before_task_id: str | None,
     after_task_id: str | None,
+    on_date: date | None = None,
 ) -> None:
     if task.status in CLOSED_STATUSES:
         raise ValueError("Only an open card can be placed; restore a crossed-off card first")
@@ -266,7 +267,9 @@ async def _place(
             await service.schedule_task(db, task, scheduled_date=day)
     elif zone == "this_week":
         # The board's default slot is tomorrow; the Planner owns exact days.
-        await service.schedule_task(db, task, scheduled_date=day + timedelta(days=1))
+        # A coach suggestion that names the card's due date passes it here, so
+        # "Add to this week" lands on the real deadline day, not blindly tomorrow.
+        await service.schedule_task(db, task, scheduled_date=on_date or day + timedelta(days=1))
     else:
         # The board's unschedule rule, not ``defer_task``: clearing the day must
         # not bump ``deferred_count``.
@@ -305,6 +308,7 @@ async def board_update(
     before_task_id: str | None = None,
     after_task_id: str | None = None,
     color: NoteColor | None = None,
+    on_date: date | None = None,
 ) -> BoardWriteResult:
     """Apply exactly one board gesture and return its ``tasks.restore`` undo.
 
@@ -323,6 +327,11 @@ async def board_update(
             raise ValueError(f"Unknown board zone: {zone!r}")
         if color is not None:
             raise ValueError("place does not take a color")
+        if on_date is not None:
+            if zone != "this_week":
+                raise ValueError("on_date is only for THIS WEEK placement")
+            if not day < on_date <= day + timedelta(days=THIS_WEEK_DAYS):
+                raise ValueError("on_date must be inside the board's next seven days")
         touched = set(_PLACE_FIELDS)
         if _place_writes_rank(zone, before_task_id, after_task_id):
             touched |= _PLACE_RANK_FIELD
@@ -334,10 +343,13 @@ async def board_update(
             zone=zone,
             before_task_id=before_task_id,
             after_task_id=after_task_id,
+            on_date=on_date,
         )
     elif gesture == "color":
         if zone is not None or before_task_id is not None or after_task_id is not None:
             raise ValueError("color takes no zone or neighbours")
+        if on_date is not None:
+            raise ValueError("color takes no on_date")
         undo = snapshot_touched(task, frozenset({"note_color"}))
         await _color(db, task, color)
     elif gesture == "restore":
@@ -346,8 +358,9 @@ async def board_update(
             or before_task_id is not None
             or after_task_id is not None
             or color is not None
+            or on_date is not None
         ):
-            raise ValueError("restore takes no zone, neighbours or color")
+            raise ValueError("restore takes no zone, neighbours, color or on_date")
         undo = snapshot_touched(task, frozenset({"status", "completed_at"}))
         await _restore(db, task)
     else:

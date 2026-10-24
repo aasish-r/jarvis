@@ -21,11 +21,15 @@ A deterministic observation about the user's recorded behavior — a missed bloc
 _Avoid_: Alert, push, insight (reserve "insight" for `GET /api/tasks/insights`).
 
 **Disposition**:
-The user's stated ending for one item the day asked of them — `done`, `moved` or `dropped` — with one of the eight reasons whenever the ending is not `done` and an optional one for a move, plus an optional note. One shared referenced row (`ref_type` = time block or task), because the same item can be ended twice for different reasons. The row is scoped to the local day the outcome belongs to (`resolution_day`), so a moved item is unresolved again on its destination day, and a Move records where it went (`destination`) and reschedules it. The auto-miss sweep never writes one: a disposition is the user's statement, not the sweep's guess. Domain: `backend/app/domains/coaching/` (#182, #207).
+The user's stated ending for one item the day asked of them — `done`, `moved` or `dropped` — written by the gesture that ended it, never by a separate resolution workflow (ADR-0034). `done` carries no reason; `dropped` carries an optional one (the eight reasons are suggestions, never a gate) and an optional note; `moved` is legacy for the Android client and the web no longer writes it, because a time edit is a plan edit. One shared referenced row (`ref_type` = time block or task), scoped to the local day the outcome belongs to (`resolution_day`). Domain: `backend/app/domains/coaching/` (#182, #207).
 _Avoid_: Resolution (that is the umbrella), status (that is the item's own state), outcome (fine in prose).
 
+**Unanswered (missed)**:
+A planned block whose own end has passed and which has no `done`/`cancelled` statement. It is **derived for display**, never stored: the auto-miss sweep was removed in ADR-0034, so "missed" is a label for a question still open, not a machine's verdict, and the tick or cancel control answers it. Legacy rows stored as `missed` are treated the same and can be completed by the tick.
+_Avoid_: Auto-missed, failure (nothing was failed; the item is unresolved).
+
 **Check-in**:
-The one automatic end-of-slot prompt: a planned focus or task block that ends without a disposition gets a single push at `ends_at + 10 minutes`, and tapping it opens the resolution sheet for that item; dismissing writes nothing and the item stays unresolved. Done, cancelled, moved, dispositioned and in-progress blocks get none, all-day tasks get none, and it replaces the batch day close rather than asking about every item at once. Scheduling lives in `backend/app/domains/planner/service.py` (#209); the sheet is `frontend/src/components/ResolutionSheet.tsx` (#208).
+The one automatic end-of-slot prompt: a planned focus or task block that ends without a statement gets a single push at `ends_at + 10 minutes`; tapping it selects the day and highlights the item in the planner, where its tick and cancel controls are. Dismissing writes nothing and the item stays unanswered. Done, cancelled and in-progress blocks get none, all-day tasks get none, and it replaces the batch day close rather than asking about every item at once. Scheduling lives in `backend/app/domains/planner/service.py` (#209).
 _Avoid_: Reminder (that is `task_reminder`/`slot_lead`), check-back (bell only), day close.
 
 **Check-back**:
@@ -37,7 +41,7 @@ The coach's at-most-three observations for one local day, batched at journal tim
 _Avoid_: Inbox, feed, summary (the daily reflection is the summary's prose, not the digest).
 
 **Day line**:
-One quiet line of coach state composed by the server from the day's dispositions, tasks and declared free time, e.g. "2 done · 1 moved · free 15:00–17:00". It is a read, not a signal: hidden entirely at zero, never a card, never a drill-down, never duplicated by the digest. `GET /api/coaching/day-line` (#199/#200).
+One quiet line of coach state composed by the server from the day's statements, tasks and declared free time, e.g. "2 done · 1 dropped · free 15:00–17:00". It is a read, not a signal: hidden entirely at zero, never a card, never a drill-down, never duplicated by the digest. `GET /api/coaching/day-line` (#199/#200).
 _Avoid_: Status bar, banner, ticker.
 
 **Weekly review**:
@@ -152,13 +156,16 @@ _Avoid_: Overdue (that is the due-date signal), rolled over, stale (that is the
 
 **Coach margin**:
 The whiteboard's read-only coach surface: at most one grounded observation, one
-ephemeral ambient line, up to two proposals and one learning card. It is not the
+ephemeral ambient line for the overcommitted day shape (absent otherwise), up
+to two suggestions per destination section and one learning card. It is not the
 Conversation and not a Widget; the observation and card render at every push
 level while the ambient line and suggestions need `Initiation.BOARD`. A
-proposal names a card that already exists: an actionable one (`carried`,
-`quick_win`) offers one board gesture on that card, while a decision one
-(`stale`, `overcommitted`) offers Discuss only. Accepting never creates a task.
-Domain: `backend/app/domains/coaching/board.py` (#222).
+suggestion names a card that already exists and says where an accept puts it:
+**Add to today** (`carried`, `due_today`, `quick_win`), **Add to this week**
+(`due_this_week`, scheduled on the card's own due date), or **Worth a look**
+(`stale`, Discuss only). A card appears once and never repeats the task the
+observation names. Accepting never creates a task.
+Domain: `backend/app/domains/coaching/board.py` (#222, #229).
 _Avoid_: Coach panel, feed, notification area.
 
 **Backlog drawer**:

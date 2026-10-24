@@ -3,6 +3,7 @@ import type {
   BoardLearningCard,
   BoardObservation,
   BoardSuggestion,
+  BoardSuggestionSection,
 } from "../api/coaching";
 import { Button, SectionLabel, Text, cn } from "../ui";
 import { suggestionAccept } from "../lib/boardSuggestion";
@@ -106,7 +107,61 @@ function AmbientNote({ line }: { line: string }) {
   );
 }
 
-function SuggestionList({
+/** The margin's fixed order: actions first, the discussion group last. */
+const SUGGESTION_SECTIONS: { id: BoardSuggestionSection; label: string }[] = [
+  { id: "today", label: "Add to today" },
+  { id: "this_week", label: "Add to this week" },
+  { id: "worth_a_look", label: "Worth a look" },
+];
+
+function SuggestionCard({
+  suggestion,
+  busySuggestionId,
+  onAcceptSuggestion,
+  onDiscussSuggestion,
+}: {
+  suggestion: BoardSuggestion;
+  busySuggestionId?: string | null;
+  onAcceptSuggestion(suggestion: BoardSuggestion): void;
+  onDiscussSuggestion(suggestion: BoardSuggestion): void;
+}) {
+  const accept = suggestionAccept(suggestion);
+  const taskTitle = suggestion.task_title;
+  return (
+    <div
+      data-testid="coach-suggestion"
+      className="flex flex-col gap-1.5 rounded-sm border border-border-subtle bg-bg-card p-2.5 shadow-sm"
+    >
+      <Text variant="body-strong">{suggestion.title}</Text>
+      <Text variant="dim">{suggestion.reason}</Text>
+      <div className="flex items-center gap-1">
+        {/* A one-tap accept only where the suggestion names a board
+            action; the decision suggestions stay Discuss-only. */}
+        {accept ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`${accept.label}: ${taskTitle}`}
+            disabled={busySuggestionId === suggestion.id}
+            onClick={() => onAcceptSuggestion(suggestion)}
+          >
+            {accept.label}
+          </Button>
+        ) : null}
+        <Button
+          variant="text"
+          size="sm"
+          aria-label={`Discuss ${suggestion.title}`}
+          onClick={() => onDiscussSuggestion(suggestion)}
+        >
+          Discuss
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SuggestionSections({
   suggestions,
   busySuggestionId,
   onAcceptSuggestion,
@@ -117,47 +172,38 @@ function SuggestionList({
   onAcceptSuggestion(suggestion: BoardSuggestion): void;
   onDiscussSuggestion(suggestion: BoardSuggestion): void;
 }) {
+  // The server owns order and caps; the client only groups by heading and
+  // hides a heading with nothing under it.
+  const groups = SUGGESTION_SECTIONS.map(({ id, label }) => ({
+    id,
+    label,
+    suggestions: suggestions.filter((suggestion) => suggestion.section === id),
+  })).filter((group) => group.suggestions.length > 0);
+
   return (
-    <div className="flex flex-col gap-2" data-testid="coach-suggestions">
-      <SectionLabel>Coach suggestions</SectionLabel>
-      {suggestions.slice(0, 2).map((suggestion) => {
-        const accept = suggestionAccept(suggestion);
-        const taskTitle = suggestion.task_title ?? suggestion.title;
-        return (
-          <div
-            key={suggestion.id}
-            data-testid="coach-suggestion"
-            className="flex flex-col gap-1.5 rounded-sm border border-border-subtle bg-bg-card p-2.5 shadow-sm"
-          >
-            <Text variant="body-strong">{suggestion.title}</Text>
-            <Text variant="dim">{suggestion.reason}</Text>
-            <div className="flex items-center gap-1">
-              {/* A one-tap accept only where the suggestion names a board
-                  action; the decision suggestions stay Discuss-only. */}
-              {accept ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`${accept.label}: ${taskTitle}`}
-                  disabled={busySuggestionId === suggestion.id}
-                  onClick={() => onAcceptSuggestion(suggestion)}
-                >
-                  {accept.label}
-                </Button>
-              ) : null}
-              <Button
-                variant="text"
-                size="sm"
-                aria-label={`Discuss ${suggestion.title}`}
-                onClick={() => onDiscussSuggestion(suggestion)}
-              >
-                Discuss
-              </Button>
-            </div>
-          </div>
-        );
-      })}
-    </div>
+    <>
+      {groups.map((group, index) => (
+        <div
+          key={group.id}
+          data-testid={`coach-suggestions-${group.id}`}
+          className={cn(
+            "flex flex-col gap-2",
+            index > 0 && "border-t border-border-subtle pt-2.5",
+          )}
+        >
+          <SectionLabel>{group.label}</SectionLabel>
+          {group.suggestions.map((suggestion) => (
+            <SuggestionCard
+              key={suggestion.id}
+              suggestion={suggestion}
+              busySuggestionId={busySuggestionId}
+              onAcceptSuggestion={onAcceptSuggestion}
+              onDiscussSuggestion={onDiscussSuggestion}
+            />
+          ))}
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -201,8 +247,9 @@ function LearningNote({
 
 /**
  * The coach's quiet margin: at most one grounded observation, one coach line,
- * two suggestions and one taped learning. An actionable suggestion carries a
- * one-tap board gesture on its card; the decision ones offer Discuss alone.
+ * up to two suggestions per destination section and one taped learning. An
+ * actionable suggestion carries a one-tap board gesture on its card; the
+ * worth-a-look ones offer Discuss alone.
  * Everything here is server copy over the user's own data; the margin never
  * measures or scolds.
  *
@@ -230,6 +277,12 @@ export function CoachMargin({
 
   const mobile = layout === "mobile";
   const showMore = !mobile || moreOpen;
+  // A sticky observation can outlive the read that composed it, so the margin
+  // never repeats the card the note already names as a suggestion below it.
+  const subjectTaskId = observation?.subject_task_id ?? null;
+  const visibleSuggestions = suggestions.filter(
+    (suggestion) => suggestion.task_id !== subjectTaskId,
+  );
 
   return (
     <section
@@ -274,9 +327,9 @@ export function CoachMargin({
         />
       ) : null}
       {ambientLine ? <AmbientNote line={ambientLine} /> : null}
-      {showMore && suggestions.length > 0 ? (
-        <SuggestionList
-          suggestions={suggestions}
+      {showMore && visibleSuggestions.length > 0 ? (
+        <SuggestionSections
+          suggestions={visibleSuggestions}
           busySuggestionId={busySuggestionId}
           onAcceptSuggestion={onAcceptSuggestion}
           onDiscussSuggestion={onDiscussSuggestion}
