@@ -176,6 +176,29 @@ function region(name: string) {
   return screen.getByRole("region", { name });
 }
 
+/** A dense SOMEDAY list: T-2001… with a matching title per card. */
+function somedayCards(count: number): BoardCard[] {
+  return Array.from({ length: count }, (_, index) =>
+    card({
+      task_id: `s${index + 1}`,
+      reference: `T-${2001 + index}`,
+      title: `Parked card ${index + 1}`,
+      zone: "someday",
+    }),
+  );
+}
+
+function somedayRegionCards(): HTMLElement[] {
+  // Role, not testid: the pin/tape decorations also start `whiteboard-card-`.
+  return within(region("Someday")).queryAllByRole("article");
+}
+
+function searchSomeday(value: string) {
+  fireEvent.change(screen.getByLabelText("Search Someday cards"), {
+    target: { value },
+  });
+}
+
 async function openCardMenu(reference: string) {
   await press(
     screen.getByRole("button", { name: `Card actions for ${reference}` }),
@@ -208,10 +231,8 @@ describe("WhiteboardCanvas actions", () => {
       capability: "tasks.create",
       label: expect.any(String),
     });
-    expect(def?.actions?.plan_day).toEqual({
-      capability: "planner.plan_day",
-      label: expect.any(String),
-    });
+    // The board→Planner handoff is route context (`usePlannerHandoff`), not a
+    // view action; it is deliberately absent from the allowlist.
   });
 
   it("crosses a card off through the complete action and lands it in Crossed off", async () => {
@@ -625,6 +646,31 @@ describe("WhiteboardCanvas mobile list", () => {
     expect(await screen.findByTestId("backlog-drawer")).toBeInTheDocument();
   });
 
+  it("pages and filters the expanded backlog instead of rendering every card", async () => {
+    state.board = read({ someday: somedayCards(7) });
+    renderBoard();
+
+    // Collapsed: no parked cards, just the count and the drawer action.
+    expect(screen.queryAllByRole("article")).toHaveLength(0);
+    await press(screen.getByRole("button", { name: /backlog · 7 parked/i }));
+
+    expect(screen.getAllByRole("article")).toHaveLength(5);
+    const loadMore = screen.getByTestId("someday-load-more");
+    expect(loadMore).toHaveTextContent("Load 2 more · 2 left");
+    await press(loadMore);
+    expect(screen.getAllByRole("article")).toHaveLength(7);
+    expect(screen.queryByTestId("someday-load-more")).not.toBeInTheDocument();
+
+    searchSomeday("T-2007");
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByText("Parked card 7")).toBeInTheDocument();
+
+    searchSomeday("nothing matches this");
+    expect(screen.getByTestId("someday-no-match")).toHaveTextContent(
+      /no someday cards match/i,
+    );
+  });
+
   it("shows a thin colour dot per card", () => {
     renderBoard();
 
@@ -636,6 +682,185 @@ describe("WhiteboardCanvas mobile list", () => {
       "data-note-tint",
       "auto",
     );
+  });
+});
+
+describe("WhiteboardCanvas SOMEDAY paging and search", () => {
+  beforeEach(() => {
+    mockViewport(false);
+    vi.clearAllMocks();
+    state.board = read({ someday: somedayCards(12) });
+  });
+
+  it("shows one page with a Load more that appends the next five in place", async () => {
+    renderBoard();
+
+    expect(somedayRegionCards()).toHaveLength(5);
+    expect(
+      within(region("Someday")).getByText("Parked card 5"),
+    ).toBeInTheDocument();
+    expect(
+      within(region("Someday")).queryByText("Parked card 6"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("someday-load-more")).toHaveTextContent(
+      "Load 5 more · 7 left",
+    );
+
+    await press(screen.getByTestId("someday-load-more"));
+
+    expect(somedayRegionCards()).toHaveLength(10);
+    expect(
+      within(region("Someday")).getByText("Parked card 10"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("someday-load-more")).toHaveTextContent(
+      "Load 2 more · 2 left",
+    );
+
+    await press(screen.getByTestId("someday-load-more"));
+
+    expect(somedayRegionCards()).toHaveLength(12);
+    expect(screen.queryByTestId("someday-load-more")).not.toBeInTheDocument();
+  });
+
+  it("filters the zone live and resets paging when the query changes", async () => {
+    renderBoard();
+    await press(screen.getByTestId("someday-load-more"));
+    expect(somedayRegionCards()).toHaveLength(10);
+
+    searchSomeday("T-2012");
+
+    expect(somedayRegionCards()).toHaveLength(1);
+    expect(
+      within(region("Someday")).getByText("Parked card 12"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("someday-load-more")).not.toBeInTheDocument();
+
+    searchSomeday("");
+
+    // Clearing the search snaps the page back to the first five, not ten.
+    expect(somedayRegionCards()).toHaveLength(5);
+    expect(
+      within(region("Someday")).queryByText("Parked card 6"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("someday-load-more")).toHaveTextContent(
+      "Load 5 more · 7 left",
+    );
+  });
+
+  it("shows a quiet no-match state when the search matches nothing", () => {
+    renderBoard();
+
+    searchSomeday("zzz nothing parked");
+
+    expect(screen.getByTestId("someday-no-match")).toHaveTextContent(
+      /no someday cards match/i,
+    );
+    expect(somedayRegionCards()).toHaveLength(0);
+    expect(screen.queryByTestId("someday-load-more")).not.toBeInTheDocument();
+  });
+
+  it("resets paging when the SOMEDAY zone shrinks", async () => {
+    const { invokeAction } = renderBoard();
+    await press(screen.getByTestId("someday-load-more"));
+    expect(somedayRegionCards()).toHaveLength(10);
+
+    await press(
+      within(region("Someday")).getByRole("button", {
+        name: "Complete Parked card 10",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "tasks.whiteboard",
+        "complete",
+        { task_id: "s10" },
+      ),
+    );
+    // The list shrank by one and the page snapped back to a single page.
+    await waitFor(() => expect(somedayRegionCards()).toHaveLength(5));
+    expect(screen.getByTestId("someday-load-more")).toHaveTextContent(
+      "Load 5 more · 6 left",
+    );
+  });
+
+  it("keeps the backlog drawer action reachable next to the search", async () => {
+    renderBoard();
+
+    const someday = region("Someday");
+    expect(
+      within(someday).getByLabelText("Search Someday cards"),
+    ).toBeInTheDocument();
+    await press(
+      within(someday).getByRole("button", { name: "Open backlog drawer" }),
+    );
+
+    expect(await screen.findByTestId("backlog-drawer")).toBeInTheDocument();
+  });
+});
+
+describe("WhiteboardCanvas plan-today availability", () => {
+  async function renderReadOnlyBoard({
+    isMobile,
+    board: read,
+    onPlanToday,
+  }: {
+    isMobile: boolean;
+    board: WhiteboardRead;
+    onPlanToday: () => void;
+  }) {
+    mockViewport(isMobile);
+    state.board = read;
+    const { WhiteboardView } = await import("../viewComponents/WhiteboardView");
+    render(<WhiteboardView payload={{}} onPlanToday={onPlanToday} />);
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("disables Put today on the calendar on desktop when TODAY is empty", async () => {
+    const onPlanToday = vi.fn();
+    await renderReadOnlyBoard({
+      isMobile: false,
+      board: read({ someday: somedayCards(2) }),
+      onPlanToday,
+    });
+
+    const button = screen.getByTestId("whiteboard-plan-today");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Nothing on today's board");
+    await press(button);
+    expect(onPlanToday).not.toHaveBeenCalled();
+  });
+
+  it("leaves it enabled while TODAY has a card", async () => {
+    const onPlanToday = vi.fn();
+    await renderReadOnlyBoard({
+      isMobile: false,
+      board: read({
+        today: [card({ task_id: "1", reference: "T-1043", title: "First" })],
+      }),
+      onPlanToday,
+    });
+
+    const button = screen.getByTestId("whiteboard-plan-today");
+    expect(button).not.toBeDisabled();
+    expect(button).not.toHaveAttribute("title");
+    await press(button);
+    expect(onPlanToday).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables the sticky mobile action when TODAY is empty", async () => {
+    await renderReadOnlyBoard({
+      isMobile: true,
+      board: read({ someday: somedayCards(2) }),
+      onPlanToday: vi.fn(),
+    });
+
+    const button = screen.getByTestId("whiteboard-plan-today");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Nothing on today's board");
   });
 });
 

@@ -49,6 +49,21 @@ async def test_compute_day_empty(client, auth_and_user, mock_gcal_empty):
     assert body["guidelines"] == []
 
 
+async def test_day_plan_exposes_only_compact_focus_wellbeing(
+    client, auth_and_user, mock_gcal_empty
+):
+    """The day read pins the compact digital-wellbeing shape the Planner renders."""
+    headers, _ = auth_and_user
+
+    res = await client.get("/api/planner/day?date=2026-07-01", headers=headers)
+
+    assert res.status_code == 200, res.text
+    wellbeing = res.json()["digital_wellbeing"]
+    assert {"segments", "focus_block_compliance", "focus_summary"} <= wellbeing.keys()
+    assert "totals" not in wellbeing
+    assert "top_distractions" not in wellbeing
+
+
 # ---- Test 2: Scheduled blocks appear ----
 
 

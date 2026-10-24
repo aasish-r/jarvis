@@ -15,8 +15,7 @@ import type { TaskFilter } from "../types/tasks";
  *
  * A few entries are not resources in their own right: a sub-family owned by a
  * resource (`queryKeys.goalProgress`, covered by `progress`) or a client-owned
- * key with no server resource (`queryKeys.aiPlanProposal`,
- * `queryKeys.foods.search`).
+ * key with no server resource (`queryKeys.foods.search`).
  *
  * Framework-light on purpose: keys are plain readonly tuples typed as
  * `QueryKey`, so this module can be consumed by effects, hooks, and tests
@@ -131,13 +130,6 @@ export const queryKeys = {
   },
 
   conversation: (): QueryKey => ["conversation"] as const,
-
-  // Client-owned planner-proposal cache (`stores/proposalStore.ts`): no
-  // fetcher and no server effect resource. The bare key is the whole family.
-  aiPlanProposal: (userId?: string, date?: IsoDate): QueryKey =>
-    userId === undefined || date === undefined
-      ? (["aiPlanProposal"] as const)
-      : (["aiPlanProposal", userId, date] as const),
 
   health: {
     all: (): QueryKey => ["health"] as const,

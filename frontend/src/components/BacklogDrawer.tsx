@@ -17,7 +17,7 @@ import {
   useToast,
 } from "../ui";
 import { rankBoardCoach } from "../api/coaching";
-import { lifeAreaLabel } from "../lib/lifeArea";
+import { filterBacklog } from "../lib/backlogFilter";
 
 export interface BacklogDrawerProps {
   open: boolean;
@@ -163,6 +163,9 @@ export function BacklogDrawer({
   const modelRanking = rankQuery.data?.ranking ?? null;
   const rankSource = rankQuery.data?.source ?? null;
   const rankLoading = rankQuery.isFetching && !modelRanking;
+  // F-05: reordering while the coach ranking is in flight silently abandoned
+  // the Coach view and copied My order. Gate every reorder path on it settling.
+  const controlsBlocked = busy || rankLoading;
 
   if (!open) return null;
 
@@ -181,17 +184,11 @@ export function BacklogDrawer({
     ? (reasons.get(coachPick.task_id) ?? "The coach would start here")
     : "";
 
-  // Search filters the visible drawer by title, reference or life area; the
-  // count stays honest ("N of M parked") and reordering pauses while filtering.
-  const needle = query.trim().toLowerCase();
-  const searching = needle.length > 0;
-  const visible = searching
-    ? displayed.filter((card) =>
-        [card.title, card.reference, lifeAreaLabel(card.life_area)].some(
-          (value) => value.toLowerCase().includes(needle),
-        ),
-      )
-    : displayed;
+  // Search filters the visible drawer by title, reference or life area — the
+  // same predicate the board's SOMEDAY search uses; the count stays honest
+  // ("N of M parked") and reordering pauses while filtering.
+  const searching = query.trim().length > 0;
+  const visible = filterBacklog(displayed, query);
 
   const visibleReasons = visible
     .map((card) => reasons.get(card.task_id))
@@ -250,6 +247,9 @@ export function BacklogDrawer({
 
   async function reorder(taskId: string, direction: "earlier" | "later") {
     if (!viewActions || !componentId || !actions?.board_update) return;
+    // Belt and braces with the disabled controls: a reorder never races the
+    // ranking (or a previous write) and flips the mode behind the user's back.
+    if (controlsBlocked) return;
     const move = moveWithin(displayed, taskId, direction);
     if (!move) return;
     const previous = ordering;
@@ -344,6 +344,7 @@ export function BacklogDrawer({
     if (!viewActions || !componentId || !actions?.board_update || !ranking) {
       return;
     }
+    if (controlsBlocked) return;
     const ordered = coachOrdered(cards, ranking, board?.date);
     const previous = ordering;
     setBusy(true);
@@ -391,66 +392,76 @@ export function BacklogDrawer({
       size="lg"
     >
       <div data-testid="backlog-drawer" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant={mode === "coach" ? "ghost" : "text"}
-            size="sm"
-            aria-pressed={mode === "coach"}
-            data-testid="backlog-mode-coach"
-            onClick={() => {
-              setMode("coach");
-              setOrdering(null);
-            }}
-          >
-            Coach order
-          </Button>
-          <Button
-            variant={mode === "mine" ? "ghost" : "text"}
-            size="sm"
-            aria-pressed={mode === "mine"}
-            data-testid="backlog-mode-mine"
-            onClick={() => {
-              setMode("mine");
-              setOrdering(null);
-            }}
-          >
-            My order
-          </Button>
-          <Button
-            variant="text"
-            size="sm"
-            onClick={() => setWhyOpen((open) => !open)}
-            aria-expanded={whyOpen}
-          >
-            Why this order?
-          </Button>
-        </div>
-
-        <Input
-          aria-label="Search backlog"
-          placeholder="Search title, reference or life area"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text variant="micro" data-testid="backlog-counts">
-            {visible.length} of {cards.length} parked
-            {olderThanTwoWeeks > 0
-              ? ` · ${olderThanTwoWeeks} older than two weeks`
-              : ""}
-            {oldest !== null ? ` · oldest ${oldest} days` : ""}
-          </Text>
-          {ranking && ranking.length > 0 ? (
+        {/*
+          The modal body is the drawer's scroll container, so the controls stay
+          pinned while the card list scrolls beneath them (F-06): mode, search
+          and the honest counts are always reachable in a dense backlog.
+        */}
+        <div
+          data-testid="backlog-controls"
+          className="sticky top-0 z-10 -mx-5 flex flex-col gap-3 border-b border-border-subtle bg-bg-card px-5 pb-3"
+        >
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="ghost"
+              variant={mode === "coach" ? "ghost" : "text"}
               size="sm"
-              disabled={busy}
-              onClick={() => void applyCoachOrder()}
+              aria-pressed={mode === "coach"}
+              data-testid="backlog-mode-coach"
+              onClick={() => {
+                setMode("coach");
+                setOrdering(null);
+              }}
             >
-              Use coach order
+              Coach order
             </Button>
-          ) : null}
+            <Button
+              variant={mode === "mine" ? "ghost" : "text"}
+              size="sm"
+              aria-pressed={mode === "mine"}
+              data-testid="backlog-mode-mine"
+              onClick={() => {
+                setMode("mine");
+                setOrdering(null);
+              }}
+            >
+              My order
+            </Button>
+            <Button
+              variant="text"
+              size="sm"
+              onClick={() => setWhyOpen((open) => !open)}
+              aria-expanded={whyOpen}
+            >
+              Why this order?
+            </Button>
+          </div>
+
+          <Input
+            aria-label="Search backlog"
+            placeholder="Search title, reference or life area"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Text variant="micro" data-testid="backlog-counts">
+              {visible.length} of {cards.length} parked
+              {olderThanTwoWeeks > 0
+                ? ` · ${olderThanTwoWeeks} older than two weeks`
+                : ""}
+              {oldest !== null ? ` · oldest ${oldest} days` : ""}
+            </Text>
+            {ranking && ranking.length > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={controlsBlocked}
+                onClick={() => void applyCoachOrder()}
+              >
+                Use coach order
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {mode === "coach" && rankLoading ? (
@@ -516,7 +527,8 @@ export function BacklogDrawer({
                       <IconButton
                         label={`Move ${card.title} earlier`}
                         disabled={
-                          busy || displayed[0]?.task_id === card.task_id
+                          controlsBlocked ||
+                          displayed[0]?.task_id === card.task_id
                         }
                         onClick={() => void reorder(card.task_id, "earlier")}
                       >
@@ -525,7 +537,7 @@ export function BacklogDrawer({
                       <IconButton
                         label={`Move ${card.title} later`}
                         disabled={
-                          busy ||
+                          controlsBlocked ||
                           displayed[displayed.length - 1]?.task_id ===
                             card.task_id
                         }

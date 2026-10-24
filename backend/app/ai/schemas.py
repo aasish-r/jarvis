@@ -224,28 +224,3 @@ class TaskAction(BaseModel):
     defer_reason: str | None = None
     schedule_date: date | None = None
     schedule_time: time | None = None
-
-
-# --- Day Planner schemas (Phase 11) ---
-
-
-class ProposedBlock(BaseModel):
-    starts_at: str  # "HH:MM" 24h format
-    ends_at: str  # "HH:MM" 24h format
-    block_type: Literal["task", "focus", "break", "personal", "meeting"]
-    effort_category: str | None = None
-    life_area: LifeArea = "personal"
-    task_ids: list[str] = []
-    reasoning: str
-    is_existing_move: bool = False
-
-
-class SkippedTask(BaseModel):
-    task_id: str
-    reasoning: str
-
-
-class ProposedDayPlan(BaseModel):
-    blocks: list[ProposedBlock]
-    skipped_tasks: list[SkippedTask] = []
-    plan_summary: str

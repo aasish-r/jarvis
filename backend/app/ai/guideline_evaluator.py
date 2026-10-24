@@ -6,19 +6,8 @@ from pydantic import BaseModel, Field
 
 from app.ai.llm import LLMClient
 from app.core.time import to_local
-from app.domains.planner.schemas import RuleViolation
 
 logger = logging.getLogger(__name__)
-
-
-class GenericViolationLLMResponse(BaseModel):
-    guideline_id: str
-    block_index: int | None = None
-    reason: str
-
-
-class GenericPlanValidationResponse(BaseModel):
-    violations: list[GenericViolationLLMResponse] = Field(default_factory=list)
 
 
 class GenericRealityGuidelineAudit(BaseModel):
@@ -34,96 +23,6 @@ class GenericRealityAuditResponse(BaseModel):
 class GuidelineEvaluator:
     def __init__(self, llm: LLMClient):
         self.llm = llm
-
-    async def validate_generic_plan(
-        self,
-        proposed_blocks: list[Any],
-        generic_guidelines: list[Any],
-    ) -> list[RuleViolation]:
-        """Validate proposed plan blocks against active generic guidelines."""
-        if not generic_guidelines:
-            return []
-
-        blocks_str = ""
-        for idx, b in enumerate(proposed_blocks):
-            blocks_str += (
-                f"- Block {idx}: {getattr(b, 'starts_at', '')}-{getattr(b, 'ends_at', '')} | "
-                f"Type: {getattr(b, 'block_type', '')} | "
-                f"Category: {getattr(b, 'effort_category', 'none') or 'none'} | "
-                f"Area: {getattr(b, 'life_area', 'none')} | "
-                f"Tasks: {getattr(b, 'task_ids', [])} | "
-                f"Reasoning: {getattr(b, 'reasoning', '')}\n"
-            )
-
-        guidelines_str = ""
-        for g in generic_guidelines:
-            g_id = getattr(g, "guideline_id", None) or getattr(g, "id", None)
-            is_hard = getattr(g, "is_hard", False)
-            params = getattr(g, "params", {})
-            if isinstance(params, dict):
-                text = params.get("text", "")
-            else:
-                text = getattr(params, "text", "")
-            if not text and getattr(g, "generic", None):
-                text = g.generic.text
-
-            guidelines_str += f"- Guideline ID: {g_id} (Hard: {is_hard}) | Instruction: {text}\n"
-
-        system_prompt = (
-            "You are an expert day planner auditor. Your task is to check if a proposed day plan\n"
-            "violates any of the user's generic guidelines. A guideline is violated if the\n"
-            "proposed blocks contradict the guideline's instruction.\n"
-            "Analyze the proposed blocks and guidelines, then return a list of violations."
-        )
-
-        prompt = (
-            f"Proposed Day Plan Blocks:\n{blocks_str}\n"
-            f"Active Generic Guidelines:\n{guidelines_str}\n"
-            "Identify any guidelines that are violated by the proposed day plan. "
-            "Return the list of violations matching the required JSON schema."
-        )
-
-        try:
-            response = await self.llm.complete(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                response_model=GenericPlanValidationResponse,
-                temperature=0.0,
-            )
-        except Exception:
-            logger.exception("LLM generic plan validation failed")
-            return []
-
-        violations = []
-        for v in response.violations:
-            # Find the matching guideline to get the original text
-            target_guideline = None
-            for g in generic_guidelines:
-                g_id = getattr(g, "guideline_id", None) or getattr(g, "id", None)
-                if str(g_id) == str(v.guideline_id):
-                    target_guideline = g
-                    break
-
-            summary = ""
-            if target_guideline:
-                params = getattr(target_guideline, "params", {})
-                if isinstance(params, dict):
-                    summary = params.get("text", "")
-                else:
-                    summary = getattr(params, "text", "")
-                if not summary and getattr(target_guideline, "generic", None):
-                    summary = target_guideline.generic.text
-
-            violations.append(
-                RuleViolation(
-                    gcal_event_id=v.guideline_id,  # store guideline_id here
-                    time_block_id=str(v.block_index) if v.block_index is not None else None,
-                    summary=summary,
-                    reason=v.reason,
-                )
-            )
-
-        return violations
 
     async def audit_generic_reality(
         self,
@@ -229,15 +128,6 @@ class GuidelineEvaluator:
             }
             for audit in response.audits
         }
-
-
-async def validate_generic_plan(
-    llm: LLMClient,
-    proposed_blocks: list[Any],
-    generic_guidelines: list[Any],
-) -> list[RuleViolation]:
-    evaluator = GuidelineEvaluator(llm)
-    return await evaluator.validate_generic_plan(proposed_blocks, generic_guidelines)
 
 
 async def audit_generic_reality(

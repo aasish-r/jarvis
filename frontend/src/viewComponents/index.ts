@@ -4,7 +4,6 @@ import {
   type DayCalendarPanePayload,
 } from "./DayCalendarPane";
 import { DeficitView, type DeficitPayload } from "./DeficitView";
-import { DayPlanView, type DayPlanViewPayload } from "./DayPlanView";
 import { GoalListView, type GoalListViewPayload } from "./GoalListView";
 import {
   GuidelineListView,
@@ -39,7 +38,6 @@ export * from "./GuidelineListView";
 export * from "./NoteListView";
 export * from "./ConfirmationCard";
 export * from "./DayCalendarPane";
-export * from "./DayPlanView";
 export * from "./ViewActionsContext";
 export * from "./WorkspaceView";
 export * from "./WeightTrendView";
@@ -140,18 +138,6 @@ function registerDefaultViewComponents(): void {
       complete: { capability: "tasks.complete", label: "Complete" },
       capture: { capability: "tasks.create", label: "Capture" },
       board_update: { capability: "tasks.board_update", label: "Move card" },
-      plan_day: { capability: "planner.plan_day", label: "Plan day" },
-    },
-  });
-  registerViewComponent<DayPlanViewPayload>({
-    id: "planner.dayPlan",
-    title: "Your day plan",
-    form: "pane",
-    component: DayPlanView,
-    actions: {
-      create_slot: { capability: "planner.create_slot", label: "Create slot" },
-      update_slot: { capability: "planner.update_slot", label: "Update slot" },
-      delete_slot: { capability: "planner.delete_slot", label: "Delete slot" },
     },
   });
   registerViewComponent<DayCalendarPanePayload>({

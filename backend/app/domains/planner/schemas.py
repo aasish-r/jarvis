@@ -237,6 +237,55 @@ class SnoozeOut(BaseModel):
     recommend_replan: bool
 
 
+# --- Suggested plan (board → Planner handoff) -------------------------------
+
+
+class SuggestedPlanRequest(BaseModel):
+    """The board's handoff request: an optional day and ordered board cards."""
+
+    date: str | None = Field(
+        default=None,
+        description="Day to suggest for as YYYY-MM-DD. Defaults to the user's today.",
+    )
+    task_ids: list[str] | None = Field(
+        default=None,
+        description=(
+            "Optional ordered task ids (the board's TODAY order). Present means "
+            "narrow to exactly these tasks; absent means the computed day's "
+            "unscheduled tasks in their computed order."
+        ),
+    )
+
+
+class SuggestedBlockOut(BaseModel):
+    """One grey ghost block the Planner may accept into a slot.
+
+    Wall-clock ``HH:MM`` in the user's timezone; the client composes a real
+    slot from them once the user accepts. ``block_type`` is always ``task``.
+    """
+
+    starts_at: str = Field(pattern=r"^\d{2}:\d{2}$")
+    ends_at: str = Field(pattern=r"^\d{2}:\d{2}$")
+    block_type: Literal["task"] = "task"
+    life_area: LifeArea
+    task_ids: list[str] = Field(default_factory=list)
+
+
+class SuggestedTaskOut(BaseModel):
+    """A candidate the packer could not place before the day's end."""
+
+    task_id: str
+    reasoning: str
+
+
+class SuggestedPlanOut(BaseModel):
+    """The deterministic suggestion for a day; a read, never a slot write."""
+
+    date: date
+    blocks: list[SuggestedBlockOut] = Field(default_factory=list)
+    skipped_tasks: list[SuggestedTaskOut] = Field(default_factory=list)
+
+
 class DeviceTodaySlotOut(BaseModel):
     id: str
     title: str
@@ -353,10 +402,6 @@ class DayPlan(BaseModel):
     scheduled_blocks: list[TimeBlockOut]
     gcal_events: list[dict]
     unscheduled_tasks: list[TaskSummaryOut]
-    #: The user's suggested sequence from the board handoff (#223). When set,
-    #: ``unscheduled_tasks`` is already in this order and the planner must keep it
-    #: instead of applying its own weekday priority sort.
-    preferred_task_order: list[str] | None = None
     guidelines: list[GuidelineProgressOut]
     digital_wellbeing: DigitalWellbeingOut
 

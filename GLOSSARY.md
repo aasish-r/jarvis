@@ -154,8 +154,11 @@ _Avoid_: Overdue (that is the due-date signal), rolled over, stale (that is the
 The whiteboard's read-only coach surface: at most one grounded observation, one
 ephemeral ambient line, up to two proposals and one learning card. It is not the
 Conversation and not a Widget; the observation and card render at every push
-level while the ambient line and suggestions need `Initiation.BOARD`. Domain:
-`backend/app/domains/coaching/board.py` (#222).
+level while the ambient line and suggestions need `Initiation.BOARD`. A
+proposal names a card that already exists: an actionable one (`carried`,
+`quick_win`) offers one board gesture on that card, while a decision one
+(`stale`, `overcommitted`) offers Discuss only. Accepting never creates a task.
+Domain: `backend/app/domains/coaching/board.py` (#222).
 _Avoid_: Coach panel, feed, notification area.
 
 **Backlog drawer**:
@@ -168,7 +171,8 @@ _Avoid_: Side Panel, backlog page, task list.
 **Canvas focus**:
 The board state where the Conversation collapses to its slim rail so the canvas
 gets the room, with Expand board / Show chat to reverse it and an unread dot on
-the rail. Opening the planner handoff enters it; closing or confirming restores
-the Conversation. Shell: `frontend/src/components/AppShell.tsx` (#223).
+the rail. It belongs to the board screen only: the **Put today on the calendar**
+handoff navigates to the Planner Workspace, where the shell's ordinary
+Workspace rules take over. Shell: `frontend/src/components/AppShell.tsx` (#223).
 _Avoid_: Fullscreen, distraction-free mode, hide chat.
 

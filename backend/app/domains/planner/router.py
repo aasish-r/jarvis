@@ -9,7 +9,6 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
@@ -17,7 +16,6 @@ from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today, user_tz
 from app.domains.planner.compute_day import compute_day
-from app.domains.planner.handoff import select_tasks_in_order
 from app.domains.planner.schemas import (
     CompletionOut,
     DayPlan,
@@ -32,6 +30,8 @@ from app.domains.planner.schemas import (
     SlotCreateRequest,
     SlotUpdateRequest,
     SnoozeOut,
+    SuggestedPlanOut,
+    SuggestedPlanRequest,
     TimeBlockOut,
 )
 from app.domains.planner.service import (
@@ -58,31 +58,13 @@ from app.domains.planner.service import (
     update_session_feedback,
     update_slot,
 )
+from app.domains.planner.suggest import build_suggested_plan
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.service import get_task
 from app.domains.wellbeing.auth import get_device_from_token
 from app.domains.wellbeing.models import WellbeingDevice
 
 logger = logging.getLogger(__name__)
-
-
-# ---- Request models for AI plan endpoints ----
-
-
-class AiPlanRequest(BaseModel):
-    date: str | None = None  # YYYY-MM-DD, defaults to user's today
-    planning_answer: str | None = None
-    #: Ordered task ids from the board handoff. When set, the day's candidates
-    #: narrow to these tasks and the order becomes the suggested sequence;
-    #: absent means the planner chooses as before.
-    task_ids: list[str] | None = None
-
-
-class AiPlanFeedbackRequest(BaseModel):
-    action: Literal["accept", "reject", "modify"]
-    block_index: int
-    reason: str | None = None
-    date: str
 
 
 router = APIRouter(prefix="/api/planner", tags=["planner"])
@@ -118,6 +100,36 @@ async def get_day_plan(
         d = await today(db, current_user.id)
 
     return await compute_day(db, current_user.id, d)
+
+
+@router.post("/suggest", response_model=SuggestedPlanOut)
+async def suggest_plan_route(
+    req: SuggestedPlanRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Deterministic suggested times for the board handoff (read-only, no LLM).
+
+    The web Planner renders the blocks as grey ghost blocks and lets the user
+    accept them one by one; this route writes no slot, notification, or audit
+    row. An empty candidate set is a valid day with nothing to suggest (200 with
+    empty lists), never an error.
+    """
+    if req.date is not None:
+        try:
+            d = date_type.fromisoformat(req.date)
+        except ValueError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid date format. Use YYYY-MM-DD.",
+            ) from e
+    else:
+        d = await today(db, current_user.id)
+
+    try:
+        return await build_suggested_plan(db, current_user.id, d, req.task_ids)
+    except LookupError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/focus-sessions/start", response_model=TimeBlockOut)
@@ -584,93 +596,4 @@ async def delete_feedback_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback not found")
     await delete_session_feedback(db, feedback)
     await db.commit()
-    return {"ok": True}
-
-
-# ---- AI Plan endpoints (Phase 11) ----
-
-
-@router.post("/ai-plan")
-async def generate_ai_plan(
-    req: AiPlanRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Trigger AI day plan generation with validation retry (D-07, D-08).
-
-    Returns 200 for both success and generation failure — failure is a valid
-    domain outcome (the request was valid, generation just couldn't produce
-    a valid plan).
-    """
-    from app.ai.day_planner import DayPlanner
-    from app.ai.llm import get_llm_client
-    from app.config import settings
-
-    # Parse date (default to user's today)
-    if req.date is not None:
-        try:
-            d = date_type.fromisoformat(req.date)
-        except ValueError as e:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid date format. Use YYYY-MM-DD.",
-            ) from e
-    else:
-        d = await today(db, current_user.id)
-
-    # Get current day plan as context
-    day_plan = await compute_day(db, current_user.id, d)
-    if req.task_ids:
-        try:
-            day_plan = await select_tasks_in_order(db, current_user.id, day_plan, req.task_ids)
-        except LookupError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    # Instantiate planner and generate
-    llm = get_llm_client(model=settings.planning_model)
-    day_planner = DayPlanner(llm)
-
-    try:
-        result = await day_planner.generate_from_db(
-            db, current_user.id, day_plan, planning_answer=req.planning_answer
-        )
-    except Exception:
-        logger.exception("AI plan generation unexpected error user=%s", current_user.id)
-        return {
-            "error": True,
-            "message": "Plan generation failed",
-            "violations": [],
-            "attempts": 0,
-        }
-
-    # Return result as-is (both success and validation-failure are 200)
-    return result
-
-
-@router.post("/ai-plan/feedback")
-async def submit_ai_plan_feedback(
-    req: AiPlanFeedbackRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Log user's accept/reject/modify feedback for a proposed block (D-05).
-
-    Stores in ai_audit_logs for future prompt improvement.
-    """
-    from app.ai.audit import log_llm_call
-
-    await log_llm_call(
-        db=db,
-        user_id=current_user.id,
-        action_type="day_plan_feedback",
-        input_summary=f"block {req.block_index} {req.action}",
-        output_data={
-            "action": req.action,
-            "block_index": req.block_index,
-            "reason": req.reason,
-            "date": req.date,
-        },
-        model_used="user_action",
-    )
-
     return {"ok": True}
