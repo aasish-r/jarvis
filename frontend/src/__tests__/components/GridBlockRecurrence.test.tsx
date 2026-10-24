@@ -80,6 +80,7 @@ describe("GridBlock recurrence", () => {
         block={makeBlock()}
         type="task"
         gridStartHour={8}
+        now={new Date("2026-09-21T07:00:00")}
         onComplete={onComplete}
       />,
     );

@@ -1,10 +1,13 @@
 """The day loop (#182): what today's plan held, and how each item ended.
 
-The auto-miss sweep already flips a forgotten block to ``missed``; that is
-planner *state*, not a resolution. The day loop is the explicit negotiation on
-top: every unfinished item gets ``done | moved | dropped`` **plus** one of the
-eight reasons (§5.11), so a plan never carries over silently and "not done"
-stops being the failure state — "unresolved" is.
+An ended day item is resolved by the gesture that ends it: a tick writes
+``done`` and a cancel writes ``dropped``. There is no machine guess and no
+separate resolution workflow — the auto-miss sweep is retired, so no automated
+path writes ``missed`` any more (an explicit session check-in answer on the
+Android/assistant path may still record one). The day loop is the record on top:
+every unfinished item gets ``done | moved | dropped`` with an optional reason
+(§5.11), so a plan never carries over silently and "not done" stops being the
+failure state — "unresolved" is.
 
 This module owns three things:
 
@@ -24,8 +27,8 @@ the day line is a coaching read rather than a field on the planner's day read.
 #207 makes a move real: ``moved`` carries a destination and reschedules through
 the owning domain, and a disposition is scoped to the user-local day it belongs
 to. That is the "moment of truth" loop — the destination day sees an ordinary
-plan item, not a carried-over ghost, and a block the sweep guessed ``missed``
-can be written back to ``done`` when the user says so.
+plan item, not a carried-over ghost. A legacy ``missed`` row can still be
+written back to ``done`` when the user's tick says so.
 """
 
 from __future__ import annotations
@@ -61,12 +64,17 @@ REF_TYPES: tuple[str, ...] = ("time_block", "task")
 #: Recurrence scopes a moved recurring block accepts.
 MOVE_SCOPES: tuple[str, ...] = ("this", "following", "all")
 
+#: Recurrence scopes a dropped recurring block accepts. A drop carries its own
+#: scope so the cancel gesture can end one occurrence, this-and-following, or
+#: the whole series in the one write that records the outcome.
+DROP_SCOPES: tuple[str, ...] = ("this", "following", "all")
+
 #: Check-in pushes cleared when an item is resolved. ``task_checkin`` lands with
 #: #209; cancelling a kind nobody schedules yet is a harmless no-op, and keeping
 #: the pair here means that sender needs no change to this module.
 CHECKIN_NOTIFICATION_KINDS: tuple[str, ...] = ("focus_checkin", "task_checkin")
 #: The three terminal outcomes the day loop offers. "Missed" is not one of them:
-#: it is the planner's guess about a block, never a resolution (§12 I10).
+#: it is only a legacy planner state, never a resolution (§12 I10).
 DISPOSITION_STATUSES: tuple[str, ...] = ("done", "moved", "dropped")
 
 #: Only focus and task blocks are day-loop items; breaks and personal blocks are
@@ -84,11 +92,11 @@ _RESOLVED_STATUSES = frozenset({"done"})
 class DayItem:
     """One thing the day asked of the user, with its resolution if any.
 
-    ``status`` is the item's own state (``planned``/``missed`` for a block,
-    ``open`` for a task, ``done`` when the underlying record is done).
+    ``status`` is the item's own state (``planned``/legacy ``missed`` for a
+    block, ``open`` for a task, ``done`` when the underlying record is done).
     ``disposition`` is the user's stated outcome and reason, which may exist even
-    when the record still reads ``missed`` — the sweep's guess is never
-    rewritten, the disposition is the truth of record.
+    when the record still reads a legacy ``missed`` — the disposition is the
+    truth of record.
     """
 
     ref_type: RefType
@@ -237,8 +245,8 @@ def _is_resolved(item: DayItem) -> bool:
 async def unresolved_day_items(db: AsyncSession, user_id: str, day: date) -> list[DayItem]:
     """The day's items with no done/moved/dropped outcome — the day loop's work.
 
-    A block the sweep marked ``missed`` is unresolved until the user says what
-    happened; so is a scheduled task still open.
+    A legacy ``missed`` block is unresolved until the user says what happened
+    (tick it done or cancel it dropped); so is a scheduled task still open.
     """
     return [item for item in await list_day_items(db, user_id, day) if not _is_resolved(item)]
 
@@ -333,16 +341,15 @@ Destination = dict[str, Any]
 
 
 def _validate_reason(reason: str | Reason | None, status: str) -> str | None:
-    """The reason for one outcome: required for ``dropped`` only (#207).
+    """The optional reason for one outcome (#207/#223).
 
-    ``done`` is one tap and ``moved`` is optional — the destination says where it
-    went, and pressing a reason on every move would make the honest path slower
-    than the dishonest one. A ``drop`` still has to say why: the reason is what
-    selects the intervention (§5.11).
+    Every outcome accepts no reason: ``done`` is one tap, ``moved`` is a
+    destination, and ``dropped`` is the gesture itself — pressing a reason on
+    every ending would make the honest path slower than the dishonest one. When
+    a reason *is* given it must be one of the closed eight (§5.11), whichever
+    outcome carries it.
     """
     if reason is None or (isinstance(reason, str) and not reason.strip()):
-        if status == "dropped":
-            raise ValueError("Dropping an item needs one of the eight coaching reasons.")
         return None
     try:
         return Reason(reason).value
@@ -350,10 +357,26 @@ def _validate_reason(reason: str | Reason | None, status: str) -> str | None:
         raise ValueError(f"Unknown coaching reason: {reason!r}") from exc
 
 
+def _validate_scope(scope: str | None, status: str) -> str:
+    """Recurrence scope for a drop (``this | following | all``, default ``this``).
+
+    Scope belongs to the cancel/drop gesture only. Sending it for ``done`` or
+    ``moved`` is a caller mistake, not something to silently ignore: a move
+    carries its scope on its destination instead.
+    """
+    if scope is None:
+        return "this"
+    if status != "dropped":
+        raise ValueError("A disposition scope only applies when dropping an item.")
+    if scope not in DROP_SCOPES:
+        raise ValueError("A drop scope must be 'this', 'following' or 'all'.")
+    return scope
+
+
 async def infer_ref_type(db: AsyncSession, user_id: str, ref_id: str) -> str:
     """Name the item's own type when the caller only sent an id.
 
-    The web resolution sheet knows its context, but the phone sends the item it
+    The web knows its context, but the phone sends the item it
     was handed, so the item itself is the authority. A block and a task share no
     ids, so the first owner-scoped match wins.
     """
@@ -516,7 +539,7 @@ async def _prepare_destination(
 
 
 async def _reopen_if_guessed(db: AsyncSession, user_id: str, block: TimeBlock) -> None:
-    """A moved block is plan again, not the sweep's ``missed`` guess.
+    """A moved block is plan again, not a legacy ``missed`` row.
 
     The planner's series paths delete/re-materialize *planned* occurrences, so a
     missed block has to become planned before the move is routed; otherwise a
@@ -587,13 +610,15 @@ async def _apply_outcome(
     reason: str | None,
     note: str | None,
     destination: Destination | None,
+    scope: str = "this",
 ) -> None:
     """Make the stated outcome true through the owning domain's own service.
 
     The disposition record is the user's account; this is the state change that
     keeps the plan honest. Each leg is guarded by the record's current state, so
     re-applying a disposition (or resolving an already-resolved item) is a no-op
-    rather than a second write.
+    rather than a second write. ``scope`` is the drop's recurrence scope; it is
+    validated by the caller and ignored by the done/moved legs.
     """
     if ref_type == "time_block":
         assert isinstance(ref, TimeBlock)
@@ -603,12 +628,16 @@ async def _apply_outcome(
             elif ref.status == "in_progress" and ref.block_type == "focus":
                 await planner_service.finish_focus_session(db, user_id, ref)
             elif ref.status == "missed":
-                # The user's answer beats the sweep's guess (#207).
+                # The user's answer beats the legacy row state (#207).
                 await planner_service.mark_missed_session_done(db, user_id, ref)
         elif status == "dropped":
-            if ref.status in ("planned", "in_progress"):
-                await planner_service.cancel_slot(db, user_id, ref, reason=note or reason)
-            # A missed block is already off the plan; the disposition is the record.
+            if ref.status != "cancelled":
+                # The cancel gesture is the record: the planner's scoped delete
+                # ends one occurrence, the rest of the series, or the whole
+                # series (#223). A legacy `missed` row is ended the same way.
+                await planner_service.delete_slot(
+                    db, user_id, ref, scope=scope, reason=note or reason
+                )
         elif destination is None:
             # Android's check-back path still sends `moved` with nowhere to go.
             logger.warning(
@@ -688,14 +717,20 @@ async def set_disposition(
     note: str | None = None,
     day: date | None = None,
     destination: Destination | None = None,
+    scope: str | None = None,
 ) -> CoachingDisposition:
-    """Resolve one day item with an outcome and a reason; one row per item.
+    """Resolve one day item with an outcome and an optional reason; one row per item.
 
     ``day`` is optional: the capabilities resolve items by id from any day's
     review, while a surface that is showing a specific day passes it so an item
     from another day cannot be resolved by mistake. ``ref_type`` may be omitted
-    when the item's own type is enough to tell (the web sheet knows it; the phone
+    when the item's own type is enough to tell (the web knows it; the phone
     sends only the id).
+
+    ``scope`` is the recurrence scope of a **drop** only (``this | following |
+    all``, default ``this``); the cancel popover sends it so one gesture can end
+    an occurrence, this-and-following, or the whole series. Sending it with
+    ``done`` or ``moved`` is a ``ValueError``, never ignored.
 
     A ``moved`` item that carries a ``destination`` is rescheduled through the
     planner or tasks service; one without a destination is the deprecated
@@ -710,6 +745,7 @@ async def set_disposition(
     if status not in DISPOSITION_STATUSES:
         raise ValueError(f"Unknown disposition status: {status!r}")
     reason_value = _validate_reason(reason, status)
+    scope_value = _validate_scope(scope, status)
     destination_value = await _prepare_destination(db, user_id, ref_type, destination, status)
 
     ref = await _load_ref(db, user_id, ref_type, ref_id)
@@ -753,6 +789,7 @@ async def set_disposition(
         reason=reason_value,
         note=note,
         destination=destination_value,
+        scope=scope_value,
     )
 
     write_effect(EffectResource.coaching)
@@ -772,6 +809,7 @@ async def set_disposition(
 __all__ = [
     "CHECKIN_NOTIFICATION_KINDS",
     "DISPOSITION_STATUSES",
+    "DROP_SCOPES",
     "MOVE_SCOPES",
     "REF_TYPES",
     "DayItem",

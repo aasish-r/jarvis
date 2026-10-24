@@ -4,9 +4,10 @@ Three seams:
 - `planner.resolve_session` writes through the trust spine from the Pane action.
 - `POST /api/conversation/session-resolution` seeds the assistant turn that
   renders `planner.sessionResolution` from the notification's `slot_id` (Android
-  still uses it; web resolves through the deep-linked sheet since #209).
-- The `focus_checkin` notification deep-links to the Planner resolution sheet,
-  alongside the lead/start reminders (Android keys off kind + slot_id).
+  still uses it; the web deep link highlights the block instead, per ADR-0034).
+- The `focus_checkin` notification deep-links to the planner's block
+  (`?slot_id=<id>&action=resolve`), whose own tick/cancel controls resolve it
+  (Android keys off kind + slot_id).
 """
 
 from datetime import UTC, date, datetime, timedelta

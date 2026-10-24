@@ -50,11 +50,9 @@ _DEFAULT_TITLES = {
 }
 _FEEDBACK_BLOCK_TYPES = ("focus", "task")
 _FEEDBACK_STATUSES = ("done", "missed")
-AUTO_MISS_GRACE_MINUTES = 90
 #: Minutes after ``ends_at`` before the end-of-slot check-in push (#209). The
 #: grace keeps the ask out of the moment the block is still winding down.
 CHECKIN_GRACE_MINUTES = 10
-_AUTO_MISSABLE_TYPES = ("focus", "task")
 #: The single automatic prompt (#209): one tap-to-resolve check-in per planned
 #: focus/task block. ``focus_checkin`` is the pre-#209 kind Android routes to its
 #: native check-in; ``task_checkin`` is new and Android falls back to Today.
@@ -113,9 +111,10 @@ async def sync_slot_notifications(
         ),
     ]
     # Planned blocks that end without `Done` get exactly one check-in at
-    # `ends_at + grace`; the tap opens the resolution sheet (#209). `in_progress`
-    # blocks never reach here (the Finish button owns that check-in), and
-    # all-day blocks have no end, so they get no push.
+    # `ends_at + grace`; the tap highlights the block so the user ends it with
+    # its own gesture — tick done or cancel dropped (#209). `in_progress` blocks
+    # never reach here (the Finish button owns that check-in), and all-day blocks
+    # have no end, so they get no push.
     if block.block_type in ("focus", "task") and block.ends_at is not None:
         tz = await user_tz(db, block.user_id)
         start_local = to_local(block.starts_at, tz).strftime("%H:%M")
@@ -1215,12 +1214,14 @@ async def mark_session_done(db: AsyncSession, user_id: str, block: TimeBlock) ->
 
 
 async def mark_missed_session_done(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
-    """Write the user's ``done`` over the auto-miss sweep's guess (#207).
+    """Write the user's ``done`` over a legacy ``missed`` record (#207).
 
-    The sweep flips a forgotten block to ``missed``; when the user later says the
-    work did happen, the record follows the user, not the guess. Only ``missed``
-    is accepted here — ``mark_session_done`` still owns the planned transition,
-    so no ordinary completion becomes a silent reopen.
+    ``missed`` is a legacy planner state: no automated path writes it any more
+    (the retired auto-miss sweep used to), so this path mostly exists for rows
+    that already carry it. When the user says the work did happen, the record
+    follows the user. Only ``missed`` is accepted here — ``complete_slot`` owns
+    the ordinary planned/legacy-missed completion, so no other state becomes a
+    silent reopen.
     """
     if block.status != "missed":
         raise ValueError(
@@ -1259,9 +1260,22 @@ async def uncomplete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> T
     return block
 
 
+def _assert_completable(block: TimeBlock) -> None:
+    """One tick completes a live block or a legacy missed row (#207)."""
+    if block.status not in ("planned", "missed"):
+        raise ValueError(
+            f"Cannot mark a {block.status} block as done; "
+            "only a planned or legacy missed block can be completed."
+        )
+
+
 async def complete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> CompletionResult:
-    """Mark a planned slot done and witness it with today's counts."""
-    _assert_planned(block, "done")
+    """Mark a planned or legacy missed slot done and witness it with today's counts.
+
+    A legacy ``missed`` row (nothing writes ``missed`` any more) takes the same
+    path: the user's tick is the resolution, and it is witnessed the same way.
+    """
+    _assert_completable(block)
     block.status = "done"
     await db.flush()
     await sync_slot_notifications(db, block)
@@ -1583,25 +1597,3 @@ async def extract_and_attach_learning(
         polarity,
     )
     return learning.id
-
-
-async def sweep_auto_missed(
-    db: AsyncSession, *, now: datetime | None = None, grace_minutes: int = AUTO_MISS_GRACE_MINUTES
-) -> int:
-    if now is None:
-        now = datetime.now()
-    cutoff = now - timedelta(minutes=grace_minutes)
-    result = await db.execute(
-        select(TimeBlock).where(
-            TimeBlock.status == "planned",
-            TimeBlock.block_type.in_(_AUTO_MISSABLE_TYPES),
-            TimeBlock.ends_at < cutoff,
-        )
-    )
-    blocks = list(result.scalars().all())
-    for block in blocks:
-        block.status = "missed"
-    if blocks:
-        await db.flush()
-    logger.info("Auto-miss sweep flipped %d blocks (cutoff=%s)", len(blocks), cutoff.isoformat())
-    return len(blocks)

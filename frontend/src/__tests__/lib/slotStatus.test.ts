@@ -7,12 +7,12 @@ import {
   canDrag,
   canEdit,
   canReopen,
-  canResolve,
   canTransition,
   hasOutcome,
   isCancelled,
   isResolved,
   isRunning,
+  isUnanswered,
   slotStatusLabel,
 } from "../../lib/slotStatus";
 import type { SlotStatus, TimeBlockOut } from "../../types/planner";
@@ -44,10 +44,8 @@ interface MatrixRow {
   canReopen: boolean;
   canDrag: boolean;
   canEdit: boolean;
-  canResolve: boolean;
 }
 
-// Every slot is ended at NOW, so canResolve is governed by status alone.
 const MATRIX: MatrixRow[] = [
   {
     status: "planned",
@@ -55,7 +53,6 @@ const MATRIX: MatrixRow[] = [
     canReopen: false,
     canDrag: true,
     canEdit: true,
-    canResolve: true,
   },
   {
     status: "in_progress",
@@ -63,23 +60,20 @@ const MATRIX: MatrixRow[] = [
     canReopen: false,
     canDrag: false,
     canEdit: false,
-    canResolve: false,
   },
   {
     status: "done",
     canComplete: false,
     canReopen: true,
-    canDrag: true,
+    canDrag: false,
     canEdit: true,
-    canResolve: false,
   },
   {
     status: "missed",
-    canComplete: false,
+    canComplete: true,
     canReopen: false,
-    canDrag: true,
+    canDrag: false,
     canEdit: true,
-    canResolve: true,
   },
   {
     status: "cancelled",
@@ -87,7 +81,6 @@ const MATRIX: MatrixRow[] = [
     canReopen: false,
     canDrag: false,
     canEdit: true,
-    canResolve: false,
   },
 ];
 
@@ -99,7 +92,6 @@ describe("slot status matrix", () => {
     expect(canReopen(block)).toBe(row.canReopen);
     expect(canDrag(block)).toBe(row.canDrag);
     expect(canEdit(block)).toBe(row.canEdit);
-    expect(canResolve(block, NOW)).toBe(row.canResolve);
   });
 
   it("lists every status exactly once", () => {
@@ -149,13 +141,20 @@ describe("resolved statuses", () => {
   });
 });
 
-describe("the cancelled divergence", () => {
-  it("is not draggable or resizable, even though it was in the Workspace", () => {
+describe("the drag rule", () => {
+  it("only a planned block may move or resize", () => {
+    expect(canDrag(makeBlock("planned"))).toBe(true);
+    expect(canDrag(makeBlock("done"))).toBe(false);
+    expect(canDrag(makeBlock("missed"))).toBe(false);
+    expect(canDrag(makeBlock("cancelled"))).toBe(false);
+    expect(canDrag(makeBlock("in_progress"))).toBe(false);
+  });
+
+  it("keeps a cancelled block openable even though it cannot move", () => {
     const cancelled = makeBlock("cancelled");
 
     expect(canDrag(cancelled)).toBe(false);
     expect(canEdit(cancelled)).toBe(true);
-    expect(canResolve(cancelled, NOW)).toBe(false);
   });
 });
 
@@ -168,28 +167,44 @@ describe("the done reopen", () => {
   });
 });
 
-describe("canResolve", () => {
-  it("requires the block's own end to have passed", () => {
+describe("the tick's completion rule", () => {
+  it("completes a planned or legacy missed block", () => {
+    expect(canComplete(makeBlock("planned"))).toBe(true);
+    expect(canComplete(makeBlock("missed"))).toBe(true);
+    expect(canComplete(makeBlock("done"))).toBe(false);
+    expect(canComplete(makeBlock("cancelled"))).toBe(false);
+    expect(canComplete(makeBlock("in_progress"))).toBe(false);
+  });
+});
+
+describe("isUnanswered (derived missed)", () => {
+  it("is a planned block whose own end has passed", () => {
+    expect(isUnanswered(makeBlock("planned"), NOW)).toBe(true);
+  });
+
+  it("is not the block at the instant it ends", () => {
     const endsAt = "2026-09-20T11:00:00";
 
+    expect(isUnanswered(makeBlock("planned"), new Date(endsAt))).toBe(false);
     expect(
-      canResolve(makeBlock("planned", { ends_at: endsAt }), new Date(endsAt)),
-    ).toBe(false);
-    expect(
-      canResolve(
-        makeBlock("planned", { ends_at: endsAt }),
+      isUnanswered(
+        makeBlock("planned"),
         new Date(new Date(endsAt).getTime() + 1),
       ),
     ).toBe(true);
   });
 
-  it("refuses a block with no end or an invalid end", () => {
-    expect(canResolve(makeBlock("planned", { ends_at: null }), NOW)).toBe(
+  it("requires an end and a planned status", () => {
+    expect(isUnanswered(makeBlock("planned", { ends_at: null }), NOW)).toBe(
       false,
     );
     expect(
-      canResolve(makeBlock("missed", { ends_at: "not-a-date" }), NOW),
+      isUnanswered(makeBlock("planned", { ends_at: "not-a-date" }), NOW),
     ).toBe(false);
+    expect(isUnanswered(makeBlock("done"), NOW)).toBe(false);
+    expect(isUnanswered(makeBlock("missed"), NOW)).toBe(false);
+    expect(isUnanswered(makeBlock("cancelled"), NOW)).toBe(false);
+    expect(isUnanswered(makeBlock("in_progress"), NOW)).toBe(false);
   });
 });
 

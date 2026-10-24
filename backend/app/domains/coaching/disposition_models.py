@@ -43,8 +43,9 @@ class CoachingDisposition(OwnedBase):
 
     ``status`` is the three-state outcome the day loop negotiates
     (``done | moved | dropped``). ``reason`` is one of the eight-value picker in
-    ``coaching/reasons.py``: required for ``dropped``, optional for ``moved``,
-    and unnecessary for a one-tap ``done`` (#207).
+    ``coaching/reasons.py``: optional for every outcome — a one-tap ``done``, a
+    ``moved`` with a destination, and a ``dropped`` gesture all stand without one
+    (#207/#223).
 
     One row per ``(user, ref_type, ref_id)`` keeps the loop idempotent: re-asking
     the same item updates the record instead of stacking a second one, and the

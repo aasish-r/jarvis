@@ -1,9 +1,10 @@
 """The day loop (#182): dispositions, the day's items, and plan vs actual.
 
-The auto-miss sweep already flips forgotten blocks; this file pins what happens
-*after* that guess — every item gets an explicit done/moved/dropped with one of
-the eight reasons, the write reaches the owning domain's own service, and the
-reconciliation reads nothing the user did not record.
+The gesture that ends an item resolves it: a tick writes done, a cancel writes
+dropped. There is no auto-miss sweep and no machine guess; this file pins the
+explicit outcome (with an optional, still-validated reason), the write reaching
+the owning domain's own service, and the reconciliation reading nothing the user
+did not record.
 """
 
 from __future__ import annotations
@@ -23,8 +24,7 @@ from app.domains.coaching.dispositions import (
 )
 from app.domains.coaching.reasons import REASONS
 from app.domains.gcal.models import GCalBusyDay, GCalBusyInterval, GCalConnection
-from app.domains.planner.models import TimeBlock
-from app.domains.planner.service import sweep_auto_missed
+from app.domains.planner.models import SlotSeries, TimeBlock
 from app.domains.tasks.models import Task
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -203,21 +203,43 @@ async def test_moved_needs_no_reason_but_an_unknown_one_is_rejected(db, sample_u
         )
 
 
-async def test_a_reason_is_required_for_dropped(db, sample_user):
+async def test_dropping_needs_no_reason(db, sample_user):
+    """The gesture is the record: a dropped item can stand without a reason."""
     block = _block(sample_user.id)
     db.add(block)
     await db.flush()
 
-    with pytest.raises(ValueError, match="reason"):
-        await set_disposition(
-            db,
-            sample_user.id,
-            ref_type="time_block",
-            ref_id=block.id,
-            status="dropped",
-            reason=None,
-        )
-    assert await _dispositions(db, sample_user.id) == []
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="dropped",
+        reason=None,
+    )
+
+    assert disposition.status == "dropped"
+    assert disposition.reason is None
+    assert block.status == "cancelled"
+    assert len(await _dispositions(db, sample_user.id)) == 1
+
+
+async def test_a_blank_drop_reason_is_treated_as_none(db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=block.id,
+        status="dropped",
+        reason="   ",
+    )
+
+    assert disposition.reason is None
+    assert block.status == "cancelled"
 
 
 async def test_done_is_one_tap_and_needs_no_reason(db, sample_user):
@@ -358,6 +380,158 @@ async def test_dropped_cancels_a_planned_block(db, sample_user):
 
     assert block.status == "cancelled"
     assert block.cancellation_reason == "not needed any more"
+
+
+# --- a drop carries its recurrence scope (#223) ------------------------------
+
+
+async def test_dropping_a_recurring_block_this_scope_cancels_one_occurrence(db, sample_user):
+    from app.domains.planner.service import list_slots_for_day
+
+    await _daily_series(db, sample_user.id)
+    today_block = (await list_slots_for_day(db, sample_user.id, TODAY))[0]
+    series_id = today_block.series_id
+
+    await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=today_block.id,
+        status="dropped",
+        reason=None,
+        day=TODAY,
+        scope="this",
+    )
+
+    assert today_block.status == "cancelled"
+    tomorrow = (await list_slots_for_day(db, sample_user.id, TODAY + timedelta(days=1)))[0]
+    assert tomorrow.status == "planned"
+    assert tomorrow.series_id == series_id
+
+
+async def test_dropping_a_recurring_block_following_scope_ends_the_series(db, sample_user):
+    from app.domains.planner.service import list_slots_for_day
+
+    await _daily_series(db, sample_user.id)
+    today_block = (await list_slots_for_day(db, sample_user.id, TODAY))[0]
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=today_block.id,
+        status="dropped",
+        reason=None,
+        day=TODAY,
+        scope="following",
+    )
+
+    assert disposition.status == "dropped"
+    # This occurrence and everything after it are gone; the series ends before it.
+    assert await list_slots_for_day(db, sample_user.id, TODAY) == []
+    assert await list_slots_for_day(db, sample_user.id, TODAY + timedelta(days=1)) == []
+    series = (
+        await db.execute(select(SlotSeries).where(SlotSeries.user_id == sample_user.id))
+    ).scalar_one()
+    assert series.end_date == TODAY - timedelta(days=1)
+
+
+async def test_dropping_a_recurring_block_all_scope_deletes_the_series(db, sample_user):
+    from app.domains.planner.service import list_slots_for_day
+
+    await _daily_series(db, sample_user.id)
+    today_block = (await list_slots_for_day(db, sample_user.id, TODAY))[0]
+
+    disposition = await set_disposition(
+        db,
+        sample_user.id,
+        ref_type="time_block",
+        ref_id=today_block.id,
+        status="dropped",
+        reason=None,
+        day=TODAY,
+        scope="all",
+    )
+
+    assert disposition.status == "dropped"
+    series = (
+        await db.execute(select(SlotSeries).where(SlotSeries.user_id == sample_user.id))
+    ).scalar_one_or_none()
+    assert series is None
+    await db.refresh(today_block)
+    assert today_block.series_id is None
+
+
+async def test_a_drop_scope_is_validated_and_belongs_only_to_a_drop(db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="drop scope"):
+        await set_disposition(
+            db,
+            sample_user.id,
+            ref_type="time_block",
+            ref_id=block.id,
+            status="dropped",
+            reason=None,
+            scope="sometimes",
+        )
+    with pytest.raises(ValueError, match="only applies when dropping"):
+        await set_disposition(
+            db,
+            sample_user.id,
+            ref_type="time_block",
+            ref_id=block.id,
+            status="done",
+            reason=None,
+            scope="all",
+        )
+    with pytest.raises(ValueError, match="only applies when dropping"):
+        await set_disposition(
+            db,
+            sample_user.id,
+            ref_type="time_block",
+            ref_id=block.id,
+            status="moved",
+            reason=None,
+            scope="this",
+        )
+    assert await _dispositions(db, sample_user.id) == []
+
+
+async def test_a_one_off_block_cannot_drop_with_a_series_scope(db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="isn't part of a repeating series"):
+        await set_disposition(
+            db,
+            sample_user.id,
+            ref_type="time_block",
+            ref_id=block.id,
+            status="dropped",
+            reason=None,
+            scope="following",
+        )
+
+
+async def test_a_reason_is_still_validated_when_a_scope_is_sent(db, sample_user):
+    block = _block(sample_user.id)
+    db.add(block)
+    await db.flush()
+
+    with pytest.raises(ValueError, match="Unknown coaching reason"):
+        await set_disposition(
+            db,
+            sample_user.id,
+            ref_type="time_block",
+            ref_id=block.id,
+            status="dropped",
+            reason="too-ambitious",
+            scope="all",
+        )
 
 
 async def test_a_disposition_is_one_row_per_item(db, sample_user):
@@ -817,7 +991,8 @@ async def test_dropping_a_task_skips_it_and_removes_it_from_the_day(db, sample_u
     assert [item.ref_id for item in await list_day_items(db, sample_user.id, TODAY)] == []
 
 
-async def test_dropping_an_already_missed_block_only_records_it(db, sample_user):
+async def test_dropping_an_already_missed_block_ends_it(db, sample_user):
+    """A legacy `missed` row is ended by the cancel gesture like any other block."""
     block = _block(sample_user.id, status="missed")
     db.add(block)
     await db.flush()
@@ -832,7 +1007,7 @@ async def test_dropping_an_already_missed_block_only_records_it(db, sample_user)
         day=TODAY,
     )
 
-    assert block.status == "missed"
+    assert block.status == "cancelled"
     assert disposition.status == "dropped"
 
 
@@ -854,16 +1029,15 @@ async def test_a_disposition_declares_its_resolution_day_even_without_a_day(db, 
     drain_effects()
 
 
-async def test_the_auto_miss_sweep_creates_no_disposition(db, sample_user):
-    """The sweep is state, not resolution: the day loop still has to ask."""
+async def test_time_alone_never_resolves_a_planned_block(db, sample_user):
+    """No sweep: a planned block whose end passed stays planned until a gesture."""
     block = _block(sample_user.id, day=YESTERDAY, hour=9)
     db.add(block)
     await db.flush()
 
-    flipped = await sweep_auto_missed(db, now=datetime(2026, 10, 19, 23, 0))
+    await db.refresh(block)
 
-    assert flipped == 1
-    assert block.status == "missed"
+    assert block.status == "planned"
     assert await _dispositions(db, sample_user.id) == []
     assert [item.ref_id for item in await unresolved_day_items(db, sample_user.id, YESTERDAY)] == [
         block.id

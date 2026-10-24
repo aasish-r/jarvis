@@ -19,6 +19,7 @@ import {
 } from "../ui";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { queryKeys } from "../lib/queryKeys";
+import { CancelBlockPopover } from "../components/CancelBlockPopover";
 import { PaneDayGrid } from "../components/PaneDayGrid";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -51,9 +52,11 @@ function dateLabel(date: string): string {
 /**
  * The `planner.dayCalendar` Pane: a self-contained, grid-only day calendar the
  * Assistant surfaces beside the conversation. It fetches its own day, supports
- * day navigation, completion, move/resize, a compact slot popover, and the
- * running-focus pill. Creating and editing beyond time/delete still flows
- * through chat, so this stays a glanceable surface rather than the Planner.
+ * day navigation, completion, move/resize, a compact slot popover, the
+ * running-focus pill, and the block's cancel popover (optional reason, same
+ * gesture as the Planner's slot editor). Creating and editing beyond
+ * time/cancel still flows through chat, so this stays a glanceable surface
+ * rather than the Planner.
  */
 export function DayCalendarPane({
   payload,
@@ -64,6 +67,11 @@ export function DayCalendarPane({
   const [seededDate, setSeededDate] = useState(payload.date);
   const [now, setNow] = useState(() => new Date());
   const [open, setOpen] = useState<{
+    block: TimeBlockOut;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{
     block: TimeBlockOut;
     x: number;
     y: number;
@@ -195,27 +203,15 @@ export function DayCalendarPane({
     }
   }
 
-  async function handleDelete(block: TimeBlockOut) {
-    if (!viewActions || !componentId || !actions?.delete_slot) return;
+  /**
+   * The block popover's delete control is the cancel gesture's anchor: it hands
+   * over to the compact reason popover, which writes the one `dropped`
+   * disposition. The old `delete_slot` view action is no longer invoked here.
+   */
+  function openCancel(block: TimeBlockOut, anchor: HTMLElement) {
+    const rect = anchor.getBoundingClientRect();
     setOpen(null);
-    try {
-      const result = await viewActions.invokeAction(
-        componentId,
-        "delete_slot",
-        {
-          block_id: block.id,
-        },
-      );
-      if (result.status === "pending") {
-        showToast({ message: "Confirm in the panel to remove it." });
-        return;
-      }
-    } catch {
-      showToast({
-        message: "Couldn't remove that slot. Try again.",
-        tone: "danger",
-      });
-    }
+    setCancelTarget({ block, x: rect.left, y: rect.bottom + 4 });
   }
 
   async function handleFinishFocus(blockId: string) {
@@ -341,15 +337,25 @@ export function DayCalendarPane({
               <Button
                 variant="danger"
                 size="sm"
-                data-testid="slot-delete"
-                onClick={() => void handleDelete(open.block)}
+                data-testid="slot-cancel"
+                onClick={(event) => openCancel(open.block, event.currentTarget)}
               >
-                Delete
+                Cancel block
               </Button>
             </div>
           </div>
         )}
       </Popover>
+
+      {cancelTarget && (
+        <CancelBlockPopover
+          block={cancelTarget.block}
+          x={cancelTarget.x}
+          y={cancelTarget.y}
+          onDismiss={() => setCancelTarget(null)}
+          onCommitted={() => setCancelTarget(null)}
+        />
+      )}
     </div>
   );
 }

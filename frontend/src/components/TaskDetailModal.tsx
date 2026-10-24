@@ -1,6 +1,5 @@
 import type { TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
-import { todayLocalIso } from "../lib/dates";
 import { useTaskDetailModal } from "../hooks/useTaskDetailModal";
 import {
   Button,
@@ -20,15 +19,12 @@ interface Props {
   task: TaskResponse;
   onClose: () => void;
   onUpdate: () => void;
-  /** Opens the resolution sheet for a scheduled task (#208). */
-  onResolve?: (task: TaskResponse) => void;
 }
 
 const PRIORITY_OPTIONS = [1, 2, 3, 4, 5] as const;
 const LIFE_AREAS = ["work", "personal"] as const;
-const UNRESOLVABLE_STATUSES = new Set(["done", "skipped", "cancelled"]);
 
-export function TaskDetailModal({ task, onClose, onUpdate, onResolve }: Props) {
+export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   const confirm = useConfirm();
   const {
     events,
@@ -60,14 +56,6 @@ export function TaskDetailModal({ task, onClose, onUpdate, onResolve }: Props) {
   } = useTaskDetailModal({ task, onClose, onUpdate });
 
   const primary = primaryAction();
-  // A scheduled task that today has already asked about can be resolved from
-  // here — the manual fallback when the push is off or was dismissed (#208).
-  const canResolve = Boolean(
-    onResolve &&
-    localTask.scheduled_date &&
-    localTask.scheduled_date <= todayLocalIso() &&
-    !UNRESOLVABLE_STATUSES.has(localTask.status),
-  );
 
   async function requestDelete() {
     const confirmed = await confirm({
@@ -131,15 +119,6 @@ export function TaskDetailModal({ task, onClose, onUpdate, onResolve }: Props) {
               </Button>
             ) : null}
             <StatusMenu items={statusMenuItems()} />
-            {canResolve && (
-              <Button
-                variant="gold-outline"
-                onClick={() => onResolve?.(task)}
-                aria-label="Resolve task"
-              >
-                Resolve
-              </Button>
-            )}
           </div>
 
           {openForm === "schedule" && (
