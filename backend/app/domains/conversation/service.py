@@ -120,3 +120,29 @@ async def seed_coaching_message(
         message.id,
     )
     return message
+
+
+async def find_seeded_coaching_message(
+    db: AsyncSession,
+    user_id: str,
+    content: str,
+) -> Message | None:
+    """The coach's deterministic question already in the active conversation.
+
+    ``seed_coaching_message`` only dedupes against the tail of the thread. A
+    check-back that was opened and then followed by other turns needs a wider
+    look: the raise is already open, so the same question anywhere in the
+    current conversation is the idempotent answer and must not be appended
+    again. A cleared conversation has no active row and returns ``None``, which
+    is the cue to re-seed it once.
+    """
+    text = content.strip()
+    if not text:
+        return None
+    conversation = await get_active(db, user_id)
+    if conversation is None:
+        return None
+    for message in reversed(await list_messages(db, conversation.id)):
+        if message.role == "assistant" and message.content == text:
+            return message
+    return None

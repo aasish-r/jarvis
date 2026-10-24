@@ -23,7 +23,7 @@ from app.core.models import User
 from app.core.time import today as user_today
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
-from app.domains.coaching.delivery_models import record_delivery_event
+from app.domains.coaching.delivery_models import has_delivery_event, record_delivery_event
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation.auth import get_conversation_user
 from app.domains.conversation.models import Conversation
@@ -40,6 +40,7 @@ from app.domains.conversation.schemas import (
 from app.domains.conversation.service import (
     append_message,
     clear_conversation,
+    find_seeded_coaching_message,
     get_active,
     get_or_create_active,
     list_messages,
@@ -178,23 +179,50 @@ async def seed_coaching_check_back_route(
                 "message": "That task is no longer waiting for an answer.",
             },
         )
-    message = await seed_coaching_message(
-        db,
-        current_user.id,
-        content=suggestion.body_text,
-        seed_kind=suggestion.type,
-        seed_id=suggestion.id,
-    )
-    # Opening is the only conversation write in the check-back loop; it is also
-    # the "opened" half of the sent/opened/answered/changed metric (#183).
-    await record_delivery_event(
+    # One `opened` per raise. The pending Suggestion is the raise's identity, so
+    # an `opened` event at/after its created_at means this check-back was opened
+    # before: re-opening (a re-tap, a retry, a second process) must neither
+    # append a second question nor inflate the delivery metric (#183). An
+    # `opened` from an older raise of the same task does not match this window.
+    already_opened = suggestion.created_at is not None and await has_delivery_event(
         db,
         current_user.id,
         kind=TASK_OVERDUE_SIGNAL_KIND,
         event="opened",
         ref_type="task",
         ref_id=task.id,
+        since=suggestion.created_at,
     )
+    # Already opened for this raise: the question belongs in the thread once, so
+    # return it wherever it sits (the thread may have moved on since) instead of
+    # letting the tail-only seed append a second copy. A cleared conversation
+    # has no such message and falls through to re-seed it once.
+    message = (
+        await find_seeded_coaching_message(db, current_user.id, suggestion.body_text)
+        if already_opened
+        else None
+    )
+    if message is None:
+        message = await seed_coaching_message(
+            db,
+            current_user.id,
+            content=suggestion.body_text,
+            seed_kind=suggestion.type,
+            seed_id=suggestion.id,
+        )
+        if not already_opened:
+            # Opening is the only conversation write in the check-back loop; it
+            # is also the "opened" half of the sent/opened/answered/changed
+            # metric (#183). A re-open after the conversation was cleared
+            # re-seeds the question but stays one `opened` for the raise.
+            await record_delivery_event(
+                db,
+                current_user.id,
+                kind=TASK_OVERDUE_SIGNAL_KIND,
+                event="opened",
+                ref_type="task",
+                ref_id=task.id,
+            )
     await db.commit()
     return InvokeActionResponse(status="executed", message_id=message.id, message=message.content)
 
