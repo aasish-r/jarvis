@@ -1,3 +1,5 @@
+import { useDraggable } from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
 import { resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
@@ -62,6 +64,20 @@ export function ProposedBlock({
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // A suggestion is movable: the user can accept the task at another time by
+  // dragging the ghost block to a slot first. The drag only re-times local
+  // suggestion state; nothing is booked until the user accepts (see Planner's
+  // `moveSuggestedBlock` wiring).
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useDraggable({
+      id: `suggested-${index}`,
+      data: { zone: "suggested", type: "suggested", index, block },
+      disabled: status !== "pending",
+    });
+  const dragTransform = transform
+    ? CSS.Translate.toString(transform)
+    : undefined;
 
   const topPx = timeToPixel(block.starts_at);
   const bottomPx = timeToPixel(block.ends_at);
@@ -159,22 +175,33 @@ export function ProposedBlock({
 
   return (
     <div
-      className="absolute"
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      className={`absolute ${
+        status === "pending"
+          ? isDragging
+            ? "cursor-grabbing"
+            : "cursor-grab"
+          : ""
+      }`}
       style={{
         top: topPx,
         height: heightPx,
         left: 52,
         right: 8,
-        zIndex: 9,
-        opacity: getOpacity(),
-        transform: getTransform(),
-        transition: prefersReducedMotion
-          ? "none"
-          : "opacity 300ms ease, transform 300ms ease",
+        zIndex: isDragging ? 50 : 9,
+        opacity: isDragging ? 0.6 : getOpacity(),
+        transform: isDragging ? dragTransform : getTransform(),
+        transition:
+          isDragging || prefersReducedMotion
+            ? "none"
+            : "opacity 300ms ease, transform 300ms ease",
       }}
       data-block-id={index}
-      aria-label={`Suggested: ${title}, ${timeRange}. Press Enter to accept or Delete to reject.`}
+      aria-label={`Suggested: ${title}, ${timeRange}. Drag to move, press Enter to accept or Delete to reject.`}
       role="gridcell"
+      tabIndex={0}
       onMouseEnter={() => {
         setIsHovered(true);
         onHover?.(index);
@@ -193,7 +220,6 @@ export function ProposedBlock({
           handleReject();
         }
       }}
-      tabIndex={0}
     >
       {/* Visible body — clipped so short blocks never spill into the next one */}
       <div

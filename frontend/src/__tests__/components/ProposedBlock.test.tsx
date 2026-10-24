@@ -79,6 +79,28 @@ describe("ProposedBlock", () => {
     expect(screen.queryByText("AI")).not.toBeInTheDocument();
   });
 
+  it("is a draggable suggestion so the user can accept the task at another time", () => {
+    renderBlock();
+
+    const cell = screen.getByRole("gridcell", { name: /Drag to move/ });
+    expect(cell).toHaveAttribute("aria-roledescription", "draggable");
+    expect(cell.className).toContain("cursor-grab");
+  });
+
+  it("does not start a move drag from an accept/reject control", () => {
+    renderBlock();
+
+    fireEvent.mouseEnter(screen.getByRole("gridcell"));
+    const accept = screen.getByRole("button", { name: "Accept" });
+    const pointerDown = vi.fn();
+    accept.addEventListener("pointerdown", pointerDown);
+    fireEvent.pointerDown(accept);
+
+    // The control's pointerdown stops before the draggable's sensor sees it.
+    expect(pointerDown).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("gridcell").className).toContain("cursor-grab");
+  });
+
   it("puts the accept/reject controls outside the clipped body so short-block clicks land", () => {
     renderBlock();
 

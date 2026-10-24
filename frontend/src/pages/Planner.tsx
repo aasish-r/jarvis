@@ -1,3 +1,4 @@
+import type { DragEndEvent } from "@dnd-kit/core";
 import {
   useCallback,
   useEffect,
@@ -30,10 +31,14 @@ import { useOpenTasks } from "../hooks/useOpenTasks";
 import { todayLocalIso } from "../lib/dates";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
 import { targetFromBlock, type ResolutionTarget } from "../lib/resolution";
-import { buildTaskMap } from "../lib/resolveTaskTitle";
+import { buildTaskMap, resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { isRunning } from "../lib/slotStatus";
 import type { LifeArea } from "../types/api";
-import type { RecurrenceScope, TimeBlockOut } from "../types/planner";
+import type {
+  RecurrenceScope,
+  SuggestedBlock,
+  TimeBlockOut,
+} from "../types/planner";
 
 type LifeAreaFilter = "all" | LifeArea;
 
@@ -55,11 +60,32 @@ function matchesLifeAreaFilter(
 }
 
 /**
- * The drag overlay for a scheduled planner slot. Backlog tasks return `null` so
- * `WorkspaceDnd` falls back to its default task chip; scheduled blocks render a
- * small slot preview because a task chip would be misleading.
+ * The drag overlay for the Planner workspace. Backlog tasks return `null` so
+ * `WorkspaceDnd` falls back to its default task chip; scheduled blocks and
+ * suggested ghost blocks render a small slot preview because a task chip would
+ * be misleading.
  */
-function renderPlannerOverlay(active: Record<string, unknown>): ReactNode {
+function renderPlannerOverlay(
+  active: Record<string, unknown>,
+  taskMap: Record<string, string>,
+): ReactNode {
+  if (active.type === "suggested") {
+    const suggested = active.block as SuggestedBlock | undefined;
+    if (!suggested) return null;
+    return (
+      <div className="rotate-2 shadow-floating">
+        <div className="rounded-md border border-dashed border-accent-gold bg-bg-card px-3 py-2">
+          <span className="text-label text-text-primary">
+            {resolveBlockTitle(suggested, taskMap)}
+          </span>
+          <span className="ml-2 text-tiny text-text-dim">
+            {suggested.starts_at} - {suggested.ends_at}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   const block = active.block as TimeBlockOut | undefined;
   if (!block) return null;
   return (
@@ -129,6 +155,7 @@ export function Planner() {
     rejectBlock,
     approveAll,
     rejectAll,
+    moveSuggestedBlock,
   } = useSuggestedPlan(selectedDate);
 
   const handleDragEnd = usePlannerDragReschedule({
@@ -136,6 +163,34 @@ export function Planner() {
     createSlot,
     updateSlot,
   });
+
+  /**
+   * The workspace drag end routes a dragged suggested block to its local
+   * suggestion state (no write); every other drag keeps its existing meaning
+   * (backlog → new slot, scheduled block → reschedule).
+   */
+  const handleWorkspaceDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const source = event.active.data.current as
+        | Record<string, unknown>
+        | undefined;
+      const target = event.over?.data.current as
+        | Record<string, unknown>
+        | undefined;
+      if (source?.type === "suggested") {
+        if (
+          target?.zone === "grid-slot" &&
+          typeof target.startsAt === "string" &&
+          typeof source.index === "number"
+        ) {
+          moveSuggestedBlock(source.index, target.startsAt);
+        }
+        return;
+      }
+      handleDragEnd(event);
+    },
+    [handleDragEnd, moveSuggestedBlock],
+  );
 
   const {
     handleCompleteBlock,
@@ -326,8 +381,8 @@ export function Planner() {
       {/* Main planner layout. The Workspace owns drag-and-drop; the grid
           renders scheduled blocks with their own edit affordances. */}
       <WorkspaceDnd
-        onDragEnd={handleDragEnd}
-        renderOverlay={renderPlannerOverlay}
+        onDragEnd={handleWorkspaceDragEnd}
+        renderOverlay={(active) => renderPlannerOverlay(active, taskMap)}
       >
         <div
           className={`flex h-full ${showSetupCard ? "opacity-25" : "opacity-100"} transition-opacity duration-300`}

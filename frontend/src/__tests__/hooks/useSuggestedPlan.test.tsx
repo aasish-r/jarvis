@@ -123,6 +123,34 @@ describe("useSuggestedPlan", () => {
     expect(result.current.blockStatuses[1]).toBe("accepted");
   });
 
+  it("re-times a moved suggestion and accepts the moved window", async () => {
+    const { result } = renderPlan();
+    await loadPlan(result);
+
+    act(() => {
+      result.current.moveSuggestedBlock(0, "14:00");
+    });
+
+    expect(result.current.plan?.blocks[0]).toMatchObject({
+      starts_at: "14:00",
+      ends_at: "14:30",
+    });
+    // Moving a suggestion is local state: nothing is booked until accept.
+    expect(mocks.createSlot).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.acceptBlock(0);
+    });
+
+    expect(mocks.createSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        starts_at: "2026-05-28T14:00:00",
+        ends_at: "2026-05-28T14:30:00",
+        task_ids: ["task-1"],
+      }),
+    );
+  });
+
   it("rejects one block without writing a slot", async () => {
     const { result } = renderPlan();
     await loadPlan(result);

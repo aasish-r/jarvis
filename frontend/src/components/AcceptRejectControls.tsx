@@ -31,6 +31,9 @@ export function AcceptRejectControls({
         transition: prefersReducedMotion ? "none" : "opacity 150ms ease",
         pointerEvents: visible ? "auto" : "none",
       }}
+      // The ghost block itself starts a move drag on pointer down; a control
+      // tap must decide (accept/reject), never move the suggestion.
+      onPointerDown={(event) => event.stopPropagation()}
     >
       {/* Accept button */}
       <button
