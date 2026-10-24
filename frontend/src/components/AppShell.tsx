@@ -151,9 +151,9 @@ export function AppShell({ userName, onLogout }: Props) {
 
 /**
  * Desktop shell: the shell keeps the two panes side by side. On the board
- * the Conversation narrows and can collapse to the slim rail ("Expand board" /
- * "Show chat"); the rail carries a client-only unread dot for a new assistant
- * message, cleared on expand.
+ * the Conversation narrows and can collapse to the slim rail (the top bar's
+ * Jarvis toggle, reversed by "Show chat"); the rail carries a client-only
+ * unread dot for a new assistant message, cleared on expand.
  */
 function DesktopShell({
   workspace,
@@ -225,21 +225,8 @@ function DesktopShell({
               ) : null}
             </button>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col">
-              {boardVisible ? (
-                <div className="flex justify-end px-6 pt-4 md:px-8">
-                  <Button
-                    variant="text"
-                    size="sm"
-                    onClick={onToggleConversation}
-                  >
-                    Expand board
-                  </Button>
-                </div>
-              ) : null}
-              <div className="flex min-h-0 flex-1 px-6 py-8 md:px-8 md:py-10">
-                <AssistantConversation />
-              </div>
+            <div className="flex min-h-0 flex-1 flex-col px-6 py-8 md:px-8 md:py-10">
+              <AssistantConversation />
             </div>
           )}
         </aside>

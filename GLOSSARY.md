@@ -178,9 +178,10 @@ _Avoid_: Side Panel, backlog page, task list.
 
 **Canvas focus**:
 The board state where the Conversation collapses to its slim rail so the canvas
-gets the room, with Expand board / Show chat to reverse it and an unread dot on
-the rail. It belongs to the board screen only: the **Put today on the calendar**
-handoff navigates to the Planner Workspace, where the shell's ordinary
-Workspace rules take over. Shell: `frontend/src/components/AppShell.tsx` (#223).
+gets the room, via the top bar's Jarvis toggle and reversed by the rail's Show
+chat, with an unread dot on the rail. It belongs to the board screen only: the
+**Put today on the calendar** handoff navigates to the Planner Workspace, where
+the shell's ordinary Workspace rules take over. Shell:
+`frontend/src/components/AppShell.tsx` (#223).
 _Avoid_: Fullscreen, distraction-free mode, hide chat.
 
