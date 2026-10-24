@@ -86,7 +86,10 @@ class ChatViewModel(
     /**
      * Seed bookkeeping (#190): the check-back currently being opened, the one
      * held while a turn streams (at most one), and the last one opened so a
-     * re-tap is a no-op rather than a second question.
+     * re-tap is a no-op rather than a second question. That guard is only a
+     * same-process shortcut: the server is the authority and is idempotent per
+     * staged check-back, so opening the card again after process death returns
+     * the message already in the thread instead of appending a second copy.
      */
     private var activeSeedId: String? = null
     private var heldSeed: CoachingSeedRequest? = null
@@ -249,7 +252,9 @@ class ChatViewModel(
      * Open one coaching check-back (#190). The bell has already moved the shell
      * to Chat; Chat asks the server for the coach's question on first show.
      *
-     * - Re-tapping the same card is a no-op (the route is idempotent per day).
+     * - Re-tapping the same card in this process is a no-op. The server is the
+     *   authority: the seed route is idempotent per staged check-back, so a
+     *   re-tap after process death returns the existing message too.
      * - While a turn streams, at most one seed is held and the UI says
      *   "Opening when this reply finishes". The turn is never cancelled.
      * - A failure keeps the card in the bell and shows a quiet line here; a 409

@@ -91,6 +91,26 @@ class ChatViewModelSeedTest {
     }
 
     @Test
+    fun openingTheSameCheckBackAfterProcessDeathDoesNotDuplicateTheQuestion() = runTest(dispatcher) {
+        // A fresh process has no in-memory seed key: the persisted thread already
+        // holds the question and the server is the authority. Asking again must
+        // return that message and leave exactly one copy in the transcript.
+        val seed = FakeSeed()
+        val thread = FakeThread(
+            listOf(ChatMessage(id = "m-seed", role = ChatMessage.Role.Assistant, text = seed.payload.message)),
+        )
+        val vm = viewModel(ScriptedSource(emptyList()), seed, thread = thread)
+        advanceUntilIdle()
+        assertEquals(1, vm.state.value.messages.size)
+
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        assertEquals(1, seed.calls)
+        assertEquals(1, vm.state.value.messages.count { it.id == "m-seed" })
+    }
+
+    @Test
     fun aSeedRequestedMidTurnWaitsForTheReplyAndNeverCancelsIt() = runTest(dispatcher) {
         val turn = GateSource()
         val seed = FakeSeed()
@@ -255,10 +275,11 @@ class ChatViewModelSeedTest {
         turn: ConversationTurnSource,
         seed: CoachingSeedSource,
         coaching: CoachingActionSource? = null,
+        thread: ConversationThreadSource? = null,
     ) = ChatViewModel(
         client = turn,
         pendingSource = null,
-        threadSource = null,
+        threadSource = thread,
         seedSource = seed,
         coachingSource = coaching,
         now = { now },
@@ -353,5 +374,14 @@ class ChatViewModelSeedTest {
         ) {
             events.forEach(onEvent)
         }
+    }
+
+    /** The persisted transcript a fresh process loads before it seeds anything. */
+    private class FakeThread(
+        private val messages: List<ChatMessage>,
+    ) : ConversationThreadSource {
+        override suspend fun loadThread(): List<ChatMessage> = messages
+
+        override suspend fun undo(actionId: String) = Unit
     }
 }

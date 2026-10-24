@@ -404,6 +404,20 @@ declare the `coaching` effect. Dismissing is also fed to the framework
 (`record_signal_outcome(..., "ignored")`), so two ignores set
 `suppressed_until = now + 30 days` and the next run stages nothing.
 
+**One `opened` per raise.** The seed route is idempotent per staged check-back,
+not per thread position: the pending `Suggestion` is the raise's identity. It
+asks `coaching.delivery_models.has_delivery_event` whether an `opened` row
+exists at/after that suggestion's `created_at`; if so it appends nothing and
+writes no second event, whatever the last message is (re-opening after a reply
+used to stack the deterministic question again). The question itself is matched
+anywhere in the *active* conversation, so a re-tap returns the message already
+in the transcript. If `POST /api/conversation/clear` removed the thread, the
+question is re-seeded into the fresh conversation — the user must still have one
+place to read it — while the raise stays one `opened` (the metric counts the
+user's open, not the message rows). An `opened` from an older raise of the same
+task is outside the window and does not silence a new raise. The event history
+is read, never rewritten: the table stays append-only.
+
 **No interruption by construction.** Staging writes a `Suggestion`, the signal
 state and one event row: zero `Notification` rows and zero conversation
 messages. Opening (the seed route) is the only conversation write in the loop.

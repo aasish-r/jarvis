@@ -15,7 +15,7 @@ from sqlalchemy import select
 from app.core.auth.service import create_token
 from app.core.time import today as user_today
 from app.domains.coaching.delivery_models import CoachingDeliveryEvent
-from app.domains.conversation.service import get_or_create_active, list_messages
+from app.domains.conversation.service import append_message, get_or_create_active, list_messages
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
@@ -130,6 +130,106 @@ async def test_seed_route_is_idempotent_for_the_same_check_back(client, db, samp
     assert first.json()["message_id"] == second.json()["message_id"]
     conversation = await get_or_create_active(db, sample_user.id)
     assert len(await list_messages(db, conversation.id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_seed_route_does_not_reseed_after_the_thread_moves_on(client, db, sample_user):
+    """The seeded question stays one message and one `opened` once the thread moved.
+
+    Regression: the dedupe used to be "the last message is identical", so after
+    the user replied (or any other turn), opening the same pending check-back
+    again appended the question a second time and wrote a second `opened`
+    delivery event.
+    """
+    _task, suggestion = await _check_back(db, sample_user.id)
+    url = f"/api/conversation/coaching/check-backs/{suggestion.id}/seed"
+
+    first = await client.post(url, headers=_headers(sample_user.id))
+    assert first.status_code == 200
+    conversation = await get_or_create_active(db, sample_user.id)
+    await append_message(db, conversation.id, "user", "I ran twice, actually.")
+    await append_message(db, conversation.id, "assistant", "Nice — noted.")
+    await db.flush()
+
+    second = await client.post(url, headers=_headers(sample_user.id))
+
+    assert second.status_code == 200
+    assert second.json()["message_id"] == first.json()["message_id"]
+    messages = await list_messages(db, conversation.id)
+    assert [message.content for message in messages].count(suggestion.body_text) == 1
+    assert len(messages) == 3
+    opened = await _opened_events(db, sample_user.id)
+    assert len(opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_seed_route_reseeds_a_cleared_conversation_but_counts_one_open(
+    client, db, sample_user
+):
+    """A cleared thread gets the question once; the raise is still one `opened`.
+
+    The conversation is the user's only place to read the question, so losing it
+    must re-seed it. The delivery metric is per raise, so re-opening must not
+    inflate `opened` even though a fresh message had to be appended.
+    """
+    _task, suggestion = await _check_back(db, sample_user.id)
+    url = f"/api/conversation/coaching/check-backs/{suggestion.id}/seed"
+
+    first = await client.post(url, headers=_headers(sample_user.id))
+    assert first.status_code == 200
+    cleared = await client.post("/api/conversation/clear", headers=_headers(sample_user.id))
+    assert cleared.status_code == 200
+
+    second = await client.post(url, headers=_headers(sample_user.id))
+
+    assert second.status_code == 200
+    conversation = await get_or_create_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+    assert [(message.role, message.content) for message in messages] == [
+        ("assistant", suggestion.body_text)
+    ]
+    opened = await _opened_events(db, sample_user.id)
+    assert len(opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_seed_route_counts_a_later_raise_of_the_same_task(client, db, sample_user):
+    """An older raise's `opened` event must not silence a new raise of the task."""
+    task, first_suggestion = await _check_back(db, sample_user.id)
+    first_url = f"/api/conversation/coaching/check-backs/{first_suggestion.id}/seed"
+    assert (await client.post(first_url, headers=_headers(sample_user.id))).status_code == 200
+
+    first_suggestion.status = "dismissed"
+    conversation = await get_or_create_active(db, sample_user.id)
+    await append_message(db, conversation.id, "user", "I ran twice, actually.")
+    await db.flush()
+    second_suggestion = await coaching_suggestions.create_coaching_check_back(
+        db, sample_user.id, task, today=TODAY + timedelta(days=1)
+    )
+    assert second_suggestion is not None
+    await db.refresh(first_suggestion)
+    second_suggestion.created_at = first_suggestion.created_at + timedelta(days=1)
+    await db.flush()
+
+    second_url = f"/api/conversation/coaching/check-backs/{second_suggestion.id}/seed"
+    response = await client.post(second_url, headers=_headers(sample_user.id))
+
+    assert response.status_code == 200
+    assert len(await _opened_events(db, sample_user.id)) == 2
+    # The new raise is a new question in the thread: the old `opened` event did
+    # not suppress it.
+    messages = await list_messages(db, conversation.id)
+    assert [message.content for message in messages].count(first_suggestion.body_text) == 2
+
+
+async def _opened_events(db, user_id: str) -> list[CoachingDeliveryEvent]:
+    result = await db.execute(
+        select(CoachingDeliveryEvent).where(
+            CoachingDeliveryEvent.user_id == user_id,
+            CoachingDeliveryEvent.event == "opened",
+        )
+    )
+    return list(result.scalars().all())
 
 
 @pytest.mark.asyncio

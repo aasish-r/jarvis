@@ -16,7 +16,9 @@ stable identity on both SQLite and Postgres.
 
 from __future__ import annotations
 
-from sqlalchemy import Index, String
+from datetime import datetime
+
+from sqlalchemy import Index, String, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -78,4 +80,52 @@ async def record_delivery_event(
     return row
 
 
-__all__ = ["DELIVERY_EVENTS", "CoachingDeliveryEvent", "record_delivery_event"]
+async def has_delivery_event(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    kind: str,
+    event: str,
+    ref_type: str = "",
+    ref_id: str = "",
+    since: datetime | None = None,
+) -> bool:
+    """True when this signal ref already has this delivery fact.
+
+    The history is the idempotency key for user-initiated writes: the seed
+    route records one ``opened`` per staged check-back and asks this before
+    appending anything. ``since`` scopes the question to one raise, because the
+    row's ``created_at`` is the raise's identity: an ``opened`` from an older
+    raise of the same task must not silence the new one. This helper never
+    writes; the append-only metric stays append-only.
+
+    The ``since`` comparison happens in Python rather than SQL: SQLite's
+    ``CURRENT_TIMESTAMP`` server default stores whole seconds while a bound
+    ``datetime`` is rendered with ``.000000``, so a lexicographic column
+    comparison would treat the same instant as older than itself. The newest
+    matching row is enough to answer "was it opened at/after this raise".
+    """
+    stmt = (
+        select(CoachingDeliveryEvent.created_at)
+        .where(
+            CoachingDeliveryEvent.user_id == user_id,
+            CoachingDeliveryEvent.kind == kind,
+            CoachingDeliveryEvent.event == event,
+            CoachingDeliveryEvent.ref_type == ref_type,
+            CoachingDeliveryEvent.ref_id == ref_id,
+        )
+        .order_by(CoachingDeliveryEvent.created_at.desc())
+        .limit(1)
+    )
+    latest = (await db.execute(stmt)).scalar_one_or_none()
+    if latest is None:
+        return False
+    return since is None or latest >= since
+
+
+__all__ = [
+    "DELIVERY_EVENTS",
+    "CoachingDeliveryEvent",
+    "has_delivery_event",
+    "record_delivery_event",
+]

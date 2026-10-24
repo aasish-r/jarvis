@@ -106,8 +106,9 @@ interface JournalCaptureSource {
 /**
  * The seeded coaching check-back (#190): opening a bell card appends the coach's
  * persisted question to the Conversation. The seed is user-initiated by
- * definition — the bell only pulls — and idempotent per check-back/day, so a
- * re-tap returns the same message instead of a second question.
+ * definition — the bell only pulls — and idempotent per staged check-back, so a
+ * re-tap (including after process death) returns the same message instead of a
+ * second question; the ViewModel's in-memory guard only saves the round-trip.
  */
 interface CoachingSeedSource {
     /**
