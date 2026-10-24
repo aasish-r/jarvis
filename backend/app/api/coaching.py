@@ -76,6 +76,8 @@ class BoardSuggestionOut(BaseModel):
     id: str
     title: str
     reason: str
+    kind: Literal["carried", "quick_win", "stale", "overcommitted"]
+    task_title: str | None = None
     task_id: str | None = None
 
 
@@ -732,6 +734,8 @@ async def observe_board_route(
                 id=suggestion.id,
                 title=suggestion.title,
                 reason=suggestion.reason,
+                kind=suggestion.kind,
+                task_title=suggestion.task_title,
                 task_id=suggestion.task_id,
             )
             for suggestion in read.suggestions

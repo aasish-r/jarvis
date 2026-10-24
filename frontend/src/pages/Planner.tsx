@@ -92,11 +92,6 @@ export function Planner() {
   );
   const generatedFromJournal = useRef(false);
   const generatedFromBoard = useRef(false);
-  // The board handoff places its first proposal once (after a tradeoff answer
-  // if one came first); a ref guards StrictMode/double effects and re-renders.
-  const boardHandoffStarted = useRef(false);
-  const boardHandoffPlaced = useRef(false);
-  const [boardPlacedNotice, setBoardPlacedNotice] = useState(false);
 
   const setSelectedDate = useCallback(
     (next: string) => {
@@ -190,8 +185,9 @@ export function Planner() {
 
   // `?from=board` — the whiteboard handoff. It carries TODAY's task ids in
   // manual order through route state and runs the existing AI plan flow once;
-  // the proposal then lives in the normal Planner UI (accept/reject + grid).
-  // A direct ?from=board load with no state stays unchanged.
+  // the result stays a proposal in the normal Planner UI (ghost blocks,
+  // accept/reject, Approve all) and is never auto-placed. A direct
+  // ?from=board load with no state stays unchanged.
   const handoffTaskIds =
     (location.state as { taskIds?: string[] } | null)?.taskIds ?? null;
 
@@ -205,24 +201,8 @@ export function Planner() {
     )
       return;
     generatedFromBoard.current = true;
-    boardHandoffStarted.current = true;
     generate(undefined, handoffTaskIds);
   }, [dayPlan, generate, handoffTaskIds, searchParams]);
-
-  // "Put today on the calendar" should place the day, not just propose it. Once
-  // the first board-generated proposal arrives (after a tradeoff question if
-  // one came first), place all pending blocks through the normal approve path;
-  // the grid stays fully draggable/editable. Plain and journal loads never set
-  // `boardHandoffStarted`, so they keep the proposal-only behaviour.
-  useEffect(() => {
-    if (!boardHandoffStarted.current || boardHandoffPlaced.current) return;
-    if (generateResult?.error || generateResult?.question) return;
-    if (!generateResult?.proposal || !proposal) return;
-    boardHandoffPlaced.current = true;
-    // The state update rides the async placement so it is not a synchronous
-    // setState in an effect.
-    void Promise.resolve(approveAll()).then(() => setBoardPlacedNotice(true));
-  }, [generateResult, proposal, approveAll]);
 
   // `?slot_id=<id>&action=resolve` — the end-of-slot check-in deep link (#209
   // emits it). It opens the resolution sheet for a block of the selected day
@@ -332,6 +312,13 @@ export function Planner() {
     ? Object.values(blockStatuses).some((s) => s === "pending") ||
       proposal.blocks.length > Object.keys(blockStatuses).length
     : false;
+  // The board handoff stays a proposal: show the quiet context line only while
+  // its suggested blocks are still waiting for the user's decision.
+  const showBoardProposalNote =
+    searchParams.get("from") === "board" &&
+    Boolean(handoffTaskIds?.length) &&
+    Boolean(proposal) &&
+    hasPendingBlocks;
 
   const showSetupCard = settings?.show_planner_setup !== false;
 
@@ -475,12 +462,13 @@ export function Planner() {
               />
             )}
 
-            {boardPlacedNotice ? (
+            {showBoardProposalNote ? (
               <p
-                data-testid="board-handoff-placed"
+                data-testid="board-proposal-note"
                 className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-secondary"
               >
-                Placed on your calendar — drag to adjust.
+                From your board — review the suggested plan. Nothing is placed
+                until you accept.
               </p>
             ) : null}
 
@@ -539,7 +527,7 @@ export function Planner() {
                 // round-trip; a plain/journal answer still passes no ids.
                 generate(
                   answer,
-                  boardHandoffStarted.current
+                  searchParams.get("from") === "board"
                     ? (handoffTaskIds ?? undefined)
                     : undefined,
                 )

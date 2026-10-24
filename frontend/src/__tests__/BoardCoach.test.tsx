@@ -110,9 +110,78 @@ const OBSERVATION: BoardObservation = {
 
 const SUGGESTION: BoardSuggestion = {
   id: "sug-1",
-  title: "Write the release note",
-  reason: "Small and already on the board.",
+  title: "Decide whether it still belongs today",
+  reason: "carried 3 days",
+  kind: "carried",
+  task_title: "Review the migration diff",
+  task_id: "task-9",
 };
+
+const DISCUSS_CASES: Array<{
+  label: string;
+  suggestion: BoardSuggestion;
+  expected: string;
+}> = [
+  {
+    label: "carried",
+    suggestion: {
+      id: "sug-carried",
+      title: "Decide whether it still belongs today",
+      reason: "carried 3 days",
+      kind: "carried",
+      task_title: "Review the migration diff",
+    },
+    expected:
+      "Can we talk about \"Review the migration diff\"? It's been carried 3 days — should it stay on today's board, or go back to the backlog?",
+  },
+  {
+    label: "quick_win",
+    suggestion: {
+      id: "sug-quick",
+      title: "Decide whether to add a quick card",
+      reason: "quick win · 10 min",
+      kind: "quick_win",
+      task_title: "Buy stamps",
+    },
+    expected:
+      'Can we talk about "Buy stamps"? It looks like a quick win. Should I put it on today\'s board?',
+  },
+  {
+    label: "stale",
+    suggestion: {
+      id: "sug-stale",
+      title: "Decide whether to keep it",
+      reason: "parked 21 days · moved 4×",
+      kind: "stale",
+      task_title: "Reorganise the bookshelf",
+    },
+    expected:
+      'Can we talk about "Reorganise the bookshelf"? It\'s been parked 21 days · moved 4× — is it still worth keeping?',
+  },
+  {
+    label: "overcommitted",
+    suggestion: {
+      id: "sug-over",
+      title: "Decide what fits today",
+      reason: "6 cards · about 360 min",
+      kind: "overcommitted",
+      task_title: null,
+    },
+    expected:
+      "Today's board has 6 cards · about 360 min. Can we talk about what actually fits?",
+  },
+  {
+    label: "fallback",
+    suggestion: {
+      id: "sug-fallback",
+      title: "Some instruction line",
+      reason: "a plain reason",
+      kind: "mystery" as BoardSuggestion["kind"],
+      task_title: null,
+    },
+    expected: 'Can we talk about "Some instruction line"? a plain reason',
+  },
+];
 
 const LEARNING: BoardLearningCard = {
   learning_id: "learn-1",
@@ -261,7 +330,7 @@ describe("board coach observe", () => {
     await screen.findByTestId("coach-suggestion");
     await press(
       screen.getByRole("button", {
-        name: "Accept Write the release note",
+        name: "Accept Decide whether it still belongs today",
       }),
     );
 
@@ -269,7 +338,7 @@ describe("board coach observe", () => {
       expect(actions.invokeAction).toHaveBeenCalledWith(
         "tasks.whiteboard",
         "capture",
-        { title: "Write the release note" },
+        { title: "Decide whether it still belongs today" },
       ),
     );
     // Accepting is a normal tasks.create; the coach writes nothing itself.
@@ -287,17 +356,39 @@ describe("board coach observe", () => {
     await screen.findByTestId("coach-suggestion");
     await press(
       screen.getByRole("button", {
-        name: "Discuss Write the release note",
+        name: "Discuss Decide whether it still belongs today",
       }),
     );
 
     expect(onSend).toHaveBeenCalledWith(
-      "Let's talk about 'Write the release note' — Small and already on the board.",
+      "Can we talk about \"Review the migration diff\"? It's been carried 3 days — should it stay on today's board, or go back to the backlog?",
     );
     // Discuss never creates the card or triggers a board write.
     expect(actions.invokeAction).not.toHaveBeenCalled();
     expect(screen.getByTestId("coach-suggestion")).toBeInTheDocument();
   });
+
+  it.each(DISCUSS_CASES)(
+    "composes the $label Discuss message from the real task, not the instruction title",
+    async ({ suggestion, expected }) => {
+      coachApi.observeBoardCoach.mockResolvedValue(
+        observeResponse({ suggestions: [suggestion] }),
+      );
+      const { actions, onSend } = renderBoard();
+
+      await screen.findByTestId("coach-suggestion");
+      await press(
+        screen.getByRole("button", {
+          name: `Discuss ${suggestion.title}`,
+        }),
+      );
+
+      expect(onSend).toHaveBeenCalledWith(expected);
+      // Still a normal user turn: no coach write, suggestion stays.
+      expect(actions.invokeAction).not.toHaveBeenCalled();
+      expect(screen.getByTestId("coach-suggestion")).toBeInTheDocument();
+    },
+  );
 
   it("renders the learning card supplied by the server", async () => {
     coachApi.observeBoardCoach.mockResolvedValue(
