@@ -8,7 +8,7 @@ import {
 } from "../viewComponents/ViewActionsContext";
 import { ViewComponentHost } from "../viewComponents/ViewComponentHost";
 import { PlannerHandoffProvider } from "../components/PlannerHandoff";
-import { generateAiPlan } from "../api/planner";
+import { suggestPlan } from "../api/planner";
 import type { BoardCard, BoardZone, WhiteboardRead } from "../types/whiteboard";
 import "../viewComponents";
 
@@ -150,32 +150,50 @@ describe("PlannerHandoff", () => {
   });
 });
 
-describe("generateAiPlan task ids", () => {
+describe("suggestPlan task ids", () => {
+  const suggested = {
+    date: "2026-10-24",
+    blocks: [
+      {
+        starts_at: "09:00",
+        ends_at: "09:30",
+        block_type: "task",
+        life_area: "work",
+        task_ids: ["task-1"],
+      },
+    ],
+    skipped_tasks: [],
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
-    client.post.mockResolvedValue({ data: { error: false, attempts: 1 } });
+    client.post.mockResolvedValue({ data: suggested });
   });
 
-  it("leaves the request unchanged when no task ids are supplied", async () => {
-    await generateAiPlan("2026-10-24");
+  it("calls the deterministic suggestion endpoint once with the day", async () => {
+    await suggestPlan("2026-10-24");
 
-    expect(client.post).toHaveBeenCalledWith("/planner/ai-plan", {
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(client.post).toHaveBeenCalledWith("/planner/suggest", {
       date: "2026-10-24",
-      planning_answer: undefined,
       task_ids: undefined,
     });
+    expect(client.post).not.toHaveBeenCalledWith(
+      "/planner/ai-plan",
+      expect.anything(),
+    );
   });
 
-  it("passes the board's ordered task ids through", async () => {
-    await generateAiPlan("2026-10-24", "Protect the writing", [
-      "task-2",
-      "task-1",
-    ]);
+  it("passes the board's ordered TODAY ids through", async () => {
+    await suggestPlan("2026-10-24", ["task-2", "task-1"]);
 
-    expect(client.post).toHaveBeenCalledWith("/planner/ai-plan", {
+    expect(client.post).toHaveBeenCalledWith("/planner/suggest", {
       date: "2026-10-24",
-      planning_answer: "Protect the writing",
       task_ids: ["task-2", "task-1"],
     });
+    expect(client.post).not.toHaveBeenCalledWith(
+      "/planner/ai-plan",
+      expect.anything(),
+    );
   });
 });

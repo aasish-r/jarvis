@@ -19,7 +19,7 @@ This module owns three things:
 
 ``coaching`` is a leaf: it may read and write planner/tasks through their
 services, and nothing imports it back (design record §12 I1). That is also why
-the day line is a coaching read rather than a field on ``planner.dayPlan``.
+the day line is a coaching read rather than a field on the planner's day read.
 
 #207 makes a move real: ``moved`` carries a destination and reschedules through
 the owning domain, and a disposition is scoped to the user-local day it belongs

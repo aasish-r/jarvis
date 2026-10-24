@@ -5,12 +5,9 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { todayLocalIso } from "../../lib/dates";
-import { proposalStore } from "../../stores/proposalStore";
-import type {
-  AiPlanResponse,
-  DayPlan,
-  TimeBlockOut,
-} from "../../types/planner";
+import type { DayPlan, SuggestedPlan, TimeBlockOut } from "../../types/planner";
+
+import type { SuggestedBlockStatuses } from "../../hooks/useSuggestedPlan";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -30,12 +27,13 @@ const mocks = vi.hoisted(() => ({
   deleteSlot: vi.fn(),
   startFocus: vi.fn(),
   finishFocus: vi.fn(),
-  generate: vi.fn(),
+  suggest: vi.fn(),
   acceptBlock: vi.fn(),
   rejectBlock: vi.fn(),
   approveAll: vi.fn(),
   rejectAll: vi.fn(),
   updateSettings: vi.fn(),
+  openTasks: [] as Array<{ id: string; title: string }>,
   dayPlanDate: "",
   dayPlan: null as unknown as {
     dayPlan: DayPlan | null;
@@ -43,13 +41,12 @@ const mocks = vi.hoisted(() => ({
     error: Error | null;
     refetch: ReturnType<typeof vi.fn>;
   },
-  aiPlan: null as unknown as {
-    proposal: AiPlanResponse["proposal"];
-    blockStatuses: Record<string, string>;
-    generate: ReturnType<typeof vi.fn>;
-    isGenerating: boolean;
-    generateError: Error | null;
-    generateResult: AiPlanResponse | null;
+  suggested: null as unknown as {
+    suggest: ReturnType<typeof vi.fn>;
+    isSuggesting: boolean;
+    suggestError: Error | null;
+    plan: SuggestedPlan | null;
+    blockStatuses: SuggestedBlockStatuses;
     acceptBlock: ReturnType<typeof vi.fn>;
     rejectBlock: ReturnType<typeof vi.fn>;
     approveAll: ReturnType<typeof vi.fn>;
@@ -59,6 +56,10 @@ const mocks = vi.hoisted(() => ({
 
 const dnd = vi.hoisted(() => ({
   onDragEnd: null as ((event: unknown) => void) | null,
+}));
+
+const grid = vi.hoisted(() => ({
+  taskMap: null as Record<string, string> | null,
 }));
 
 vi.mock("../../components/WorkspaceDnd", () => ({
@@ -89,11 +90,14 @@ vi.mock("../../components/TaskRail", () => ({
 vi.mock("../../components/TimeGrid", () => ({
   TimeGrid: ({
     scheduledBlocks,
-    proposedBlocks,
-    visibleProposedBlockIndices,
+    suggestedBlocks,
+    visibleSuggestedBlockIndices,
     finishedBlockId,
     onFinishedEditorClosed,
     onFinishedSlotUpdate,
+    onAcceptBlock,
+    onRejectBlock,
+    taskMap,
   }: {
     scheduledBlocks: Array<{
       id: string;
@@ -101,38 +105,54 @@ vi.mock("../../components/TimeGrid", () => ({
       status: string;
       block_type: string;
     }>;
-    proposedBlocks?: Array<unknown>;
-    visibleProposedBlockIndices?: number[];
+    suggestedBlocks?: Array<unknown>;
+    visibleSuggestedBlockIndices?: number[];
     finishedBlockId?: string | null;
     onFinishedEditorClosed?: () => void;
     onFinishedSlotUpdate?: (id: string) => Promise<void>;
-  }) => (
-    <div
-      data-testid="time-grid"
-      data-scheduled={scheduledBlocks.length}
-      data-proposed={proposedBlocks?.length ?? 0}
-      data-visible-proposed={
-        visibleProposedBlockIndices?.length ?? proposedBlocks?.length ?? 0
-      }
-    >
-      {scheduledBlocks.map((block) => (
-        <span key={block.id}>{block.title}</span>
-      ))}
-      {finishedBlockId && (
-        <div role="dialog" aria-label="Edit slot">
-          <button
-            type="button"
-            onClick={() => onFinishedSlotUpdate?.(finishedBlockId)}
-          >
-            Save changes
-          </button>
-          <button type="button" onClick={onFinishedEditorClosed}>
-            Close slot editor
-          </button>
-        </div>
-      )}
-    </div>
-  ),
+    onAcceptBlock?: (index: number) => void;
+    onRejectBlock?: (index: number) => void;
+    taskMap?: Record<string, string>;
+  }) => {
+    grid.taskMap = taskMap ?? null;
+    return (
+      <div
+        data-testid="time-grid"
+        data-scheduled={scheduledBlocks.length}
+        data-suggested={suggestedBlocks?.length ?? 0}
+        data-visible-suggested={
+          visibleSuggestedBlockIndices?.length ?? suggestedBlocks?.length ?? 0
+        }
+      >
+        {scheduledBlocks.map((block) => (
+          <span key={block.id}>{block.title}</span>
+        ))}
+        {(suggestedBlocks ?? []).map((_block, index) => (
+          <span key={`suggested-action-${index}`}>
+            <button type="button" onClick={() => onAcceptBlock?.(index)}>
+              grid accept {index}
+            </button>
+            <button type="button" onClick={() => onRejectBlock?.(index)}>
+              grid reject {index}
+            </button>
+          </span>
+        ))}
+        {finishedBlockId && (
+          <div role="dialog" aria-label="Edit slot">
+            <button
+              type="button"
+              onClick={() => onFinishedSlotUpdate?.(finishedBlockId)}
+            >
+              Save changes
+            </button>
+            <button type="button" onClick={onFinishedEditorClosed}>
+              Close slot editor
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  },
 }));
 
 vi.mock("../../components/SessionFeedbackForm", () => ({
@@ -179,8 +199,8 @@ vi.mock("../../hooks/useFocusSession", () => ({
   }),
 }));
 
-vi.mock("../../hooks/useAiPlan", () => ({
-  useAiPlan: () => mocks.aiPlan,
+vi.mock("../../hooks/useSuggestedPlan", () => ({
+  useSuggestedPlan: () => mocks.suggested,
 }));
 
 vi.mock("../../hooks/useSettings", () => ({
@@ -190,8 +210,12 @@ vi.mock("../../hooks/useSettings", () => ({
   }),
 }));
 
-vi.mock("../../hooks/useAuth", () => ({
-  useAuth: () => ({ user: { id: "user-1" } }),
+vi.mock("../../hooks/useOpenTasks", () => ({
+  useOpenTasks: () => ({
+    tasks: mocks.openTasks,
+    loading: false,
+    error: null,
+  }),
 }));
 
 function SearchProbe() {
@@ -225,21 +249,43 @@ function renderPlanner(route: PlannerEntry = "/planner") {
   };
 }
 
+const suggestedPlan: SuggestedPlan = {
+  date: "2026-05-28",
+  blocks: [
+    {
+      starts_at: "09:00",
+      ends_at: "09:30",
+      block_type: "task",
+      life_area: "work",
+      task_ids: ["task-work"],
+    },
+    {
+      starts_at: "11:30",
+      ends_at: "12:00",
+      block_type: "task",
+      life_area: "personal",
+      task_ids: ["task-personal"],
+    },
+  ],
+  skipped_tasks: [],
+};
+
 beforeEach(() => {
   mocks.createSlot.mockReset();
   mocks.updateSlot.mockReset();
   mocks.deleteSlot.mockReset();
   mocks.startFocus.mockReset();
   mocks.finishFocus.mockReset();
-  mocks.generate.mockReset();
+  mocks.suggest.mockReset();
   mocks.acceptBlock.mockReset();
   mocks.rejectBlock.mockReset();
   mocks.approveAll.mockReset();
   mocks.rejectAll.mockReset();
   mocks.updateSettings.mockReset();
+  mocks.openTasks = [];
+  grid.taskMap = null;
   mocks.dayPlanDate = "";
   dnd.onDragEnd = null;
-  proposalStore.clear();
 
   mocks.dayPlan = {
     dayPlan: {
@@ -314,44 +360,31 @@ beforeEach(() => {
     refetch: vi.fn(),
   };
 
-  mocks.aiPlan = {
-    proposal: {
-      blocks: [
-        {
-          starts_at: "09:00",
-          ends_at: "09:30",
-          block_type: "task",
-          effort_category: "deep_work",
-          life_area: "work",
-          task_ids: ["task-work"],
-          reasoning: "Keep the work block together.",
-          is_existing_move: false,
-        },
-        {
-          starts_at: "11:30",
-          ends_at: "12:00",
-          block_type: "task",
-          effort_category: "errand",
-          life_area: "personal",
-          task_ids: ["task-personal"],
-          reasoning: "Handle the personal item while the block is free.",
-          is_existing_move: false,
-        },
-      ],
-      skipped_tasks: [],
-      plan_summary: "Two clean blocks.",
-    },
+  mocks.suggested = {
+    suggest: mocks.suggest,
+    isSuggesting: false,
+    suggestError: null,
+    plan: null,
     blockStatuses: {},
-    generate: mocks.generate,
-    isGenerating: false,
-    generateError: null,
-    generateResult: null,
     acceptBlock: mocks.acceptBlock,
     rejectBlock: mocks.rejectBlock,
     approveAll: mocks.approveAll,
     rejectAll: mocks.rejectAll,
   };
 });
+
+function handoffRoute() {
+  return {
+    pathname: "/planner",
+    search: "?from=board",
+    state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
+  } as const;
+}
+
+function showSuggestedPlan() {
+  mocks.suggested.plan = suggestedPlan;
+  mocks.suggested.blockStatuses = { 0: "pending", 1: "pending" };
+}
 
 describe("Planner", () => {
   it("finishes focus, opens its details, then opens the optional check-in after saving", async () => {
@@ -460,7 +493,8 @@ describe("Planner", () => {
     expect(mocks.dayPlanDate).toBe("2026-05-28");
   });
 
-  it("filters scheduled blocks, proposed blocks, and the task rail by life area", () => {
+  it("filters scheduled blocks, suggested blocks, and the task rail by life area", () => {
+    showSuggestedPlan();
     renderPlanner();
 
     expect(screen.getByTestId("time-grid")).toHaveAttribute(
@@ -468,15 +502,13 @@ describe("Planner", () => {
       "2",
     );
     expect(screen.getByTestId("time-grid")).toHaveAttribute(
-      "data-visible-proposed",
+      "data-visible-suggested",
       "2",
     );
     expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
     expect(screen.getByTestId("task-rail")).toHaveTextContent(
       "rail:Personal task",
     );
-    expect(screen.getByText("Work task")).toBeInTheDocument();
-    expect(screen.getByText("Personal task")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Work" }));
 
@@ -485,25 +517,17 @@ describe("Planner", () => {
       "1",
     );
     expect(screen.getByTestId("time-grid")).toHaveAttribute(
-      "data-visible-proposed",
+      "data-visible-suggested",
       "1",
     );
     expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
     expect(screen.getByTestId("task-rail")).not.toHaveTextContent(
       "rail:Personal task",
     );
-    expect(screen.getByText("Work task")).toBeInTheDocument();
-    expect(screen.queryByText("Personal task")).not.toBeInTheDocument();
-  });
-
-  it("composes the registered planner.dayPlan Pane in the Workspace", () => {
-    renderPlanner();
-
-    expect(screen.getByTestId("workspace-dnd")).toBeInTheDocument();
-    expect(screen.getByTestId("day-plan-view")).toHaveTextContent(
-      "Two clean blocks.",
+    expect(screen.getByTestId("time-grid")).toHaveTextContent("Work focus");
+    expect(screen.getByTestId("time-grid")).not.toHaveTextContent(
+      "Personal errand",
     );
-    expect(screen.getByTestId("day-plan-view")).toHaveTextContent("Work task");
   });
 
   it("has no batch day-close card anywhere on the Planner", () => {
@@ -598,168 +622,154 @@ describe("Planner", () => {
     );
   });
 
-  it("auto-generates once from the board handoff with its ordered task ids", async () => {
-    renderPlanner({
-      pathname: "/planner",
-      search: "?from=board",
-      state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
-    });
+  it("asks for one suggestion from the board handoff with its ordered task ids", async () => {
+    renderPlanner(handoffRoute());
 
     await waitFor(() =>
-      expect(mocks.generate).toHaveBeenCalledWith(undefined, [
+      expect(mocks.suggest).toHaveBeenCalledWith([
         "task-personal",
         "task-work",
       ]),
     );
-    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
   });
 
-  it("does not auto-generate for ?from=board without route state", async () => {
+  it("says so instead of a silent no-op when the board handoff has no TODAY ids", async () => {
     renderPlanner("/planner?from=board");
 
     await waitFor(() => expect(mocks.dayPlanDate).toBe(todayLocalIso()));
-    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.suggest).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("board-empty-note")).toHaveTextContent(
+      "Nothing on today's board to place.",
+    );
+    expect(screen.queryByTestId("board-proposal-note")).toBeNull();
+    expect(screen.queryByTestId("bulk-approve-bar")).toBeNull();
   });
 
   it("leaves a plain /planner load unchanged", async () => {
     renderPlanner();
 
     await waitFor(() => expect(mocks.dayPlanDate).toBe(todayLocalIso()));
-    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.suggest).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("board-proposal-note")).toBeNull();
+    expect(screen.queryByTestId("board-empty-note")).toBeNull();
   });
 
-  it("keeps the board handoff as a pending proposal and creates no slots", async () => {
-    const view = renderPlanner({
-      pathname: "/planner",
-      search: "?from=board",
-      state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
-    });
-    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
-    expect(mocks.generate).toHaveBeenCalledWith(undefined, [
-      "task-personal",
-      "task-work",
-    ]);
+  it("keeps the board handoff as pending ghost blocks and places nothing", async () => {
+    const view = renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
 
-    // The proposal arrives from the (mocked) generate mutation.
-    mocks.aiPlan.generateResult = {
-      error: false,
-      proposal: mocks.aiPlan.proposal!,
-      attempts: 1,
-    };
+    // The suggestion arrives from the (mocked) hook.
+    showSuggestedPlan();
     view.refresh();
 
     expect(await screen.findByTestId("board-proposal-note")).toHaveTextContent(
       "From your board — review the suggested plan. Nothing is placed until you accept.",
     );
-    // Ghosted suggestions are on the grid, and nothing was committed.
-    expect(screen.getByTestId("time-grid").getAttribute("data-proposed")).toBe(
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-suggested",
       "2",
     );
     expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(mocks.acceptBlock).not.toHaveBeenCalled();
     expect(mocks.createSlot).not.toHaveBeenCalled();
 
-    // A re-render neither re-generates nor places anything.
+    // A re-render neither re-suggests nor places anything.
     view.refresh();
-    expect(mocks.generate).toHaveBeenCalledTimes(1);
-    expect(mocks.approveAll).not.toHaveBeenCalled();
+    expect(mocks.suggest).toHaveBeenCalledTimes(1);
     expect(mocks.createSlot).not.toHaveBeenCalled();
   });
 
-  it("keeps a plain Planner load proposal-only", async () => {
-    mocks.aiPlan.generateResult = {
-      error: false,
-      proposal: mocks.aiPlan.proposal!,
-      attempts: 1,
-    };
-    renderPlanner();
+  it("resolves ghost-block titles from the board's task ids", async () => {
+    // The board's TODAY tasks are not in the day plan's owed rail, so the
+    // suggestion's task ids only resolve through the shared open-task read.
+    mocks.openTasks = [
+      { id: "task-personal", title: "Call the dentist" },
+      { id: "task-work", title: "Finish the Q3 budget review" },
+    ];
+    showSuggestedPlan();
+    renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
 
-    await waitFor(() => expect(mocks.dayPlanDate).toBe(todayLocalIso()));
-    expect(mocks.approveAll).not.toHaveBeenCalled();
-    expect(mocks.createSlot).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("board-proposal-note")).not.toBeInTheDocument();
-  });
-
-  it("keeps the journal handoff proposal-only", async () => {
-    mocks.aiPlan.generateResult = {
-      error: false,
-      proposal: mocks.aiPlan.proposal!,
-      attempts: 1,
-    };
-    renderPlanner("/planner?from=journal");
-
-    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
-    expect(mocks.approveAll).not.toHaveBeenCalled();
-    expect(mocks.createSlot).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("board-proposal-note")).not.toBeInTheDocument();
-  });
-
-  it("waits through the tradeoff question and still only proposes", async () => {
-    const view = renderPlanner({
-      pathname: "/planner",
-      search: "?from=board",
-      state: { taskIds: ["task-personal", "task-work"], date: "2026-05-28" },
+    expect(grid.taskMap).toMatchObject({
+      "task-personal": "Call the dentist",
+      "task-work": "Finish the Q3 budget review",
     });
-    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+  });
 
-    // The planner asks a tradeoff question instead of proposing.
-    mocks.aiPlan.generateResult = {
-      error: false,
-      question: {
-        id: "q1",
-        prompt: "Which matters more?",
-        choices: [{ id: "protect-writing", label: "Protect the writing" }],
-      },
-      attempts: 1,
-    };
-    mocks.aiPlan.proposal = undefined;
-    view.refresh();
-    expect(mocks.approveAll).not.toHaveBeenCalled();
+  it("wires grid accept/reject and bulk approve/reject to the suggestion", async () => {
+    showSuggestedPlan();
+    renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
 
-    // Answering re-runs the planner with the board's ordered ids.
     fireEvent.click(
-      await screen.findByRole("button", { name: "Protect the writing" }),
+      await screen.findByRole("button", { name: "grid accept 0" }),
     );
-    expect(mocks.generate).toHaveBeenLastCalledWith("protect-writing", [
+    expect(mocks.acceptBlock).toHaveBeenCalledWith(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "grid reject 1" }));
+    expect(mocks.rejectBlock).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve All" }));
+    expect(mocks.approveAll).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reject All" }));
+    expect(mocks.rejectAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a quiet line for tasks that did not fit today", async () => {
+    mocks.suggested.plan = {
+      ...suggestedPlan,
+      skipped_tasks: [
+        { task_id: "task-personal", reasoning: "No room left today." },
+      ],
+    };
+    mocks.suggested.blockStatuses = { 0: "pending", 1: "pending" };
+    renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByTestId("suggest-skipped-note")).toHaveTextContent(
+      "1 task didn't fit today — still in the rail.",
+    );
+  });
+
+  it("shows a retryable error line when the suggestion fails", async () => {
+    mocks.suggested.suggestError = new Error("offline");
+    renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByTestId("suggest-error")).toHaveTextContent(
+      "Couldn't build a suggestion from your board. Nothing was placed.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.suggest).toHaveBeenCalledTimes(2);
+    expect(mocks.suggest).toHaveBeenLastCalledWith([
       "task-personal",
       "task-work",
     ]);
-
-    mocks.aiPlan.generateResult = {
-      error: false,
-      proposal: mocks.aiPlan.proposal ?? {
-        blocks: [
-          {
-            starts_at: "09:00",
-            ends_at: "09:30",
-            block_type: "task",
-            effort_category: "deep_work",
-            life_area: "work",
-            task_ids: ["task-work"],
-            reasoning: "Keep the work block together.",
-            is_existing_move: false,
-          },
-        ],
-        skipped_tasks: [],
-        plan_summary: "One clean block.",
-      },
-      attempts: 2,
-    };
-    mocks.aiPlan.proposal = mocks.aiPlan.generateResult.proposal;
-    view.refresh();
-
-    expect(
-      await screen.findByTestId("board-proposal-note"),
-    ).toBeInTheDocument();
-    expect(mocks.approveAll).not.toHaveBeenCalled();
-    expect(mocks.createSlot).not.toHaveBeenCalled();
+    expect(screen.getByTestId("time-grid")).toHaveAttribute(
+      "data-suggested",
+      "0",
+    );
   });
 
-  it("generates once and never places under StrictMode double effects", async () => {
-    mocks.aiPlan.generateResult = {
-      error: false,
-      proposal: mocks.aiPlan.proposal!,
-      attempts: 1,
-    };
+  it("removes every Plan-my-day and AI affordance", async () => {
+    showSuggestedPlan();
+    renderPlanner(handoffRoute());
+    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByRole("button", { name: /plan my day/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /replan/i })).toBeNull();
+    expect(screen.queryByText(/proposed by jarvis/i)).toBeNull();
+    expect(screen.queryByText(/planning your day/i)).toBeNull();
+    expect(screen.queryByText(/day strategy/i)).toBeNull();
+    expect(screen.queryByText(/schedule reasoning/i)).toBeNull();
+    expect(screen.queryByText(/jarvis needs your call/i)).toBeNull();
+    expect(screen.queryByTestId("day-plan-view")).toBeNull();
+  });
+
+  it("suggests once and never places under StrictMode double effects", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -776,11 +786,10 @@ describe("Planner", () => {
       </StrictMode>,
     );
 
-    expect(
-      await screen.findByTestId("board-proposal-note"),
-    ).toBeInTheDocument();
-    expect(mocks.generate).toHaveBeenCalledTimes(1);
-    expect(mocks.approveAll).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mocks.suggest).toHaveBeenCalledWith(["task-work"]),
+    );
+    expect(mocks.suggest).toHaveBeenCalledTimes(1);
     expect(mocks.createSlot).not.toHaveBeenCalled();
   });
 });

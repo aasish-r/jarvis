@@ -1,10 +1,11 @@
-"""Seam 2: the planning Capability.
+"""The planner write Capabilities (Seam 2).
 
-`planner.plan_day` wraps the existing AI day-planner service (which runs its own
-model reasoning) and surfaces the validated proposal as a `planner.dayPlan` View
-Component. These tests script the planner's model so no real LLM is called, then
-assert the surfaced view and that a proposed block commits through the normal
-slot-creation path.
+These are the slot writes (`planner.create_slot` / `update_slot` /
+`delete_slot`), their hidden restore capabilities, and the session resolution
+pair (`planner.complete_slot`, `planner.resolve_session`). The plan-the-day
+Capability is gone: the board→Planner handoff is the planner domain's
+deterministic `POST /api/planner/suggest` read (pinned in
+`tests/domains/test_planner_suggest.py`).
 """
 
 from datetime import date as date_type
@@ -22,156 +23,14 @@ from app.ai.capabilities.planner import (
     CompleteSlotInput,
     CreateSlotInput,
     DeleteSlotInput,
-    PlanDayInput,
     ResolveSessionInput,
     UpdateSlotInput,
 )
-from app.config import settings
-from app.domains.planner.schemas import SlotCreateRequest
 from app.domains.planner.service import (
-    create_slot,
     get_session_feedback,
     get_slot,
     list_slots_for_day,
 )
-
-
-class ScriptedPlannerLLM:
-    """A planner model that always returns the scripted proposal."""
-
-    model = "scripted-planner"
-
-    def __init__(self, proposal: dict):
-        self.proposal = proposal
-        self.calls = 0
-
-    async def complete(self, prompt, response_model=None, system_prompt=None, temperature=None):
-        self.calls += 1
-        return response_model.model_validate(self.proposal)
-
-
-def _proposal(*, starts_at: str = "09:00", ends_at: str = "10:00") -> dict:
-    return {
-        "blocks": [
-            {
-                "starts_at": starts_at,
-                "ends_at": ends_at,
-                "block_type": "focus",
-                "effort_category": "deep_work",
-                "life_area": "work",
-                "task_ids": [],
-                "reasoning": "Deep work goes in the morning.",
-                "is_existing_move": False,
-            }
-        ],
-        "skipped_tasks": [],
-        "plan_summary": "Protect the morning for deep work.",
-    }
-
-
-def _context_with_llm(db, sample_user, llm) -> CapabilityContext:
-    """A context whose model seam returns ``llm`` for any alias (ADR-0010)."""
-    return CapabilityContext(
-        db=db,
-        user_id=sample_user.id,
-        today=date_type.today(),
-        llm_factory=lambda _alias: llm,
-    )
-
-
-def test_plan_day_capability_declares_its_scope_and_schema():
-    capability = build_default_registry().get("planner.plan_day")
-
-    assert capability is not None
-    assert capability.permission_scope is PermissionScope.read
-    assert capability.output_schema is not None
-
-
-@pytest.mark.asyncio
-async def test_plan_day_capability_surfaces_a_plan_view(db, sample_user):
-    llm = ScriptedPlannerLLM(_proposal())
-
-    capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(_context_with_llm(db, sample_user, llm), PlanDayInput())
-
-    assert result.output["error"] is False
-    assert result.output["block_count"] == 1
-    assert result.output["plan_summary"] == "Protect the morning for deep work."
-    assert llm.calls == 1
-
-    assert len(result.views) == 1
-    view = result.views[0]
-    assert view.component_id == "planner.dayPlan"
-    assert view.params["proposal"]["blocks"][0]["starts_at"] == "09:00"
-    assert view.params["date"] == result.output["date"]
-
-
-@pytest.mark.asyncio
-async def test_plan_day_asks_the_context_for_the_planning_model(db, sample_user):
-    llm = ScriptedPlannerLLM(_proposal())
-    aliases: list[str | None] = []
-
-    def factory(alias):
-        aliases.append(alias)
-        return llm
-
-    context = CapabilityContext(
-        db=db, user_id=sample_user.id, today=date_type.today(), llm_factory=factory
-    )
-    capability = build_default_registry().get("planner.plan_day")
-    await capability.run(context, PlanDayInput())
-
-    assert aliases == [settings.planning_model]
-    assert llm.calls == 1
-
-
-@pytest.mark.asyncio
-async def test_plan_day_defaults_to_the_users_today(db, sample_user):
-    capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(
-        _context_with_llm(db, sample_user, ScriptedPlannerLLM(_proposal())), PlanDayInput()
-    )
-
-    assert date_type.fromisoformat(result.output["date"]) is not None
-
-
-@pytest.mark.asyncio
-async def test_plan_day_reports_validation_failure_without_a_view(db, sample_user):
-    # 23:00 is outside the default 08:00-22:00 window, so every attempt violates.
-    llm = ScriptedPlannerLLM(_proposal(starts_at="23:00", ends_at="23:30"))
-
-    capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(_context_with_llm(db, sample_user, llm), PlanDayInput())
-
-    assert result.output["error"] is True
-    assert result.output["violations"]
-    assert result.views == []
-
-
-@pytest.mark.asyncio
-async def test_proposed_block_commits_through_the_slot_creation_path(db, sample_user):
-    llm = ScriptedPlannerLLM(_proposal())
-
-    capability = build_default_registry().get("planner.plan_day")
-    result = await capability.run(_context_with_llm(db, sample_user, llm), PlanDayInput())
-    params = result.views[0].params
-    block = params["proposal"]["blocks"][0]
-    day = date_type.fromisoformat(params["date"])
-
-    request = SlotCreateRequest(
-        block_type=block["block_type"],
-        source="ai",
-        starts_at=f"{params['date']}T{block['starts_at']}:00",
-        ends_at=f"{params['date']}T{block['ends_at']}:00",
-        life_area=block["life_area"],
-        effort_category=block["effort_category"],
-        task_ids=block["task_ids"],
-    )
-    created = await create_slot(db, sample_user.id, request.model_dump())
-
-    slots = await list_slots_for_day(db, sample_user.id, day)
-    assert any(slot.id == created.id for slot in slots)
-
 
 # --- Slot + day-plan-decision Capabilities ---------------------------------
 

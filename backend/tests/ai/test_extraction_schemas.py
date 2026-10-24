@@ -4,7 +4,6 @@ from app.ai.schemas import (
     ExtractedTask,
     IngredientExtraction,
     ParsedTask,
-    ProposedBlock,
 )
 
 
@@ -70,14 +69,3 @@ def test_parsed_task_defaults_life_area_to_personal():
     task = ParsedTask(title="Call amma")
     assert "life_area" in ParsedTask.model_fields
     assert task.life_area == "personal"
-
-
-def test_proposed_block_defaults_life_area_to_personal():
-    block = ProposedBlock(
-        starts_at="09:00",
-        ends_at="10:00",
-        block_type="task",
-        reasoning="test",
-    )
-    assert "life_area" in ProposedBlock.model_fields
-    assert block.life_area == "personal"

@@ -67,7 +67,7 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 ## Frontend
 
 - `pages/Tasks.tsx`, `api/tasks.ts`, `types/tasks.ts`, `hooks/useBoardTasks.ts`, `useWeekTasks.ts`, `useBacklog.ts`, `useOpenTasks.ts`, `useScheduleTask.ts`, `usePlanWeek.ts`, `useInsights.ts`.
-- Registered View Components: `tasks.list`, `tasks.board`, `tasks.backlog`, `tasks.today`, `tasks.whiteboard`; their actions map to `tasks.*` Capabilities. `tasks.whiteboard` is the idle home Pane and is registered with `fill: true` (it owns the full Pane height); its action allowlist is `complete`, `capture`, `board_update` and `plan_day`, and the three write actions are ambient (only the planner handoff is a normal turn).
+- Registered View Components: `tasks.list`, `tasks.board`, `tasks.backlog`, `tasks.today`, `tasks.whiteboard`; their actions map to `tasks.*` Capabilities. `tasks.whiteboard` is the idle home Pane and is registered with `fill: true` (it owns the full Pane height); its action allowlist is `complete`, `capture` and `board_update`, all ambient writes. The **Put today on the calendar** handoff is route navigation (`usePlannerHandoff`), not a view action: it opens `/planner?from=board` with TODAY's ordered ids and writes nothing.
 - `updateGoalStatus` lives in `api/tasks.ts` despite writing to `/goals`.
 
 ## Tests

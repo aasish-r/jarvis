@@ -121,18 +121,12 @@ describe("queryKeys", () => {
     ]);
   });
 
-  it("covers the foods search and client-owned proposal keys", () => {
+  it("covers the foods search keys", () => {
     expect(queryKeys.foods.search("oats", 10)).toEqual([
       "foods",
       "search",
       "oats",
       10,
-    ]);
-    expect(queryKeys.aiPlanProposal()).toEqual(["aiPlanProposal"]);
-    expect(queryKeys.aiPlanProposal("u1", "2026-09-16")).toEqual([
-      "aiPlanProposal",
-      "u1",
-      "2026-09-16",
     ]);
   });
 

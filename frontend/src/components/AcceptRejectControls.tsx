@@ -2,21 +2,38 @@ interface Props {
   onAccept: () => void;
   onReject: () => void;
   visible: boolean;
+  /**
+   * `vertical` is a 52px column that needs a tall block; `horizontal` is a
+   * 24px-tall row that stays inside short blocks so the controls are never
+   * clipped by the ghost block's own bounds.
+   */
+  orientation?: "vertical" | "horizontal";
 }
 
-export function AcceptRejectControls({ onAccept, onReject, visible }: Props) {
+export function AcceptRejectControls({
+  onAccept,
+  onReject,
+  visible,
+  orientation = "vertical",
+}: Props) {
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   return (
     <div
-      className="absolute right-2 top-1/2 -translate-y-1/2 flex flex-col gap-1"
+      data-testid="accept-reject-controls"
+      className={`absolute right-2 top-1/2 -translate-y-1/2 flex ${
+        orientation === "horizontal" ? "flex-row" : "flex-col"
+      } gap-1`}
       style={{
         opacity: visible ? 1 : 0,
         transition: prefersReducedMotion ? "none" : "opacity 150ms ease",
         pointerEvents: visible ? "auto" : "none",
       }}
+      // The ghost block itself starts a move drag on pointer down; a control
+      // tap must decide (accept/reject), never move the suggestion.
+      onPointerDown={(event) => event.stopPropagation()}
     >
       {/* Accept button */}
       <button

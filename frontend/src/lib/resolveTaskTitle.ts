@@ -1,4 +1,4 @@
-import type { ProposedBlock, TaskSummaryOut } from "../types/planner";
+import type { SuggestedBlock, TaskSummaryOut } from "../types/planner";
 
 /**
  * Build a fast id-to-title lookup map from the unscheduled tasks array.
@@ -19,7 +19,7 @@ export function buildTaskMap(tasks: TaskSummaryOut[]): Record<string, string> {
  * - Otherwise falls back to a titlecased version of block_type.
  */
 export function resolveBlockTitle(
-  block: ProposedBlock,
+  block: SuggestedBlock,
   taskMap: Record<string, string>,
 ): string {
   if (block.task_ids.length > 0) {
