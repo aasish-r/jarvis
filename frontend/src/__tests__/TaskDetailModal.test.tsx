@@ -275,3 +275,13 @@ describe("TaskDetailModal click-to-edit", () => {
     expect(pill2.textContent).toBe("P1");
   });
 });
+
+describe("TaskDetailModal has no resolution workflow", () => {
+  it("offers no Resolve button for a scheduled task", () => {
+    renderModal(
+      makeTask({ scheduled_date: "2026-05-01", scheduled_time: "10:00" }),
+    );
+
+    expect(screen.queryByRole("button", { name: /resolve/i })).toBeNull();
+  });
+});

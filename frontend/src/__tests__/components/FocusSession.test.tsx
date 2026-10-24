@@ -96,7 +96,7 @@ describe("focus sessions", () => {
   });
 
   it("renders a recovered running session through the current time", () => {
-    const { container } = render(
+    render(
       (
         <GridBlock
           block={runningBlock()}
@@ -108,20 +108,19 @@ describe("focus sessions", () => {
 
     expect(screen.getByText("Focus session")).toBeInTheDocument();
     expect(screen.getByText("01:00")).toBeInTheDocument();
+    // A running block has no delete control: Finish owns it.
     expect(
-      container.querySelector('[aria-label="Remove from schedule"]'),
-    ).toBeNull();
+      screen.queryByRole("button", { name: "Cancel slot" }),
+    ).not.toBeInTheDocument();
   });
 
   it("updates elapsed time locally without a request callback", () => {
-    const onDelete = vi.fn();
     const { rerender } = render(
       (
         <GridBlock
           block={runningBlock()}
           type="task"
           now={new Date("2026-09-05T09:01:00Z")}
-          onDelete={onDelete}
         />
       ) as unknown as React.ReactElement,
     );
@@ -133,13 +132,11 @@ describe("focus sessions", () => {
           block={runningBlock()}
           type="task"
           now={new Date("2026-09-05T09:02:00Z")}
-          onDelete={onDelete}
         />
       ) as unknown as React.ReactElement,
     );
 
     expect(screen.getByText("02:00")).toBeInTheDocument();
-    expect(onDelete).not.toHaveBeenCalled();
   });
 
   it("keeps finished details open when their save rejects", async () => {

@@ -6,6 +6,8 @@ user isolation. Verifies task-date mirroring (D-14/D-15/D-16).
 
 import pytest
 
+from app.domains.planner.models import TimeBlock
+
 _TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
 
@@ -725,6 +727,37 @@ async def test_complete_slot_declares_day_plan_and_momentum(client, auth_and_use
 
     done_res = await client.post(f"/api/planner/slots/{slot_id}/complete", headers=headers)
     assert done_res.status_code == 200, done_res.text
+    effects = done_res.headers.get("x-data-effects", "").split(",")
+    assert "dayPlan:2026-05-26" in effects
+    assert "momentum:2026-05-26" in effects
+
+
+async def test_complete_route_accepts_a_legacy_missed_block(client, auth_and_user, db):
+    """#223: one tick completes any ended block, including a legacy missed row."""
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+    block = await db.get(TimeBlock, slot_id)
+    block.status = "missed"
+    await db.flush()
+
+    done_res = await client.post(f"/api/planner/slots/{slot_id}/complete", headers=headers)
+
+    assert done_res.status_code == 200, done_res.text
+    body = done_res.json()
+    assert body["slot"]["status"] == "done"
+    assert body["summary"] == "Done — that counts."
+    assert body["done_today"] == 1
+    assert body["planned_today"] == 1
     effects = done_res.headers.get("x-data-effects", "").split(",")
     assert "dayPlan:2026-05-26" in effects
     assert "momentum:2026-05-26" in effects

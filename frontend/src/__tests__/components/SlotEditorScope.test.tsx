@@ -1,7 +1,17 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
 import type { RecurrenceInput, TimeBlockOut } from "../../types/planner";
+
+const { createDispositionMock } = vi.hoisted(() => ({
+  createDispositionMock: vi.fn(),
+}));
+
+vi.mock("../../api/coaching", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/coaching")>();
+  return { ...actual, createDisposition: createDispositionMock };
+});
 
 const weekly: RecurrenceInput = {
   freq: "weekly",
@@ -29,19 +39,30 @@ function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
   };
 }
 
-describe("SlotEditor recurrence scope flow", () => {
-  it("asks which slots before saving a series occurrence", async () => {
-    const onUpdate = vi.fn();
-    render(
+function renderEditor(block: TimeBlockOut) {
+  const onUpdate = vi.fn();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
       <SlotEditor
-        block={makeBlock({ series_id: "series-1", recurrence: weekly })}
+        block={block}
         anchorRect={{ top: 10, left: 10, width: 260 }}
         goals={[]}
         tasks={[]}
         onUpdate={onUpdate}
-        onDelete={vi.fn()}
         onClose={vi.fn()}
-      />,
+      />
+    </QueryClientProvider>,
+  );
+  return { ...view, onUpdate };
+}
+
+describe("SlotEditor recurrence scope flow", () => {
+  it("asks which slots before saving a series occurrence", async () => {
+    const { onUpdate } = renderEditor(
+      makeBlock({ series_id: "series-1", recurrence: weekly }),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -60,18 +81,7 @@ describe("SlotEditor recurrence scope flow", () => {
   });
 
   it("does not ask for a standalone slot", () => {
-    const onUpdate = vi.fn();
-    render(
-      <SlotEditor
-        block={makeBlock()}
-        anchorRect={{ top: 10, left: 10, width: 260 }}
-        goals={[]}
-        tasks={[]}
-        onUpdate={onUpdate}
-        onDelete={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
+    const { onUpdate } = renderEditor(makeBlock());
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -80,22 +90,47 @@ describe("SlotEditor recurrence scope flow", () => {
     expect(onUpdate.mock.calls[0][1]).not.toHaveProperty("scope");
   });
 
-  it("deletes through the parent without asking (the page owns that question)", () => {
-    const onDelete = vi.fn();
-    render(
-      <SlotEditor
-        block={makeBlock({ series_id: "series-1", recurrence: weekly })}
-        anchorRect={{ top: 10, left: 10, width: 260 }}
-        goals={[]}
-        tasks={[]}
-        onUpdate={vi.fn()}
-        onDelete={onDelete}
-        onClose={vi.fn()}
-      />,
+  it("offers the recurrence scope in the cancel popover, defaulting to this slot", async () => {
+    createDispositionMock.mockResolvedValue({
+      item: {
+        ref_type: "time_block",
+        ref_id: "slot-1",
+        title: "Morning writing",
+        status: "cancelled",
+        minutes: 60,
+        disposition: null,
+      },
+      next_step: "",
+      day_line: null,
+    });
+    renderEditor(makeBlock({ series_id: "series-1", recurrence: weekly }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel slot" }));
+
+    expect(screen.getByTestId("cancel-scope-this")).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete slot" }));
+    fireEvent.click(screen.getByTestId("cancel-scope-following"));
+    fireEvent.click(screen.getByTestId("cancel-submit"));
 
-    expect(onDelete).toHaveBeenCalledWith("slot-1");
+    await waitFor(() =>
+      expect(createDispositionMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: "dropped",
+          scope: "following",
+          day: "2026-09-21",
+        }),
+      ),
+    );
+  });
+
+  it("hides the scope choice for a standalone slot", () => {
+    renderEditor(makeBlock());
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel slot" }));
+
+    expect(screen.queryByTestId("cancel-scope-this")).not.toBeInTheDocument();
   });
 });

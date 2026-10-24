@@ -434,26 +434,31 @@ messages. Opening (the seed route) is the only conversation write in the loop.
 
 ## Day loop (#182)
 
-The auto-miss sweep flips a forgotten block to `missed`; that is planner state,
-not a resolution. The day loop is the explicit negotiation on top of it, and
-since #206 it happens at the moment of truth instead of in a batch:
+An ended day item is resolved by the gesture that ends it: the tick writes
+`done`, the cancel writes `dropped`. There is no machine guess and no separate
+resolution workflow — the auto-miss sweep is retired, so `missed` is only a
+legacy row state that the day surface may still read (no automated path writes a
+new one; the only writer left is the explicit session check-in on the
+Android/assistant path, where the user's own answer says they missed it). Since
+#206 the record happens at the moment of truth instead of in a batch:
 
 - **One ask, at the end of the slot.** A planned `focus` or `task` block that
   ends without a disposition gets exactly one push at `ends_at + 10 min`
   (`focus_checkin` / `task_checkin`, #209) that deep-links to
-  `/planner?slot_id=<id>&action=resolve` and opens the resolution sheet.
+  `/planner?slot_id=<id>&action=resolve` and scrolls to and highlights the
+  block, where the block's own tick/cancel gestures are the resolution.
   `in_progress` blocks, done/cancelled/moved blocks, all-day tasks and users
-  with push off get none; the item's **Resolve** menu action opens the same
-  sheet and is the fallback. There is no all-items batch surface and no
-  next-day ask: #210 retired the day-close signal and card, so no detector can
+  with push off get none. There is no all-items batch surface and no next-day
+  ask: #210 retired the day-close signal and card, so no detector can
   re-introduce batch reconciliation.
 
 - **One shared table.** `coaching_dispositions`, one row per
   `(user, ref_type, ref_id)`. `ref_type` is `time_block | task`, `status` is
-  `done | moved | dropped`. `reason` is one of the eight (§5.11): required for
-  `dropped`, optional for `moved`, and unnecessary for the one-tap `done`
-  (#207). `note` is the user's own words and `resolved_at` is when they closed
-  it. `resolution_day` is the user-local day the outcome belongs to and
+  `done | moved | dropped`. `reason` is one of the eight (§5.11) and is optional
+  for every outcome: unnecessary for the one-tap `done`, optional for `moved`,
+  and optional for `dropped` (#207/#223) — the gesture is the record. `note` is
+  the user's own words and `resolved_at` is when they closed it.
+  `resolution_day` is the user-local day the outcome belongs to and
   `destination` is where a moved item went (block start/end + recurrence scope,
   or task date/time/backlog) — both added in #207. A disposition is a fact about
   one resolution, not a column on the work item, so the same item can be
@@ -467,19 +472,25 @@ since #206 it happens at the moment of truth instead of in a batch:
 - **`set_disposition(...)`** validates the ref belongs to the user (and to
   `day` when given), upserts the single row, and applies the real write through
   the owning service (#207):
-  - `done` → `planner.complete_slot`, `planner.finish_focus_session` for a
-    running focus session, or `planner.mark_missed_session_done` when the sweep
-    had guessed `missed`; `tasks.complete_task` for a task.
+  - `done` → `planner.complete_slot` (a planned **or legacy missed** block; one
+    tick ends either), `planner.finish_focus_session` for a running focus
+    session, or `planner.mark_missed_session_done` for a caller that needs the
+    narrow legacy transition; `tasks.complete_task` for a task.
   - `moved` with a destination → the block is rescheduled through
     `update_occurrence_with_scope` (scope `this | following | all`, default
-    `this`; one-off blocks use `update_slot`) and a `missed` block is reopened to
-    `planned`; a task goes through `tasks.schedule_task`, or `defer_task(None)`
-    for `backlog`.
+    `this`; one-off blocks use `update_slot`) and a legacy `missed` block is
+    reopened to `planned`; a task goes through `tasks.schedule_task`, or
+    `defer_task(None)` for `backlog`.
   - `moved` without a destination → the deprecated Android shape: recorded, not
     rescheduled, logged as such.
-  - `dropped` → `planner.cancel_slot` for a planned/in-progress block,
-    `tasks.skip_task` so the task leaves the day plan; an already-`missed` block
-    is only recorded.
+  - `dropped` → the planner's scoped delete (`delete_slot`) for a block that is
+    not already cancelled: `this` cancels the occurrence, `following` ends the
+    series before it, and `all` deletes the series. The cancel popover therefore
+    offers recurrence scope in the one write that records the outcome; a legacy
+    `missed` row is ended by the same gesture. A task goes through
+    `tasks.skip_task` so it leaves the day plan. Scope is only valid on
+    `dropped`: sending it with `done`/`moved` is a `ValueError` (HTTP 400), as is
+    an unknown scope.
   Repeating the same outcome (same status, reason, note, destination) is a
   no-op, so the loop is idempotent; the same item moving again updates
   `destination` and `resolution_day`. Writes declare `coaching` and
@@ -490,8 +501,8 @@ since #206 it happens at the moment of truth instead of in a batch:
   It never reads focus ratings or attention telemetry and its label never claims
   focus, productivity or distraction. An unknown/stale calendar contributes
   zero, never a guessed number.
-- **The sweep never dispositions.** Unfinished items stay unresolved until the
-  user says what happened.
+- **No automated resolution.** Unfinished items stay unresolved until the user
+  says what happened; nothing flips a live block on a timer.
 
 The day-line read (#199) composes one quiet sentence from the day's resolutions
 — the rows whose `resolution_day` is that day, so a move made on Monday counts
@@ -702,6 +713,7 @@ the `coaching` Effect); the coach never creates, moves or merges a task.
 - `backend/tests/test_coaching_api.py` (the #203 day-line snapshot, its
   semantic segments, `date` pass-through and device-token auth; the day review,
   dispositions with a move destination and the legacy no-destination shape,
+  optional drop reason, the drop recurrence scope and its validation,
   `resolution_day`/`destination` in the responses, 400 validation, and the
   check-back skip route).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
@@ -709,12 +721,13 @@ the `coaching` Effect); the coach never creates, moves or merges a task.
 - `backend/tests/domains/test_first_run_bell.py` (one-time staging, bell seams,
   hide-at-zero, approve seeding).
 - `backend/tests/domains/test_coaching_day_loop.py` (dispositions, owner scoping,
-  reasons, the eight-value enum, the owning-service writes, the #207 move matrix
-  — one-off/recurring `this|following|all`, task date/time and backlog, legacy
-  moved without a destination, day-scoped resolution, done-on-missed, drop-task,
-  move idempotence — the sweep writing no disposition and plan-vs-actual
-  arithmetic; the retired day-close signal has no tests because it has no
-  detector).
+  reasons (optional, still validated when given), the eight-value enum, the
+  owning-service writes, the #207 move matrix — one-off/recurring
+  `this|following|all`, task date/time and backlog, legacy moved without a
+  destination — the #223 drop matrix (optional reason; recurrence
+  `this|following|all`), day-scoped resolution, done-on-missed, drop-task, move
+  idempotence, no auto-miss sweep and plan-vs-actual arithmetic; the retired
+  day-close signal has no tests because it has no detector).
 - `backend/tests/domains/test_coaching_disposition_migration.py` (#207: both new
   columns, the `date(resolved_at)` backfill and a clean downgrade on a scratch
   DB).

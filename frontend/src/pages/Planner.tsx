@@ -9,8 +9,6 @@ import {
 } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
-import { RecurrenceScopeDialog } from "../components/RecurrenceScopeDialog";
-import { ResolutionSheet } from "../components/ResolutionSheet";
 import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
 import { PlannerHeader } from "../components/PlannerHeader";
 import { PlannerRail } from "../components/PlannerRail";
@@ -30,15 +28,13 @@ import { useGoals } from "../hooks/useGoals";
 import { useOpenTasks } from "../hooks/useOpenTasks";
 import { todayLocalIso } from "../lib/dates";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
-import { targetFromBlock, type ResolutionTarget } from "../lib/resolution";
 import { buildTaskMap, resolveBlockTitle } from "../lib/resolveTaskTitle";
 import { isRunning } from "../lib/slotStatus";
 import type { LifeArea } from "../types/api";
-import type {
-  RecurrenceScope,
-  SuggestedBlock,
-  TimeBlockOut,
-} from "../types/planner";
+import type { SuggestedBlock, TimeBlockOut } from "../types/planner";
+
+/** How long the deep-link highlight stays on a block. */
+const HIGHLIGHT_MS = 2400;
 
 type LifeAreaFilter = "all" | LifeArea;
 
@@ -105,9 +101,8 @@ export function Planner() {
   const selectedDate =
     rawDateParam && isValidIsoDate(rawDateParam) ? rawDateParam : today;
   const [lifeAreaFilter, setLifeAreaFilter] = useState<LifeAreaFilter>("all");
-  const [resolveTarget, setResolveTarget] = useState<ResolutionTarget | null>(
-    null,
-  );
+  const [highlightBlockId, setHighlightBlockId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const suggestedFromBoard = useRef(false);
 
   const setSelectedDate = useCallback(
@@ -124,13 +119,8 @@ export function Planner() {
   );
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
-  const {
-    createSlot,
-    updateSlot,
-    updateSlotAsync,
-    deleteSlot,
-    completeSlotAsync,
-  } = usePlannerSlots(selectedDate);
+  const { createSlot, updateSlot, updateSlotAsync, completeSlotAsync } =
+    usePlannerSlots(selectedDate);
   const {
     startFocus,
     finishFocus,
@@ -216,7 +206,6 @@ export function Planner() {
     focusCheckinBlockId,
     clearFinishedBlock,
     clearFocusCheckin,
-    beginFocusCheckin,
   } = useSlotCompletion({
     completeSlotAsync,
     updateSlotAsync,
@@ -256,8 +245,10 @@ export function Planner() {
   }, [dayPlan, fromBoard, handoffTaskIds, handoffTaskCount, suggest]);
 
   // `?slot_id=<id>&action=resolve` — the end-of-slot check-in deep link (#209
-  // emits it). It opens the resolution sheet for a block of the selected day
-  // and clears the query, so a reload cannot reopen it.
+  // emits it). It selects the block's day (the URL `date` or today), highlights
+  // and scrolls to the block, then clears the query so a reload cannot replay
+  // it. No sheet opens: the block's own tick and cancel controls are the
+  // resolution.
   const handledResolveLink = useRef<string | null>(null);
   useEffect(() => {
     const action = searchParams.get("action");
@@ -285,7 +276,18 @@ export function Planner() {
       );
       return;
     }
-    queueMicrotask(() => setResolveTarget(targetFromBlock(block)));
+    // The block's own controls are the resolution, so the link only highlights
+    // where they are. The microtask keeps the effect from cascading a render.
+    queueMicrotask(() => {
+      setHighlightBlockId(block.id);
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightBlockId(null);
+        highlightTimerRef.current = null;
+      }, HIGHLIGHT_MS);
+    });
   }, [
     dayPlan,
     searchParams,
@@ -293,6 +295,15 @@ export function Planner() {
     setNotificationMessage,
     setSearchParams,
   ]);
+
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const filteredScheduledBlocks = useMemo(
     () =>
@@ -325,7 +336,6 @@ export function Planner() {
     return visible;
   }, [plan, lifeAreaFilter]);
 
-  const [deleteTarget, setDeleteTarget] = useState<TimeBlockOut | null>(null);
   const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<
     number | null
   >(null);
@@ -350,25 +360,6 @@ export function Planner() {
   const skippedTaskCount = plan?.skipped_tasks.length ?? 0;
 
   const showSetupCard = settings?.show_planner_setup !== false;
-
-  const handleDeleteBlock = useCallback(
-    (id: string, scope?: RecurrenceScope) => {
-      const block = (dayPlan?.scheduled_blocks ?? []).find(
-        (item) => item.id === id,
-      );
-      if (!scope && block?.series_id) {
-        setDeleteTarget(block);
-        return;
-      }
-      deleteSlot(id, scope);
-    },
-    [dayPlan?.scheduled_blocks, deleteSlot],
-  );
-
-  const handleResolveBlock = useCallback(
-    (block: TimeBlockOut) => setResolveTarget(targetFromBlock(block)),
-    [],
-  );
 
   if (loading || !dayPlan) {
     return (
@@ -556,16 +547,15 @@ export function Planner() {
                 selectedDate={selectedDate}
                 goals={goals}
                 onCreateSlot={createSlot}
-                onDeleteBlock={handleDeleteBlock}
                 onResizeBlock={(id, newEndsAt) =>
                   updateSlot({ id, data: { ends_at: newEndsAt } })
                 }
                 onUpdateBlock={(id, data) => updateSlot({ id, data })}
                 onCompleteBlock={handleCompleteBlock}
-                onResolveBlock={handleResolveBlock}
                 finishedBlockId={finishedBlockId}
                 onFinishedEditorClosed={clearFinishedBlock}
                 onFinishedSlotUpdate={handleFinishedSlotUpdate}
+                highlightBlockId={highlightBlockId}
                 suggestedBlocks={plan?.blocks}
                 visibleSuggestedBlockIndices={visibleSuggestedBlockIndices}
                 blockStatuses={blockStatuses}
@@ -599,36 +589,8 @@ export function Planner() {
         </div>
       )}
 
-      {/* The one resolution surface for an ended, unresolved block (#208) */}
-      {resolveTarget && (
-        <ResolutionSheet
-          target={resolveTarget}
-          onClose={() => setResolveTarget(null)}
-          onDoneFocus={(target) => {
-            beginFocusCheckin(target.refId);
-            refetch();
-          }}
-          onResolved={(message) => {
-            setNotificationMessage(message ?? "Resolved.");
-            refetch();
-          }}
-        />
-      )}
-
-      {/* Scope question when deleting a recurring occurrence */}
-      {deleteTarget && (
-        <RecurrenceScopeDialog
-          open
-          action="delete"
-          occurrenceDate={localDate(deleteTarget.starts_at) ?? ""}
-          occurrenceTime={timePart(deleteTarget.starts_at)}
-          onSelect={(scope) => {
-            deleteSlot(deleteTarget.id, scope);
-            setDeleteTarget(null);
-          }}
-          onClose={() => setDeleteTarget(null)}
-        />
-      )}
+      {/* The check-in push deep link only highlights the block; its tick and
+          cancel controls are the resolution. */}
 
       {notificationMessage && (
         <div className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-border-default bg-bg-card px-3 py-2 text-sm text-text-primary shadow-floating">

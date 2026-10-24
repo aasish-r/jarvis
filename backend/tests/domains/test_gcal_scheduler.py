@@ -52,6 +52,12 @@ def test_coaching_check_backs_registered_with_cron_and_safety_flags():
     assert job.coalesce is True
 
 
+def test_auto_miss_sweep_is_not_registered():
+    """#223: the gesture that ends an item resolves it; no timer flips a block."""
+    register_jobs()
+    assert scheduler.get_job("auto_miss_sweep") is None
+
+
 def test_scheduled_reflections_registered_with_cron_and_safety_flags():
     register_jobs()
     job = scheduler.get_job("scheduled_reflections")

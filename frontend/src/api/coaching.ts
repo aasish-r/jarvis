@@ -63,12 +63,18 @@ export interface DispositionInput {
   ref_type: DispositionRefType;
   ref_id: string;
   outcome: DispositionOutcome;
+  /** Optional: a drop can carry no reason, so the eight are never a gate. */
   reason?: CoachingReason;
   note?: string;
   /** Makes a retry safe: the server dedupes on it. */
   client_action_id?: string;
   /** Where the item went; required by the web for a move. */
   destination?: MoveDestinationInput;
+  /**
+   * Which occurrences a `dropped` block cancels. The web cancel popover sends
+   * it in the same write; a non-recurring block sends `this`.
+   */
+  scope?: MoveDestinationScope;
   /** The user-local day the outcome belongs to (#207). */
   day?: string;
 }

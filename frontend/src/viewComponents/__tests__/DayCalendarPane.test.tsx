@@ -1,21 +1,40 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../../ui";
 
-vi.mock("@dnd-kit/core", () => ({
-  useDraggable: () => ({
-    attributes: {},
-    listeners: {},
-    setNodeRef: vi.fn(),
-    transform: null,
-    isDragging: false,
-  }),
+const { createDispositionMock } = vi.hoisted(() => ({
+  createDispositionMock: vi.fn(),
 }));
+
+vi.mock("../../api/coaching", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/coaching")>();
+  return { ...actual, createDisposition: createDispositionMock };
+});
 
 const dnd = vi.hoisted(() => ({
   onDragEnd: null as ((event: unknown) => void) | null,
+  dragDisabled: {} as Record<string, boolean>,
+}));
+
+vi.mock("@dnd-kit/core", () => ({
+  useDraggable: (args: { id?: string; disabled?: boolean }) => {
+    if (args.id) dnd.dragDisabled[args.id] = args.disabled ?? false;
+    return {
+      attributes: {},
+      listeners: {},
+      setNodeRef: vi.fn(),
+      transform: null,
+      isDragging: false,
+    };
+  },
 }));
 
 vi.mock("../../components/WorkspaceDnd", () => ({
@@ -163,7 +182,26 @@ describe("planner.dayCalendar Pane", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dnd.onDragEnd = null;
+    dnd.dragDisabled = {};
+    createDispositionMock.mockResolvedValue({
+      item: {
+        ref_type: "time_block",
+        ref_id: "b1",
+        title: "Deep work",
+        status: "cancelled",
+        minutes: 120,
+        disposition: null,
+      },
+      next_step: "",
+      day_line: null,
+    });
   });
+
+  function paneBlockFor(title: string): HTMLElement {
+    return screen
+      .getByText(title)
+      .closest('[data-testid="pane-block"]') as HTMLElement;
+  }
 
   it("renders the day's blocks with the repeat chip", () => {
     renderPane();
@@ -187,7 +225,16 @@ describe("planner.dayCalendar Pane", () => {
     expect(def?.actions?.finish_focus.capability).toBe("planner.finish_focus");
   });
 
-  it("completes a planned block and shows the witness line", async () => {
+  it("renders a derived-missed planned block with the missed styling", () => {
+    renderPane();
+
+    const block = paneBlockFor("Deep work");
+    expect(block).toHaveAttribute("data-unanswered", "true");
+    expect(block.className).toMatch(/border-dashed/);
+    expect(screen.getByText("Deep work").className).toMatch(/text-text-dim/);
+  });
+
+  it("completes a derived-missed block and shows the witness line", async () => {
     const invokeAction = renderPane(
       vi.fn(async () => ({
         status: "executed",
@@ -195,7 +242,11 @@ describe("planner.dayCalendar Pane", () => {
       })),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Mark as complete" }));
+    fireEvent.click(
+      within(paneBlockFor("Deep work")).getByRole("button", {
+        name: "Mark missed as done",
+      }),
+    );
 
     await waitFor(() =>
       expect(invokeAction).toHaveBeenCalledWith(
@@ -207,6 +258,34 @@ describe("planner.dayCalendar Pane", () => {
       ),
     );
     expect(await screen.findByText("That's 1 of 4 today.")).toBeInTheDocument();
+  });
+
+  it("completes a legacy missed block from the same tick", async () => {
+    const invokeAction = renderPane(
+      vi.fn(async () => ({ status: "executed" })),
+    );
+
+    fireEvent.click(
+      within(paneBlockFor("Team sync")).getByRole("button", {
+        name: "Mark missed as done",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "planner.dayCalendar",
+        "complete",
+        { block_id: "b4" },
+      ),
+    );
+  });
+
+  it("only lets a planned block move", () => {
+    renderPane();
+
+    expect(dnd.dragDisabled["pane-block-b1"]).toBe(false);
+    expect(dnd.dragDisabled["pane-block-b2"]).toBe(true);
+    expect(dnd.dragDisabled["pane-block-b4"]).toBe(true);
   });
 
   it("reopens a done block from the grid toggle", async () => {
@@ -295,27 +374,53 @@ describe("planner.dayCalendar Pane", () => {
     );
   });
 
-  it("opens a compact popover and routes delete through the trust spine", async () => {
-    const invokeAction = renderPane(
-      vi.fn(async () => ({ status: "pending", pending_action_id: "p1" })),
-    );
+  it("opens the block popover, then the cancel popover, and writes one disposition", async () => {
+    const invokeAction = renderPane();
 
     fireEvent.click(screen.getAllByTestId("pane-block")[0]);
 
     const popover = await screen.findByTestId("slot-popover");
     expect(popover).toHaveTextContent("Deep work");
 
-    fireEvent.click(screen.getByTestId("slot-delete"));
+    fireEvent.click(screen.getByTestId("slot-cancel"));
+
+    const cancel = await screen.findByTestId("cancel-popover");
+    expect(cancel).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("cancel-submit"));
 
     await waitFor(() =>
-      expect(invokeAction).toHaveBeenCalledWith(
-        "planner.dayCalendar",
-        "delete_slot",
-        { block_id: "b1" },
-      ),
+      expect(createDispositionMock).toHaveBeenCalledWith({
+        ref_type: "time_block",
+        ref_id: "b1",
+        outcome: "dropped",
+        reason: undefined,
+        note: undefined,
+        scope: "this",
+        day: "2026-09-21",
+      }),
     );
-    expect(
-      await screen.findByText("Confirm in the panel to remove it."),
-    ).toBeInTheDocument();
+    // The old delete-slot path is gone from this surface.
+    expect(invokeAction).not.toHaveBeenCalledWith(
+      "planner.dayCalendar",
+      "delete_slot",
+      expect.anything(),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("dismissing the cancel popover writes nothing", () => {
+    renderPane();
+
+    fireEvent.click(screen.getAllByTestId("pane-block")[0]);
+    fireEvent.click(screen.getByTestId("slot-cancel"));
+    expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+
+    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
   });
 });
