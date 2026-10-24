@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { createSlot, suggestPlan } from "../api/planner";
+import { addMinutesToTime, durationMinutes } from "../lib/plannerSlots";
 import type {
   SlotCreateRequest,
   SuggestedBlock,
@@ -102,6 +103,34 @@ export function useSuggestedPlan(date: string) {
     });
   }, []);
 
+  /**
+   * Re-time one suggestion in place (a ghost block dragged to another slot).
+   * Pure client state: the suggested window changes so accepting writes the
+   * moved time, and nothing is booked until the user accepts.
+   */
+  const moveSuggestedBlock = useCallback((index: number, startsAt: string) => {
+    setPlan((current) => {
+      const block = current?.blocks[index];
+      if (!current || !block) return current;
+      const minutes = Math.max(
+        5,
+        durationMinutes(block.starts_at, block.ends_at),
+      );
+      return {
+        ...current,
+        blocks: current.blocks.map((item, itemIndex) =>
+          itemIndex === index
+            ? {
+                ...item,
+                starts_at: startsAt,
+                ends_at: addMinutesToTime(startsAt, minutes),
+              }
+            : item,
+        ),
+      };
+    });
+  }, []);
+
   return {
     /** Ordered task ids from the board handoff (or undefined for the day). */
     suggest,
@@ -113,6 +142,8 @@ export function useSuggestedPlan(date: string) {
     rejectBlock,
     approveAll,
     rejectAll,
+    /** Move a suggested block to another wall-clock time before accepting. */
+    moveSuggestedBlock,
   };
 }
 
