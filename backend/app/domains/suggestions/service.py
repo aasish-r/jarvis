@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.enrich import is_low_quality_meal_extraction
@@ -23,6 +23,7 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
+from app.core.time import to_naive_utc
 from app.core.time import today as user_today
 from app.domains.coaching import service as coaching_service
 from app.domains.coaching.delivery_models import record_delivery_event
@@ -53,6 +54,19 @@ from app.domains.tasks.schemas import TaskCreate, TaskUpdate
 logger = logging.getLogger(__name__)
 
 AUTO_MATERIALIZE_CONFIDENCE = 0.70
+
+#: An answered goal nudge silences that goal's nudge for this long. The nudge is
+#: a question ("keep it active or park it?"); re-asking on the very next
+#: generation run would ignore the answer, so approved *and* dismissed nudges
+#: get the same quiet window. 14 days matches the default slippage window
+#: (``settings.goal_slippage_window_days``) — long enough to be an answer, short
+#: enough that a genuinely slipping goal is raised again.
+GOAL_NUDGE_COOLDOWN_DAYS = 14
+
+#: Approving a goal nudge is the "keep it active" answer for both generated
+#: variants: ``activate`` (inactive goal) and ``park_or_keep`` (slipping active
+#: goal). Parking is not a goal status and is not implemented by approving.
+_GOAL_NUDGE_APPROVE_ACTIONS = frozenset({"activate", "park_or_keep"})
 
 
 @dataclass(frozen=True)
@@ -716,23 +730,38 @@ async def _materialize_health(
 
 
 async def _apply_goal_nudge(db: AsyncSession, user_id: str, suggestion: Suggestion) -> bool:
+    """Apply the approved half of a goal nudge: keep (or make) the goal active.
+
+    Approving either variant ("activate" for an inactive goal, "park_or_keep"
+    for a slipping active one) is the "keep it active" answer: the goal ends up
+    ``active`` with no finished stamp. Parking is not a goal status, so it has
+    no approve implementation — dismissing the suggestion is the silent
+    resolution and leaves the goal untouched.
+
+    Raises ``ValueError`` when the suggestion cannot be applied (unknown
+    action, missing/foreign target), so ``approve_suggestion`` never marks a
+    no-op approved. Re-applying an already-active goal is idempotent.
+    """
     parsed = suggestion.parsed_data or {}
     target_goal_id = parsed.get("target_goal_id")
+    action = parsed.get("action")
     if not target_goal_id:
-        return False
+        raise ValueError("Goal nudge requires a target_goal_id")
+    if action not in _GOAL_NUDGE_APPROVE_ACTIONS:
+        raise ValueError(f"Goal nudge action {action!r} cannot be applied by approving")
     result = await db.execute(
         select(Goal).where(Goal.id == target_goal_id, Goal.user_id == user_id)
     )
     goal = result.scalar_one_or_none()
     if not goal:
-        return False
-    if parsed.get("action") == "activate":
-        goal.status = "active"
-        goal.finished_at = None
+        raise ValueError("Goal nudge target goal not found")
+    changed = goal.status != "active" or goal.finished_at is not None
+    goal.status = "active"
+    goal.finished_at = None
+    if changed:
         write_effect(EffectResource.goals)
-        logger.info("Goal nudge activated goal=%s user=%s", goal.id, user_id)
-        return True
-    return False
+    logger.info("Goal nudge kept goal active goal=%s user=%s", goal.id, user_id)
+    return True
 
 
 async def materialize_task_action_high_conf(
@@ -911,8 +940,10 @@ def _validate_goal_progress(suggestion: Suggestion, source_date: date) -> None:
 
 def _validate_goal_nudge(suggestion: Suggestion, source_date: date) -> None:
     parsed = suggestion.parsed_data or {}
-    if parsed.get("action") != "activate" or not parsed.get("target_goal_id"):
-        raise ValueError("Goal nudge requires an owned target_goal_id and activate action")
+    if parsed.get("action") not in _GOAL_NUDGE_APPROVE_ACTIONS or not parsed.get("target_goal_id"):
+        raise ValueError(
+            "Goal nudge requires an owned target_goal_id and an activate/park_or_keep action"
+        )
 
 
 def _validate_learning(suggestion: Suggestion, source_date: date) -> None:
@@ -1262,6 +1293,12 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
         raise ValueError(f"Unknown suggestion type: {suggestion.type}")
 
     result = await _dispatch_materializer(materializer, db, suggestion.user_id, suggestion)
+    if not result.ok and suggestion.type != "task_action":
+        # ``task_action`` reports "staged, not auto-dispatched" through the
+        # payload's ``dispatched`` flag (it is resolved, just not applied); for
+        # every other type ``ok=False`` means nothing happened, so approving
+        # would be a lie. Fail before flipping the row.
+        raise ValueError(f"Suggestion type {suggestion.type} could not be applied")
     suggestion.status = "approved"
     suggestion.resolved_at = datetime.now(UTC)
     logger.info(
@@ -1306,6 +1343,34 @@ async def bulk_action(db: AsyncSession, user_id: str, actions: list[dict]) -> in
     logger.info("Bulk action processed=%d user=%s", processed, user_id)
     write_effect(EffectResource.suggestions)
     return processed
+
+
+async def _goal_nudge_quiet(db: AsyncSession, user_id: str, goal_id: str) -> bool:
+    """True while the coach should not nudge this goal again.
+
+    A pending nudge is already on the bell. A nudge resolved within
+    ``GOAL_NUDGE_COOLDOWN_DAYS`` was answered — approved ("keep active") or
+    dismissed (the silent "not now") — so the next generation run must not ask
+    the same question back.
+    """
+    resolved_cutoff = to_naive_utc(datetime.now(UTC) - timedelta(days=GOAL_NUDGE_COOLDOWN_DAYS))
+    result = await db.execute(
+        select(Suggestion.id)
+        .where(
+            Suggestion.user_id == user_id,
+            Suggestion.type == "goal_nudge",
+            Suggestion.goal_id == goal_id,
+            or_(
+                Suggestion.status == "pending",
+                and_(
+                    Suggestion.status.in_(("approved", "dismissed")),
+                    Suggestion.resolved_at >= resolved_cutoff,
+                ),
+            ),
+        )
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestion]:
@@ -1360,15 +1425,7 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
     if inactive_list:
         completed_list = list(completed_goals.scalars().all())
         for inactive in inactive_list:
-            existing = await db.execute(
-                select(Suggestion).where(
-                    Suggestion.user_id == user_id,
-                    Suggestion.type == "goal_nudge",
-                    Suggestion.goal_id == inactive.id,
-                    Suggestion.status == "pending",
-                )
-            )
-            if existing.scalar_one_or_none():
+            if await _goal_nudge_quiet(db, user_id, inactive.id):
                 continue
 
             if completed_list:
@@ -1411,15 +1468,7 @@ async def generate_goal_nudges(db: AsyncSession, user_id: str) -> list[Suggestio
         )
         recent_progress = list(progress.scalars().all())
         if not recent_progress:
-            existing = await db.execute(
-                select(Suggestion).where(
-                    Suggestion.user_id == user_id,
-                    Suggestion.type == "goal_nudge",
-                    Suggestion.goal_id == goal.id,
-                    Suggestion.status == "pending",
-                )
-            )
-            if existing.scalar_one_or_none():
+            if await _goal_nudge_quiet(db, user_id, goal.id):
                 continue
 
             fallback = f"Haven't seen activity on '{goal.name}' lately. Keep it active or park it?"
