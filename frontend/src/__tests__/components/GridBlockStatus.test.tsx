@@ -289,6 +289,31 @@ describe("GridBlock cancel X", () => {
       }),
     );
   });
+
+  it("does not open the editor when a reason chip is pressed", () => {
+    renderBlock(makeBlock("planned", { block_type: "task" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
+    const forgot = screen.getByTestId("cancel-reason-no-cue");
+    fireEvent.click(forgot);
+
+    expect(forgot).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.queryByRole("dialog", { name: "Edit slot" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not open the editor when the popover commits", async () => {
+    renderBlock(makeBlock("planned", { block_type: "task" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
+    fireEvent.click(screen.getByTestId("cancel-submit"));
+
+    await waitFor(() => expect(cancelSlotMock).toHaveBeenCalled());
+    expect(
+      screen.queryByRole("dialog", { name: "Edit slot" }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe("GridBlock planner-block edit gating", () => {
@@ -326,6 +351,21 @@ describe("GridBlock planner-block edit gating", () => {
       screen.getByRole("dialog", { name: "Edit slot" }),
     ).toBeInTheDocument();
     expect(drag.disabled).toBe(true);
+  });
+
+  it("closes the editor from its close control without re-opening it", () => {
+    renderBlock(makeBlock("planned", { block_type: "task" }));
+
+    fireEvent.click(screen.getByRole("gridcell"));
+    expect(
+      screen.getByRole("dialog", { name: "Edit slot" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close slot editor" }));
+
+    expect(
+      screen.queryByRole("dialog", { name: "Edit slot" }),
+    ).not.toBeInTheDocument();
   });
 });
 

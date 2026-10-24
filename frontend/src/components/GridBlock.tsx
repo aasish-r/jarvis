@@ -272,6 +272,14 @@ export function GridBlock({
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const autoOpenedRef = useRef(false);
 
+  // The slot editor and the cancel popover are portaled into document.body but
+  // stay inside this element's React tree, so their events bubble up to the
+  // block's own handlers. Only a gesture on the block's surface may open the
+  // editor or start a drag — otherwise closing the editor with its X (or
+  // committing the popover) would immediately re-open the editor.
+  const isOwnSurface = (target: EventTarget | null) =>
+    target instanceof Node && Boolean(blockRef.current?.contains(target));
+
   // Only planned task blocks are draggable; a move is a silent plan edit.
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useDraggable({
@@ -311,14 +319,14 @@ export function GridBlock({
 
   const dragPointerDown = listeners?.onPointerDown;
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (!canEditBlock) return;
+    if (!canEditBlock || !isOwnSurface(e.target)) return;
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
     if (!canDragBlock) return;
     if (dragPointerDown) dragPointerDown(e);
   };
 
   const handleClick = (e: React.MouseEvent) => {
-    if (!canEditBlock) return;
+    if (!canEditBlock || !isOwnSurface(e.target)) return;
     // If drag occurred (pointer moved more than 6px), don't open editor
     if (isDragging) return;
     if (pointerDownPos.current) {
