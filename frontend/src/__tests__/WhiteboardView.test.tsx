@@ -127,6 +127,12 @@ function populate() {
   });
 }
 
+function regionNames(): string[] {
+  return screen
+    .getAllByRole("region")
+    .map((region) => region.getAttribute("aria-label") ?? "");
+}
+
 describe("WhiteboardView", () => {
   beforeEach(() => {
     state.board = null;
@@ -145,31 +151,66 @@ describe("WhiteboardView", () => {
     expect(def?.actions?.complete.capability).toBe("tasks.complete");
   });
 
-  it("renders the four zones, cards, carried marks and done times", () => {
+  it("puts today and crossed off on the first row and folds the rest", () => {
     populate();
 
     render(<WhiteboardView payload={{}} />);
 
     expect(screen.getByTestId("whiteboard-canvas")).toBeInTheDocument();
-    for (const label of ["Today", "This week", "Someday", "Crossed off"]) {
-      expect(screen.getByRole("region", { name: label })).toBeInTheDocument();
-    }
+    expect(regionNames()).toEqual(["Today", "Crossed off"]);
+    // The folded row is not only visually hidden: its cards are not rendered.
+    expect(screen.queryByText("Book the dentist")).not.toBeInTheDocument();
+    expect(screen.queryByText("Learn to solder")).not.toBeInTheDocument();
+
+    const fold = screen.getByRole("button", { name: /this week & someday/i });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(fold).toHaveTextContent("2");
+
+    fireEvent.click(fold);
+
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(regionNames()).toEqual([
+      "Today",
+      "Crossed off",
+      "This week",
+      "Someday",
+    ]);
+    expect(screen.getByText("Book the dentist")).toBeInTheDocument();
+    expect(screen.getByText("Learn to solder")).toBeInTheDocument();
+
+    fireEvent.click(fold);
+
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(regionNames()).toEqual(["Today", "Crossed off"]);
+    expect(screen.queryByText("Book the dentist")).not.toBeInTheDocument();
+  });
+
+  it("renders cards, carried marks and done times", () => {
+    populate();
+
+    render(<WhiteboardView payload={{}} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /this week & someday/i }),
+    );
+
     expect(screen.getByText("Write the spec")).toBeInTheDocument();
     expect(screen.getByText("T-1043")).toBeInTheDocument();
     expect(screen.getByText(/carried 3 days/i)).toBeInTheDocument();
     expect(screen.getByText(/moved 2/i)).toBeInTheDocument();
-    expect(screen.getByText("Book the dentist")).toBeInTheDocument();
-    expect(screen.getByText("Learn to solder")).toBeInTheDocument();
     expect(screen.getByText("Old thing")).toBeInTheDocument();
     expect(screen.getByText(/14:05/)).toBeInTheDocument();
   });
 
-  it("stays read-only: the canvas offers no actions", () => {
+  it("stays read-only: the canvas offers no board writes", () => {
     populate();
 
     render(<WhiteboardView payload={{}} />);
 
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    // Folding the second row is a view control, not a write; it is the only
+    // button a readable canvas renders.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName(/this week & someday/i);
   });
 
   it("shows one quiet prompt and a ghost card when the board is empty", () => {
@@ -202,6 +243,10 @@ describe("WhiteboardView", () => {
     expect(
       screen.queryByTestId("whiteboard-ghost-card"),
     ).not.toBeInTheDocument();
+    // The empty second row stays foldable, so a card can be deferred into it.
+    expect(
+      screen.getByRole("button", { name: /this week & someday/i }),
+    ).toHaveTextContent(/show/i);
   });
 
   it("renders the Today list, not the canvas, at mobile width", () => {
@@ -212,21 +257,21 @@ describe("WhiteboardView", () => {
 
     expect(screen.getByTestId("whiteboard-mobile-list")).toBeInTheDocument();
     expect(screen.queryByTestId("whiteboard-canvas")).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Today" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("region", { name: "This week" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("region", { name: "Crossed off" }),
-    ).toBeInTheDocument();
+    expect(regionNames()).toEqual(["Today", "Crossed off"]);
 
-    // The backlog is a collapsed disclosure on the phone.
+    // The second row is one folded group on the phone too.
     expect(screen.queryByText("Learn to solder")).not.toBeInTheDocument();
-    const backlog = screen.getByRole("button", { name: /backlog/i });
-    expect(backlog).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(backlog);
+    const fold = screen.getByRole("button", { name: /this week & someday/i });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(regionNames()).toEqual([
+      "Today",
+      "Crossed off",
+      "This week",
+      "Someday",
+    ]);
     expect(screen.getByText("Learn to solder")).toBeInTheDocument();
-    expect(backlog).toHaveAttribute("aria-expanded", "true");
   });
 
   it("shows a loading state while the read loads", () => {

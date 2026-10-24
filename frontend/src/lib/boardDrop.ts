@@ -40,6 +40,23 @@ export interface BoardDropInput {
   overId: string | null;
 }
 
+/**
+ * The collisions dnd-kit should resolve a release against. Callers pair this
+ * with `pointerWithin`, so a release outside every droppable — notably over the
+ * folded second row's bar — is a no-op instead of snapping to the nearest
+ * section. Among the droppables under the pointer a card wins over its zone:
+ * dropping onto a note names the position the user aimed at, while the zone
+ * alone can only append.
+ */
+export function pickBoardCollision<T extends { id: string | number }>(
+  collisions: T[],
+): T[] {
+  const overCard = collisions.find(
+    (collision) => !String(collision.id).startsWith(ZONE_DROP_PREFIX),
+  );
+  return overCard ? [overCard] : collisions;
+}
+
 function findCard(zones: BoardZones, taskId: string): BoardCard | undefined {
   for (const cards of Object.values(zones)) {
     const found = cards.find((card) => card.task_id === taskId);

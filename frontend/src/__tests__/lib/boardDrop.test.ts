@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ZONE_DROP_PREFIX, resolveBoardDrop } from "../../lib/boardDrop";
+import {
+  ZONE_DROP_PREFIX,
+  pickBoardCollision,
+  resolveBoardDrop,
+} from "../../lib/boardDrop";
 import type { BoardCard, BoardZone, BoardZones } from "../../types/whiteboard";
 
 function card(overrides: Partial<BoardCard> = {}): BoardCard {
@@ -36,6 +40,24 @@ function zones(
 }
 
 const zoneId = (zone: BoardZone) => `${ZONE_DROP_PREFIX}${zone}`;
+
+describe("pickBoardCollision", () => {
+  it("prefers the card under the pointer over its zone", () => {
+    expect(
+      pickBoardCollision([{ id: zoneId("today") }, { id: "card-1" }]),
+    ).toEqual([{ id: "card-1" }]);
+  });
+
+  it("keeps the zone when no card is under the pointer", () => {
+    const collisions = [{ id: zoneId("this_week") }];
+
+    expect(pickBoardCollision(collisions)).toEqual(collisions);
+  });
+
+  it("leaves an empty list empty, so a release off every zone is a no-op", () => {
+    expect(pickBoardCollision([])).toEqual([]);
+  });
+});
 
 describe("resolveBoardDrop", () => {
   it("moves a note from TODAY to the SOMEDAY section", () => {

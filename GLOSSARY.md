@@ -146,8 +146,11 @@ _Avoid_: Note (that is the Notes domain), sticky, tile.
 
 **Zone**:
 One of the board's four regions: TODAY, THIS WEEK, SOMEDAY or CROSSED OFF.
-Membership is derived by the board read from `scheduled_date`/`status`, not
-stored; a drop into a zone performs the matching task write. Domain:
+They sit in two rows — TODAY beside CROSSED OFF, then THIS WEEK + SOMEDAY on a
+second row that starts folded behind one control, so the day reads before the
+rest. The fold is a view state, never board data. Membership is derived by the
+board read from `scheduled_date`/`status`, not stored; a drop into a visible
+zone performs the matching task write. Domain:
 `backend/app/domains/tasks/whiteboard.py` (#219).
 _Avoid_: Column (that is the status board), lane, bucket.
 
