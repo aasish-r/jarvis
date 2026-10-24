@@ -154,13 +154,26 @@ class ChatViewModel(
     /**
      * Load the persisted transcript (mockup A1): the thread returns messages
      * with their recorded actions, so undo chips survive a reload.
+     *
+     * A `planner.dayPlan` card found here is a legacy artifact — the server no
+     * longer emits that component. Its per-block accept state was never
+     * persisted, so after process death it cannot be known whether a block was
+     * already applied. Seed [PlanBlockState.Applied] so the card renders
+     * read-only instead of offering an Accept that would create a second slot.
      */
     fun loadThread() {
         val source = threadSource ?: return
         viewModelScope.launch {
             try {
                 val messages = source.loadThread()
-                _state.update { it.copy(messages = messages) }
+                _state.update {
+                    it.copy(
+                        messages = messages,
+                        // An explicit in-process state (accepted/rejected) wins
+                        // over the restored default.
+                        planBlocks = restoredPlanBlocks(messages) + it.planBlocks,
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
@@ -758,11 +771,16 @@ class ChatViewModel(
      * Planner component's `create_slot` action, then mark the block accepted.
      * Rejecting a block is a local decision (the server logs feedback only), so
      * [rejectPlanBlock] needs no network.
+     *
+     * Only a block this process still holds as [PlanBlockState.Pending] may be
+     * accepted. A legacy `planner.dayPlan` card restored from the persisted
+     * thread is [PlanBlockState.Applied] (read-only): its accept state cannot be
+     * proven, so a re-tap must never write a second slot.
      */
     fun acceptPlanBlock(componentId: String, messageId: String, index: Int, params: JSONObject) {
         val source = actionsSource ?: return
         val key = planKey(messageId, index)
-        if (_state.value.planBlock(key) == PlanBlockState.Accepting) return
+        if (_state.value.planBlock(key) != PlanBlockState.Pending) return
         _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Accepting)) }
         viewModelScope.launch {
             try {
@@ -793,6 +811,8 @@ class ChatViewModel(
     /** Reject a proposed planner block locally; nothing is written server-side. */
     fun rejectPlanBlock(messageId: String, index: Int) {
         val key = planKey(messageId, index)
+        // A restored legacy card is read-only, so it cannot be re-decided either.
+        if (_state.value.planBlock(key) != PlanBlockState.Pending) return
         _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Rejected)) }
     }
 
@@ -869,6 +889,27 @@ class ChatViewModel(
     }
 
     private fun planKey(messageId: String, index: Int): String = "$messageId:$index"
+
+    /**
+     * The block keys of every restored legacy `planner.dayPlan` card, seeded as
+     * [PlanBlockState.Applied]. The card is a persisted artifact whose accept
+     * state is unprovable in a fresh process, so it renders read-only rather
+     * than offering a second Accept/Reject for a block that may already be a
+     * real slot. The live Planner screen uses different components and is not
+     * affected.
+     */
+    private fun restoredPlanBlocks(messages: List<ChatMessage>): Map<String, PlanBlockState> {
+        val applied = LinkedHashMap<String, PlanBlockState>()
+        for (message in messages) {
+            for (component in message.viewComponents) {
+                if (component.componentId != ViewComponentRouting.PLANNER_ID) continue
+                for (index in DayPlan.from(component.params).blocks.indices) {
+                    applied[planKey(message.id, index)] = PlanBlockState.Applied
+                }
+            }
+        }
+        return applied
+    }
 
     private fun newId(): String = UUID.randomUUID().toString()
 

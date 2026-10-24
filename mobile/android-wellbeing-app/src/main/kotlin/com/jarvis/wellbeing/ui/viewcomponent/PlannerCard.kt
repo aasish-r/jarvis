@@ -33,6 +33,13 @@ import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
  * resolve to a quiet Accepted/Rejected status. Accepting creates the slot
  * through the Planner action; rejecting is a local decision (mirrors the web's
  * `DayPlanView`).
+ *
+ * The `planner.dayPlan` chat component is legacy — the server no longer emits
+ * it, so a card in a restored transcript is read-only. Its blocks render
+ * "Already applied" ([PlanBlockState.Applied]) with no Accept/Reject controls,
+ * because a fresh process cannot prove which blocks were already written and a
+ * second Accept would create a duplicate slot. The live Planner screen is a
+ * different surface.
  */
 @Composable
 internal fun PlannerCard(
@@ -66,6 +73,15 @@ internal fun PlannerCard(
                 color = tokens.textDim,
             )
         } else {
+            if (plan.blocks.indices.any { blockState(it) == PlanBlockState.Applied }) {
+                Text(
+                    text = "Restored from an earlier conversation — this plan is read-only. " +
+                        "Manage it in the Planner.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textDim,
+                    modifier = Modifier.testTag("view_planner_restored"),
+                )
+            }
             Column {
                 plan.blocks.forEachIndexed { index, block ->
                     PlanBlockRow(
@@ -155,6 +171,12 @@ private fun PlanBlockRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.textDim,
                 modifier = Modifier.testTag("view_planner_rejected_$index"),
+            )
+            PlanBlockState.Applied -> Text(
+                text = "Already applied",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textMuted,
+                modifier = Modifier.testTag("view_planner_applied_$index"),
             )
         }
         // The block type chip, shown beside the humanized type like the web.
