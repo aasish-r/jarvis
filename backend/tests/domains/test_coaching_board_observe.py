@@ -204,6 +204,62 @@ async def test_carried_copy_is_pluralised(client, db, sample_user):
     assert body["suggestions"][0]["reason"] == "carried 1 day"
 
 
+async def test_suggestions_carry_kind_task_title_and_human_reasons(client, db, sample_user):
+    await _task(
+        db,
+        sample_user.id,
+        "Carried card",
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=3),
+    )
+    await _task(db, sample_user.id, "Quick card", estimated_minutes=25)
+
+    body = (await _observe(client, sample_user.id)).json()
+    suggestions = body["suggestions"]
+
+    assert [suggestion["kind"] for suggestion in suggestions] == ["carried", "quick_win"]
+    assert suggestions[0]["task_title"] == "Carried card"
+    assert suggestions[0]["reason"] == "carried 3 days"
+    assert suggestions[0]["task_id"]
+    assert suggestions[1]["task_title"] == "Quick card"
+    assert suggestions[1]["reason"] == "quick win · 25 min"
+
+
+async def test_a_stale_observation_suggestion_states_parked_days_and_moves(client, db, sample_user):
+    # Unscheduled (SOMEDAY) and parked 21 local days from the day it landed.
+    await _task(
+        db,
+        sample_user.id,
+        "Parked and moved",
+        created_at=datetime(2026, 10, 2, 12, 0, 0),
+        deferred_count=4,
+    )
+
+    body = (await _observe(client, sample_user.id)).json()
+    suggestions = body["suggestions"]
+
+    assert len(suggestions) == 1
+    assert suggestions[0]["kind"] == "stale"
+    assert suggestions[0]["task_title"] == "Parked and moved"
+    assert suggestions[0]["reason"] == "parked 21 days · moved 4×"
+
+
+async def test_the_overcommitted_suggestion_names_no_single_task(client, db, sample_user):
+    for index in range(5):
+        await _task(
+            db, sample_user.id, f"Today card {index}", status="scheduled", scheduled_date=DAY
+        )
+
+    body = (await _observe(client, sample_user.id)).json()
+    suggestions = body["suggestions"]
+
+    assert len(suggestions) == 1
+    assert suggestions[0]["kind"] == "overcommitted"
+    assert suggestions[0]["task_title"] is None
+    assert suggestions[0]["task_id"] is None
+    assert suggestions[0]["reason"] == "5 cards · about 150 min"
+
+
 async def test_learning_card_is_grounded_and_gated_by_journal_consent(client, db, sample_user):
     await _learning(db, sample_user.id)
 

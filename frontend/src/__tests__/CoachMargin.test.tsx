@@ -20,12 +20,16 @@ const SUGGESTIONS: BoardSuggestion[] = [
   {
     id: "sug-1",
     title: "Write the release note",
-    reason: "Small and already on the board.",
+    reason: "quick win · 15 min",
+    kind: "quick_win",
+    task_title: "Write the release note",
   },
   {
     id: "sug-2",
     title: "Book the dentist",
-    reason: "Parked three times.",
+    reason: "parked 21 days",
+    kind: "stale",
+    task_title: "Book the dentist",
   },
 ];
 
@@ -131,7 +135,7 @@ describe("CoachMargin", () => {
     expect(screen.getByText("Coach suggestions")).toBeInTheDocument();
     expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(2);
     expect(screen.getByText("Write the release note")).toBeInTheDocument();
-    expect(screen.getByText("Parked three times.")).toBeInTheDocument();
+    expect(screen.getByText("parked 21 days")).toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole("button", {
