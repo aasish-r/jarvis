@@ -54,6 +54,10 @@ export const queryKeys = {
     // the `tasks` effect to invalidate every day at once.
     completedByDate: (date?: IsoDate | null): QueryKey =>
       date === undefined ? (["tasks"] as const) : (["tasks", date] as const),
+    // One task's full record for the detail editor. The bare form is the whole
+    // family, invalidated by the `tasks` effect on every task write.
+    detail: (id?: string): QueryKey =>
+      id ? (["tasks", "detail", id] as const) : (["tasks", "detail"] as const),
   },
 
   goals: (): QueryKey => ["goals"] as const,

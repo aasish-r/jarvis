@@ -16,6 +16,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -55,6 +56,7 @@ import {
 } from "../lib/backlogFilter";
 import { ZONE_DROP_PREFIX, resolveBoardDrop } from "../lib/boardDrop";
 import { BacklogDrawer } from "../components/BacklogDrawer";
+import { BoardTaskDetailModal } from "../components/BoardTaskDetailModal";
 import { CoachMargin } from "../components/CoachMargin";
 import { usePlannerHandoff } from "../components/PlannerHandoff";
 import type { ViewComponentAction, ViewComponentProps } from "./registry";
@@ -246,12 +248,16 @@ function laterNeighbours(cards: BoardCard[], taskId: string): BoardNeighbours {
 
 /**
  * The controls for one card. Every gesture has a button/menu equivalent here;
- * the drag surface only supplies the extra pointer affordance.
+ * the drag surface only supplies the extra pointer affordance. Opening the
+ * detail editor and asking to delete are host concerns, so they arrive as
+ * callbacks and stay undefined on a read-only preview.
  */
 function handlersFor(
   card: BoardCard,
   zoneCards: BoardCard[],
   boardActions: WhiteboardActionHandlers,
+  onOpenCard?: (card: BoardCard) => void,
+  onRequestDelete?: (card: BoardCard) => void,
 ): WhiteboardCardHandlers {
   const index = zoneCards.findIndex((item) => item.task_id === card.task_id);
   const isToday = card.zone === "today";
@@ -260,6 +266,7 @@ function handlersFor(
     busy: boardActions.busyTaskId === card.task_id,
     canMoveEarlier: isToday && index > 0,
     canMoveLater: isToday && index >= 0 && index < zoneCards.length - 1,
+    onOpen: onOpenCard ? () => onOpenCard(card) : undefined,
     onComplete: crossedOff ? undefined : () => boardActions.complete(card),
     onRestore: crossedOff ? () => boardActions.restore(card) : undefined,
     onMoveEarlier: isToday
@@ -284,6 +291,7 @@ function handlersFor(
     onColor: crossedOff
       ? undefined
       : (color) => boardActions.color(card, color),
+    onDelete: onRequestDelete ? () => onRequestDelete(card) : undefined,
   };
 }
 
@@ -489,10 +497,14 @@ function SortableBoardCard({
   card,
   zoneCards,
   boardActions,
+  onOpenCard,
+  onRequestDelete,
 }: {
   card: BoardCard;
   zoneCards: BoardCard[];
   boardActions: WhiteboardActionHandlers;
+  onOpenCard?: (card: BoardCard) => void;
+  onRequestDelete?: (card: BoardCard) => void;
 }) {
   const {
     attributes,
@@ -522,7 +534,15 @@ function SortableBoardCard({
     >
       <WhiteboardCard
         card={card}
-        handlers={handlersFor(card, zoneCards, boardActions)}
+        // dnd-kit stops the post-drag click once a drag activates, so a plain
+        // click here always means "open the detail".
+        handlers={handlersFor(
+          card,
+          zoneCards,
+          boardActions,
+          onOpenCard,
+          onRequestDelete,
+        )}
         dragSurfaceProps={dragSurfaceProps}
         dragHandleProps={dragHandleProps}
       />
@@ -575,11 +595,15 @@ function DndZone({
   cards,
   boardActions,
   onOpenBacklog,
+  onOpenCard,
+  onRequestDelete,
 }: {
   zone: { id: BoardZone; label: string };
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers;
   onOpenBacklog?: () => void;
+  onOpenCard?: (card: BoardCard) => void;
+  onRequestDelete?: (card: BoardCard) => void;
 }) {
   const crossedOff = zone.id === "crossed_off";
   const someday = zone.id === "someday";
@@ -632,7 +656,13 @@ function DndZone({
             <WhiteboardCard
               key={card.task_id}
               card={card}
-              handlers={handlersFor(card, cards, boardActions)}
+              handlers={handlersFor(
+                card,
+                cards,
+                boardActions,
+                onOpenCard,
+                onRequestDelete,
+              )}
             />
           ))}
         </div>
@@ -649,6 +679,8 @@ function DndZone({
                   card={card}
                   zoneCards={cards}
                   boardActions={boardActions}
+                  onOpenCard={onOpenCard}
+                  onRequestDelete={onRequestDelete}
                 />
               ))}
             </div>
@@ -680,11 +712,15 @@ function DndBoardCanvas({
   crossedOnly,
   boardActions,
   onOpenBacklog,
+  onOpenCard,
+  onRequestDelete,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers;
   onOpenBacklog?: () => void;
+  onOpenCard?: (card: BoardCard) => void;
+  onRequestDelete?: (card: BoardCard) => void;
 }) {
   const [activeCard, setActiveCard] = useState<BoardCard | null>(null);
   const sensors = useSensors(
@@ -738,6 +774,8 @@ function DndBoardCanvas({
             cards={zones[zone.id]}
             boardActions={boardActions}
             onOpenBacklog={onOpenBacklog}
+            onOpenCard={onOpenCard}
+            onRequestDelete={onRequestDelete}
           />
         ))}
       </CanvasGrid>
@@ -769,11 +807,15 @@ function BoardCanvas({
   crossedOnly,
   boardActions,
   onOpenBacklog,
+  onOpenCard,
+  onRequestDelete,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers | null;
   onOpenBacklog?: () => void;
+  onOpenCard?: (card: BoardCard) => void;
+  onRequestDelete?: (card: BoardCard) => void;
 }) {
   return boardActions ? (
     <DndBoardCanvas
@@ -781,6 +823,8 @@ function BoardCanvas({
       crossedOnly={crossedOnly}
       boardActions={boardActions}
       onOpenBacklog={onOpenBacklog}
+      onOpenCard={onOpenCard}
+      onRequestDelete={onRequestDelete}
     />
   ) : (
     <PlainBoardCanvas zones={zones} crossedOnly={crossedOnly} />
@@ -791,10 +835,12 @@ function MobileSection({
   label,
   cards,
   boardActions,
+  onOpenCard,
 }: {
   label: string;
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers | null;
+  onOpenCard?: (card: BoardCard) => void;
 }) {
   return (
     <section aria-label={label} className="flex flex-col gap-2">
@@ -810,7 +856,7 @@ function MobileSection({
               layout="mobile"
               handlers={
                 boardActions
-                  ? handlersFor(card, cards, boardActions)
+                  ? handlersFor(card, cards, boardActions, onOpenCard)
                   : undefined
               }
             />
@@ -829,10 +875,12 @@ function MobileBacklog({
   cards,
   boardActions,
   onOpenBacklog,
+  onOpenCard,
 }: {
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers | null;
   onOpenBacklog?: () => void;
+  onOpenCard?: (card: BoardCard) => void;
 }) {
   const [backlogOpen, setBacklogOpen] = useState(false);
   const backlog = useBacklogWindow(cards);
@@ -891,7 +939,7 @@ function MobileBacklog({
                         layout="mobile"
                         handlers={
                           boardActions
-                            ? handlersFor(card, cards, boardActions)
+                            ? handlersFor(card, cards, boardActions, onOpenCard)
                             : undefined
                         }
                       />
@@ -930,6 +978,7 @@ function MobileBoardList({
   coachSlot,
   onPlanToday,
   onOpenBacklog,
+  onOpenCard,
 }: {
   zones: BoardZones;
   crossedOnly: boolean;
@@ -937,6 +986,7 @@ function MobileBoardList({
   coachSlot?: ReactNode;
   onPlanToday?: () => void;
   onOpenBacklog?: () => void;
+  onOpenCard?: (card: BoardCard) => void;
 }) {
   return (
     <div
@@ -953,21 +1003,25 @@ function MobileBoardList({
           label="Today"
           cards={zones.today}
           boardActions={boardActions}
+          onOpenCard={onOpenCard}
         />
         <MobileSection
           label="This week"
           cards={zones.this_week}
           boardActions={boardActions}
+          onOpenCard={onOpenCard}
         />
         <MobileBacklog
           cards={zones.someday}
           boardActions={boardActions}
           onOpenBacklog={onOpenBacklog}
+          onOpenCard={onOpenCard}
         />
         <MobileSection
           label="Crossed off"
           cards={zones.crossed_off}
           boardActions={boardActions}
+          onOpenCard={onOpenCard}
         />
       </div>
       {/*
@@ -1002,6 +1056,8 @@ function BoardSurface({
   coach,
   onPlanToday,
   onOpenBacklog,
+  onOpenCard,
+  onRequestDelete,
 }: {
   date?: string | null;
   zones: BoardZones;
@@ -1012,6 +1068,8 @@ function BoardSurface({
   coach: BoardCoachState | null;
   onPlanToday?: () => void;
   onOpenBacklog?: () => void;
+  onOpenCard?: (card: BoardCard) => void;
+  onRequestDelete?: (card: BoardCard) => void;
 }) {
   const coachSlot: ReactNode = coach ? (
     <CoachMargin
@@ -1047,6 +1105,8 @@ function BoardSurface({
       crossedOnly={crossedOnly}
       boardActions={boardActions}
       onOpenBacklog={onOpenBacklog}
+      onOpenCard={onOpenCard}
+      onRequestDelete={onRequestDelete}
     />
   );
 
@@ -1063,6 +1123,7 @@ function BoardSurface({
           coachSlot={coachSlot}
           onPlanToday={onPlanToday}
           onOpenBacklog={onOpenBacklog}
+          onOpenCard={onOpenCard}
         />
       </div>
     );
@@ -1111,6 +1172,13 @@ function InteractiveBoard({
   const handoff = usePlannerHandoff();
   const isWide = useIsWideLayout();
   const [backlogOpen, setBacklogOpen] = useState(false);
+  // The card is a Task summary; the detail editor fetches the full record.
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+
+  const openCard = useCallback(
+    (card: BoardCard) => setDetailTaskId(card.task_id),
+    [],
+  );
 
   // The explicit prop still wins (a host or test can supply it); otherwise the
   // shell's route context sends TODAY's manual order straight to the Planner.
@@ -1135,6 +1203,8 @@ function InteractiveBoard({
         coach={coach}
         onPlanToday={planToday}
         onOpenBacklog={() => setBacklogOpen(true)}
+        onOpenCard={openCard}
+        onRequestDelete={boardActions.remove}
       />
       {backlogOpen ? (
         <BacklogDrawer
@@ -1143,6 +1213,12 @@ function InteractiveBoard({
           board={board}
           componentId={componentId}
           actions={actions}
+        />
+      ) : null}
+      {detailTaskId ? (
+        <BoardTaskDetailModal
+          taskId={detailTaskId}
+          onClose={() => setDetailTaskId(null)}
         />
       ) : null}
     </>

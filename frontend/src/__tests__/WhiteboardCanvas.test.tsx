@@ -16,7 +16,7 @@ import {
 } from "../viewComponents/ViewActionsContext";
 import { ViewComponentHost } from "../viewComponents/ViewComponentHost";
 import { getViewComponent } from "../viewComponents/registry";
-import { ToastProvider } from "../ui";
+import { ConfirmProvider, ToastProvider } from "../ui";
 import { ConversationSpineProvider } from "../components/ConversationSpine";
 import type { BoardCard, BoardZone, WhiteboardRead } from "../types/whiteboard";
 import "../viewComponents";
@@ -63,6 +63,30 @@ const convoApi = vi.hoisted(() => ({
 }));
 
 vi.mock("../api/conversation", () => convoApi);
+
+const taskApi = vi.hoisted(() => ({
+  getTask: vi.fn(),
+  deleteTask: vi.fn<() => Promise<void>>(async () => {}),
+}));
+
+vi.mock("../api/tasks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/tasks")>();
+  return {
+    ...actual,
+    getTask: taskApi.getTask,
+    deleteTask: taskApi.deleteTask,
+  };
+});
+
+// The detail modal has its own suite; the board only needs to prove it hands
+// over the pressed card's id.
+vi.mock("../components/BoardTaskDetailModal", () => ({
+  BoardTaskDetailModal: ({ taskId }: { taskId: string }) => (
+    <div role="dialog" aria-label="Task details">
+      {taskId}
+    </div>
+  ),
+}));
 
 function mockViewport(isMobile: boolean) {
   Object.defineProperty(window, "matchMedia", {
@@ -162,11 +186,13 @@ function renderBoard({
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ToastProvider>
-        <ViewActionsProvider value={actions}>
-          <ViewComponentHost componentId="tasks.whiteboard" payload={{}} />
-        </ViewActionsProvider>
-      </ToastProvider>
+      <ConfirmProvider>
+        <ToastProvider>
+          <ViewActionsProvider value={actions}>
+            <ViewComponentHost componentId="tasks.whiteboard" payload={{}} />
+          </ViewActionsProvider>
+        </ToastProvider>
+      </ConfirmProvider>
     </QueryClientProvider>,
   );
   return { invokeAction, undoAction };
@@ -529,32 +555,142 @@ describe("WhiteboardCanvas actions", () => {
     const onPlanToday = vi.fn();
     const { WhiteboardView } = await import("../viewComponents/WhiteboardView");
     render(
-      <ToastProvider>
-        <ViewActionsProvider
-          value={{
-            approvePending: vi.fn(async () => {}),
-            rejectPending: vi.fn(async () => {}),
-            undoAction: vi.fn(async () => {}),
-            invokeAction: vi.fn(async () => ({
-              status: "executed",
-              action_id: "a1",
-            })),
-          }}
-        >
-          <WhiteboardView
-            payload={{}}
-            componentId="tasks.whiteboard"
-            actions={getViewComponent("tasks.whiteboard")?.actions}
-            onPlanToday={onPlanToday}
-          />
-        </ViewActionsProvider>
-      </ToastProvider>,
+      <ConfirmProvider>
+        <ToastProvider>
+          <ViewActionsProvider
+            value={{
+              approvePending: vi.fn(async () => {}),
+              rejectPending: vi.fn(async () => {}),
+              undoAction: vi.fn(async () => {}),
+              invokeAction: vi.fn(async () => ({
+                status: "executed",
+                action_id: "a1",
+              })),
+            }}
+          >
+            <WhiteboardView
+              payload={{}}
+              componentId="tasks.whiteboard"
+              actions={getViewComponent("tasks.whiteboard")?.actions}
+              onPlanToday={onPlanToday}
+            />
+          </ViewActionsProvider>
+        </ToastProvider>
+      </ConfirmProvider>,
     );
 
     await press(
       screen.getByRole("button", { name: "Put today on the calendar" }),
     );
     expect(onPlanToday).toHaveBeenCalled();
+  });
+});
+
+describe("WhiteboardCanvas card details and delete", () => {
+  beforeEach(() => {
+    mockViewport(false);
+    state.board = read({
+      today: [
+        card({ task_id: "1", reference: "T-1043", title: "Write the spec" }),
+      ],
+    });
+    vi.clearAllMocks();
+    taskApi.deleteTask.mockResolvedValue(undefined);
+  });
+
+  it("opens the card's detail modal from a click on the note body", async () => {
+    renderBoard();
+
+    await press(screen.getByText("Write the spec"));
+
+    expect(
+      screen.getByRole("dialog", { name: "Task details" }),
+    ).toHaveTextContent("1");
+  });
+
+  it("opens the detail modal from the card menu too", async () => {
+    renderBoard();
+
+    await openCardMenu("T-1043");
+    await chooseMenuItem("Open details");
+
+    expect(
+      screen.getByRole("dialog", { name: "Task details" }),
+    ).toHaveTextContent("1");
+  });
+
+  it("does not open details when a card control is pressed", async () => {
+    renderBoard();
+
+    await press(
+      screen.getByRole("button", { name: "Complete Write the spec" }),
+    );
+
+    expect(
+      screen.queryByRole("dialog", { name: "Task details" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens the card options menu from a right-click on the note", async () => {
+    renderBoard();
+
+    await act(async () => {
+      fireEvent.contextMenu(screen.getByTestId("whiteboard-card-1"), {
+        clientX: 40,
+        clientY: 60,
+      });
+    });
+
+    const menu = await screen.findByRole("menu");
+    expect(menu).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Open details" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Delete" }),
+    ).toBeInTheDocument();
+  });
+
+  it("deletes a card from the menu once the confirmation is accepted", async () => {
+    renderBoard();
+
+    await openCardMenu("T-1043");
+    await chooseMenuItem("Delete");
+    expect(
+      screen.getByRole("dialog", { name: "Delete task" }),
+    ).toBeInTheDocument();
+
+    await press(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(taskApi.deleteTask).toHaveBeenCalledWith("1"));
+    await waitFor(() =>
+      expect(screen.queryByText("Write the spec")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Deleted.")).toBeInTheDocument();
+  });
+
+  it("keeps the card when the delete confirmation is cancelled", async () => {
+    renderBoard();
+
+    await openCardMenu("T-1043");
+    await chooseMenuItem("Delete");
+    await press(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(taskApi.deleteTask).not.toHaveBeenCalled();
+    expect(
+      within(region("Today")).getByText("Write the spec"),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the detail modal from a tap on the phone list", async () => {
+    mockViewport(true);
+    renderBoard();
+
+    await press(screen.getByText("Write the spec"));
+
+    expect(
+      screen.getByRole("dialog", { name: "Task details" }),
+    ).toHaveTextContent("1");
   });
 });
 

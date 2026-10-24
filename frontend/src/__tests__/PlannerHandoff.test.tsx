@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ToastProvider } from "../ui";
+import { ConfirmProvider, ToastProvider } from "../ui";
 import {
   ViewActionsProvider,
   type ViewActions,
@@ -107,16 +107,18 @@ function LocationProbe() {
 
 function renderBoard() {
   render(
-    <ToastProvider>
-      <ViewActionsProvider value={actions()}>
-        <MemoryRouter initialEntries={["/"]}>
-          <PlannerHandoffProvider>
-            <ViewComponentHost componentId="tasks.whiteboard" payload={{}} />
-          </PlannerHandoffProvider>
-          <LocationProbe />
-        </MemoryRouter>
-      </ViewActionsProvider>
-    </ToastProvider>,
+    <ConfirmProvider>
+      <ToastProvider>
+        <ViewActionsProvider value={actions()}>
+          <MemoryRouter initialEntries={["/"]}>
+            <PlannerHandoffProvider>
+              <ViewComponentHost componentId="tasks.whiteboard" payload={{}} />
+            </PlannerHandoffProvider>
+            <LocationProbe />
+          </MemoryRouter>
+        </ViewActionsProvider>
+      </ToastProvider>
+    </ConfirmProvider>,
   );
 }
 
