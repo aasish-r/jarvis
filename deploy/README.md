@@ -45,9 +45,9 @@ make staging-url   # staging
 | Task | Command |
 |------|---------|
 | Deploy main → staging | push to main (CI auto-deploys) or `make deploy` |
-| Release to production | `git tag web-v1.2.0 && git push origin web-v1.2.0` |
+| Release web + app to production | `git tag v1.2.0 && git push origin v1.2.0` |
 | Promote an existing image manually | `make deploy-prod` after the SHA is in `main` |
-| Deploy an image without rebuilding (rollback) | `make deploy-tag TAG=web-v1.1.0` |
+| Deploy an image without rebuilding (rollback) | `make deploy-tag TAG=v1.1.0` |
 | SSH         | `make ssh` |
 | Tail prod logs | `make logs` |
 | Tail staging logs | `make staging-logs` |
@@ -67,7 +67,8 @@ Staging runs as a second Docker Compose project on the production VM
 own SQLite file at `/mnt/data/staging/jarvis.db` and its own env file at
 `/etc/jarvis-staging/.env`. The deploy workflow builds every push to `main`
 (tag `sha-<sha>` + `staging`) and restarts the staging unit; the production
-workflow promotes that same image when a `web-v*` tag is pushed. See
+workflow promotes that same image when a `v*` release tag is pushed. The same
+tag also distributes the Android app. See
 `docs/adr/0033-staging-environment-on-the-production-vm.md`.
 
 Staging shares the production LLM key, OAuth client, VAPID keys and comment

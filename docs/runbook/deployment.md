@@ -186,10 +186,11 @@ jarvis/
    `jarvis-staging.service`, then smoke-tests `https://staging.jarvis-assist.help/api/health`.
 6. Docs-only pushes still build the image (so a later tag can promote it) but skip
    the VM restart, using the same deploy-path filter as before.
-7. A `web-v*` tag push runs `deploy-prod.yml`: it authenticates with the **tag-only**
+7. A `v*` release tag push runs `deploy-prod.yml`: it authenticates with the **tag-only**
    WIF provider, verifies the `sha-<full-sha>` image exists (i.e. CI + staging passed),
    pins it in `/etc/jarvis/image.env`, pre-pulls, restarts `jarvis.service`, smoke-tests
-   `https://jarvis-assist.help/api/health`, then prunes unused images.
+   `https://jarvis-assist.help/api/health`, then prunes unused images. The same tag
+   also runs `android-release.yml` to distribute the Android app.
 8. Production never rebuilds from source: it promotes the image staging already built.
 
 Both workflows share the `deploy` concurrency group because they share one VM and

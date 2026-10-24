@@ -6,15 +6,17 @@ name: Deploy Production
 #
 # Release flow:
 #   1. merge to main and confirm staging is healthy
-#   2. git tag web-v1.2.0 && git push origin web-v1.2.0
+#   2. git tag v1.2.0 && git push origin v1.2.0
 #
-# Rollback / hotfix: re-run this workflow on an older tag ref, or from a
-# checkout run `make deploy-tag TAG=web-v1.1.0`. It promotes an image that is
-# already in Artifact Registry; it never rebuilds from source.
+# The `v*` release tag ships both surfaces: this workflow promotes the web
+# image and android-release.yml distributes the Android app. Rollback /
+# hotfix: re-run this workflow on an older tag ref, or from a checkout run
+# `make deploy-tag TAG=v1.1.0`. It promotes an image that is already in
+# Artifact Registry; it never rebuilds from source.
 on:
   push:
     tags:
-      - 'web-v*'
+      - 'v*'
   workflow_dispatch:
 
 concurrency:
