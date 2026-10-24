@@ -16,7 +16,7 @@ import type {
 import type { BoardCard, BoardZone, WhiteboardRead } from "../types/whiteboard";
 import { BoardCoachProvider } from "../components/BoardCoachContext";
 import { useBoardCoach } from "../hooks/useBoardCoach";
-import { ToastProvider } from "../ui";
+import { ConfirmProvider, ToastProvider } from "../ui";
 import {
   ViewActionsProvider,
   type ViewActions,
@@ -219,13 +219,15 @@ function renderBoard() {
   const actions = viewActions();
   const onSend = vi.fn(async () => {});
   render(
-    <ToastProvider>
-      <BoardCoachProvider onSend={onSend}>
-        <ViewActionsProvider value={actions}>
-          <ViewComponentHost componentId="tasks.whiteboard" payload={{}} />
-        </ViewActionsProvider>
-      </BoardCoachProvider>
-    </ToastProvider>,
+    <ConfirmProvider>
+      <ToastProvider>
+        <BoardCoachProvider onSend={onSend}>
+          <ViewActionsProvider value={actions}>
+            <ViewComponentHost componentId="tasks.whiteboard" payload={{}} />
+          </ViewActionsProvider>
+        </BoardCoachProvider>
+      </ToastProvider>
+    </ConfirmProvider>,
   );
   return { actions, onSend };
 }
@@ -289,13 +291,18 @@ describe("board coach observe", () => {
     );
     render(
       <StrictMode>
-        <ToastProvider>
-          <BoardCoachProvider onSend={vi.fn(async () => {})}>
-            <ViewActionsProvider value={viewActions()}>
-              <ViewComponentHost componentId="tasks.whiteboard" payload={{}} />
-            </ViewActionsProvider>
-          </BoardCoachProvider>
-        </ToastProvider>
+        <ConfirmProvider>
+          <ToastProvider>
+            <BoardCoachProvider onSend={vi.fn(async () => {})}>
+              <ViewActionsProvider value={viewActions()}>
+                <ViewComponentHost
+                  componentId="tasks.whiteboard"
+                  payload={{}}
+                />
+              </ViewActionsProvider>
+            </BoardCoachProvider>
+          </ToastProvider>
+        </ConfirmProvider>
       </StrictMode>,
     );
 
@@ -558,11 +565,13 @@ describe("board coach observe", () => {
     }
 
     render(
-      <ToastProvider>
-        <BoardCoachProvider onSend={vi.fn(async () => {})}>
-          <Harness />
-        </BoardCoachProvider>
-      </ToastProvider>,
+      <ConfirmProvider>
+        <ToastProvider>
+          <BoardCoachProvider onSend={vi.fn(async () => {})}>
+            <Harness />
+          </BoardCoachProvider>
+        </ToastProvider>
+      </ConfirmProvider>,
     );
 
     await waitFor(() => expect(coachApi.observeBoardCoach).toHaveBeenCalled());

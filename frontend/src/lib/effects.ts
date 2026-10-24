@@ -25,6 +25,7 @@ export const EFFECT_RESOURCES = {
     queryKeys.tasks.board(),
     queryKeys.tasks.whiteboard(),
     queryKeys.tasks.completedByDate(),
+    queryKeys.tasks.detail(),
   ],
   goals: () => [queryKeys.goals()],
   notes: () => [

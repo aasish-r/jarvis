@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
 import { PanelSet } from "../components/PanelSet";
-import { ToastProvider } from "../ui";
+import { ConfirmProvider, ToastProvider } from "../ui";
 import type { BoardCard, WhiteboardRead } from "../types/whiteboard";
 
 const conversation = vi.hoisted(() => ({
@@ -135,18 +135,20 @@ const queryClient = new QueryClient({
 function renderHome() {
   return render(
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={["/"]}>
-          <Routes>
-            <Route
-              path="/"
-              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-            >
-              <Route index element={<div>Home</div>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
+      <ConfirmProvider>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <Routes>
+              <Route
+                path="/"
+                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+              >
+                <Route index element={<div>Home</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </ConfirmProvider>
     </QueryClientProvider>,
   );
 }
@@ -191,22 +193,24 @@ describe("whiteboard home", () => {
 
   it("puts a fill view first in a mixed Panel Set", () => {
     render(
-      <ToastProvider>
-        <PanelSet
-          views={[
-            {
-              component_id: "tasks.list",
-              title: "Task list",
-              params: { tasks: [{ id: "9", title: "Ship ticket" }] },
-            },
-            {
-              component_id: "tasks.whiteboard",
-              title: "Whiteboard",
-              params: {},
-            },
-          ]}
-        />
-      </ToastProvider>,
+      <ConfirmProvider>
+        <ToastProvider>
+          <PanelSet
+            views={[
+              {
+                component_id: "tasks.list",
+                title: "Task list",
+                params: { tasks: [{ id: "9", title: "Ship ticket" }] },
+              },
+              {
+                component_id: "tasks.whiteboard",
+                title: "Whiteboard",
+                params: {},
+              },
+            ]}
+          />
+        </ToastProvider>
+      </ConfirmProvider>,
     );
 
     const panels = screen.getAllByTestId("view-panel");
