@@ -697,6 +697,62 @@ class ChatViewModelTest {
         assertEquals(PlanBlockState.Rejected, vm.state.value.planBlock("m1:1"))
     }
 
+    @Test
+    fun aRestoredLegacyPlannerCardIsReadOnlyAndCannotWriteASecondSlot() = runTest(dispatcher) {
+        // Process death: the persisted thread re-renders an old planner.card.
+        // Its accept state is gone, so every block must come back read-only —
+        // tapping Accept again must not create a second slot.
+        val actions = FakeActionsSource()
+        val thread = FakeThreadSource(
+            listOf(
+                ChatMessage(
+                    id = "m1",
+                    role = ChatMessage.Role.Assistant,
+                    text = "Here's a plan.",
+                    viewComponents = listOf(plannerComponent(blocks = 2)),
+                ),
+            ),
+        )
+        val vm = ChatViewModel(
+            client = ScriptedSource(emptyList()),
+            pendingSource = null,
+            threadSource = thread,
+            actionsSource = actions,
+            clock = { now },
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(PlanBlockState.Applied, vm.state.value.planBlock("m1:0"))
+        assertEquals(PlanBlockState.Applied, vm.state.value.planBlock("m1:1"))
+
+        vm.acceptPlanBlock("planner.dayPlan", "m1", 0, JSONObject())
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(actions.invokedComponents.isEmpty())
+        assertEquals(PlanBlockState.Applied, vm.state.value.planBlock("m1:0"))
+    }
+
+    /** A legacy `planner.dayPlan` card carrying [blocks] proposed blocks. */
+    private fun plannerComponent(blocks: Int): ViewComponent {
+        val rows = org.json.JSONArray()
+        repeat(blocks) { index ->
+            rows.put(
+                JSONObject()
+                    .put("starts_at", "0$index:00")
+                    .put("ends_at", "0${index + 1}:00")
+                    .put("block_type", "focus"),
+            )
+        }
+        return ViewComponent(
+            componentId = "planner.dayPlan",
+            title = "Your day plan",
+            params = mapOf(
+                "date" to "2026-10-03",
+                "proposal" to JSONObject().put("blocks", rows),
+            ),
+        )
+    }
+
     /**
      * A turn source that also accepts journal writes, standing in for the paired
      * device client's `JournalCaptureSource` (#138). Because it implements both

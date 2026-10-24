@@ -172,8 +172,16 @@ data class ChatUiState(
 /** The render state of one TaskList row (ADR-0030). */
 enum class TaskRowState { Idle, Completing, Completed, Failed }
 
-/** The render state of one Planner block (ADR-0030). */
-enum class PlanBlockState { Pending, Accepting, Accepted, Rejected }
+/**
+ * The render state of one Planner block (ADR-0030).
+ *
+ * [Applied] belongs to the legacy `planner.dayPlan` chat card only: the server
+ * no longer emits it, so a card restored from the persisted thread cannot prove
+ * whether its blocks were already accepted. It renders read-only ("Already
+ * applied") instead of offering a second Accept that would create a duplicate
+ * slot. The live Planner screen is separate and unaffected.
+ */
+enum class PlanBlockState { Pending, Accepting, Accepted, Rejected, Applied }
 
 /** The render state of one inline confirmation (ADR-0030). */
 enum class ConfirmationState { Idle, Resolving, Handled, Failed }
