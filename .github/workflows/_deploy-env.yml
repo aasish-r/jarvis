@@ -45,6 +45,11 @@ on:
         description: 'mutable tag for this environment (staging / latest)'
         required: true
         type: string
+      gcp_wif_provider:
+        description: 'Workload Identity provider variable name; env vars are invisible to reusable-workflow jobs'
+        required: false
+        type: string
+        default: GCP_WIF_PROVIDER
       deploy_to_vm:
         description: 'false = build/push only, leave the VM untouched'
         required: false
@@ -73,7 +78,9 @@ jobs:
       - name: Authenticate to GCP via WIF
         uses: google-github-actions/auth@v3
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          # Resolved here, not in the job's `env:` block: variables set there are
+          # not visible to this step, so the reference would be empty.
+          workload_identity_provider: ${{ vars[inputs.gcp_wif_provider] }}
           service_account: ${{ vars.GCP_GHA_SA }}
 
       - name: Set up gcloud
