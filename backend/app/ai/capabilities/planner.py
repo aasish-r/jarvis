@@ -15,6 +15,7 @@ the planner domain's deterministic `POST /api/planner/suggest` read (no LLM).
 from datetime import UTC, datetime
 from datetime import date as date_type
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -34,9 +35,8 @@ from app.core.time import user_tz
 from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner.models import SessionFeedback, TimeBlock
 from app.domains.planner.schemas import (
-    CompletionOut,
     RecurrenceInput,
-    TimeBlockOut,
+    RecurrenceOut,
 )
 from app.domains.planner.service import (
     _SLOT_NOTIFICATION_KINDS,
@@ -70,12 +70,28 @@ EffortCategory = Literal["deep_work", "errand", "admin", "creative", "social", "
 SlotSource = Literal["manual", "ai"]
 
 
-def _iso(value) -> str | None:
-    return value.isoformat() if value is not None else None
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _local_wall_clock(value: datetime | None, tz: ZoneInfo) -> str | None:
+    """Render a stored UTC instant as the user's local wall clock.
+
+    This is the one format the planner speaks to the Assistant and the UI: a
+    `YYYY-MM-DDTHH:MM` string in the user's zone. The model is told the user's
+    local "now" and that tool datetimes are local, so echoing a raw UTC instant
+    reads as a wrong answer: a correctly stored 14:53–16:23 IST slot came back
+    from `planner.create_slot` as `09:23–10:53`, and the Assistant reported a
+    planner failure that had not happened. Writes and reads share this renderer
+    so they can never disagree again (ADR-0008).
+    """
+    if value is None:
+        return None
+    return _as_utc(value).astimezone(tz).strftime("%Y-%m-%dT%H:%M")
 
 
 def build_session_resolution_payload(
-    block: TimeBlock, feedback: SessionFeedback | None
+    block: TimeBlock, feedback: SessionFeedback | None, tz: ZoneInfo
 ) -> dict[str, Any]:
     """The `planner.sessionResolution` payload.
 
@@ -86,8 +102,8 @@ def build_session_resolution_payload(
         "block": {
             "id": block.id,
             "title": block.title,
-            "starts_at": _iso(block.starts_at),
-            "ends_at": _iso(block.ends_at),
+            "starts_at": _local_wall_clock(block.starts_at, tz),
+            "ends_at": _local_wall_clock(block.ends_at, tz),
             "block_type": block.block_type,
             "effort_category": block.effort_category,
             "life_area": block.life_area,
@@ -108,11 +124,13 @@ def build_session_resolution_payload(
     }
 
 
-def session_resolution_view(block: TimeBlock, feedback: SessionFeedback | None) -> ViewReference:
+def session_resolution_view(
+    block: TimeBlock, feedback: SessionFeedback | None, tz: ZoneInfo
+) -> ViewReference:
     """The View Reference that puts the session-resolution Pane in the panel."""
     return render(
         "planner.sessionResolution",
-        params=build_session_resolution_payload(block, feedback),
+        params=build_session_resolution_payload(block, feedback, tz),
     )
 
 
@@ -121,12 +139,8 @@ def day_calendar_view(day: date_type) -> ViewReference:
     return render("planner.dayCalendar", params={"date": day.isoformat()})
 
 
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
-async def _local_day(context: CapabilityContext, block: TimeBlock) -> date_type:
-    tz = await user_tz(context.db, context.user_id)
+def _local_day(block: TimeBlock, tz: ZoneInfo) -> date_type:
+    """The user-local date a stored slot starts on."""
     return _as_utc(block.starts_at).astimezone(tz).date()
 
 
@@ -196,9 +210,10 @@ async def _run_resolve_session(
 
     summary = f"Resolved '{block.title}' as {block.status}."
     output = ResolveSessionOutput(block_id=block.id, outcome=block.status, summary=summary)
+    tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
         output=output.model_dump(mode="json"),
-        views=[session_resolution_view(block, feedback)],
+        views=[session_resolution_view(block, feedback, tz)],
         undo=undo,
     )
 
@@ -227,12 +242,17 @@ resolve_session_capability = Capability(
 
 
 class SlotMutationOutput(BaseModel):
-    """A slot write's result: the fields the model/UI may act on."""
+    """A slot write's result: the fields the model/UI may act on.
+
+    `starts_at` / `ends_at` are the user's local wall clock (`YYYY-MM-DDTHH:MM`),
+    the same rendering `planner.show_day` returns — never the stored UTC instant,
+    which the model (told that tool datetimes are local) would read as wrong.
+    """
 
     block_id: str
     title: str
-    starts_at: datetime
-    ends_at: datetime | None = None
+    starts_at: str
+    ends_at: str | None = None
     block_type: str
     life_area: str
     status: str
@@ -240,15 +260,17 @@ class SlotMutationOutput(BaseModel):
     effort_category: str | None = None
     notes: str | None = None
     goal_id: str | None = None
+    series_id: str | None = None
+    recurrence: RecurrenceOut | None = None
     task_ids: list[str] = Field(default_factory=list)
 
 
-def _slot_output(block: TimeBlock) -> dict:
+def _slot_output(block: TimeBlock, tz: ZoneInfo) -> dict:
     return SlotMutationOutput(
         block_id=block.id,
         title=block.title,
-        starts_at=block.starts_at,
-        ends_at=block.ends_at,
+        starts_at=_local_wall_clock(block.starts_at, tz) or "",
+        ends_at=_local_wall_clock(block.ends_at, tz),
         block_type=block.block_type,
         life_area=block.life_area,
         status=block.status,
@@ -256,8 +278,20 @@ def _slot_output(block: TimeBlock) -> dict:
         effort_category=block.effort_category,
         notes=block.notes,
         goal_id=block.goal_id,
+        series_id=block.series_id,
+        recurrence=block.recurrence,
         task_ids=[task.id for task in block.tasks],
     ).model_dump(mode="json")
+
+
+class CompleteSlotOutput(BaseModel):
+    """A completion: the slot (local clock) plus the witness summary and counts."""
+
+    slot: SlotMutationOutput
+    summary: str
+    done_today: int
+    planned_today: int
+    milestone: str | None = None
 
 
 async def _load_slot(context: CapabilityContext, block_id: str) -> TimeBlock:
@@ -286,10 +320,10 @@ class CreateSlotInput(BaseModel):
 @typed_runner(CreateSlotInput)
 async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) -> CapabilityResult:
     block = await create_slot(context.db, context.user_id, params.model_dump())
-    day = await _local_day(context, block)
+    tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
-        output=_slot_output(block),
-        views=[day_calendar_view(day)],
+        output=_slot_output(block, tz),
+        views=[day_calendar_view(_local_day(block, tz))],
         undo=UndoSpec(capability="planner.delete_slot", params={"block_id": block.id}),
     )
 
@@ -357,10 +391,10 @@ async def _run_update_slot(context: CapabilityContext, params: UpdateSlotInput) 
         raise ValueError("No slot fields to update.")
     block = await update_slot(context.db, context.user_id, block, data)
     await context.db.refresh(block)
-    day = await _local_day(context, block)
+    tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
-        output=_slot_output(block),
-        views=[day_calendar_view(day)],
+        output=_slot_output(block, tz),
+        views=[day_calendar_view(_local_day(block, tz))],
         undo=UndoSpec(capability="planner.restore_slot", params=undo),
     )
 
@@ -405,7 +439,7 @@ async def _run_delete_slot(context: CapabilityContext, params: DeleteSlotInput) 
         },
     )
     title = block.title
-    day = await _local_day(context, block)
+    tz = await user_tz(context.db, context.user_id)
     await delete_slot(
         context.db,
         context.user_id,
@@ -415,7 +449,7 @@ async def _run_delete_slot(context: CapabilityContext, params: DeleteSlotInput) 
     )
     return CapabilityResult(
         output=DeleteSlotOutput(block_id=block.id, title=title).model_dump(),
-        views=[day_calendar_view(day)],
+        views=[day_calendar_view(_local_day(block, tz))],
         undo=undo,
     )
 
@@ -451,8 +485,9 @@ async def _run_restore_slot(
     block = await _load_slot(context, params.block_id)
     data = params.model_dump(exclude_unset=True, exclude={"block_id"})
     block = await restore_slot(context.db, context.user_id, block, data)
+    tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
-        output=_slot_output(block), views=[day_calendar_view(await _local_day(context, block))]
+        output=_slot_output(block, tz), views=[day_calendar_view(_local_day(block, tz))]
     )
 
 
@@ -506,9 +541,10 @@ async def _run_restore_session(
         },
     )
     output = RestoreSessionOutput(block_id=block.id, status=block.status)
+    tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
         output=output.model_dump(mode="json"),
-        views=[session_resolution_view(block, feedback)],
+        views=[session_resolution_view(block, feedback, tz)],
     )
 
 
@@ -568,19 +604,14 @@ async def _run_show_day(context: CapabilityContext, params: ShowDayInput) -> Cap
     blocks = await list_slots_for_day(context.db, context.user_id, day)
     tz = await user_tz(context.db, context.user_id)
 
-    def _local(value: datetime | None) -> str | None:
-        if value is None:
-            return None
-        return _as_utc(value).astimezone(tz).strftime("%Y-%m-%dT%H:%M")
-
     output = ShowDayOutput(
         date=day.isoformat(),
         slots=[
             ShowDaySlot(
                 block_id=block.id,
                 title=block.title,
-                starts_at=_local(block.starts_at) or "",
-                ends_at=_local(block.ends_at),
+                starts_at=_local_wall_clock(block.starts_at, tz) or "",
+                ends_at=_local_wall_clock(block.ends_at, tz),
                 status=block.status,
                 block_type=block.block_type,
             )
@@ -616,17 +647,17 @@ async def _run_complete_slot(
 ) -> CapabilityResult:
     block = await _load_slot(context, params.block_id)
     result = await complete_slot(context.db, context.user_id, block)
-    output = CompletionOut(
-        slot=TimeBlockOut.model_validate(result.slot),
+    tz = await user_tz(context.db, context.user_id)
+    output = CompleteSlotOutput(
+        slot=SlotMutationOutput.model_validate(_slot_output(result.slot, tz)),
         summary=result.summary,
         done_today=result.done_today,
         planned_today=result.planned_today,
         milestone=result.milestone,
     )
-    day = await _local_day(context, result.slot)
     return CapabilityResult(
         output=output.model_dump(mode="json"),
-        views=[day_calendar_view(day)],
+        views=[day_calendar_view(_local_day(result.slot, tz))],
         undo=UndoSpec(
             capability="planner.restore_slot",
             params={"block_id": block.id, "status": "planned"},
@@ -642,7 +673,7 @@ complete_slot_capability = Capability(
         "finished a slot."
     ),
     input_schema=CompleteSlotInput,
-    output_schema=CompletionOut,
+    output_schema=CompleteSlotOutput,
     permission_scope=PermissionScope.write,
     run=_run_complete_slot,
 )
@@ -658,9 +689,10 @@ async def _run_uncomplete_slot(
 ) -> CapabilityResult:
     block = await _load_slot(context, params.block_id)
     block = await uncomplete_slot(context.db, context.user_id, block)
+    tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
-        output=_slot_output(block),
-        views=[day_calendar_view(await _local_day(context, block))],
+        output=_slot_output(block, tz),
+        views=[day_calendar_view(_local_day(block, tz))],
         undo=UndoSpec(
             capability="planner.restore_slot",
             params={"block_id": block.id, "status": "done"},
@@ -687,17 +719,21 @@ class StartFocusInput(BaseModel):
 
 
 class StartFocusOutput(BaseModel):
+    """A started focus session, its clock reported in the user's local time."""
+
     block_id: str
-    started_at: datetime
+    started_at: str
     already_running: bool
 
 
 @typed_runner(StartFocusInput)
 async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) -> CapabilityResult:
     block, created = await start_focus_session(context.db, context.user_id)
-    day = context.today
+    tz = await user_tz(context.db, context.user_id)
     output = StartFocusOutput(
-        block_id=block.id, started_at=_as_utc(block.starts_at), already_running=not created
+        block_id=block.id,
+        started_at=_local_wall_clock(block.starts_at, tz) or "",
+        already_running=not created,
     )
     undo = (
         UndoSpec(capability="planner.undo_focus_start", params={"block_id": block.id})
@@ -706,7 +742,7 @@ async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) 
     )
     return CapabilityResult(
         output=output.model_dump(mode="json"),
-        views=[day_calendar_view(day)],
+        views=[day_calendar_view(_local_day(block, tz))],
         undo=undo,
     )
 
@@ -732,10 +768,12 @@ class FinishFocusInput(BaseModel):
 
 
 class FinishFocusOutput(BaseModel):
+    """A finished focus session, its clock reported in the user's local time."""
+
     block_id: str
     title: str
-    started_at: datetime
-    ended_at: datetime
+    started_at: str
+    ended_at: str
     elapsed_minutes: int
     summary: str
 
@@ -759,7 +797,7 @@ async def _run_finish_focus(
     ended_at = _as_utc(finished.ends_at) if finished.ends_at is not None else started_at
     elapsed = max(0, int((ended_at - started_at).total_seconds() // 60))
     # Report the times in the user's own timezone so the Assistant doesn't quote
-    # the raw UTC clock back at them.
+    # the raw UTC clock back at them; the fields and the summary agree.
     tz = await user_tz(context.db, context.user_id)
     local_start = started_at.astimezone(tz)
     local_end = ended_at.astimezone(tz)
@@ -773,14 +811,14 @@ async def _run_finish_focus(
     output = FinishFocusOutput(
         block_id=finished.id,
         title=finished.title,
-        started_at=started_at,
-        ended_at=ended_at,
+        started_at=_local_wall_clock(started_at, tz) or "",
+        ended_at=_local_wall_clock(ended_at, tz) or "",
         elapsed_minutes=elapsed,
         summary=summary,
     )
     return CapabilityResult(
         output=output.model_dump(mode="json"),
-        views=[session_resolution_view(finished, None)],
+        views=[session_resolution_view(finished, None, tz)],
         undo=UndoSpec(
             capability="planner.restore_slot",
             params={"block_id": finished.id, "status": "in_progress", "ends_at": None},
@@ -839,10 +877,10 @@ async def _run_create_focus_session(
     context: CapabilityContext, params: CreateFocusSessionInput
 ) -> CapabilityResult:
     block = await create_focus_session(context.db, context.user_id, params.model_dump())
-    day = await _local_day(context, block)
+    tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
-        output=_slot_output(block),
-        views=[day_calendar_view(day)],
+        output=_slot_output(block, tz),
+        views=[day_calendar_view(_local_day(block, tz))],
         undo=UndoSpec(capability="planner.delete_slot", params={"block_id": block.id}),
     )
 

@@ -21,6 +21,7 @@ from app.core.db import get_db
 from app.core.effects import drain_effects
 from app.core.models import User
 from app.core.time import today as user_today
+from app.core.time import user_tz
 from app.domains.assistant_actions import service as actions_service
 from app.domains.assistant_actions.models import AssistantAction
 from app.domains.coaching.delivery_models import has_delivery_event, record_delivery_event
@@ -305,7 +306,7 @@ async def seed_session_resolution_route(
 
     conversation = await get_or_create_active(db, current_user.id)
     feedback = await get_session_feedback(db, current_user.id, block.id)
-    view = session_resolution_view(block, feedback)
+    view = session_resolution_view(block, feedback, await user_tz(db, current_user.id))
 
     # Re-tapping the notification (or a StrictMode double-effect) should not stack
     # duplicate prompts: reuse the latest assistant message when it already shows

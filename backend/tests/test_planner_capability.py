@@ -24,6 +24,7 @@ from app.ai.capabilities.planner import (
     CreateSlotInput,
     DeleteSlotInput,
     ResolveSessionInput,
+    ShowDayInput,
     UpdateSlotInput,
 )
 from app.domains.planner.service import (
@@ -121,6 +122,36 @@ async def test_create_slot_capability_persists_and_undo_cancels(db, sample_user)
     cancelled = await get_slot(db, sample_user.id, block.id)
     assert cancelled.status == "cancelled"
     assert await list_slots_for_day(db, sample_user.id, date_type(2026, 9, 20)) == []
+
+
+@pytest.mark.asyncio
+async def test_a_slot_write_and_the_day_read_report_the_same_local_times(db, sample_user):
+    """A write's result and the day read must describe the slot identically.
+
+    Production 2026-10-24: "add a 1.5 hour jarvis focus slot ending now" stored
+    the 14:53–16:23 IST slot correctly, but `planner.create_slot` echoed the raw
+    UTC (09:23–10:53). The Assistant read that echo as the planner storing the
+    wrong times, accused the planner, and then had to retract. Every
+    planner-facing datetime is the user's local wall clock, so the write result
+    and `planner.show_day` must agree (`sample_user` is Asia/Kolkata).
+    """
+    created = await _create_slot(
+        db,
+        sample_user,
+        starts_at=datetime(2026, 9, 20, 14, 53),
+        ends_at=datetime(2026, 9, 20, 16, 23),
+    )
+
+    day = await (
+        _registry()
+        .get("planner.show_day")
+        .run(_context(db, sample_user), ShowDayInput(date="2026-09-20"))
+    )
+
+    assert created.output["starts_at"] == "2026-09-20T14:53"
+    assert created.output["ends_at"] == "2026-09-20T16:23"
+    assert created.output["starts_at"] == day.output["slots"][0]["starts_at"]
+    assert created.output["ends_at"] == day.output["slots"][0]["ends_at"]
 
 
 @pytest.mark.asyncio
