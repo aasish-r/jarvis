@@ -41,3 +41,5 @@ jobs:
       project: jarvis
       env_tag: latest
       deploy_to_vm: true
+      # Tag pushes must authenticate with the tag-only provider.
+      gcp_wif_provider: GCP_WIF_PROVIDER_TAGS
