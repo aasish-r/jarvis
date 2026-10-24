@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { deleteTask } from "../api/tasks";
 import type {
   BoardCard,
   BoardNeighbours,
@@ -7,7 +8,7 @@ import type {
   NoteColor,
   WhiteboardRead,
 } from "../types/whiteboard";
-import { useToast } from "../ui";
+import { useToast, useConfirm } from "../ui";
 import { useViewActions } from "../viewComponents/ViewActionsContext";
 import type { ViewComponentAction } from "../viewComponents/registry";
 
@@ -26,8 +27,9 @@ const PLACE_LABELS: Record<BoardPlaceZone, string> = {
 
 /**
  * Everything the board surface needs to act: the zones to render (with the
- * latest optimistic gesture applied) and the four gestures. Ticket 1's read is
- * the source of truth; a gesture is shown immediately and reverts on failure.
+ * latest optimistic gesture applied), the four board gestures and the card's
+ * destructive delete. Ticket 1's read is the source of truth; an action is shown
+ * immediately and reverts on failure.
  */
 export interface WhiteboardActionHandlers {
   zones: BoardZones;
@@ -40,6 +42,7 @@ export interface WhiteboardActionHandlers {
   complete(card: BoardCard): void;
   restore(card: BoardCard): void;
   color(card: BoardCard, color: NoteColor | null): void;
+  remove(card: BoardCard): void;
 }
 
 function withoutCard(zones: BoardZones, taskId: string): BoardZones {
@@ -98,6 +101,7 @@ export function useWhiteboardActions(
 ): WhiteboardActionHandlers {
   const viewActions = useViewActions();
   const toast = useToast();
+  const confirm = useConfirm();
   const [local, setLocal] = useState<{
     board: WhiteboardRead | null;
     zones: BoardZones;
@@ -265,6 +269,41 @@ export function useWhiteboardActions(
         optimistic,
         color ? `Tinted ${color}.` : "Automatic tint restored.",
       );
+    },
+
+    /**
+     * Delete is the card menu's one destructive edit. It rides the repo's one
+     * confirmation primitive (`useConfirm`), then calls the ordinary task
+     * DELETE — not a board gesture and not a trust-spine Capability, because a
+     * destructive Capability would stage its confirmation in the Conversation
+     * and replace the board. The write declares the `tasks` Effect, so the
+     * board refetches without a manual refetch here.
+     */
+    remove(card) {
+      void (async () => {
+        const confirmed = await confirm({
+          title: "Delete task",
+          message: `Delete “${card.title}”? This can't be undone.`,
+          confirmLabel: "Delete",
+          tone: "danger",
+        });
+        if (!confirmed) return;
+        const optimistic = withoutCard(zones, card.task_id);
+        setLocal({ board, zones: optimistic });
+        setBusyTaskId(card.task_id);
+        try {
+          await deleteTask(card.task_id);
+          toast({ message: "Deleted." });
+        } catch {
+          setLocal(null);
+          toast({
+            message: "Couldn't delete that card. It's back on the board.",
+            tone: "danger",
+          });
+        } finally {
+          setBusyTaskId(null);
+        }
+      })();
     },
   };
 }

@@ -107,12 +107,14 @@ export interface WhiteboardCardHandlers {
   busy?: boolean;
   canMoveEarlier?: boolean;
   canMoveLater?: boolean;
+  onOpen?(): void;
   onComplete?(): void;
   onRestore?(): void;
   onMoveEarlier?(): void;
   onMoveLater?(): void;
   onMoveTo?(zone: BoardPlaceZone): void;
   onColor?(color: NoteColor | null): void;
+  onDelete?(): void;
 }
 
 interface Props {
@@ -145,6 +147,12 @@ export function WhiteboardCard({
   dragging = false,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // A right-click opens the same menu where the cursor is; the ⋯ button opens
+  // it against its own anchor instead.
+  const [menuPosition, setMenuPosition] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const menuAnchor = useRef<HTMLSpanElement>(null);
@@ -175,8 +183,18 @@ export function WhiteboardCard({
       }
     : undefined;
 
-  function choose(action: () => void) {
+  function openMenu() {
+    setMenuPosition(null);
+    setMenuOpen(true);
+  }
+
+  function closeMenu() {
     setMenuOpen(false);
+    setMenuPosition(null);
+  }
+
+  function choose(action: () => void) {
+    closeMenu();
     action();
   }
 
@@ -188,6 +206,29 @@ export function WhiteboardCard({
       data-note-color={card.note_color ?? "auto"}
       data-note-tilt={canvas ? tilt : 0}
       aria-busy={busy || undefined}
+      onClick={
+        handlers?.onOpen
+          ? (event) => {
+              // A control is its own target: only a press on the paper body
+              // opens the card. The menu lives in a portal, so its items still
+              // bubble through this handler — the closest() guard covers them.
+              const target = event.target as HTMLElement;
+              if (target.closest("button, [role='menuitem'], [role='menu']")) {
+                return;
+              }
+              handlers.onOpen?.();
+            }
+          : undefined
+      }
+      onContextMenu={
+        canvas && handlers
+          ? (event) => {
+              event.preventDefault();
+              setMenuPosition({ x: event.clientX, y: event.clientY });
+              setMenuOpen(true);
+            }
+          : undefined
+      }
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => {
         setHovered(false);
@@ -276,7 +317,7 @@ export function WhiteboardCard({
                 label={`Card actions for ${card.reference}`}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                onClick={() => setMenuOpen(true)}
+                onClick={openMenu}
               >
                 ⋯
               </IconButton>
@@ -360,12 +401,19 @@ export function WhiteboardCard({
       {layout === "canvas" && handlers ? (
         <Popover
           open={menuOpen}
-          onClose={() => setMenuOpen(false)}
-          anchorRef={menuAnchor}
+          onClose={closeMenu}
+          {...(menuPosition
+            ? { x: menuPosition.x, y: menuPosition.y }
+            : { anchorRef: menuAnchor })}
           width={190}
           role="menu"
         >
           <MenuLabel>{card.reference}</MenuLabel>
+          {handlers.onOpen ? (
+            <MenuItem onClick={() => choose(handlers.onOpen!)}>
+              Open details
+            </MenuItem>
+          ) : null}
           {card.zone === "today" && handlers.onMoveEarlier ? (
             <MenuItem
               disabled={busy || !handlers.canMoveEarlier}
@@ -425,6 +473,18 @@ export function WhiteboardCard({
                   {NOTE_COLOR_LABELS[color]}
                 </MenuItem>
               ))}
+            </>
+          ) : null}
+          {handlers.onDelete ? (
+            <>
+              <MenuSeparator />
+              <MenuItem
+                danger
+                disabled={busy}
+                onClick={() => choose(handlers.onDelete!)}
+              >
+                Delete
+              </MenuItem>
             </>
           ) : null}
         </Popover>
